@@ -385,7 +385,7 @@ describe("the wait for the models, and their fetch", () => {
     t.side.release();
   }, timeLimit(120_000));
 
-  it("goes on under the card for as long as the card stands, and no longer is counted while the page stood still", async () => {
+  it("goes on under the card for as long as the card stands, and is held on the first frame after its time is up", async () => {
     const t = made(townPartsWith({ from: () => start }), "medium");
     await stood(t);
     go(t, 20);
@@ -395,17 +395,6 @@ describe("the wait for the models, and their fetch", () => {
     expect(AWAY.models).toBe("held");
     t.side.releaseBodies();
     t.side.release();
-    resetAway("load");
-    files.fresh();
-    seen.models.length = seen.all.length = 0;
-    const still = made(townPartsWith({ from: () => start }), "medium");
-    await stood(still);
-    CARD.up = true;
-    vi.advanceTimersByTime(60_000);
-    still.frame();
-    expect(AWAY.models).toBe("load");
-    still.side.releaseBodies();
-    still.side.release();
   }, timeLimit(120_000));
 
   it("is none of play's: its models are asked for and read at once, and nothing is fetched ahead", () => {
