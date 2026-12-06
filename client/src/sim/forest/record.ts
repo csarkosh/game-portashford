@@ -5,10 +5,9 @@
  */
 import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { forestDensity } from "@csarkosh/engine/sim/vegetation";
 import { beyondTown } from "../town/clearing.js";
 import { cellHash, GLADE_R, gladeInto } from "./cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
 
 /** The steepest a glade's ground may be (rise over run), measured over `SLOPE_REACH` metres either side of the centre. */
 export const SLOPE_MAX = 0.22;
@@ -22,16 +21,6 @@ export const VALLEY_NEAR = 1100;
 export const VALLEY_OVER = 14;
 /** The town's reach plus this margin is held clear. */
 export const TOWN_MARGIN = 150;
-/**
- * A lookout stands on open ground that falls away: the mean of the forest's density over the eight points round the centre (the four axis offsets at `OPEN_REACH`, the four diagonals at `OPEN_DIAG`) is under `OPEN_MOST`, and the
- * mean of the centre's height less the land's at the eight points at `TOP_REACH` and `TOP_DIAG` is `TOP_DROP` or more.
- */
-export const OPEN_REACH = 60;
-export const OPEN_DIAG = 42;
-export const OPEN_MOST = 0.15;
-export const TOP_REACH = 200;
-export const TOP_DIAG = 141;
-export const TOP_DROP = 10;
 /** Past this x no cell is a place, and no valley function is asked (the engine's valley sample throws near 250 km). */
 export const FOREST_MAX_X = 200000;
 /** The pool's slots. */
@@ -72,27 +61,13 @@ export function held(seed: number, i: number, j: number): number {
 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
-/** Whether the centre `(x, z)` at height `h` stands on open high ground that falls away (the drop first, which is cheaper). */
-function isLookout(seed: number, x: number, z: number, h: number): boolean {
-  const r = TOP_REACH;
-  const d = TOP_DIAG;
-  const drop = (h - ground(seed, x + r, z)) + (h - ground(seed, x - r, z)) + (h - ground(seed, x, z + r)) + (h - ground(seed, x, z - r))
-    + (h - ground(seed, x + d, z + d)) + (h - ground(seed, x + d, z - d)) + (h - ground(seed, x - d, z + d)) + (h - ground(seed, x - d, z - d));
-  if (drop / 8 < TOP_DROP) return false;
-  const a = OPEN_REACH;
-  const b = OPEN_DIAG;
-  const dens = forestDensity(seed, x + a, z) + forestDensity(seed, x - a, z) + forestDensity(seed, x, z + a) + forestDensity(seed, x, z - a)
-    + forestDensity(seed, x + b, z + b) + forestDensity(seed, x + b, z - b) + forestDensity(seed, x - b, z + b) + forestDensity(seed, x - b, z - b);
-  return dens / 8 < OPEN_MOST;
-}
-
 /** Whether `(x, z)` and the four points `TOWN_MARGIN` from it are all outside the town's reach. */
-function clearOfTown(seed: number, x: number, z: number): boolean {
+export function clearOfTown(seed: number, x: number, z: number): boolean {
   return beyondTown(seed, x, z) && beyondTown(seed, x + TOWN_MARGIN, z) && beyondTown(seed, x - TOWN_MARGIN, z) && beyondTown(seed, x, z + TOWN_MARGIN) && beyondTown(seed, x, z - TOWN_MARGIN);
 }
 
 /** Whether the centre `(x, z)` at height `h` is on the floor of the road inland of a valley near `z`. */
-function onValleyFloor(seed: number, x: number, z: number, h: number): boolean {
+export function onValleyFloor(seed: number, x: number, z: number, h: number): boolean {
   const k0 = inlandRoadValley(seed, z);
   for (let k = k0 - 1; k <= k0 + 1; k++) {
     const road = inlandRoadAt(seed, k, x);
@@ -160,13 +135,8 @@ function make(seed: number, i: number, j: number): number {
   }
   PLACE_WHY[s] = WHY_PLACE;
   const parity = (i + j) & 1;
-  if (isLookout(seed, x, z, h)) {
-    PLACE_KIND[s] = KIND_LOOKOUT;
-    PLACE_VARIANT[s] = (i + 2 * j) & 3;
-  } else {
-    PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
-    PLACE_VARIANT[s] = (i + 2 * j) & 3;
-  }
+  PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
+  PLACE_VARIANT[s] = (i + 2 * j) & 3;
   PLACE_FACING[s] = (cellHash(seed, i, j) >>> 4) & 15;
   return s;
 }

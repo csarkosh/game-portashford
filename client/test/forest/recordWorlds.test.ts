@@ -6,11 +6,10 @@
 import "../../src/terrain.js";
 import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { forestDensity } from "@csarkosh/engine/sim/vegetation";
 import { describe, expect, it } from "vitest";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
-import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, OPEN_DIAG, OPEN_MOST, OPEN_REACH, TOP_DIAG, TOP_DROP, TOP_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
+import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
@@ -35,17 +34,7 @@ function expected(seed: number, i: number, j: number): [number, number, number, 
   for (const [dx, dz] of [[SLOPE_REACH, 0], [-SLOPE_REACH, 0], [0, SLOPE_REACH], [0, -SLOPE_REACH]]) slope = Math.max(slope, Math.abs(h(seed, x + (dx as number), z + (dz as number)) - g) / SLOPE_REACH);
   if (slope > SLOPE_MAX) return [WHY_STEEP, KIND_NONE, 0, 0];
   const facing = (cellHash(seed, i, j) >>> 4) & 15;
-  const lookout = (): boolean => {
-    let drop = 0;
-    for (const [dx, dz] of [[TOP_REACH, 0], [-TOP_REACH, 0], [0, TOP_REACH], [0, -TOP_REACH], [TOP_DIAG, TOP_DIAG], [TOP_DIAG, -TOP_DIAG], [-TOP_DIAG, TOP_DIAG], [-TOP_DIAG, -TOP_DIAG]]) drop += g - h(seed, x + (dx as number), z + (dz as number));
-    if (drop / 8 < TOP_DROP) return false;
-    let dens = 0;
-    for (const [dx, dz] of [[OPEN_REACH, 0], [-OPEN_REACH, 0], [0, OPEN_REACH], [0, -OPEN_REACH], [OPEN_DIAG, OPEN_DIAG], [OPEN_DIAG, -OPEN_DIAG], [-OPEN_DIAG, OPEN_DIAG], [-OPEN_DIAG, -OPEN_DIAG]]) dens += forestDensity(seed, x + (dx as number), z + (dz as number));
-    return dens / 8 < OPEN_MOST;
-  };
-  const top = lookout();
   const m = ((i + 2 * j) % 4 + 4) % 4;
-  if (top) return [WHY_PLACE, KIND_LOOKOUT, m, facing];
   const even = ((i + j) % 2 + 2) % 2 === 0;
   return [WHY_PLACE, even ? KIND_CABIN : KIND_CAMP, m, facing];
 }
@@ -55,9 +44,6 @@ describe("the forest's places over the 41 worlds", () => {
     expect(ALL_SEEDS.length).toBe(41);
     let cells = 0;
     let places = 0;
-    let lookouts = 0;
-    let mostLook = 0;
-    let leastH = Infinity;
     const least: number[] = [];
     for (const seed of ALL_SEEDS) {
       const kinds = new Int32Array(4);
@@ -72,25 +58,16 @@ describe("the forest's places over the 41 worlds", () => {
         whys[PLACE_WHY[s] as number] = (whys[PLACE_WHY[s] as number] as number) + 1;
         if (PLACE_WHY[s] !== WHY_PLACE) continue;
         places++;
-        if (PLACE_KIND[s] === KIND_LOOKOUT) {
-          leastH = Math.min(leastH, PLACE_H[s] as number);
-        }
         const x = PLACE_X[s] as number;
         const z = PLACE_Z[s] as number;
         expect(x, `seed ${seed} cell ${i},${j} inland of the highway`).toBeGreaterThanOrEqual(roadCenterX(seed, z) + ROAD_KEEP);
         expect(beyondTown(seed, x, z) && beyondTown(seed, x + TOWN_MARGIN, z) && beyondTown(seed, x - TOWN_MARGIN, z) && beyondTown(seed, x, z + TOWN_MARGIN) && beyondTown(seed, x, z - TOWN_MARGIN)).toBe(true);
         expect(PLACE_H[s] as number).toBeGreaterThanOrEqual(SEA_MIN);
       }
-      lookouts += kinds[KIND_LOOKOUT] as number;
-      mostLook = Math.max(mostLook, kinds[KIND_LOOKOUT] as number);
       least.push((kinds[1] as number) + (kinds[2] as number) + (kinds[3] as number));
-      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} lookout ${kinds[KIND_LOOKOUT]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
+      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
     }
     process.stderr.write(`all: ${places} places in ${cells} cells (${((100 * places) / cells).toFixed(1)} percent), the fewest in a world ${Math.min(...least)}\n`);
-    process.stderr.write(`lookouts: ${lookouts} in all, the most in a world ${mostLook}, the least centre height ${leastH}\n`);
-    expect(leastH, "every lookout stands high (the plan said 150 m, the least seen is lower: see the report)").toBeGreaterThanOrEqual(100);
-    expect(lookouts).toBeGreaterThanOrEqual(5);
-    expect(mostLook).toBeLessThanOrEqual(12);
     expect(cells).toBe(41 * 288);
     expect(places / cells).toBeGreaterThan(0.15);
     expect(places / cells).toBeLessThan(0.45);

@@ -52,7 +52,7 @@ describe("the cabin's plan", () => {
       expect(p.piers.length).toBeGreaterThanOrEqual(6);
       for (const q of p.piers) {
         expect(q.ground).toBeLessThanOrEqual(p.floor - 0.15);
-        // (The slope rule measures 8 m along the axes only, so a footprint's far corner may fall further than 0.22 * 8: one cabin of the set that the new lookout rule gives, 3.8 m.)
+        // (The slope rule measures 8 m along the axes only, so a footprint's far corner may fall further than 0.22 * 8: one cabin of the set, once the old lookout cells are cabins and camps again, 3.8 m.)
         expect(q.ground).toBeGreaterThanOrEqual(p.floor - 4.5);
         // The ground read again is the ground the plan holds.
         const x = p.x - p.fz * q.s + p.fx * q.f;
