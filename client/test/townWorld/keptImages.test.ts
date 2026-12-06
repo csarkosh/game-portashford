@@ -45,8 +45,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   mocks.uploads.length = 0;
+  dropKeptTown();
 });
-afterEach(() => dropKeptTown());
+
 
 describe("the town's kept images", () => {
   it("are decoded once by the session that keeps them, and uploaded at once by the next, which fetches and decodes nothing", async () => {
@@ -61,7 +62,9 @@ describe("the town's kept images", () => {
     expect(await next.set.done).toBe(true);
     expect(next.set.pending()).toBe(0);
     expect(mocks.decoded).toEqual([]);
-    expect(mocks.uploads).toEqual([color, data]);
+    expect(mocks.uploads.length).toBe(2);
+    expect(mocks.uploads[0]).toBe(color);
+    expect(mocks.uploads[1]).toBe(data);
     expect(next.landed).toHaveBeenCalledWith(true);
   });
 
@@ -99,5 +102,27 @@ describe("the town's kept images", () => {
     keepImages({ size, color: new Uint8Array(4), data: new Uint8Array(4) });
     await load(false).set.done;
     expect(mocks.decoded.length).toBe(TOWN_IMAGES);
+  });
+
+  it("are kept again by a session that keeps and had them (the cold open's renderer made again), for the session after it", async () => {
+    await load(true).set.done;
+    const [color, data] = mocks.uploads;
+    await load(true).set.done;
+    mocks.decoded.length = 0;
+    mocks.uploads.length = 0;
+    await load(false).set.done;
+    expect(mocks.decoded).toEqual([]);
+    expect(mocks.uploads[0]).toBe(color);
+    expect(mocks.uploads[1]).toBe(data);
+  });
+
+  it("are left for the next by a renderer already let go", async () => {
+    await load(true).set.done;
+    const gone = new AbortController();
+    gone.abort();
+    await createTownTextures(engine, true, gone.signal, () => undefined, false).done;
+    mocks.decoded.length = 0;
+    await load(false).set.done;
+    expect(mocks.decoded).toEqual([]);
   });
 });

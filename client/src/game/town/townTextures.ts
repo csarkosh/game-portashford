@@ -71,7 +71,8 @@ function townFiles(low: boolean): LayerFiles {
 export function createTownTextures(engine: EngineContext, low: boolean, signal: AbortSignal, landed: (filled: boolean) => void, keep = false): TownTextures {
   const size = townTextureSize(low);
   // The images a session before this one decoded at this size (`keptTown.ts`: the cold open's, for the session after it), else fetched and decoded here.
-  const had = claimImages(size);
+  // A renderer already let go has no use for them: it leaves them for the next.
+  const had = signal.aborted ? null : claimImages(size);
   return createLayerTextures(engine, townFiles(low), signal, landed, {
     had: had === null ? null : { color: had.color, data: had.data },
     keep: keep ? (color, data) => keepImages({ size, color, data }) : undefined,
@@ -108,6 +109,8 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
       left = 0;
       updateTexture2DArrayFromPixels(engine, color, had.color);
       updateTexture2DArrayFromPixels(engine, data, had.data);
+      // A session that keeps and had them (the cold open's renderer made again) keeps them again for the next.
+      kept.keep?.(had.color, had.data);
       return true;
     }
     const colorBytes = new Uint8Array(colorPer * layers);
