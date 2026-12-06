@@ -16,6 +16,7 @@
 import { createTexture2DArray, updateTexture2DArrayFromPixels, type EngineContext } from "@babylonjs/lite";
 import { textureUrl } from "@csarkosh/engine/game/assetUrls";
 import { decodeGroundLayer } from "@csarkosh/engine/game/groundLayers";
+import { claimImages, keepImages } from "./keptTown.js";
 import { LAYER_SIZE, TOWN_LAYERS } from "./townLayers.js";
 import type { TownTextureSet } from "./townMaterial.js";
 
@@ -67,16 +68,30 @@ function townFiles(low: boolean): LayerFiles {
  * Makes the arrays and begins loading their images. `signal` ends the fetches of a renderer that has gone. `landed` is
  * called once the arrays have been filled, with whether they were.
  */
-export function createTownTextures(engine: EngineContext, low: boolean, signal: AbortSignal, landed: (filled: boolean) => void): TownTextures {
-  return createLayerTextures(engine, townFiles(low), signal, landed);
+export function createTownTextures(engine: EngineContext, low: boolean, signal: AbortSignal, landed: (filled: boolean) => void, keep = false): TownTextures {
+  const size = townTextureSize(low);
+  // The images a session before this one decoded at this size (`keptTown.ts`: the cold open's, for the session after it), else fetched and decoded here.
+  const had = claimImages(size);
+  return createLayerTextures(engine, townFiles(low), signal, landed, {
+    had: had === null ? null : { color: had.color, data: had.data },
+    keep: keep ? (color, data) => keepImages({ size, color, data }) : undefined,
+  });
 }
+
+/** Pixels a set's loading may start from, and where it may hand the pixels it decoded. */
+export type LayerKeep = {
+  /** Every layer's pixels already decoded, in the arrays' own order: uploaded at once, nothing fetched. */
+  had?: { color: Uint8Array; data: Uint8Array } | null;
+  /** Told the decoded pixels once every image is in. */
+  keep?: (color: Uint8Array, data: Uint8Array) => void;
+};
 
 /**
  * The same for any set of layers (`townFiles`; the rooms' set is `interiorTextures.ts`'s): two arrays, a layer each, filled in place by one upload
  * when every image has been decoded (four at a time, by the engine's decoder, which fetches through the engine's own retries and takes a file
  * asked for ahead). A set that cannot load settles false once, with a warning that says what stays as it was.
  */
-export function createLayerTextures(engine: EngineContext, files: LayerFiles, signal: AbortSignal, landed: (filled: boolean) => void): TownTextures {
+export function createLayerTextures(engine: EngineContext, files: LayerFiles, signal: AbortSignal, landed: (filled: boolean) => void, kept: LayerKeep = {}): TownTextures {
   const { colorSize, dataSize } = files;
   const layers = files.layers.length;
   const color = createTexture2DArray(engine, colorSize, colorSize, layers, { mipMaps: true, srgb: true });
@@ -88,6 +103,13 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
   const dataPer = dataSize * dataSize * 4;
 
   async function load(): Promise<boolean> {
+    const had = kept.had;
+    if (had != null && had.color.byteLength === colorPer * layers && had.data.byteLength === dataPer * layers) {
+      left = 0;
+      updateTexture2DArrayFromPixels(engine, color, had.color);
+      updateTexture2DArrayFromPixels(engine, data, had.data);
+      return true;
+    }
     const colorBytes = new Uint8Array(colorPer * layers);
     const dataBytes = new Uint8Array(dataPer * layers);
     const jobs: (() => Promise<void>)[] = [];
@@ -109,6 +131,7 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
     signal.throwIfAborted();
     updateTexture2DArrayFromPixels(engine, color, colorBytes);
     updateTexture2DArrayFromPixels(engine, data, dataBytes);
+    kept.keep?.(colorBytes, dataBytes);
     return true;
   }
 

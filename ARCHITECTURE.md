@@ -230,6 +230,10 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   `client/test/townWorld/keptTown.test.ts` prints. So a machine that may not have it to spare does not keep (`keepsHere`): the
   low tier, and a page whose main pointer is a finger (a phone or a tablet). There the session after the cold open builds the
   town as before, under the black.
+- **The images too.** The town's texture images, as the cold open's session decoded them (`townTextures.ts`: the colour and the
+  data layers' pixels, 46 MiB at 512, a quarter of it at 256), are kept beside it (`keepImages`), had once at the same size
+  (`claimImages`) and let go with it. The session that has them uploads them at once and fetches and decodes none of the 44
+  images: the decode, four images at a time, was the last thing the black waited for once the town's arrays were kept.
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing
