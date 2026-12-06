@@ -191,8 +191,11 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
     seen(planes) {
       if (disposed) return;
       stream(host.pose.x, host.pose.z);
-      for (const s of held) {
-        for (const p of s.pieces) {
+      // (Indexed loops: a `for of` makes an iterator object for each list, every frame.)
+      for (let i = 0; i < held.length; i++) {
+        const s = held[i] as Held<I>;
+        for (let j = 0; j < s.pieces.length; j++) {
+          const p = s.pieces[j] as Piece;
           // Its arrays are let go once the GPU has them (`leanMesh.ts`).
           if (!p.lean) p.lean = leanMesh(p.mesh);
           const want = inView(planes, p);

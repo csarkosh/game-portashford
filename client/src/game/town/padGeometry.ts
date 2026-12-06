@@ -44,7 +44,7 @@ export const GRAVEL_LIFT = ROADWAY_LIFT - 0.004;
 /** The rail: two beams and the posts, metres. */
 const RAIL = { top: 1.0, mid: 0.52, beam: 0.09, depth: 0.08, post: 0.05, postTop: 1.06, below: 0.2, spacing: 2 } as const;
 /** A sign: the post's radius, the plate's half size and its centre's height over the ground, and the two offsets of a plate's face and of what lies on it (2 cm and more apart). */
-const SIGN = { post: 0.05, half: 0.375, centre: 1.875, top: 2.25 } as const;
+export const SIGN = { post: 0.05, half: 0.375, centre: 1.875, top: 2.25 } as const;
 /**
  * How much of a white face's return the sign's sheeting gives back to the lamp, by colour: the camera (white, and the lens's dark parts on it) returns `SHEETING`, the highway's signs' own share; the brown plate returns a third of
  * it, since brown sheeting returns far less than white (a plate and its camera at one share washed out to a pale pink rectangle at night).
@@ -54,23 +54,23 @@ export const CAMERA_SHEETING = SHEETING;
 /** The pictogram is drawn for a plate of half size 0.4 m and scaled to the plate's. */
 const PICTO_SCALE = SIGN.half / 0.4;
 /** The plate stands in front of its post (the post's radius and 2.5 cm): its back face at `PLATE_BACK`, its front at `PLATE_OFF`, and what lies on the front 2.3 cm and more apart. */
-const PLATE_BACK = 0.065;
-const PLATE_OFF = 0.077;
-const BORDER_OFF = 0.1;
-const LENS_OFF = 0.125;
-const RING_OFF = 0.15;
+export const PLATE_BACK = 0.065;
+export const PLATE_OFF = 0.077;
+export const BORDER_OFF = 0.1;
+export const LENS_OFF = 0.125;
+export const RING_OFF = 0.15;
 
-const STEEL: Rgb = [0.34, 0.36, 0.38];
+export const STEEL: Rgb = [0.34, 0.36, 0.38];
 const GALVANISED: Rgb = [0.74, 0.76, 0.76];
-const TIMBER: Rgb = [0.32, 0.22, 0.13];
-const TIMBER_TOP: Rgb = [0.36, 0.25, 0.15];
-const BIN_GREEN: Rgb = [0.1, 0.2, 0.13];
-const SIGN_BROWN: Rgb = [0.24, 0.12, 0.06];
+export const TIMBER: Rgb = [0.32, 0.22, 0.13];
+export const TIMBER_TOP: Rgb = [0.36, 0.25, 0.15];
+export const BIN_GREEN: Rgb = [0.1, 0.2, 0.13];
+export const SIGN_BROWN: Rgb = [0.24, 0.12, 0.06];
 /** The plate of a service sign (food, fuel, lodging): blue, as the highway's own. */
 const SIGN_BLUE: Rgb = [0.02, 0.15, 0.46];
-const SIGN_WHITE: Rgb = [0.82, 0.82, 0.8];
-const SIGN_BACK: Rgb = [0.5, 0.5, 0.5];
-const POST_GREY: Rgb = [0.5, 0.5, 0.5];
+export const SIGN_WHITE: Rgb = [0.82, 0.82, 0.8];
+export const SIGN_BACK: Rgb = [0.5, 0.5, 0.5];
+export const POST_GREY: Rgb = [0.5, 0.5, 0.5];
 
 /** A prism between two points (x, z, y at each end), `half` each side across the horizontal direction between them and `height` tall: the top, the two sides and the ends. Follows a slope. */
 function beam(m: MeshBuilder, a: Vec3, b: Vec3, half: number, height: number, side: Rgb, top: Rgb): void {
@@ -157,7 +157,7 @@ export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]):
 }
 
 /** Wound as the paving's polygons are: seen from above, with the polygon's first corner at the south and west. The surface turns a polygon to face up, so the order matters not; the corners must be convex. */
-function paveAll(surf: Surface, polys: readonly P2[][]): void {
+export function paveAll(surf: Surface, polys: readonly P2[][]): void {
   for (const poly of polys) surf.pave(poly, GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
 }
 
@@ -323,24 +323,31 @@ function bench(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x:
   const y0 = ground(x, z);
   const tan = tangentOf(t, z);
   const hu = (KNOCK_BOX.bench[0] as number) / 2 - 0.05;
+  // The back stands 0.2 m inland (+x), and each leg `hu - 0.15` along z.
+  benchAt(m, x, z, y0, tan[0], tan[1], hu, 0.2, 0, 0, (hu - 0.15) * tan[1], lod);
+}
+
+/**
+ * A bench at (x, z) standing on `y0`, its long axis (ux, uz) and half length `hu`: a seat on two legs and a back, built under `withKnock`. The back stands (backX, backZ) off the seat's middle (away from the road), and the
+ * legs (legX, legZ) either side of it. The pull-offs' bench and the turnouts' (`turnoutGeometry.ts`) are this one.
+ */
+export function benchAt(m: MeshBuilder, x: number, z: number, y0: number, ux: number, uz: number, hu: number, backX: number, backZ: number, legX: number, legZ: number, lod: PadLod): void {
   withKnock(() => {
     withMat("wood", () => {
       if (lod === 1) {
-        m.box(x, z, y0, tan[0], tan[1], hu, 0.25, 0.5, TIMBER, TIMBER_TOP, true, null);
+        m.box(x, z, y0, ux, uz, hu, 0.25, 0.5, TIMBER, TIMBER_TOP, true, null);
         return;
       }
-      // The seat, the back (on the side away from the road: +u) and the two legs.
-      m.box(x, z, y0 + 0.42, tan[0], tan[1], hu, 0.22, 0.05, TIMBER, TIMBER_TOP, true, null);
-      const bx = x + 0.2;
-      m.box(bx, z, y0 + 0.6, tan[0], tan[1], hu, 0.025, 0.4, TIMBER, TIMBER, true, null);
+      // The seat, the back (on the side away from the road) and the two legs.
+      m.box(x, z, y0 + 0.42, ux, uz, hu, 0.22, 0.05, TIMBER, TIMBER_TOP, true, null);
+      m.box(x + backX, z + backZ, y0 + 0.6, ux, uz, hu, 0.025, 0.4, TIMBER, TIMBER, true, null);
     });
     if (lod === 1) return;
     withMat("steel", () => {
-      for (const s of [-1, 1]) m.box(x, z + s * (hu - 0.15) * tan[1], y0, tan[0], tan[1], 0.03, 0.2, 0.42, STEEL, STEEL, true, null);
+      for (const s of [-1, 1]) m.box(x + s * legX, z + s * legZ, y0, ux, uz, 0.03, 0.2, 0.42, STEEL, STEEL, true, null);
     });
   });
 }
-
 
 const SHED_WALL: Rgb = [0.56, 0.55, 0.52];
 const SHED_ROOF: Rgb = [0.3, 0.32, 0.34];
@@ -415,7 +422,11 @@ const scaledRoof = (): Rgb => [SHED_ROOF[0] * 0.6, SHED_ROOF[1] * 0.6, SHED_ROOF
 /** A bin: a round steel can with a lid, built under `withKnock`. */
 function bin(m: MeshBuilder, t: StopTable, z: number, lod: PadLod, ground: (x: number, z: number) => number): void {
   const x = padX(t, BIN_U, z);
-  const y0 = ground(x, z);
+  binAt(m, x, z, ground(x, z), lod);
+}
+
+/** A bin at (x, z) standing on `y0` (the pull-offs' and the turnouts'). */
+export function binAt(m: MeshBuilder, x: number, z: number, y0: number, lod: PadLod): void {
   const r = KNOCK_RADIUS["trash can"] - 0.02;
   withKnock(() => {
     withMat("steel", () => {
