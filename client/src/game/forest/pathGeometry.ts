@@ -8,6 +8,8 @@ import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
 import { GRAVEL_LIFT } from "../town/padGeometry.js";
+import { markerInto } from "./markerGeometry.js";
+import { markersOf } from "./markers.js";
 import type { PathPiece } from "./pathRoute.js";
 
 /** A chunk spans this many metres of a piece, to the next station. */
@@ -52,9 +54,9 @@ function stationHash(piece: PathPiece, k: number, salt: number): number {
 }
 
 /** The strip of a piece between stations `from` and `to` (inclusive), in slices of the scheduler. */
-export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number): Slices<{ flat: MeshArrays | null }> {
+export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const n = piece.xs.length;
-  if (n < 2 || to <= from) return { flat: null };
+  if (n < 2 || to <= from) return { flat: null, solid: null };
   const s = alongOf(piece);
   const total = s[n - 1] as number;
   const rows: Vec3[][] = [];
@@ -97,11 +99,19 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     layer: "mud",
     uv: (i: number, j: number) => [along[i] as number, j === 0 ? 0 : 2 * (half[i] as number)],
   });
-  return { flat: b.vertices > 0 ? b.take() : null };
+  const flat = b.vertices > 0 ? b.take() : null;
+  // The survey tape on the trees beside the path: the markers whose station lies in [from, to), so that neighbouring chunks never draw one twice.
+  const tape = new MeshBuilder();
+  for (const m of markersOf(seed, piece)) {
+    if (m.station < from || m.station >= to) continue;
+    markerInto(tape, m);
+    if (sliceDue()) yield;
+  }
+  return { flat, solid: tape.vertices > 0 ? tape.take() : null };
 }
 
 /** The strip's arrays, built at once. */
-export function pathArrays(seed: number, piece: PathPiece, from: number, to: number): { flat: MeshArrays | null } {
+export function pathArrays(seed: number, piece: PathPiece, from: number, to: number): { flat: MeshArrays | null; solid: MeshArrays | null } {
   const it = pathSlices(seed, piece, from, to);
   for (;;) {
     const r = it.next();
