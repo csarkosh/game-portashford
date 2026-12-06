@@ -8,10 +8,15 @@
  *   runs along x, so the look is laid in the frame turned over (its x is the world's z and its z the world's x) and every polygon it lays is turned back into the world's, its corners in the order that keeps its winding.
  * - **No road twice.** What the town draws (the segments that have a sidewalk or a junction) is the town's: each polygon is cut to the streamed stretches, between the end lines of the kept segments on either side.
  * - **Full width in town.** Where the road is the town's neighbour the asphalt is the bed's whole width (11 m, as the town's segments are), narrowing to the engine's 7 m over `TAPER` m past the plan's last segment.
+ * - **Every valley's road.** The world above is valley 0's (the town's, from the plan). Valley `k`'s (`inlandWorldOf`) is the engine's alone: one stretch from `BRIDGE_HALF` m past where the road leaves the highway (the bridge's end on its
+ *   bank, `roadStartOf`; the bridge's open side draws the road across the deck) to `INLAND_FAR`, the rural 7 m asphalt and no town's marks, made for the valleys the camera is near and nowhere else.
  * - **Levels.** 0 (near): rows every 2 m and all the wear. 1 (far): rows every 8 m and the large patches alone.
  */
 import { inlandRoadAt, inlandRoadFrameAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
+import { BRIDGE_HALF } from "../../sim/town/bridgeDeck.js";
+import { JOIN_LEN, joinOf, joinTopAt } from "../../sim/town/roadJoin.js";
+import { INLAND_FAR, roadStartOf } from "../../sim/town/valleyRoad.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { streamedRouteOf } from "../../sim/town/inlandRoad.js";
 import type { Street } from "../../sim/town/types.js";
@@ -38,6 +43,10 @@ export type Stretch = { readonly x0: number; readonly x1: number; readonly start
 /** What a cell is built from, for a world seed. */
 export type InlandWorld = {
   readonly seed: number;
+  /** Which valley's road this is: 0 is the town's. */
+  readonly valley: number;
+  /** The world x past which no cell is made: the engine's valley ground is not asked beyond it. Infinity for valley 0, as it always was. */
+  readonly limit: number;
   readonly key: number;
   readonly ground: TownGround;
   /** The stretches the cells draw, in order of x. */
@@ -88,8 +97,35 @@ export function inlandWorld(seed: number): InlandWorld {
       stretches.push({ x0: ground.anchor.x + last.b.x, x1: Infinity, start: lineOf(ground, last, true), end: null });
     }
     const full: readonly [number, number] | null = route.length === 0 ? null : [ground.anchor.x + (route[0] as Street).a.x, ground.anchor.x + (route[route.length - 1] as Street).b.x];
-    w = { seed, key: inlandKey(seed), ground, stretches, full };
+    w = { seed, valley: 0, limit: Infinity, key: inlandKey(seed), ground, stretches, full };
     WORLDS.set(seed, w);
+  }
+  return w;
+}
+
+const VALLEY_WORLDS = new Map<number, InlandWorld | null>();
+
+/**
+ * The road inland of valley `valley`'s world, made once from the engine alone (valley 0's is `inlandWorld`'s, from the plan): null where the valley has no road. Its one stretch begins `BRIDGE_HALF` m along x
+ * from where the road leaves the highway, where the bridge's open side stops drawing the road, and runs to `INLAND_FAR`.
+ */
+export function inlandWorldOf(seed: number, valley: number): InlandWorld | null {
+  if (valley === 0) return inlandWorld(seed);
+  const key = seed * 65536 + valley;
+  let w = VALLEY_WORLDS.get(key);
+  if (w === undefined) {
+    w = null;
+    const start = roadStartOf(seed, valley);
+    if (start !== null) {
+      const x0 = start.x + BRIDGE_HALF;
+      const r = inlandRoadAt(seed, valley, x0);
+      if (r !== null) {
+        const len = Math.sqrt(1 + r.centreDz * r.centreDz);
+        const line: CrossLine = { x: x0, z: r.centreZ, tx: 1 / len, tz: r.centreDz / len };
+        w = { seed, valley, limit: INLAND_FAR, key: inlandKey(seed) ^ Math.imul(valley, 0x9e3779b1), ground: townGround(seed), stretches: [{ x0, x1: Infinity, start: line, end: null }], full: null };
+      }
+    }
+    VALLEY_WORLDS.set(key, w);
   }
   return w;
 }
@@ -98,6 +134,7 @@ export function inlandWorld(seed: number): InlandWorld {
 export function cellOffRoad(w: InlandWorld, k: number): boolean {
   const x0 = k * INLAND_CELL;
   const x1 = x0 + INLAND_CELL;
+  if (x0 >= w.limit) return true;
   for (const s of w.stretches) if (x1 > s.x0 - 40 && x0 < s.x1 + 40) return false;
   return true;
 }
@@ -106,10 +143,10 @@ export function cellOffRoad(w: InlandWorld, k: number): boolean {
 export const inlandCellOf = (x: number): number => Math.floor(x / INLAND_CELL);
 
 /** The road's centre z at world x (the engine's); before the road's start, at its start. */
-export function inlandCentreZ(seed: number, x: number): number {
-  const r = inlandRoadAt(seed, 0, x);
+export function inlandCentreZ(seed: number, x: number, valley = 0): number {
+  const r = inlandRoadAt(seed, valley, x);
   if (r !== null) return r.centreZ;
-  const first = inlandRoadAt(seed, 0, x + 1);
+  const first = inlandRoadAt(seed, valley, x + 1);
   return first !== null ? first.centreZ : 0;
 }
 
@@ -143,12 +180,15 @@ export function* inlandCellSlices(w: InlandWorld, k: number, lod: InlandLod): Sl
   const centre = (lx: number): number => {
     let z = centres.get(lx);
     if (z === undefined) {
-      z = inlandCentreZ(seed, lx);
+      z = inlandCentreZ(seed, lx, w.valley);
       centres.set(lx, z);
     }
     return z;
   };
-  const g: TownGround = { ...w.ground };
+  // Where a valley's road leaves the highway its bed is a deck over the bank (`sim/town/roadJoin.ts`): the paving is laid on the deck's top, as the ground a car stands on has it.
+  const join = w.valley === 0 ? undefined : joinOf(seed, w.valley);
+  const base = w.ground;
+  const g: TownGround = join === undefined ? { ...base } : { ...base, heightAt: (x, z) => Math.max(base.heightAt(x, z), joinTopAt(join, x, z)) };
   const surf = new Surface(g, () => builder);
 
   /** The convex pieces of a world polygon that lie in a streamed stretch: after its start line and before its end line. */
@@ -219,7 +259,44 @@ export function* inlandCellSlices(w: InlandWorld, k: number, lod: InlandLod): Sl
     layFeatures(env, S, lod);
     if (sliceDue()) yield;
   }
+  if (join !== undefined) layRetaining(builder, base, join, x0, x1);
   return builder.vertices > 0 ? builder.take() : null;
+}
+
+/** The concrete of the retaining wall's face, as a bridge's abutment has it. */
+const RETAINING: readonly [number, number, number] = [0.5, 0.49, 0.46];
+/** How far along x the wall's panels are, metres. */
+const RETAINING_STEP = 2;
+
+/**
+ * The deck's sides over the bank (`sim/town/roadJoin.ts`): a vertical concrete face on each edge of the bed, from the deck's top down to the engine's ground beside it, for the part of the join in the cell [x0, x1). Nothing where the ground is already
+ * at the deck's height (the join's far end).
+ */
+function layRetaining(builder: MeshBuilder, ground: TownGround, join: ReturnType<typeof joinOf> & object, x0: number, x1: number): void {
+  const from = Math.max(x0, join.x0);
+  const to = Math.min(x1, join.x0 + JOIN_LEN);
+  for (let x = from; x < to - 1e-6; x += RETAINING_STEP) {
+    const xb = Math.min(x + RETAINING_STEP, to);
+    for (const sg of [-1, 1]) {
+      const edge = (px: number): { z: number; top: number; low: number } => {
+        const d = px - join.x0;
+        const i = Math.min(JOIN_LEN, Math.floor(d));
+        const t = d - i;
+        const c0 = join.cz[i] as number;
+        const c1 = join.cz[i + 1] as number;
+        const z = c0 + (c1 - c0) * t + sg * ROAD_BED_HALF * Math.sqrt(1 + (c1 - c0) * (c1 - c0));
+        // The bank's ground a little outside the edge (the deck stands over the ground inside it).
+        const top = joinTopAt(join, px, z - sg * 0.05);
+        return { z, top, low: ground.heightAt(px, z + sg * 0.3) };
+      };
+      const a = edge(x);
+      const b = edge(xb);
+      const bottom = Math.min(a.low, b.low) - 0.2;
+      const top = Math.min(a.top, b.top);
+      if (!(top - bottom > 0.05) || Math.max(a.top - a.low, b.top - b.low) < 0.03) continue;
+      builder.wall(x, a.z, xb, b.z, bottom, top, [0, 0, sg], RETAINING);
+    }
+  }
 }
 
 /** A cell's arrays, built at once. */
