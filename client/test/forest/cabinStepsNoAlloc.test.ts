@@ -12,6 +12,8 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
+import { towerPlan, type TowerPlan } from "../../src/sim/forest/tower.js";
+import { sixteenTowers } from "./towers.js";
 import { forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { forestPlace } from "../../src/sim/forest/record.js";
@@ -234,5 +236,71 @@ describe("the camp steps' heap (the same ask, in a warmed camp's glade)", () => 
     console.log(`camp steps heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors`);
     expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(asked.grew, "the asks").toBeLessThan(0.5e6);
+  }, 120_000);
+});
+
+/** Integer places in the glades of towers, over the deck, a flight, the ring and out to 12 m (beyond the tower's reach). */
+function towerPlaces(): { xs: Int32Array; zs: Int32Array; seeds: Int32Array } {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  const seeds: number[] = [];
+  const at = (p: TowerPlan, a: number, b: number): [number, number] => [p.x + p.fx * a - p.fz * b, p.z + p.fz * a + p.fx * b];
+  for (const t of sixteenTowers().found.slice(0, 6)) {
+    for (const [a, b] of [[0, 0], [2.2, 0], [3.4, 0], [3.4, 3.4], [0, -3.4], [-3.4, 1], [6, 6], [12, 12]] as const) {
+      const [x, z] = at(t.plan, a, b);
+      xs.push(Math.round(x));
+      zs.push(Math.round(z));
+      seeds.push(t.seed);
+    }
+  }
+  return { xs: Int32Array.from(xs), zs: Int32Array.from(zs), seeds: Int32Array.from(seeds) };
+}
+
+describe("the tower steps' heap (the same ask, in a warmed tower's glade)", () => {
+  it("answers with a tower's steps on the deck and the flights and null past its reach", () => {
+    const { xs, zs, seeds } = towerPlaces();
+    let hit = 0;
+    for (let i = 0; i < xs.length; i++) if (forestStepsNear(seeds[i] as number, xs[i] as number, zs[i] as number) !== null) hit++;
+    expect(towerPlan).toBeDefined();
+    expect(hit).toBeGreaterThan(xs.length / 2);
+    expect(hit).toBeLessThan(xs.length);
+  });
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 asks", async () => {
+    const { xs, zs, seeds } = towerPlaces();
+    const m = xs.length;
+    for (let i = 0; i < m; i++) forestStepsNear(seeds[i] as number, xs[i] as number, zs[i] as number);
+    const ask = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        if (forestStepsNear(seeds[j] as number, xs[j] as number, zs[j] as number) !== null) sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(ask, 100_000);
+    const asked = await cost(ask, 300_000);
+    process.stderr.write(`tower steps heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors\n`);
+    expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(asked.grew, "the asks").toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("would see an allocation: the same loop over an ask that makes an object fails it", async () => {
+    const { xs, zs, seeds } = towerPlaces();
+    const m = xs.length;
+    for (let i = 0; i < m; i++) forestStepsNear(seeds[i] as number, xs[i] as number, zs[i] as number);
+    const made = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        const s = forestStepsNear(seeds[j] as number, xs[j] as number, zs[j] as number);
+        KEEP[i & 63] = { s, at: j * 1.5 };
+        sink += s !== null ? 1 : 0;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 4; r++) await cost(made, 100_000);
+    const o = await cost(made, 300_000);
+    expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
   }, 120_000);
 });

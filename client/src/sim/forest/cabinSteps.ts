@@ -15,6 +15,8 @@ import { cabinPlan, PORCH_DEPTH, type CabinPlan } from "./cabin.js";
 import { campPlan } from "./camp.js";
 import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
+import { towerPlan } from "./tower.js";
+import { towerSteps } from "./towerSteps.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "./tunables.js";
 
 const { floor, max, min } = Math;
@@ -120,10 +122,13 @@ function entryFor(seed: number, i: number, j: number, key: number): Entry {
   const plan = cabinPlan(seed, i, j);
   let made: Entry;
   if (plan === null) {
-    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), or nothing.
+    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), a lookout tower (within 8 m), or nothing.
     const camp = campPlan(seed, i, j);
-    if (camp === null) made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
-    else made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
+    const tower = camp === null ? towerPlan(seed, i, j) : null;
+    const reach = (8 + MARGIN + 1) * (8 + MARGIN + 1);
+    if (camp !== null) made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: reach };
+    else if (tower !== null) made = { seed, i, j, steps: towerSteps(tower), cx: tower.x, cz: tower.z, r2: reach };
+    else made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
   } else {
     const hw = plan.width / 2;
     const hd = plan.depth / 2;
