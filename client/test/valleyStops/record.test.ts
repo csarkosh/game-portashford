@@ -14,7 +14,7 @@ import { INLAND_FAR, roadStartX } from "../../src/sim/town/valleyRoad.js";
 import { VS_CELL, VS_DEPTH, VS_ID_BASE, VS_K_BIAS, VS_LEN, VS_MARGIN, VS_MAX_CURVE, VS_MAX_SLOPE, VS_SKIP, VS_TAPER, VS_TOL } from "../../src/sim/town/valleyStopTuning.js";
 import { dropTurnouts, turnoutAt, turnoutsNear } from "../../src/sim/valleyStops/lookup.js";
 import { TURNOUT_SUFFIXES, TURNOUT_WORDS } from "../../src/sim/valleyStops/names.js";
-import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, ITEMS, NODES, turnoutId, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, LOT_ITEMS, NODES, turnoutId, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { CELLS, census, SEEDS, turnoutsOf, VALLEYS } from "./worlds.js";
 
 const same = (a: Turnout, b: Turnout): void => {
@@ -99,8 +99,8 @@ describe("a turnout's record", () => {
             expect(Math.abs(u)).toBeLessThanOrEqual(ROAD_BED_HALF + VS_DEPTH + 0.05);
           }
           // The things: bench, bin, sign; each past the bed by a metre at least; headings are unit vectors toward the road; the sign at the upstream (lower x) end.
-          expect(ITEMS).toBe(3);
-          for (let n = 0; n < ITEMS; n++) {
+          expect(t.itemCount).toBe(t.kind === 2 ? LOT_ITEMS + 1 : LOT_ITEMS);
+          for (let n = 0; n < LOT_ITEMS; n++) {
             const o = n * ITEM_STRIDE;
             const x = t.items[o + 2] as number;
             const z = t.items[o + 3] as number;
@@ -159,7 +159,7 @@ describe("a turnout's record", () => {
     // The furniture's: 2^24 + 16 (j + 2^20) for the road's panel step j = z / 12.5; it reaches 2^30 only at |z| over 39,000 km.
     expect(FURNITURE_ID_BASE + 16 * (200_000 / 12.5 + 2 ** 20)).toBeLessThan(smallest);
     const seen = new Set<number>();
-    for (const seed of SEEDS) for (const t of turnoutsOf(seed)) for (let n = 0; n < ITEMS; n++) {
+    for (const seed of SEEDS) for (const t of turnoutsOf(seed)) for (let n = 0; n < t.itemCount; n++) {
       const id = t.items[n * ITEM_STRIDE] as number;
       expect(id).toBeGreaterThanOrEqual(smallest);
       expect(id).toBeLessThanOrEqual(largest);

@@ -27,6 +27,7 @@ import { constrainTrestle } from "../town/railDeck.js";
 import { constrainCircle } from "../town/solid.js";
 import { constrainFurniture } from "../furniture/lookup.js";
 import { constrainPad } from "../roadside/pad.js";
+import { constrainTurnout } from "../valleyStops/things.js";
 import { constrainFences, insideFences } from "../town/propSolid.js";
 import { knockCar } from "./knock.js";
 import { stepCar } from "./step.js";
@@ -195,6 +196,8 @@ function settleCircle(world: CarWorld, seed: number, roof: number, breaking: boo
   if (constrainFurniture(seed, POS, VEL, CAR_RADIUS)) moved = true;
   // The rails and tables of the pull-offs (`sim/roadside/pad.ts`), by z.
   if (constrainPad(seed, POS, VEL, CAR_RADIUS)) moved = true;
+  // The picnic tables of the valleys' picnic grounds (`sim/valleyStops/things.ts`), by cell.
+  if (constrainTurnout(seed, POS, VEL, CAR_RADIUS)) moved = true;
   return moved;
 }
 

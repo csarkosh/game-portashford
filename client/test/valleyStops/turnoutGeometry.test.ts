@@ -10,7 +10,7 @@ import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js
 import { GLYPH_H, textPixels, textRuns } from "../../src/game/town/signFont.js";
 import { TURNOUT_SUFFIXES, TURNOUT_WORDS } from "../../src/sim/valleyStops/names.js";
 import { PLATE_MARGIN, PLATE_WIDE, lotStrips, nameLines, plateSize, turnoutArrays, turnoutThings } from "../../src/game/town/turnoutGeometry.js";
-import { ITEM_SIGN, ITEMS, ITEM_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { ITEM_SIGN, LOT_ITEMS, ITEM_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
 const SEED = SEEDS[0] as number;
@@ -93,7 +93,7 @@ describe("what stands on a turnout", () => {
       const p = a.positions;
       const c = a.colors;
       for (let i = 3; i < c.length; i += 4) expect(c[i] as number, "every thing is knockable").toBeCloseTo(KNOCK_ALPHA, 5);
-      for (let n = 0; n < ITEMS; n++) {
+      for (let n = 0; n < LOT_ITEMS; n++) {
         const o = n * ITEM_STRIDE;
         const x = t.items[o + 2] as number;
         const z = t.items[o + 3] as number;

@@ -14,7 +14,7 @@ import { drawnKnockablesFor } from "../../src/game/town/knockedDrawn.js";
 import { DOWN_SECONDS, FALL_SECONDS, RISE_SECONDS, fallenBy, knockMoves, newKnocked, stepKnocked } from "../../src/game/town/knocked.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import { turnoutThings } from "../../src/game/town/turnoutGeometry.js";
-import { ITEM_STRIDE, ITEMS, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { ITEM_STRIDE, LOT_ITEMS, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
@@ -52,7 +52,7 @@ describe("a car through a turnout's bench, bin and sign, as the screen lays them
       const m = new MeshBuilder();
       turnoutThings(m, t, 0);
       const a = m.take();
-      for (let n = 0; n < ITEMS; n++) {
+      for (let n = 0; n < LOT_ITEMS; n++) {
         const set = newKnocked();
         runThrough(t, n, (pose) => void stepKnocked(set, grid, [pose], 1 / 60, () => turnoutPlaneAt(t, pose.x)));
         const id = t.items[n * ITEM_STRIDE] as number;
@@ -67,7 +67,7 @@ describe("a car through a turnout's bench, bin and sign, as the screen lays them
           const kz = (a.positions[3 * i + 2] as number) - mv.z;
           if (!(Math.abs(kx * mv.ux + kz * mv.uz) < mv.hu && Math.abs(kx * mv.uz - kz * mv.ux) < mv.hv)) continue;
           mine++;
-          for (let other = 0; other < ITEMS; other++) {
+          for (let other = 0; other < LOT_ITEMS; other++) {
             if (other === n) continue;
             const ox = (a.positions[3 * i] as number) - (t.items[other * ITEM_STRIDE + 2] as number);
             const oz = (a.positions[3 * i + 2] as number) - (t.items[other * ITEM_STRIDE + 3] as number);
@@ -89,7 +89,7 @@ describe("a car through a turnout's bench, bin and sign, as the screen lays them
   it("holds it down for 12.4 s, then stands it up over 0.9 s: a still after 13.3 s shows it standing", () => {
     const grid = drawnKnockablesFor(SEED);
     const t = LOTS[0] as Turnout;
-    for (let n = 0; n < ITEMS; n++) {
+    for (let n = 0; n < LOT_ITEMS; n++) {
       const set = newKnocked();
       const id = t.items[n * ITEM_STRIDE] as number;
       runThrough(t, n, (pose) => void stepKnocked(set, grid, [pose], 1 / 60, () => turnoutPlaneAt(t, pose.x)));

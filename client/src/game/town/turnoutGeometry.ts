@@ -18,7 +18,7 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { VS_DEPTH, VS_LEN, VS_SIGN_HV, VS_TAPER } from "../../sim/town/valleyStopTuning.js";
-import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, ITEMS, turnoutPlaneAt, turnoutZ, type Turnout } from "../../sim/valleyStops/record.js";
+import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, LOT_ITEMS, turnoutPlaneAt, turnoutZ, type Turnout } from "../../sim/valleyStops/record.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays } from "./meshBuilder.js";
 import {
@@ -140,7 +140,7 @@ function sign(m: MeshBuilder, x: number, z: number, y0: number, ux: number, uz: 
 
 /** What stands on a turnout: its bench, bin and sign, where the record's items are, on the lot's plane. */
 export function turnoutThings(m: MeshBuilder, t: Turnout, lod: TurnoutLod): void {
-  for (let n = 0; n < ITEMS; n++) {
+  for (let n = 0; n < LOT_ITEMS; n++) {
     const o = n * ITEM_STRIDE;
     const kind = t.items[o + 1] as number;
     const x = t.items[o + 2] as number;
