@@ -3,10 +3,9 @@
  * day it is what the town's lit windows and lamp lenses are by day (the glass of the place, as the static meshes already have it). Nothing registers it but the stream (`placeParts.ts`).
  *
  * - **A cabin's window:** one pane the size of the glass inside the frame, 6 cm out from the wall's face, which is 3 cm proud of the far form's dark quad (3 cm out) and 11 cm in front of the near form's glass, clear of the frame
- *   and the mullions. A window's glow (0.7, in the range the town's lit windows have, `windowLight`), a dim warm colour: the shader shows such a pane as what it is made of by day (its own colour) and adds the colour times the glow at
- *   night, pushing a warm one toward amber.
+ *   and the mullions. A pane is a lens (a glow of 1 or more, `CABIN_GLOW`) of a saturated warm orange (`PANE_COLOUR`): the shader shows it as dull grey glass by day and adds the colour times the glow at night.
  * - **A camp's lantern:** a six-sided lens round the glass body, 1.5 cm proud of it at the flats, with the glow of a porch light (`PORCH_GLOW`, a lens: 1 or more): the shader shows a lens as dull grey glass by day, lit at night.
- * - **A tower's cab:** a pane over each window bay that is not behind a closed shutter, 6 cm out from the cab's wall (3 cm proud of the far form's band), glow 0.85 (the top of a window's range).
+ * - **A tower's cab:** a pane over each window bay that is not behind a closed shutter, 6 cm out from the cab's wall (3 cm proud of the far form's band), glow `TOWER_GLOW` (1.2, a lens too).
  *
  * No word, symbol or figure on any of them, no silhouette: plain panes. All in the standing layer, with the night code `nightCode(0, UNTIL_DAWN)` (the earliest on-step, off at dawn).
  */
@@ -25,11 +24,11 @@ import { BAND_HI, BAND_LO, BAND_OUT, cabBays, cabSidePoint, towerWorld } from ".
 /** The code of every light: on from the first on-step (half an hour before dusk) until dawn. */
 export const LIGHT_CODE = nightCode(0, UNTIL_DAWN);
 /** The glows: a cabin's pane, a tower's, and a camp's lens (a porch light's). */
-export const CABIN_GLOW = 0.7;
-export const TOWER_GLOW = 0.85;
+export const CABIN_GLOW = 1.1;
+export const TOWER_GLOW = 1.2;
 export const CAMP_GLOW = PORCH_GLOW;
-/** A pane's colour: dim and warm (by day it is what it is, by night times its glow it is the light). */
-export const PANE_COLOUR: Rgb = [0.36, 0.25, 0.12];
+/** A pane's colour: a saturated warm orange (by day, being a lens, it is dull grey glass; by night, times its glow, it is the light). */
+export const PANE_COLOUR: Rgb = [1, 0.5, 0.14];
 /** How far a pane stands out from the wall's face, metres: 3 cm proud of the far form's dark quad, which is 3 cm out. */
 export const PANE_OUT = 0.06;
 /** How far a pane stands proud of the far form's dark quad or band. */

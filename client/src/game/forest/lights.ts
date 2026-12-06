@@ -1,5 +1,5 @@
 /**
- * Which forest places show a light at night, and where: a cabin's window (a cabin whose door is shut and whose window is whole and not boarded: half of them), a camp's lantern on its pole (a camp with one standing: two in three of
+ * Which forest places show a light at night, and where: a cabin's window (every cabin whose door is shut and whose window is not boarded), a camp's lantern on its pole (a camp with one standing: two in three of
  * them) and a lookout tower's cab (the first variant, door shut and shutters propped open: all of them). Pure and the screen's own (nothing in the simulation or on the wire): the choice is a hash of its own (`cellHash` of the world's seed
  * and the cell, salted), so the plans do not move; the light's place is read from the geometry files' own helpers, so it is where the glass is. What is drawn is `lightGeometry.ts`; when it is put out is `lightTrip.ts`.
  */
@@ -30,11 +30,11 @@ export type ForestLight = {
 };
 
 /** The distances, metres, inside which a light goes out and beyond which it comes back (a gap, so that it does not flicker at the boundary). */
-export const CABIN_TRIP = 60;
-export const CABIN_BACK = 220;
-export const CAMP_TRIP = 45;
+export const CABIN_TRIP = 40;
+export const CABIN_BACK = 200;
+export const CAMP_TRIP = 30;
 export const CAMP_BACK = 200;
-export const TOWER_TRIP = 110;
+export const TOWER_TRIP = 90;
 export const TOWER_BACK = 320;
 
 /** The hash's salt ("LITE"). */

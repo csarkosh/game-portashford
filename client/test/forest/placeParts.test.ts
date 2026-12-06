@@ -314,7 +314,7 @@ describe("the forest's tower items", () => {
 // ---------------------------------------------------------------------------------------------------------------- the night lights
 
 import { resetLights } from "../../src/game/forest/lightTrip.js";
-import { CABIN_BACK, CABIN_TRIP, TOWER_TRIP, type ForestLight } from "../../src/game/forest/lights.js";
+import { CABIN_BACK, CABIN_TRIP, type ForestLight } from "../../src/game/forest/lights.js";
 import { LIGHT_FULL, LIGHT_LOW, LIGHT_NEAR_MOST, forestLightsNear, forestTowerLightsNear, lightStreamDistance } from "../../src/game/forest/placeParts.js";
 
 describe("the forest's light items", () => {
@@ -379,42 +379,44 @@ describe("the forest's light items", () => {
     expect(none).toBeGreaterThan(0);
   });
 
-  it("lists a lit cabin's light from 300 m with a finite distance, and not from 50 m (where its distance is infinite)", () => {
+  it("lists a lit cabin's light from afar with a finite distance, and not inside its trip (where its distance is infinite), until the eye is past back", () => {
     resetLights();
     const c = aLitCabin();
     const l = c.light;
-    expect(near(SEED, c.x + 300, c.z)).toContain(l);
-    expect(lightStreamDistance(l, c.x + 300, c.z)).toBeCloseTo(Math.hypot(c.x + 300 - l.x, c.z - l.z), 6);
-    expect(Number.isFinite(lightStreamDistance(l, c.x + 300, c.z))).toBe(true);
-    // The eye comes in to 50 m: the light is not named, and its distance is infinite.
-    expect(near(SEED, c.x + 50, c.z)).not.toContain(l);
-    expect(lightStreamDistance(l, c.x + 50, c.z)).toBe(Infinity);
-    // And going back out it stays out, to 150 m, and to just inside back.
-    expect(near(SEED, c.x + 150, c.z)).not.toContain(l);
-    expect(lightStreamDistance(l, c.x + 150, c.z)).toBe(Infinity);
-    expect(lightStreamDistance(l, c.x + CABIN_BACK - 5, c.z)).toBe(Infinity);
+    const at = (d: number): number => l.x + d;
+    expect(near(SEED, at(300), l.z)).toContain(l);
+    expect(lightStreamDistance(l, at(300), l.z)).toBeCloseTo(300, 6);
+    // The eye comes in to inside the trip: the light is not named, and its distance is infinite.
+    expect(near(SEED, at(l.trip - 5), l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, at(l.trip - 5), l.z)).toBe(Infinity);
+    // Going back out it stays out, past the trip and to just inside back.
+    expect(near(SEED, at(l.trip + 20), l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, at(l.trip + 20), l.z)).toBe(Infinity);
+    expect(lightStreamDistance(l, at(l.back - 10), l.z)).toBe(Infinity);
     // Past `back` it is lit again, listed, with a finite distance.
-    expect(near(SEED, c.x + 230, c.z)).toContain(l);
-    expect(Number.isFinite(lightStreamDistance(l, c.x + 230, c.z))).toBe(true);
-    // Not named beyond 820 m (a window's pane is a pixel there), or at 100 m, in.
+    expect(near(SEED, at(l.back + 10), l.z)).toContain(l);
+    expect(lightStreamDistance(l, at(l.back + 10), l.z)).toBeCloseTo(l.back + 10, 6);
+    // Not named beyond 820 m (a window's pane is a pixel there).
     expect(near(SEED, c.x + LIGHT_NEAR_MOST + 50, c.z)).not.toContain(l);
   });
 
   it("lists a lit camp's light and puts it out when the eye is near, as a cabin's", () => {
     resetLights();
     const c = aLitCamp();
-    expect(near(SEED, c.x + 300, c.z)).toContain(c.light);
-    expect(near(SEED, c.x + 20, c.z)).not.toContain(c.light);
-    expect(lightStreamDistance(c.light, c.x + 20, c.z)).toBe(Infinity);
-    expect(near(SEED, c.x + 100, c.z)).not.toContain(c.light);
-    expect(near(SEED, c.x + 250, c.z)).toContain(c.light);
+    const l = c.light;
+    const at = (d: number): number => l.x + d;
+    expect(near(SEED, at(l.back + 100), l.z)).toContain(l);
+    expect(near(SEED, at(l.trip - 5), l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, at(l.trip - 5), l.z)).toBe(Infinity);
+    expect(near(SEED, at(l.trip + 20), l.z)).not.toContain(l);
+    expect(near(SEED, at(l.back + 10), l.z)).toContain(l);
   });
 
   it("never lights a light for a game begun near it: its first pass names nothing, and its distance is infinite", () => {
     resetLights();
-    const c = aLitCabin();
-    expect(near(SEED, c.x + 10, c.z)).not.toContain(c.light);
-    expect(lightStreamDistance(c.light, c.x + 10, c.z)).toBe(Infinity);
+    const l = aLitCabin().light;
+    expect(near(SEED, l.x + l.trip / 2, l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, l.x + l.trip / 2, l.z)).toBe(Infinity);
   });
 
   it("names a tower's light only once the tower is held by the memo, and with its own distances", () => {
@@ -427,13 +429,14 @@ describe("the forest's light items", () => {
     expect(held).toBeDefined();
     expect(held.light).not.toBeNull();
     const l = held.light as ForestLight;
-    expect(near(t.seed, t.x + 1000, t.z)).toContain(l);
-    expect(Number.isFinite(lightStreamDistance(l, t.x + 1000, t.z))).toBe(true);
-    expect(near(t.seed, t.x + 100, t.z)).not.toContain(l);
-    expect(lightStreamDistance(l, t.x + TOWER_TRIP - 10, t.z)).toBe(Infinity);
-    expect(near(t.seed, t.x + 200, t.z)).not.toContain(l);
-    expect(lightStreamDistance(l, t.x + 300, t.z)).toBe(Infinity);
-    expect(near(t.seed, t.x + 330, t.z)).toContain(l);
+    const at = (d: number): number => l.x + d;
+    expect(near(t.seed, at(1000), l.z)).toContain(l);
+    expect(Number.isFinite(lightStreamDistance(l, at(1000), l.z))).toBe(true);
+    expect(near(t.seed, at(l.trip - 5), l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, at(l.trip - 5), l.z)).toBe(Infinity);
+    expect(near(t.seed, at(l.trip + 20), l.z)).not.toContain(l);
+    expect(lightStreamDistance(l, at(l.back - 10), l.z)).toBe(Infinity);
+    expect(near(t.seed, at(l.back + 10), l.z)).toContain(l);
     // It reads the memo and learns nothing.
     const before = forestTowerMemoSize();
     const scratch: ForestLight[] = [];
@@ -458,13 +461,13 @@ describe("the forest's light items", () => {
     }
   });
 
-  it("is a part of the stream: the lights begun as 'forest_light' are those named within the build reach, and a lit cabin 300 m off has its own begun while with the eye 50 m off it has not", () => {
+  it("is a part of the stream: the lights begun as 'forest_light' are those named within the build reach, and a lit cabin 300 m off has its own begun while with the eye inside its trip it has not", () => {
     const c = aLitCabin();
     const run = (px: number): { begun: number; expected: number; listed: boolean } => {
       resetLights();
       const names: string[] = [];
       const host = {
-        pose: { x: px, y: 0, z: c.z },
+        pose: { x: px, y: 0, z: c.light.z },
         jobs: { begin: (_owner: unknown, _job: unknown, _a: unknown, name: string) => names.push(name), cancel: () => undefined },
         uploads: { dropped: () => undefined },
       } as unknown as RenderHost;
@@ -474,15 +477,15 @@ describe("the forest's light items", () => {
       // What the pass should have begun: the lights named at that place (the trip state fresh, as at a first pass) within the build reach.
       resetLights();
       const named: ForestLight[] = [];
-      forestLightsNear(SEED, px, c.z, LIGHT_FULL.release, items, towers, named);
+      forestLightsNear(SEED, px, c.light.z, LIGHT_FULL.release, items, towers, named);
       resetLights();
-      return { begun: names.filter((n) => n === "forest_light").length, expected: named.filter((l) => Math.hypot(px - l.x, c.z - l.z) <= LIGHT_FULL.build).length, listed: named.includes(c.light) };
+      return { begun: names.filter((n) => n === "forest_light").length, expected: named.filter((l) => Math.hypot(px - l.x, c.light.z - l.z) <= LIGHT_FULL.build).length, listed: named.includes(c.light) };
     };
-    const far = run(c.x + 300);
+    const far = run(c.light.x + 300);
     expect(far.listed).toBe(true);
     expect(far.begun).toBe(far.expected);
     expect(far.begun).toBeGreaterThanOrEqual(1);
-    const close = run(c.x + 50);
+    const close = run(c.light.x + c.light.trip - 5);
     expect(close.listed).toBe(false);
     expect(close.begun).toBe(close.expected);
   });
