@@ -17,6 +17,9 @@ import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
+import { lightSlices } from "./lightGeometry.js";
+import { cabinLight, campLight, towerLight, type ForestLight } from "./lights.js";
+import { lightOut, resetLights } from "./lightTrip.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
@@ -41,6 +44,8 @@ export type ForestItem = {
   readonly kind: typeof KIND_CABIN | typeof KIND_CAMP;
   readonly cabin: CabinPlan | null;
   readonly camp: CampPlan | null;
+  /** The place's night light, made once with it (`lights.ts`), or null. */
+  readonly light: ForestLight | null;
 };
 
 /** The distance from (x, z) to the place's centre, metres. */
@@ -69,7 +74,12 @@ function memoFor(seed: number, i: number, j: number): ForestItem | null {
   // A cabin, else a camp, else (a lookout, nothing) none, which the memo keeps as it keeps the rest.
   const cabin = cabinPlan(seed, i, j);
   const camp = cabin === null ? campPlan(seed, i, j) : null;
-  const item: ForestItem | null = cabin !== null ? { key, seed, i, j, x: cabin.x, z: cabin.z, kind: KIND_CABIN, cabin, camp: null } : camp !== null ? { key, seed, i, j, x: camp.x, z: camp.z, kind: KIND_CAMP, cabin: null, camp } : null;
+  const item: ForestItem | null =
+    cabin !== null
+      ? { key, seed, i, j, x: cabin.x, z: cabin.z, kind: KIND_CABIN, cabin, camp: null, light: cabinLight(cabin, seed, i, j) }
+      : camp !== null
+        ? { key, seed, i, j, x: camp.x, z: camp.z, kind: KIND_CAMP, cabin: null, camp, light: campLight(camp, seed, i, j) }
+        : null;
   if (kept === undefined) {
     if (RING.length < MEMO_MOST) RING.push(key);
     else {
@@ -214,6 +224,8 @@ export type TowerItem = {
   readonly x: number;
   readonly z: number;
   readonly plan: TowerPlan;
+  /** The tower's night light, made once with it (`lights.ts`), or null. */
+  readonly light: ForestLight | null;
 };
 
 /** The distance from (x, z) to the tower's centre, metres. */
@@ -238,7 +250,7 @@ function towerHeld(seed: number, i: number, j: number): TowerMemo | undefined {
 function towerLearn(seed: number, i: number, j: number): TowerMemo {
   const key = keyOf(i, j);
   const plan = towerPlan(seed, i, j);
-  const memo: TowerMemo = { seed, i, j, item: plan === null ? null : { key, seed, i, j, x: plan.x, z: plan.z, plan } };
+  const memo: TowerMemo = { seed, i, j, item: plan === null ? null : { key, seed, i, j, x: plan.x, z: plan.z, plan, light: towerLight(plan, seed, i, j) } };
   if (!TOWER_MEMO.has(key)) {
     if (TOWER_RING.length < TOWER_MEMO_MOST) TOWER_RING.push(key);
     else {
@@ -284,12 +296,70 @@ export function forestTowerItemsNear(seed: number, x: number, z: number, reach: 
   }
 }
 
+/**
+ * The lights of the towers within `reach` of (x, z) that the tower memo already holds, written into `out` in the same order as `forestTowerItemsNear`'s. It only reads the memo (it learns nothing: the tower part's own ask does that),
+ * so it names no cell the tower part has not.
+ */
+export function forestTowerLightsNear(seed: number, x: number, z: number, reach: number, out: ForestLight[]): void {
+  out.length = 0;
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / TOWER_CELL));
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / TOWER_CELL);
+  const j0 = Math.floor((z - reach) / TOWER_CELL);
+  const j1 = Math.floor((z + reach) / TOWER_CELL);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const m = towerHeld(seed, i, j);
+      if (m !== undefined && m.item !== null && m.item.light !== null && distanceToTowerItem(m.item, x, z) <= reach) out.push(m.item.light);
+    }
+  }
+}
+
 /** How many cells the tower memo holds now, for a test. */
 export function forestTowerMemoSize(): number {
   return TOWER_MEMO.size;
 }
 
-/** The forest's streams, the cabins', the paths' and the towers', driven as one. */
+/**
+ * The night lights: a fourth kind of item, one tiny mesh to a lit place (`lights.ts`, `lightGeometry.ts`), streamed as the places are. Only the lights of the cabins and camps within `LIGHT_NEAR_MOST` of the eye are named (a cabin's
+ * window is a pane of 0.78 m: past that it is a pixel), the towers' within the reach (a tower's cab is seen from far). The reaches are the tower's, a light being seen from as far; the near level is the whole reach, as a light has one
+ * level only (a rebuild at a boundary would make the same mesh).
+ */
+export const LIGHT_FULL: PartReach = { build: 1600, release: 1800, near: 1800 };
+export const LIGHT_LOW: PartReach = { build: 1000, release: 1200, near: 1200 };
+export const LIGHT_NEAR_MOST = 820;
+
+/** The plan distance from (x, z) to the light. */
+export function distanceToLight(light: ForestLight, x: number, z: number): number {
+  const dx = x - light.x;
+  const dz = z - light.z;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+/** The distance the stream is told of a light: the plan distance, or an infinite one while the light is out (`lightOut`), so that the stream lets its mesh go and builds none. */
+export function lightStreamDistance(light: ForestLight, x: number, z: number): number {
+  const d = distanceToLight(light, x, z);
+  return lightOut(light.key, d, light.trip, light.back) ? Infinity : d;
+}
+
+/**
+ * The lights to stream, written into `out`: those of the cabins and camps within `min(reach, LIGHT_NEAR_MOST)` of (x, z) and those of the towers within `reach`, each only if it is not out (`lightOut`: a light the eye has come near is not
+ * named, so the stream has nothing to build or keep of it; one it holds is let go by `distanceToLight`'s answer, below). `items` and `lights` are the caller's scratch arrays, reused.
+ */
+export function forestLightsNear(seed: number, x: number, z: number, reach: number, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
+  out.length = 0;
+  forestItemsNear(seed, x, z, Math.min(reach, LIGHT_NEAR_MOST), items);
+  for (let k = 0; k < items.length; k++) {
+    const light = (items[k] as ForestItem).light;
+    if (light !== null && !lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);
+  }
+  forestTowerLightsNear(seed, x, z, reach, towers);
+  for (let k = 0; k < towers.length; k++) {
+    const light = towers[k] as ForestLight;
+    if (!lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);
+  }
+}
+
+/** The forest's streams, the cabins', the paths', the towers' and the lights', driven as one. */
 export type ForestStream = StreamedPart;
 
 export function createForestStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): ForestStream {
@@ -338,19 +408,40 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: TOWER_FULL,
     low: TOWER_LOW,
   }, low);
+  const lightItems: ForestItem[] = [];
+  const lightTowers: ForestLight[] = [];
+  const lightNear: ForestLight[] = [];
+  const lights = createStreamedPart<ForestLight>(host, draw, {
+    name: "forest_light",
+    items: [],
+    near: (x, z, reach) => {
+      forestLightsNear(seed, x, z, reach, lightItems, lightTowers, lightNear);
+      return lightNear;
+    },
+    // A light the eye is near is answered at an infinite distance, so the stream lets its mesh go (and does not build it).
+    distance: lightStreamDistance,
+    *build(light) {
+      return yield* lightSlices(light);
+    },
+    full: LIGHT_FULL,
+    low: LIGHT_LOW,
+  }, low);
   return {
     seen(planes) {
       cabins.seen(planes);
       paths.seen(planes);
       towers.seen(planes);
+      // After the towers, whose ask learns the tower cells the lights read.
+      lights.seen(planes);
     },
     stats() {
       const a = cabins.stats();
       const b = paths.stats();
       const c = towers.stats();
+      const d = lights.stats();
       const sum: PartStats = {
-        items: a.items + b.items + c.items, meshes: a.meshes + b.meshes + c.meshes, vertices: a.vertices + b.vertices + c.vertices, triangles: a.triangles + b.triangles + c.triangles,
-        bytes: a.bytes + b.bytes + c.bytes, pending: a.pending + b.pending + c.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1]],
+        items: a.items + b.items + c.items + d.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles,
+        bytes: a.bytes + b.bytes + c.bytes + d.bytes, pending: a.pending + b.pending + c.pending + d.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1]],
       };
       return sum;
     },
@@ -358,6 +449,8 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       cabins.dispose();
       paths.dispose();
       towers.dispose();
+      lights.dispose();
+      resetLights();
     },
   };
 }

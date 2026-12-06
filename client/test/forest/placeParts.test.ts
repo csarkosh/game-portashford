@@ -310,3 +310,180 @@ describe("the forest's tower items", () => {
     stream.dispose();
   });
 });
+
+// ---------------------------------------------------------------------------------------------------------------- the night lights
+
+import { resetLights } from "../../src/game/forest/lightTrip.js";
+import { CABIN_BACK, CABIN_TRIP, TOWER_TRIP, type ForestLight } from "../../src/game/forest/lights.js";
+import { LIGHT_FULL, LIGHT_LOW, LIGHT_NEAR_MOST, forestLightsNear, forestTowerLightsNear, lightStreamDistance } from "../../src/game/forest/placeParts.js";
+
+describe("the forest's light items", () => {
+  /** A cabin with a light, found by scanning. */
+  function aLitCabin(): { i: number; j: number; x: number; z: number; light: ForestLight } {
+    for (let i = 0; i < 40; i++) {
+      for (let j = -40; j < 40; j++) {
+        const p = cabinPlan(SEED, i, j);
+        if (p === null) continue;
+        const out: ForestItem[] = [];
+        forestItemsNear(SEED, p.x, p.z, 1, out);
+        const it = out.find((o) => o.i === i && o.j === j);
+        if (it !== undefined && it.light !== null) return { i, j, x: p.x, z: p.z, light: it.light };
+      }
+    }
+    throw new Error("no lit cabin");
+  }
+  function aLitCamp(): { i: number; j: number; x: number; z: number; light: ForestLight } {
+    for (let i = 0; i < 40; i++) {
+      for (let j = -40; j < 40; j++) {
+        const p = campPlan(SEED, i, j);
+        if (p === null) continue;
+        const out: ForestItem[] = [];
+        forestItemsNear(SEED, p.x, p.z, 1, out);
+        const it = out.find((o) => o.i === i && o.j === j);
+        if (it !== undefined && it.light !== null) return { i, j, x: p.x, z: p.z, light: it.light };
+      }
+    }
+    throw new Error("no lit camp");
+  }
+  /** A world and a lit tower (variant 0). */
+  function aLitTower(): { seed: number; i: number; j: number; x: number; z: number } {
+    for (const seed of ALL_SEEDS) {
+      for (let i = 0; i < 12; i++) {
+        for (let j = -6; j < 6; j++) {
+          const p = towerPlan(seed, i, j);
+          if (p !== null && p.variant === 0) return { seed, i, j, x: p.x, z: p.z };
+        }
+      }
+    }
+    throw new Error("no lit tower");
+  }
+  const items: ForestItem[] = [];
+  const towers: ForestLight[] = [];
+  const lights: ForestLight[] = [];
+  const near = (seed: number, x: number, z: number): ForestLight[] => {
+    forestLightsNear(seed, x, z, LIGHT_FULL.release, items, towers, lights);
+    return lights;
+  };
+
+  it("has a light made once with its place: the same object each time the place is named, and none on a place with none", () => {
+    resetLights();
+    const c = aLitCabin();
+    const a: ForestItem[] = [];
+    const b: ForestItem[] = [];
+    forestItemsNear(SEED, c.x, c.z, 2500, a);
+    forestItemsNear(SEED, c.x + 5, c.z, 2500, b);
+    expect((a.find((o) => o.i === c.i && o.j === c.j) as ForestItem).light).toBe((b.find((o) => o.i === c.i && o.j === c.j) as ForestItem).light);
+    expect((a.find((o) => o.i === c.i && o.j === c.j) as ForestItem).light).toBe(c.light);
+    let none = 0;
+    for (const o of a) if (o.light === null) none++;
+    expect(none).toBeGreaterThan(0);
+  });
+
+  it("lists a lit cabin's light from 300 m with a finite distance, and not from 50 m (where its distance is infinite)", () => {
+    resetLights();
+    const c = aLitCabin();
+    const l = c.light;
+    expect(near(SEED, c.x + 300, c.z)).toContain(l);
+    expect(lightStreamDistance(l, c.x + 300, c.z)).toBeCloseTo(Math.hypot(c.x + 300 - l.x, c.z - l.z), 6);
+    expect(Number.isFinite(lightStreamDistance(l, c.x + 300, c.z))).toBe(true);
+    // The eye comes in to 50 m: the light is not named, and its distance is infinite.
+    expect(near(SEED, c.x + 50, c.z)).not.toContain(l);
+    expect(lightStreamDistance(l, c.x + 50, c.z)).toBe(Infinity);
+    // And going back out it stays out, to 150 m, and to just inside back.
+    expect(near(SEED, c.x + 150, c.z)).not.toContain(l);
+    expect(lightStreamDistance(l, c.x + 150, c.z)).toBe(Infinity);
+    expect(lightStreamDistance(l, c.x + CABIN_BACK - 5, c.z)).toBe(Infinity);
+    // Past `back` it is lit again, listed, with a finite distance.
+    expect(near(SEED, c.x + 230, c.z)).toContain(l);
+    expect(Number.isFinite(lightStreamDistance(l, c.x + 230, c.z))).toBe(true);
+    // Not named beyond 820 m (a window's pane is a pixel there), or at 100 m, in.
+    expect(near(SEED, c.x + LIGHT_NEAR_MOST + 50, c.z)).not.toContain(l);
+  });
+
+  it("lists a lit camp's light and puts it out when the eye is near, as a cabin's", () => {
+    resetLights();
+    const c = aLitCamp();
+    expect(near(SEED, c.x + 300, c.z)).toContain(c.light);
+    expect(near(SEED, c.x + 20, c.z)).not.toContain(c.light);
+    expect(lightStreamDistance(c.light, c.x + 20, c.z)).toBe(Infinity);
+    expect(near(SEED, c.x + 100, c.z)).not.toContain(c.light);
+    expect(near(SEED, c.x + 250, c.z)).toContain(c.light);
+  });
+
+  it("never lights a light for a game begun near it: its first pass names nothing, and its distance is infinite", () => {
+    resetLights();
+    const c = aLitCabin();
+    expect(near(SEED, c.x + 10, c.z)).not.toContain(c.light);
+    expect(lightStreamDistance(c.light, c.x + 10, c.z)).toBe(Infinity);
+  });
+
+  it("names a tower's light only once the tower is held by the memo, and with its own distances", () => {
+    resetLights();
+    const t = aLitTower();
+    // Learn the tower's cell (the tower part's own ask does it).
+    const out: TowerItem[] = [];
+    for (let k = 0; k < 40; k++) forestTowerItemsNear(t.seed, t.x + 1000, t.z, 1800, out);
+    const held = out.find((o) => o.i === t.i && o.j === t.j) as TowerItem;
+    expect(held).toBeDefined();
+    expect(held.light).not.toBeNull();
+    const l = held.light as ForestLight;
+    expect(near(t.seed, t.x + 1000, t.z)).toContain(l);
+    expect(Number.isFinite(lightStreamDistance(l, t.x + 1000, t.z))).toBe(true);
+    expect(near(t.seed, t.x + 100, t.z)).not.toContain(l);
+    expect(lightStreamDistance(l, t.x + TOWER_TRIP - 10, t.z)).toBe(Infinity);
+    expect(near(t.seed, t.x + 200, t.z)).not.toContain(l);
+    expect(lightStreamDistance(l, t.x + 300, t.z)).toBe(Infinity);
+    expect(near(t.seed, t.x + 330, t.z)).toContain(l);
+    // It reads the memo and learns nothing.
+    const before = forestTowerMemoSize();
+    const scratch: ForestLight[] = [];
+    forestTowerLightsNear(t.seed, t.x + 5000, t.z + 5000, 1800, scratch);
+    expect(forestTowerMemoSize()).toBe(before);
+  });
+
+  it("has reaches inside the stream's (a light is one mesh), and the trip distances' order", () => {
+    expect(LIGHT_FULL).toEqual({ build: 1600, release: 1800, near: 1800 });
+    expect(LIGHT_LOW).toEqual({ build: 1000, release: 1200, near: 1200 });
+    expect(CABIN_TRIP).toBeLessThan(CABIN_BACK);
+  });
+
+  it("leaves the other parts as they were: the cabins' and the towers' items are the same objects with the same plans", () => {
+    resetLights();
+    const c = aCabin();
+    const a: ForestItem[] = [];
+    forestItemsNear(SEED, c.x, c.z, 700, a);
+    for (const o of a) {
+      expect(o.kind === KIND_CABIN ? o.cabin : o.camp).not.toBeNull();
+      expect(o.key).toBe(o.i * 8192 + (o.j + 4096));
+    }
+  });
+
+  it("is a part of the stream: the lights begun as 'forest_light' are those named within the build reach, and a lit cabin 300 m off has its own begun while with the eye 50 m off it has not", () => {
+    const c = aLitCabin();
+    const run = (px: number): { begun: number; expected: number; listed: boolean } => {
+      resetLights();
+      const names: string[] = [];
+      const host = {
+        pose: { x: px, y: 0, z: c.z },
+        jobs: { begin: (_owner: unknown, _job: unknown, _a: unknown, name: string) => names.push(name), cancel: () => undefined },
+        uploads: { dropped: () => undefined },
+      } as unknown as RenderHost;
+      const stream = createForestStream(host, {} as unknown as RailDraw, SEED, false);
+      stream.seen([]);
+      stream.dispose();
+      // What the pass should have begun: the lights named at that place (the trip state fresh, as at a first pass) within the build reach.
+      resetLights();
+      const named: ForestLight[] = [];
+      forestLightsNear(SEED, px, c.z, LIGHT_FULL.release, items, towers, named);
+      resetLights();
+      return { begun: names.filter((n) => n === "forest_light").length, expected: named.filter((l) => Math.hypot(px - l.x, c.z - l.z) <= LIGHT_FULL.build).length, listed: named.includes(c.light) };
+    };
+    const far = run(c.x + 300);
+    expect(far.listed).toBe(true);
+    expect(far.begun).toBe(far.expected);
+    expect(far.begun).toBeGreaterThanOrEqual(1);
+    const close = run(c.x + 50);
+    expect(close.listed).toBe(false);
+    expect(close.begun).toBe(close.expected);
+  });
+});
