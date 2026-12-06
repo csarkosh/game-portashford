@@ -483,6 +483,31 @@ const WIN_HI = 2.0;
 const MULL_AT = DOOR_GAP / 2 + 0.04;
 const BAY_EDGE = CAB_HALF - CAB_WALL;
 
+/** The window bays of a cab side as `[u0, u1]` along the side: three, or two on the door's side (the door replaces the middle one). */
+export function cabBays(doorSide: boolean): [number, number][] {
+  return doorSide ? [[-BAY_EDGE + 0.05, -MULL_AT], [MULL_AT, BAY_EDGE - 0.05]] : [[-BAY_EDGE + 0.05, -MULL_AT], [-MULL_AT + 0.04, MULL_AT - 0.04], [MULL_AT, BAY_EDGE - 0.05]];
+}
+
+/** The cab's window band: the heights over the deck of the glass's lower and upper edges, and how far out the far form's band stands (`far`). */
+export const BAND_LO = WIN_LO;
+export const BAND_HI = WIN_HI;
+export const BAND_OUT = CAB_HALF + 0.03;
+
+/** The middle of the cab's window band, world (the tower's centre, over the deck): for the tower's light (`lights.ts`). */
+export function cabCentre(p: TowerPlan): { readonly x: number; readonly y: number; readonly z: number } {
+  return { x: p.x, y: p.base + TOWER_HEIGHT + (WIN_LO + WIN_HI) / 2, z: p.z };
+}
+
+/** The world point of the tower's `(a, b)` at height `y`. */
+export function towerWorld(p: TowerPlan, a: number, b: number, y: number): Vec3 {
+  return [p.x - p.fz * b + p.fx * a, y, p.z + p.fx * b + p.fz * a];
+}
+
+/** A cab side's frame, for what is laid over its windows: the outward direction `(na, nb)` of side `k` in the tower's `(a, b)` and the point of `(u, w)` on it. */
+export function cabSidePoint(k: number, u: number, w: number): [number, number] {
+  return cabPoint(SIDES[k] as Side, u, w);
+}
+
 function cab(t: Tower): void {
   const { p } = t;
   const wall = CAB_HALF - CAB_WALL;
@@ -507,7 +532,7 @@ function cab(t: Tower): void {
     for (const u of sd.k % 2 === 0 ? [-CAB_HALF + 0.05, CAB_HALF - 0.05] : []) cabBox(t, sd, u - 0.05, u + 0.05, wall - 0.03, CAB_HALF + 0.03, WIN_LO, WIN_HI, W(id + 5), [false, false, true, true, false, false]);
     if (!doorSide) for (const u of [-MULL_AT, MULL_AT]) cabBox(t, sd, u - 0.04, u + 0.04, wall - 0.02, CAB_HALF + 0.02, WIN_LO, WIN_HI, W(id + 6), [true, true, true, true, false, false]);
     // The glass: dark panes in the bays (three bays; the door replaces the middle bay of its side), seen from both sides.
-    const bays: [number, number][] = doorSide ? [[-BAY_EDGE + 0.05, -MULL_AT], [MULL_AT, BAY_EDGE - 0.05]] : [[-BAY_EDGE + 0.05, -MULL_AT], [-MULL_AT + 0.04, MULL_AT - 0.04], [MULL_AT, BAY_EDGE - 0.05]];
+    const bays = cabBays(doorSide);
     for (const [u0, u1] of bays) {
       const q = (u: number, y: number): Vec3 => {
         const c = cabPoint(sd, u, CAB_HALF - CAB_WALL / 2);

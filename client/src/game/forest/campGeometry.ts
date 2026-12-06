@@ -638,6 +638,21 @@ function backpack(c: Cx, t: CampThing): void {
   }
 }
 
+/** A standing lantern: how far its glass hangs from its pole along the thing's facing, the glass's height range over the ground there, and its half side. */
+export const LANTERN_REACH = 0.14;
+export const LANTERN_GLASS_Y0 = 1.0;
+export const LANTERN_GLASS_Y1 = 1.16;
+export const LANTERN_HALF = 0.05;
+
+/** The middle of a standing lantern's glass body (`lantern`), world: for what is laid round it (`lightGeometry.ts`). */
+export function lanternGlassAt(p: CampPlan, t: CampThing): { readonly x: number; readonly y: number; readonly z: number } {
+  const cx = p.x - p.fz * t.s + p.fx * t.f;
+  const cz = p.z + p.fx * t.s + p.fz * t.f;
+  const hx = cx + t.ax * LANTERN_REACH;
+  const hz = cz + t.az * LANTERN_REACH;
+  return { x: hx, y: elevationSampleAt(p.seed, hx, hz).h + (LANTERN_GLASS_Y0 + LANTERN_GLASS_Y1) / 2, z: hz };
+}
+
 function lantern(c: Cx, t: CampThing): void {
   const cc = c.w(t.s, t.f, 0);
   const g0 = c.g(cc[0], cc[2]);
@@ -648,12 +663,12 @@ function lantern(c: Cx, t: CampThing): void {
   if (!t.tipped) {
     // A 1.3 m pole, sunk 10 cm, a hook out at the top and a small unlit lantern hung from it.
     c.m.prism([cc[0], g0 - 0.1, cc[2]], [cc[0], g0 + 1.3, cc[2]], 0.02, 6, [0.24, 0.19, 0.13], [0.4, 0.33, 0.24]);
-    const hx = cc[0] + ux * 0.14;
-    const hz = cc[2] + uz * 0.14;
+    const hx = cc[0] + ux * LANTERN_REACH;
+    const hz = cc[2] + uz * LANTERN_REACH;
     c.m.prism([cc[0], g0 + 1.28, cc[2]], [hx, g0 + 1.28, hz], 0.01, 4, metal, null);
     c.m.prism([hx, g0 + 1.27, hz], [hx, g0 + 1.2, hz], 0.006, 4, metal, null);
     c.box(hx, hz, ux, uz, 0.06, 0.06, 0.98, 1.0, false, metal);
-    c.box(hx, hz, ux, uz, 0.05, 0.05, 1.0, 1.16, false, glass);
+    c.box(hx, hz, ux, uz, LANTERN_HALF, LANTERN_HALF, LANTERN_GLASS_Y0, LANTERN_GLASS_Y1, false, glass);
     c.box(hx, hz, ux, uz, 0.06, 0.06, 1.16, 1.2, false, metal);
     return;
   }
