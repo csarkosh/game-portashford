@@ -25,10 +25,24 @@ export const MODELS_WAIT_S = 4;
 /** Whether the title card's own time is up (`../coldOpen/handOff.ts`): what is waited for from then on is waited for on the black. */
 export const CARD = { up: false };
 
+/**
+ * When each thing the black waits for first stood, in the page's milliseconds (`performance.now()`), for a measuring tool: read at
+ * `__portAshtonAway()`. Each name is its first time in the page's life; a name absent has not stood yet.
+ */
+export const AWAY_TIMES: Record<string, number> = {};
+
+/** Marks `name` as standing now, the first time only. */
+export function awayMark(name: string, now: number = typeof performance === "undefined" ? 0 : performance.now()): void {
+  if (AWAY_TIMES[name] === undefined) AWAY_TIMES[name] = Math.round(now);
+}
+
+if (typeof globalThis !== "undefined") (globalThis as { __portAshtonAway?: () => Record<string, number> }).__portAshtonAway = () => ({ ...AWAY_TIMES });
+
 /** The record as a session starts (`load`), or with none (`free`). */
 export function resetAway(models: "load" | "free"): void {
   AWAY.models = models;
   AWAY.bound = AWAY.stands = AWAY.failed = false;
   AWAY.renderers = 0;
   CARD.up = false;
+  awayMark("reset");
 }

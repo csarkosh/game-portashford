@@ -30,7 +30,7 @@ import { READY_MAX_MS } from "@csarkosh/engine/game/startReady";
 import type { Opening } from "@csarkosh/engine/game/pageGame";
 import { notPlaying } from "../opening/footage.js";
 import type { PointerHold } from "../opening/opening.js";
-import type { Away } from "../town/away.js";
+import { awayMark, type Away } from "../town/away.js";
 import { CARD_BLACK_MS, CARD_MS, type TitleCard } from "./titleCard.js";
 
 /** How long the black is bare past its own time before it has its line (ms). */
@@ -170,6 +170,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
 
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
+    awayMark("engage");
     engaging = true;
     void h.engage().then(
       (took) => {
@@ -233,6 +234,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
       if (begun || ended) return;
       begun = true;
       card.show();
+      awayMark("card");
       deps.sound?.hold();
       deps.music?.play();
       unsubs.push(
@@ -251,6 +253,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
           lineDue = true;
         }),
         later(CARD_MS + CARD_BLACK_MS, () => {
+          awayMark("due");
           due = true;
           go();
         }),
@@ -264,11 +267,13 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     launched(h) {
       if (ended) return;
       handle = h;
+      awayMark("launched");
       away = deps.away?.() ?? null;
       release = h.cover(deps.probe ?? (() => notPlaying()));
       h.ready.then(
         () => {
           if (ended || handle !== h) return;
+          awayMark("engineReady");
           ready = true;
           go();
         },

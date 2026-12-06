@@ -34,7 +34,7 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
-import { AWAY, CARD, MODELS_WAIT_S } from "./away.js";
+import { AWAY, CARD, MODELS_WAIT_S, awayMark } from "./away.js";
 import { modelsAhead } from "./modelsAhead.js";
 import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { nearestBridgeLamps } from "./bridgeLamps.js";
@@ -1066,9 +1066,12 @@ export const townPartsWith = (
 
       /** The town's making where the session starts on the road: after the road's cells, and what it throws is said. */
       function* buildAway(): Slices {
+        awayMark("buildAway");
         for (let i = 0; i < ROAD_FIRST_FRAMES && !(highway?.stands() === true && rail?.stands(ROAD_REACH) === true); i++) yield SLICE_WAITS;
+        awayMark("roadWaitOver");
         try {
           yield* build();
+          awayMark("built");
         } catch (error) {
           AWAY.failed = true;
           throw error;
@@ -1350,8 +1353,20 @@ export const townPartsWith = (
         }
       }
       if (opts.from !== undefined && !AWAY.stands) {
+        // For a measuring tool (`away.ts`, `AWAY_TIMES`): when each part of the wait first stood.
+        awayMark("frame");
+        if (highway?.stands() === true) awayMark("highway");
+        if (rail?.stands(ROAD_REACH) === true) awayMark("rail");
+        if (car?.made() === true) awayMark("carMade");
+        if (car?.stands() === true) awayMark("car");
+        if (side.waiting() === 0) awayMark("town");
+        if ((textures?.pending() ?? 0) === 0) awayMark("textures");
+        if ((vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0) awayMark("models");
+        if (vehicles?.busy() !== true && people?.busy() !== true) awayMark("modelsIdle");
+        if (AWAY.bound) awayMark("bound");
         standFrames = standsNow() ? standFrames + 1 : 0;
         AWAY.stands = standFrames >= STANDS_FRAMES;
+        if (AWAY.stands) awayMark("stands");
         if (standFrames > 0) {
           tellWhole?.();
           tellWhole = null;
