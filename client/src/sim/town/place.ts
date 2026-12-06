@@ -16,6 +16,8 @@ import { townHighwayBedGround } from "./highwayBedGround.js";
 import { FOREST_TUNABLES } from "./forestTuning.js";
 import { forestHooks } from "./forestHooks.js";
 import { roadsideHooks } from "./roadsideHooks.js";
+import { valleyStopHooks } from "./valleyStopHooks.js";
+import { VALLEY_STOP_TUNABLES } from "./valleyStopTuning.js";
 import { ROADSIDE_TUNABLES } from "./roadsideTuning.js";
 import { VERGE_TUNABLES, bridgeMask, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
 import { RAIL_CLEARING_TUNABLES, railFeatureMask } from "./railClearing.js";
@@ -57,6 +59,14 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
     h = stops.groundR[0] as number;
     dx = stops.groundR[1] as number;
     dz = stops.groundR[2] as number;
+    changed = true;
+  }
+  // A gravel turnout beside a valley's road inland (`valleyStops/ground.ts`), over the ground the rest leaves.
+  const turnouts = valleyStopHooks();
+  if (turnouts !== null && turnouts.ground(seed, x, z, h, dx, dz)) {
+    h = turnouts.groundR[0] as number;
+    dx = turnouts.groundR[1] as number;
+    dz = turnouts.groundR[2] as number;
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
@@ -128,6 +138,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...CAR_SURFACE_TUNABLES,
     ...ROADSIDE_FURNITURE_TUNABLES,
     ...ROADSIDE_TUNABLES,
+    ...VALLEY_STOP_TUNABLES,
     ...FOREST_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
@@ -157,7 +168,10 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     // The town's, with the railroad's corridor shut in it, and a pull-off's pad and drive (`roadside/groundStop.ts`).
     const railed = railFeatureMask(seed, x, z, townFeatureMask(seed, x, z));
     const stops = roadsideHooks();
-    const mask = stops === null ? railed : stops.mask(seed, x, z, railed);
+    const padded = stops === null ? railed : stops.mask(seed, x, z, railed);
+    // And a valley's turnout's lot (`valleyStops/ground.ts`).
+    const turnouts = valleyStopHooks();
+    const mask = turnouts === null ? padded : turnouts.mask(seed, x, z, padded);
     // And a forest glade's clearing, beyond the town (`forest/gladeMask.ts`), before the verge's.
     const forest = forestHooks();
     const glade = forest === null ? mask : forest.mask(seed, x, z, mask);

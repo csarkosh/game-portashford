@@ -13,6 +13,7 @@
  */
 import { furnitureKnock, furnitureTouching } from "../furniture/lookup.js";
 import { padKnock, padTouching } from "../roadside/pad.js";
+import { turnoutKnock, turnoutTouching } from "../valleyStops/things.js";
 import { KNOCK_CELL, KNOCK_LOSS, knockablesFor, type Knockable, type Knockables } from "../town/knockables.js";
 import { CAR_LENGTH, CAR_WIDTH } from "./tuning.js";
 import type { Car } from "./types.js";
@@ -56,6 +57,8 @@ export function touching(grid: Knockables, x: number, z: number, hx: number, hz:
     furnitureTouching(grid.seed, x, z, hx, hz, each);
     // What stands on the pull-offs (`sim/roadside/pad.ts`): a bench, a bin and the signs ahead, with ids after the furniture's.
     padTouching(grid.seed, x, z, hx, hz, each);
+    // And on the valleys' turnouts (`sim/valleyStops/things.ts`): a bench, a bin and a sign post, with ids from 2^30.
+    turnoutTouching(grid.seed, x, z, hx, hz, each);
   }
   townTouching(grid, x, z, hx, hz, each);
 }
@@ -79,7 +82,7 @@ function townTouching(grid: Knockables, x: number, z: number, hx: number, hz: nu
 export function knockCar(worldSeed: number, car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables = knockablesFor(worldSeed)): number {
   // The highway's roadside furniture (`sim/furniture/`) is a world's: a grid laid by hand names no seed and has none, as in `touching`.
   const town = townKnock(car, fromX, fromZ, fromHx, fromHz, grid);
-  return grid.seed === undefined ? town : town + furnitureKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + padKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz);
+  return grid.seed === undefined ? town : town + furnitureKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + padKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + turnoutKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz);
 }
 
 function townKnock(car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables): number {

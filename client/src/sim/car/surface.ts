@@ -1,6 +1,6 @@
 /**
  * What a wheel runs on at a place in the world: the one question the car's top speed and grip are answered from.
- * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); on a pull-off's lot or the apron of its drive (gravel); within the road inland's bed (paved); within half the
+ * First match wins: a deck stands here (paved); within the highway's bed of its centre (paved); on a pull-off's lot or the apron of its drive (gravel); within the road inland's bed (paved); on a valley's turnout (gravel); within half the
  * roadway of a street's centre line (paved for a main street, street, avenue, highway and wharf; gravel for an alley;
  * a stair and a rail are no road); within half the width of a road out, the surface of the nearer end of the segment
  * (paved, gravel or two wheel tracks); inside a paved ground polygon (gravel on the dock end, the mill's site and the
@@ -16,6 +16,7 @@ import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
 import { onValleyRoad } from "../town/valleyRoad.js";
+import { valleyStopSurfaceAt } from "../valleyStops/ground.js";
 import { onTownSpan } from "../town/townBridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
 import { worldJetties } from "../town/jettyDeck.js";
@@ -200,6 +201,8 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (stationSurfaceAtU(worldSeed, across, z)) return PAVED;
   // The road inland's bed, in the town and out, of every valley (the engine's road, which the game paves: `inlandRoadCells.ts`): within `ROAD_BED_HALF` of its centre; valley `k`'s starts at its bridge's end (`CAR_SURFACE_RULE` 4).
   if (onValleyRoad(worldSeed, x, z)) return PAVED;
+  // A turnout's lot beside it: gravel (`valleyStops/ground.ts`; `CAR_SURFACE_RULE` 5).
+  if (valleyStopSurfaceAt(worldSeed, x, z)) return GRAVEL;
   // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
   if (onSpan(worldSeed, x, z)) return PAVED;
   // The town bridge's deck (`townBridgeDeck.ts`).
