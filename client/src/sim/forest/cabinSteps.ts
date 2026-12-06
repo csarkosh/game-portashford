@@ -15,6 +15,9 @@ import { cabinPlan, PORCH_DEPTH, type CabinPlan } from "./cabin.js";
 import { campPlan } from "./camp.js";
 import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
+import { towerPlan } from "./tower.js";
+import { TOWER_CELL, towerNear } from "./towerSite.js";
+import { towerSteps } from "./towerSteps.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "./tunables.js";
 
 const { floor, max, min } = Math;
@@ -150,9 +153,55 @@ function entryFor(seed: number, i: number, j: number, key: number): Entry {
   return made;
 }
 
+type TowerEntry = { readonly seed: number; readonly ti: number; readonly tj: number; readonly steps: Steps };
+const TOWERS = new Map<number, TowerEntry>();
+/** The towers held, oldest first from `TOWER_HEAD`, and how many: at most `TOWER_KEPT_MOST`. */
+const TOWER_KEPT_MOST = 8;
+const TOWER_RING = new Float64Array(TOWER_KEPT_MOST);
+const TOWER_RING_STATE = new Int32Array(2);
+
+/** Out of line: the entry of the tower in tower cell `(ti, tj)` (the site just made and held), made and kept. */
+function entryForTower(seed: number, ti: number, tj: number, key: number): TowerEntry | null {
+  const plan = towerPlan(seed, ti, tj);
+  if (plan === null) return null;
+  const made: TowerEntry = { seed, ti, tj, steps: towerSteps(plan) };
+  if (TOWERS.has(key)) {
+    TOWERS.set(key, made);
+    return made;
+  }
+  let count = TOWER_RING_STATE[1] as number;
+  if (count >= TOWER_KEPT_MOST) {
+    const head = TOWER_RING_STATE[0] as number;
+    TOWERS.delete(TOWER_RING[head] as number);
+    TOWER_RING[head] = key;
+    TOWER_RING_STATE[0] = (head + 1) % TOWER_KEPT_MOST;
+  } else {
+    TOWER_RING[((TOWER_RING_STATE[0] as number) + count) % TOWER_KEPT_MOST] = key;
+    count += 1;
+    TOWER_RING_STATE[1] = count;
+  }
+  TOWERS.set(key, made);
+  return made;
+}
+
+/** The steps of the lookout tower within 10 m of (x, z), or null: none in the point's tower cell or the point far from it. The tower's own cells and site are `towerSite.ts`; its steps are made on the first ask near it and kept. */
+export function towerStepsNear(seed: number, x: number, z: number): Steps | null {
+  if (!towerNear(seed, x, z)) return null;
+  const ti = floor((x - FOREST_ORIGIN_X) / TOWER_CELL);
+  const tj = floor(z / TOWER_CELL);
+  const key = ti * 2048 + (tj + 1024);
+  let e = TOWERS.get(key);
+  if (e === undefined || e.seed !== seed || e.ti !== ti || e.tj !== tj) {
+    const made = entryForTower(seed, ti, tj, key);
+    if (made === null) return null;
+    e = made;
+  }
+  return e.steps;
+}
+
 /** The steps of the cabin whose glade holds (x, z), or null: no glade near, no cabin in it, or the point beyond the cabin's reach. Made on the first ask per cell and kept. */
 export function forestStepsNear(seed: number, x: number, z: number): Steps | null {
-  if (!gladeNear(seed, x, z)) return null;
+  if (!gladeNear(seed, x, z)) return towerStepsNear(seed, x, z);
   const i = floor((x - FOREST_ORIGIN_X) / FOREST_CELL);
   const j = floor(z / FOREST_CELL);
   // A key a small integer (never boxed): a column is never negative, and two rows 2,048 apart (a million metres) share a key, which the entry's own cell tells apart.

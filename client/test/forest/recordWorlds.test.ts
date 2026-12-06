@@ -8,8 +8,8 @@ import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/si
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
-import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOP_OVER, TOP_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
+import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
@@ -34,9 +34,7 @@ function expected(seed: number, i: number, j: number): [number, number, number, 
   for (const [dx, dz] of [[SLOPE_REACH, 0], [-SLOPE_REACH, 0], [0, SLOPE_REACH], [0, -SLOPE_REACH]]) slope = Math.max(slope, Math.abs(h(seed, x + (dx as number), z + (dz as number)) - g) / SLOPE_REACH);
   if (slope > SLOPE_MAX) return [WHY_STEEP, KIND_NONE, 0, 0];
   const facing = (cellHash(seed, i, j) >>> 4) & 15;
-  const top = [[TOP_REACH, 0], [-TOP_REACH, 0], [0, TOP_REACH], [0, -TOP_REACH]].every(([dx, dz]) => h(seed, x + (dx as number), z + (dz as number)) < g - TOP_OVER);
   const m = ((i + 2 * j) % 4 + 4) % 4;
-  if (top) return [WHY_PLACE, KIND_LOOKOUT, m, facing];
   const even = ((i + j) % 2 + 2) % 2 === 0;
   return [WHY_PLACE, even ? KIND_CABIN : KIND_CAMP, m, facing];
 }
@@ -67,7 +65,7 @@ describe("the forest's places over the 41 worlds", () => {
         expect(PLACE_H[s] as number).toBeGreaterThanOrEqual(SEA_MIN);
       }
       least.push((kinds[1] as number) + (kinds[2] as number) + (kinds[3] as number));
-      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} lookout ${kinds[KIND_LOOKOUT]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
+      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
     }
     process.stderr.write(`all: ${places} places in ${cells} cells (${((100 * places) / cells).toFixed(1)} percent), the fewest in a world ${Math.min(...least)}\n`);
     expect(cells).toBe(41 * 288);

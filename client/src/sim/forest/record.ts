@@ -7,7 +7,7 @@ import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/si
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { beyondTown } from "../town/clearing.js";
 import { cellHash, GLADE_R, gladeInto } from "./cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
 
 /** The steepest a glade's ground may be (rise over run), measured over `SLOPE_REACH` metres either side of the centre. */
 export const SLOPE_MAX = 0.22;
@@ -21,9 +21,6 @@ export const VALLEY_NEAR = 1100;
 export const VALLEY_OVER = 14;
 /** The town's reach plus this margin is held clear. */
 export const TOWN_MARGIN = 150;
-/** A lookout stands where the ground this far east, west, north and south is under the centre's height less `TOP_OVER`. */
-export const TOP_REACH = 160;
-export const TOP_OVER = 1;
 /** Past this x no cell is a place, and no valley function is asked (the engine's valley sample throws near 250 km). */
 export const FOREST_MAX_X = 200000;
 /** The pool's slots. */
@@ -65,12 +62,12 @@ export function held(seed: number, i: number, j: number): number {
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
 /** Whether `(x, z)` and the four points `TOWN_MARGIN` from it are all outside the town's reach. */
-function clearOfTown(seed: number, x: number, z: number): boolean {
+export function clearOfTown(seed: number, x: number, z: number): boolean {
   return beyondTown(seed, x, z) && beyondTown(seed, x + TOWN_MARGIN, z) && beyondTown(seed, x - TOWN_MARGIN, z) && beyondTown(seed, x, z + TOWN_MARGIN) && beyondTown(seed, x, z - TOWN_MARGIN);
 }
 
 /** Whether the centre `(x, z)` at height `h` is on the floor of the road inland of a valley near `z`. */
-function onValleyFloor(seed: number, x: number, z: number, h: number): boolean {
+export function onValleyFloor(seed: number, x: number, z: number, h: number): boolean {
   const k0 = inlandRoadValley(seed, z);
   for (let k = k0 - 1; k <= k0 + 1; k++) {
     const road = inlandRoadAt(seed, k, x);
@@ -138,15 +135,8 @@ function make(seed: number, i: number, j: number): number {
   }
   PLACE_WHY[s] = WHY_PLACE;
   const parity = (i + j) & 1;
-  const lookTop = h - TOP_OVER;
-  const top = ground(seed, x + TOP_REACH, z) < lookTop && ground(seed, x - TOP_REACH, z) < lookTop && ground(seed, x, z + TOP_REACH) < lookTop && ground(seed, x, z - TOP_REACH) < lookTop;
-  if (top) {
-    PLACE_KIND[s] = KIND_LOOKOUT;
-    PLACE_VARIANT[s] = (i + 2 * j) & 3;
-  } else {
-    PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
-    PLACE_VARIANT[s] = (i + 2 * j) & 3;
-  }
+  PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
+  PLACE_VARIANT[s] = (i + 2 * j) & 3;
   PLACE_FACING[s] = (cellHash(seed, i, j) >>> 4) & 15;
   return s;
 }

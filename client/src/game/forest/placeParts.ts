@@ -4,16 +4,21 @@
  *
  * The items are found from the cell grid (`forestItemsNear`), once a frame it is asked: the cells the reach covers, in a fixed order, each cell's cabin made once and kept in a memo of at most `MEMO_MOST` cells (the oldest
  * dropped; a cell with no cabin is kept as none), so a frame that names no new cell asks the record pool for nothing, and a camera flying across many cells keeps the memo where it is.
+ *
+ * The lookout towers (`sim/forest/tower.ts`, built by `towerGeometry.ts`) are a part of their own with a longer reach (a tower is seen from far), found from the tower cells of 1,024 m (`towerSite.ts`) through a memo of their own that learns at most `TOWER_LEARN` cells a call.
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
 import { campPlan, type CampPlan } from "../../sim/forest/camp.js";
 import { KIND_CABIN, KIND_CAMP } from "../../sim/forest/kinds.js";
+import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
+import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
+import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
 import type { RailDraw } from "../town/railParts.js";
 import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "../town/streamedPart.js";
@@ -190,7 +195,101 @@ export function forestPathMemoSize(): number {
   return PATH_MEMO.size;
 }
 
-/** The forest's streams, the cabins' and the paths', driven as one. */
+/**
+ * The lookout towers: a third kind of item, one tower to a tower cell of 1,024 m. A tower is built within `build` of it (its far level is a few hundred vertices, so the reach is long), the near level within `near`. The cells are
+ * learned at most `TOWER_LEARN` a call (a site climbs a summit and reads about 150 ground samples, and a plan 40 more, so the first ask over many cells must not make them all in a frame), nearest column first, so that a tower
+ * close by is found first; a cell not yet learned is not named until a later call has learned it. The memo is of at most `TOWER_MEMO_MOST` cells, the oldest dropped (a cell with no tower is kept as none).
+ */
+export const TOWER_FULL: PartReach = { build: 1600, release: 1800, near: 220 };
+export const TOWER_LOW: PartReach = { build: 1000, release: 1200, near: 150 };
+export const TOWER_LEARN = 3;
+export const TOWER_MEMO_MOST = 256;
+
+/** An item of the tower stream: the tower of one cell. */
+export type TowerItem = {
+  readonly key: number;
+  readonly seed: number;
+  readonly i: number;
+  readonly j: number;
+  readonly x: number;
+  readonly z: number;
+  readonly plan: TowerPlan;
+};
+
+/** The distance from (x, z) to the tower's centre, metres. */
+export function distanceToTowerItem(item: TowerItem, x: number, z: number): number {
+  const dx = x - item.x;
+  const dz = z - item.z;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+type TowerMemo = { readonly seed: number; readonly i: number; readonly j: number; readonly item: TowerItem | null };
+const TOWER_MEMO = new Map<number, TowerMemo>();
+const TOWER_RING: number[] = [];
+let towerHead = 0;
+
+/** The cell's memo if it is held. */
+function towerHeld(seed: number, i: number, j: number): TowerMemo | undefined {
+  const kept = TOWER_MEMO.get(keyOf(i, j));
+  return kept !== undefined && kept.seed === seed && kept.i === i && kept.j === j ? kept : undefined;
+}
+
+/** Learns a cell: its tower, or none, made once and kept. */
+function towerLearn(seed: number, i: number, j: number): TowerMemo {
+  const key = keyOf(i, j);
+  const plan = towerPlan(seed, i, j);
+  const memo: TowerMemo = { seed, i, j, item: plan === null ? null : { key, seed, i, j, x: plan.x, z: plan.z, plan } };
+  if (!TOWER_MEMO.has(key)) {
+    if (TOWER_RING.length < TOWER_MEMO_MOST) TOWER_RING.push(key);
+    else {
+      TOWER_MEMO.delete(TOWER_RING[towerHead] as number);
+      TOWER_RING[towerHead] = key;
+      towerHead = (towerHead + 1) % TOWER_MEMO_MOST;
+    }
+  }
+  TOWER_MEMO.set(key, memo);
+  return memo;
+}
+
+/**
+ * The towers of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. A call learns at most `TOWER_LEARN` cells it has not
+ * seen, nearest column first (and upward within a column); a cell it has not learned yet is left out until a later call.
+ */
+export function forestTowerItemsNear(seed: number, x: number, z: number, reach: number, out: TowerItem[]): void {
+  out.length = 0;
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / TOWER_CELL));
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / TOWER_CELL);
+  const j0 = Math.floor((z - reach) / TOWER_CELL);
+  const j1 = Math.floor((z + reach) / TOWER_CELL);
+  const ic = Math.min(i1, Math.max(i0, Math.floor((x - FOREST_ORIGIN_X) / TOWER_CELL)));
+  let learned = 0;
+  // Nearest column first: the camera's own, then one either side, and so on outward.
+  for (let d = 0; learned < TOWER_LEARN && (ic - d >= i0 || ic + d <= i1); d++) {
+    for (let side = 0; side < (d === 0 ? 1 : 2); side++) {
+      const i = side === 0 ? ic - d : ic + d;
+      if (i < i0 || i > i1) continue;
+      for (let j = j0; j <= j1 && learned < TOWER_LEARN; j++) {
+        if (towerHeld(seed, i, j) === undefined) {
+          towerLearn(seed, i, j);
+          learned++;
+        }
+      }
+    }
+  }
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const m = towerHeld(seed, i, j);
+      if (m !== undefined && m.item !== null && distanceToTowerItem(m.item, x, z) <= reach) out.push(m.item);
+    }
+  }
+}
+
+/** How many cells the tower memo holds now, for a test. */
+export function forestTowerMemoSize(): number {
+  return TOWER_MEMO.size;
+}
+
+/** The forest's streams, the cabins', the paths' and the towers', driven as one. */
 export type ForestStream = StreamedPart;
 
 export function createForestStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): ForestStream {
@@ -224,23 +323,41 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: PATH_FULL,
     low: PATH_LOW,
   }, low);
+  const towerNear: TowerItem[] = [];
+  const towers = createStreamedPart<TowerItem>(host, draw, {
+    name: "forest_tower",
+    items: [],
+    near: (x, z, reach) => {
+      forestTowerItemsNear(seed, x, z, reach, towerNear);
+      return towerNear;
+    },
+    distance: distanceToTowerItem,
+    *build(it, lod) {
+      return yield* towerSlices(it.plan, lod);
+    },
+    full: TOWER_FULL,
+    low: TOWER_LOW,
+  }, low);
   return {
     seen(planes) {
       cabins.seen(planes);
       paths.seen(planes);
+      towers.seen(planes);
     },
     stats() {
       const a = cabins.stats();
       const b = paths.stats();
+      const c = towers.stats();
       const sum: PartStats = {
-        items: a.items + b.items, meshes: a.meshes + b.meshes, vertices: a.vertices + b.vertices, triangles: a.triangles + b.triangles,
-        bytes: a.bytes + b.bytes, pending: a.pending + b.pending, byLod: [a.byLod[0] + b.byLod[0], a.byLod[1] + b.byLod[1]],
+        items: a.items + b.items + c.items, meshes: a.meshes + b.meshes + c.meshes, vertices: a.vertices + b.vertices + c.vertices, triangles: a.triangles + b.triangles + c.triangles,
+        bytes: a.bytes + b.bytes + c.bytes, pending: a.pending + b.pending + c.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1]],
       };
       return sum;
     },
     dispose() {
       cabins.dispose();
       paths.dispose();
+      towers.dispose();
     },
   };
 }
