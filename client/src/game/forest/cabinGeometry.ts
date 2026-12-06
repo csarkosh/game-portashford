@@ -75,6 +75,21 @@ const LOG_END: Rgb = [0.5, 0.42, 0.3];
 
 type L3 = readonly [number, number, number];
 
+/** The world point of a cabin's local point `(s, f)` at height `y` (the plan's centre, turned by its facing). */
+export function cabinWorld(p: CabinPlan, s: number, f: number, y: number): Vec3 {
+  return [p.x - p.fz * s + p.fx * f, y, p.z + p.fx * s + p.fz * f];
+}
+
+/**
+ * Where a cabin's window glass is (the four panes inside the frame, `windowOf`), for what is laid over it (`lightGeometry.ts`): the centre of the glass opening on the wall's outer face, the world direction out of the wall `(nx, nz)`, the
+ * world direction along the wall `(ax, az)`, the glass's half width and the heights of its lower and upper edges.
+ */
+export function cabinWindow(p: CabinPlan): { readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly ax: number; readonly az: number; readonly half: number; readonly y0: number; readonly y1: number } {
+  const side = p.windowSide;
+  const c = cabinWorld(p, side * (p.width / 2), 0, p.floor + WIN_SILL + WIN_W / 2);
+  return { x: c[0], y: c[1], z: c[2], nx: -p.fz * side, nz: p.fx * side, ax: p.fx, az: p.fz, half: WIN_W / 2 - FRAME, y0: p.floor + WIN_SILL + FRAME, y1: p.floor + WIN_SILL + WIN_W - FRAME };
+}
+
 /** What a face is made of. */
 export type Look = {
   readonly layer: LayerName;
@@ -111,7 +126,7 @@ class Cx {
   }
   /** The world point of the local point `(s, f)` at height `y`. */
   w(s: number, f: number, y: number): Vec3 {
-    return [this.p.x - this.p.fz * s + this.p.fx * f, y, this.p.z + this.p.fx * s + this.p.fz * f];
+    return cabinWorld(this.p, s, f, y);
   }
   /** The world direction of the local direction `(ds, df, dy)`. */
   d(ds: number, df: number, dy: number): Vec3 {
