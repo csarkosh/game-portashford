@@ -37,13 +37,22 @@ export const VS_TREE_RAMP = 5;
 export const VS_CLUTTER_SHUT = 0.5;
 export const VS_CLUTTER_RAMP = 3.5;
 
-/** What stands on it, in the lot's frame: (a, b) of the bench, the bin and the sign post (at the downstream taper, which is the lot's end at the lower x). */
+/**
+ * What stands on it, in the lot's frame: (a, b) of the bench, the bin and the sign post. The sign stands at the lot's upstream end (the lower x, where traffic that goes inland comes to it first), just outside the lot's cut
+ * (the lot is 0.6 m deep at a = 0.35, and the plate's near edge, `VS_SIGN_B - VS_SIGN_HV`, is 1.4 m from the bed's edge), clear of the lot's driving area and more than a metre past the bed.
+ */
 export const VS_BENCH_A = 12;
 export const VS_BENCH_B = 11.6;
 export const VS_BIN_A = 20;
 export const VS_BIN_B = 11.6;
-export const VS_SIGN_A = 3.4;
-export const VS_SIGN_B = 3.5;
+export const VS_SIGN_A = 0.3;
+export const VS_SIGN_B = 2;
+/**
+ * The sign's knock box, half extents: along the road (the plate's thickness and the post: the plate's faces look along the road, so a driver of either direction reads one) and across it (half the plate's width, 1.2 m: the
+ * drawn plate fills it, `turnoutGeometry.ts`).
+ */
+export const VS_SIGN_HU = 0.1;
+export const VS_SIGN_HV = 0.6;
 
 /** The ids of what stands on a turnout: `VS_ID_BASE + 8 * ((k + VS_K_BIAS) * 128 + c) + code` (code 0 the bench, 1 the bin, 2 the sign post), for valleys |k| < `VS_K_BIAS` and cells c < 128: from 2^30 to under 2^30 + 2^21. */
 export const VS_ID_BASE = 1 << 30;
@@ -79,6 +88,8 @@ export const VALLEY_STOP_TUNABLES: Readonly<Record<string, number>> = {
   VS_BIN_B,
   VS_SIGN_A,
   VS_SIGN_B,
+  VS_SIGN_HU,
+  VS_SIGN_HV,
   VS_ID_BASE,
   VS_K_BIAS,
   VS_SALT_PLACE,

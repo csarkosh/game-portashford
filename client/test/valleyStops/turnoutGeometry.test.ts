@@ -7,8 +7,9 @@ import { describe, expect, it } from "vitest";
 import { KNOCK_ALPHA } from "../../src/game/town/paint.js";
 import { SIGN } from "../../src/game/town/padGeometry.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
-import { GLYPH_H, textRuns } from "../../src/game/town/signFont.js";
-import { PLATE_WIDE, lotStrips, nameLines, plateSize, turnoutArrays, turnoutThings } from "../../src/game/town/turnoutGeometry.js";
+import { GLYPH_H, textPixels, textRuns } from "../../src/game/town/signFont.js";
+import { TURNOUT_SUFFIXES, TURNOUT_WORDS } from "../../src/sim/valleyStops/names.js";
+import { PLATE_MARGIN, PLATE_WIDE, lotStrips, nameLines, plateSize, turnoutArrays, turnoutThings } from "../../src/game/town/turnoutGeometry.js";
 import { ITEM_SIGN, ITEMS, ITEM_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
@@ -145,68 +146,145 @@ describe("what stands on a turnout", () => {
       const can = centre(1, 0, 0.85, 0.4);
       expect(Math.abs(can.x - (t.items[ITEM_STRIDE + 2] as number))).toBeLessThan(0.01);
       expect(Math.abs(can.z - (t.items[ITEM_STRIDE + 3] as number))).toBeLessThan(0.01);
-      const post = centre(2, -0.1, 2.25, 0.06);
+      const post = centre(2, -0.3, 2.25, 0.06);
       expect(post.count).toBeGreaterThanOrEqual(12);
       expect(Math.abs(post.x - (t.items[2 * ITEM_STRIDE + 2] as number))).toBeLessThan(0.01);
       expect(Math.abs(post.z - (t.items[2 * ITEM_STRIDE + 3] as number))).toBeLessThan(0.01);
     }
   });
 
-  it("puts the sign's plate in front of its post along the item's heading, inside the knock box's reach, with the name's letters in white", () => {
+  it("turns the sign's plate to look along the road, inside its knock box, lettered white on both faces", () => {
     for (const t of some()) {
       const o = 2 * ITEM_STRIDE;
       expect(t.items[o + 1]).toBe(ITEM_SIGN);
       const x = t.items[o + 2] as number;
       const z = t.items[o + 3] as number;
-      const hx = t.items[o + 4] as number;
-      const hz = t.items[o + 5] as number;
+      const ux = t.items[o + 6] as number;
+      const uz = t.items[o + 7] as number;
+      const hu = t.items[o + 8] as number;
+      const hv = t.items[o + 9] as number;
+      // The axis is the road's tangent, across the heading (which points at the road).
+      expect(Math.abs(ux * (t.items[o + 4] as number) + uz * (t.items[o + 5] as number))).toBeLessThan(1e-3);
       const m = new MeshBuilder();
       turnoutThings(m, t, 0);
       const a = m.take();
-      // The sign's vertices: those within 0.6 m of the post's axis in x and z and over 1.2 m up.
+      const y0 = turnoutPlaneAt(t, x);
+      const white: [number, number, number, number][][] = [[], []];
       let plate = 0;
-      let white = 0;
       for (let i = 0; i < a.positions.length / 3; i++) {
         const px = a.positions[3 * i] as number;
         const py = a.positions[3 * i + 1] as number;
         const pz = a.positions[3 * i + 2] as number;
-        if (Math.abs(px - x) > 0.6 || Math.abs(pz - z) > 0.6 || py - turnoutPlaneAt(t, x) < 1.2) continue;
+        if (Math.abs(px - x) > 0.9 || Math.abs(pz - z) > 0.9 || py - y0 < 1.2) continue;
         plate++;
-        // In the town's vertex stage the vertices are turned in a square of 0.5 m about the post.
-        expect(Math.abs(px - x), "plate within the knock reach in x").toBeLessThan(0.5);
-        expect(Math.abs(pz - z), "plate within the knock reach in z").toBeLessThan(0.5);
-        // In front of the post: along the heading, 6 cm and more.
-        const along = (px - x) * hx + (pz - z) * hz;
-        if (along > 0.07) {
-          const r = a.colors[4 * i] as number;
-          if (r > 0.5) white++;
-        }
+        const along = (px - x) * ux + (pz - z) * uz;
+        const across = (px - x) * -uz + (pz - z) * ux;
+        // What the town's vertex stage turns: the knock box grown by 15 cm.
+        expect(Math.abs(along), "plate within the box's reach along the road").toBeLessThan(hu + 0.15);
+        expect(Math.abs(across), "plate within the box's reach across the road").toBeLessThan(hv + 0.15);
+        // Letters and border: pale, standing off the slab on one of its two faces.
+        if (Math.abs(along) > 0.07 && (a.colors[4 * i] as number) > 0.5) (white[along > 0 ? 0 : 1] as [number, number, number, number][]).push([across, py - y0, along, i]);
       }
       expect(plate).toBeGreaterThan(20);
-      expect(white, `${t.name}: letters and border are pale`).toBeGreaterThan(20);
+      for (const face of [0, 1]) expect((white[face] as unknown[]).length, `${t.name}: pale letters and border on face ${face}`).toBeGreaterThan(20);
+      // The plate fills its box across the road (1.2 m wide) and is thin along it.
+      let wide = 0;
+      for (const [across] of [...(white[0] as number[][]), ...(white[1] as number[][])]) wide = Math.max(wide, Math.abs(across as number));
+      expect(wide).toBeGreaterThan(hv - 0.05);
       expect(SIGN.top).toBe(2.25);
     }
   });
 
-  it("sets the name in two lines of the sign font whose lit pixels are the name's, in a plate no wider than the reach allows", () => {
+  it("letters each face to read left to right from its own side: the same quads, mirrored across the plate's middle", () => {
+    for (const t of some()) {
+      const o = 2 * ITEM_STRIDE;
+      const x = t.items[o + 2] as number;
+      const z = t.items[o + 3] as number;
+      const ux = t.items[o + 6] as number;
+      const uz = t.items[o + 7] as number;
+      const m = new MeshBuilder();
+      turnoutThings(m, t, 0);
+      const a = m.take();
+      const y0 = turnoutPlaneAt(t, x);
+      const lines = nameLines(t.name);
+      const size = plateSize(t.name);
+      for (const s of [1, -1]) {
+        // The face looks along its normal n = s * (ux, uz), toward its reader; the town's signs have it that the reader's right is (-n.z, n.x) (`signGeometry.ts`).
+        const rx = -s * uz;
+        const rz = s * ux;
+        const pale: number[] = [];
+        for (let i = 0; i < a.positions.length / 3; i++) {
+          const px = a.positions[3 * i] as number;
+          const py = a.positions[3 * i + 1] as number;
+          const pz = a.positions[3 * i + 2] as number;
+          if (Math.abs(px - x) > 0.9 || Math.abs(pz - z) > 0.9 || py - y0 < 1.2) continue;
+          if (((px - x) * ux + (pz - z) * uz) * s <= 0.07 || (a.colors[4 * i] as number) <= 0.5) continue;
+          pale.push(i);
+        }
+        // Each lit run is one quad of four vertices laid in order; the border's four bars come first.
+        expect(pale.length % 4).toBe(0);
+        const centres: [number, number][] = [];
+        for (let q = 0; q < pale.length; q += 4) {
+          let cu = 0;
+          let cv = 0;
+          for (let k = 0; k < 4; k++) {
+            const i = pale[q + k] as number;
+            cu += ((a.positions[3 * i] as number) - x) * rx + ((a.positions[3 * i + 2] as number) - z) * rz;
+            cv += (a.positions[3 * i + 1] as number) - y0 - SIGN.centre;
+          }
+          centres.push([cu / 4, cv / 4]);
+        }
+        // The runs of the lines, as the font gives them, in the reader's own frame: u from the left, v up.
+        const expected: [number, number][] = [];
+        let top = size.h / 2 - PLATE_MARGIN;
+        for (const line of lines) {
+          const width = textPixels(line) * size.pixel;
+          for (const run of textRuns(line)) {
+            expected.push([((run.c0 + run.c1) / 2) * size.pixel - width / 2, top - ((run.r0 + run.r1) / 2) * size.pixel]);
+          }
+          top -= (GLYPH_H + 2) * size.pixel;
+        }
+        const letters = centres.slice(4);
+        expect(letters.length, `${t.name} face ${s}`).toBe(expected.length);
+        for (let i = 0; i < expected.length; i++) {
+          expect(Math.abs((letters[i] as [number, number])[0] - (expected[i] as [number, number])[0]), `${t.name} face ${s} run ${i} across`).toBeLessThan(2e-3);
+          expect(Math.abs((letters[i] as [number, number])[1] - (expected[i] as [number, number])[1]), `${t.name} face ${s} run ${i} up`).toBeLessThan(2e-3);
+        }
+      }
+    }
+  });
+
+  it("sets the name in two lines of the sign font whose lit pixels are the name's, on a plate 1.2 m wide, every letter 12 cm tall or more", () => {
     for (const t of some()) {
       const lines = nameLines(t.name);
       expect(lines.join(" ")).toBe(t.name);
       const size = plateSize(t.name);
-      expect(size.w).toBeLessThanOrEqual(PLATE_WIDE + 1e-9);
+      expect(size.w).toBeCloseTo(PLATE_WIDE, 9);
       expect(size.lines).toEqual(lines);
-      // The drawn letters: quads of the plate's pixel; the near sign's white quads (a run each, merged by the font) number the runs of the lines plus the border's four.
+      // The drawn letters: quads of the plate's pixel; the near sign's white quads (a run each, merged by the font) number the runs of the lines plus the border's four, on each of the two faces.
       const runs = lines.reduce((n, l) => n + textRuns(l).length, 0);
       const m = new MeshBuilder();
       turnoutThings(m, t, 0);
       const far = new MeshBuilder();
       turnoutThings(far, t, 1);
-      // Each run is one quad (4 vertices) on the plate's face; the border adds four bars.
+      // Each run is one quad (4 vertices) on a plate's face; the border adds four bars.
       const extra = m.vertices - far.vertices;
-      expect(extra).toBeGreaterThanOrEqual((runs + 4) * 4);
+      expect(extra).toBeGreaterThanOrEqual(2 * (runs + 4) * 4);
       expect(size.h).toBeLessThanOrEqual((lines.length * GLYPH_H + 2) * size.pixel + 0.13);
     }
-    // The longest words in the lists fit.
-    expect(plateSize("SALMONBERRY CROSSING").w).toBeLessThanOrEqual(PLATE_WIDE + 1e-9);
+    // Every name the lists can make: the plate is 1.2 m and the letters 12 cm tall or more (the longest words, 11 letters, come to 12.06 cm).
+    let least = Infinity;
+    for (const word of TURNOUT_WORDS) {
+      for (const suffix of TURNOUT_SUFFIXES) {
+        const size = plateSize(`${word} ${suffix}`);
+        expect(size.w).toBeCloseTo(1.2, 9);
+        const tall = size.pixel * GLYPH_H;
+        least = Math.min(least, tall);
+        expect(tall, `${word} ${suffix}`).toBeGreaterThanOrEqual(0.12);
+        // The letters and the margins fit across the plate.
+        expect(Math.max(...nameLines(`${word} ${suffix}`).map((l) => textPixels(l))) * size.pixel + 2 * PLATE_MARGIN).toBeLessThanOrEqual(1.2 + 1e-9);
+      }
+    }
+    expect(least).toBeGreaterThanOrEqual(0.12);
   });
 });

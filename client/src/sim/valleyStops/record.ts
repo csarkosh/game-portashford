@@ -17,7 +17,7 @@ import { readingSite } from "../town/reading.js";
 import { KNOCK_BOX, KNOCK_RADIUS } from "../town/knockables.js";
 import { INLAND_FAR, roadStartX } from "../town/valleyRoad.js";
 import {
-  VS_BENCH_A, VS_BENCH_B, VS_BIN_A, VS_BIN_B, VS_BLEND, VS_CANDIDATES, VS_CELL, VS_DEPTH, VS_DRY, VS_ID_BASE, VS_K_BIAS, VS_LEN, VS_MARGIN, VS_MAX_CURVE, VS_MAX_SLOPE, VS_RIVER_CLEAR, VS_SALT_PLACE, VS_SIGN_A, VS_SIGN_B,
+  VS_BENCH_A, VS_BENCH_B, VS_BIN_A, VS_BIN_B, VS_BLEND, VS_CANDIDATES, VS_CELL, VS_DEPTH, VS_DRY, VS_ID_BASE, VS_K_BIAS, VS_LEN, VS_MARGIN, VS_MAX_CURVE, VS_MAX_SLOPE, VS_RIVER_CLEAR, VS_SALT_PLACE, VS_SIGN_A, VS_SIGN_B, VS_SIGN_HU, VS_SIGN_HV,
   VS_SKIP, VS_TAPER, VS_TOL,
 } from "../town/valleyStopTuning.js";
 import { turnoutName } from "./names.js";
@@ -37,7 +37,10 @@ export const NODES = VS_LEN + 2 * NODE_PAD + 1;
 export const ITEM_BENCH = 0;
 export const ITEM_BIN = 1;
 export const ITEM_SIGN = 2;
-/** The numbers an item takes in `items`: id, kind, x, z, heading (hx, hz, toward the road), the box's axis along the road (ux, uz) and its half length and half width (a round thing's both its radius). */
+/**
+ * The numbers an item takes in `items`: id, kind, x, z, heading (hx, hz, toward the road), the box's axis along the road (ux, uz) and its half length and half width (a round thing's both its radius). The bench and the sign are boxes
+ * (the sign's plate looks along the road, along (ux, uz), and is wide across it); the bin is round.
+ */
 export const ITEM_STRIDE = 10;
 export const ITEMS = 3;
 
@@ -220,8 +223,12 @@ function lay(t: Turnout): void {
     if (kind === ITEM_BENCH) {
       t.items[o + 8] = (KNOCK_BOX.bench[0] as number) / 2;
       t.items[o + 9] = (KNOCK_BOX.bench[1] as number) / 2;
+    } else if (kind === ITEM_SIGN) {
+      // The plate's faces look along the road: the box is thin along it and as wide as the plate across it.
+      t.items[o + 8] = VS_SIGN_HU;
+      t.items[o + 9] = VS_SIGN_HV;
     } else {
-      const r = kind === ITEM_BIN ? KNOCK_RADIUS["trash can"] : KNOCK_RADIUS["sign post"];
+      const r = KNOCK_RADIUS["trash can"];
       t.items[o + 6] = 1;
       t.items[o + 7] = 0;
       t.items[o + 8] = r;

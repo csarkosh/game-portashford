@@ -1,5 +1,5 @@
 /**
- * What stands on a turnout and what the car meets of it: a bench and a bin (which give way to a car as a pull-off's do) and a sign post (as a pull-off's sign does), each a record of its turnout (`record.ts`, `items`),
+ * What stands on a turnout and what the car meets of it: a bench and a bin (which give way to a car as a pull-off's do) and a sign post, whose plate is a box across the road (as the bench is a box along it), each a record of its turnout (`record.ts`, `items`),
  * with the ids `turnoutId` gives (`VS_ID_BASE`, 2^30 and 8 to a turnout: above the town's list, the roadside furniture's (2^24 and 16 a panel step, which reaches 2^30 only past 39,000 km of highway), the pull-offs'
  * (2^25 and 16 a stop) and the far windows' stops' (2^28 to under 2^29), and under 2^31). Nothing here is a wall: a walker passes the bench as a pull-off's, which holds no walker either.
  *
@@ -9,7 +9,7 @@ import type { Car } from "../car/types.js";
 import { CAR_LENGTH, CAR_WIDTH } from "../car/tuning.js";
 import { KNOCK_LOSS, type Knockable } from "../town/knockables.js";
 import { ASK, heldFor } from "./lookup.js";
-import { ITEMS, ITEM_BENCH, ITEM_STRIDE, type Turnout } from "./record.js";
+import { ITEMS, ITEM_BIN, ITEM_STRIDE, type Turnout } from "./record.js";
 
 const abs = Math.abs;
 const max = Math.max;
@@ -37,7 +37,7 @@ function touchesItem(t: Turnout, n: number): boolean {
   const dz = (t.items[o + 3] as number) - z;
   const hu = t.items[o + 8] as number;
   const hv = t.items[o + 9] as number;
-  if (t.items[o + 1] !== ITEM_BENCH) return abs(dx * hx + dz * hz) < CAR_LENGTH / 2 + hu && abs(dx * hz - dz * hx) < CAR_WIDTH / 2 + hu;
+  if (t.items[o + 1] === ITEM_BIN) return abs(dx * hx + dz * hz) < CAR_LENGTH / 2 + hu && abs(dx * hz - dz * hx) < CAR_WIDTH / 2 + hu;
   const ux = t.items[o + 6] as number;
   const uz = t.items[o + 7] as number;
   const along = hx * ux + hz * uz;
@@ -101,7 +101,7 @@ export function turnoutTouching(seed: number, x: number, z: number, hx: number, 
     BODY[3] = hz;
     if (!touchesItem(t, n)) continue;
     const o = n * ITEM_STRIDE;
-    const box = t.items[o + 1] === ITEM_BENCH;
+    const box = t.items[o + 1] !== ITEM_BIN;
     SCRATCH.id = t.items[o] as number;
     SCRATCH.kind = KIND_NAME[t.items[o + 1] as number] as (typeof KIND_NAME)[number];
     SCRATCH.x = t.items[o + 2] as number;

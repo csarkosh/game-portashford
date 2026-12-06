@@ -6,22 +6,23 @@
  *   a convex polygon whose corners stand on the lot's plane (the road's grade at the corner's x, `turnoutPlaneAt`) plus the gravel's lift, in the pull-offs' look (`paveAll`: the same gravel, tint, dirt and wear): the lot is
  *   level across and the strip's corners meet its chord, so a strip is planar and the lot follows the grade line's curve to a millimetre. No ground is read: the engine's ground under the lot is the plane itself.
  * - **The things** stand where the simulation's items do (`items` of the record: position, and the heading toward the road), on the plane's height at their x. The bench and the bin are the pull-offs' (`benchAt`,
- *   `binAt`), under `withKnock`: the town's vertex stage lays them down with a car's blow, as it does the pull-offs', from the box the simulation holds (`turnoutTouching`, asked by `sim/car/knock.ts`). The sign's post is the
- *   pull-offs' (a cylinder of 5 cm radius to 2.25 m), its plate brown with the turnout's name in white capitals on two lines (the plate faces the road, along the item's heading), both sheeted as the pull-offs' plates are
- *   (`withRetro`: a third of the highway's share for the brown, all of it for the letters) so that it reads under a car's lamps.
- * - **The plate's size.** What falls with the post is turned in a square `KNOCK_SHAPE["sign post"].reach` (0.5 m) about the post, so the plate is at most 0.9 m wide (its far corner and its offsets stand under 0.48 m from
- *   the post in either axis, whatever the heading): the pixel of the letters is the plate's room over the longer line, to 2.6 cm at the most.
+ *   `binAt`), under `withKnock`: the town's vertex stage lays them down with a car's blow, as it does the pull-offs', from the box the simulation holds (`turnoutTouching`, asked by `sim/car/knock.ts`). The sign is a post (a
+ *   cylinder of 5 cm radius to 2.25 m, buried 30 cm) with a brown slab plate centred on it, 1.2 m wide across the road (`VS_SIGN_HV`, the knock box's half width), 12 cm thick along it: its two faces look along the road (the
+ *   record's axis (ux, uz)), each with the border and the name in white capitals on two lines, each reading left to right from its own side, both sheeted as the pull-offs' plates are (`withRetro`: a third of the highway's
+ *   share for the brown, all of it for the letters) so that it reads under a car's lamps. It stands outside the lot's upstream cut and more than a metre past the bed (`VS_SIGN_A`, `VS_SIGN_B`).
+ * - **The plate's size.** The knock box is the plate's (1.2 m by 0.2 m about the post: the town's vertex stage turns what stands in it, grown by 15 cm), so the plate is always 1.2 m wide and the letters' pixel is the room over
+ *   the longer line, to 2.6 cm at the most: 1.72 cm for the longest names (SALMONBERRY, HUCKLEBERRY: 11 letters), a letter 12.06 cm tall, and more for the rest.
  * - **The far level** (`lod` 1) is the gravel, a box for the bench, a short can and the post and a bare plate; the near level has the parts, the border and the letters.
  *
  * Faces of one kind stand 2 cm or more apart, as the pull-offs' do.
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
-import { VS_DEPTH, VS_LEN, VS_TAPER } from "../../sim/town/valleyStopTuning.js";
+import { VS_DEPTH, VS_LEN, VS_SIGN_HV, VS_TAPER } from "../../sim/town/valleyStopTuning.js";
 import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, ITEMS, turnoutPlaneAt, turnoutZ, type Turnout } from "../../sim/valleyStops/record.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays } from "./meshBuilder.js";
 import {
-  BORDER_OFF, CAMERA_SHEETING, PLATE_BACK, PLATE_OFF, PLATE_SHEETING, POST_GREY, SIGN, SIGN_BACK, SIGN_BROWN, SIGN_WHITE, benchAt, binAt, corner, paveAll, shape,
+  CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN, SIGN_BROWN, SIGN_WHITE, benchAt, binAt, paveAll, shape,
   type PadLod, type Plane,
 } from "./padGeometry.js";
 import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
@@ -34,10 +35,13 @@ export type { MeshArrays };
 
 /** The strips of gravel are this wide along the road, metres (divides `VS_TAPER` and `VS_LEN`, so that every strip's corners are the lot's corners or on its edges). */
 export const STRIP = 2;
-/** The plate's widest and its margin (a letter's pixel never wider than `PIXEL_MOST`), metres. */
-export const PLATE_WIDE = 0.9;
-export const PLATE_MARGIN = 0.06;
+/** The plate's width, which is its knock box's (`VS_SIGN_HV`, half of it), its margin to the letters and its slab's half thickness (over the post's 5 cm radius, so the post is inside it), metres. A letter's pixel is never wider than `PIXEL_MOST`. */
+export const PLATE_WIDE = 2 * VS_SIGN_HV;
+export const PLATE_MARGIN = 0.04;
 export const PIXEL_MOST = 0.026;
+const SLAB = 0.06;
+/** The letters and the border stand this far off the slab's centre plane (2.3 cm off its faces: the faces of one kind stand 2 cm or more apart). */
+const FACE = SLAB + 0.023;
 /** The gap between the two lines of a name, in the letters' pixels. */
 const LINE_GAP = 2;
 
@@ -71,57 +75,65 @@ export function nameLines(name: string): string[] {
   return at < 0 ? [name] : [name.slice(0, at), name.slice(at + 1)];
 }
 
-/** The plate's size for a name: the letters' pixel (the room over the longest line, to `PIXEL_MOST`), the plate's width and its height. */
+/** The plate's size for a name: the letters' pixel (the room over the longest line, to `PIXEL_MOST`), the plate's width (always `PLATE_WIDE`) and its height. The letters are `GLYPH_H` pixels tall: 12 cm and more for every name in the lists. */
 export function plateSize(name: string): { pixel: number; w: number; h: number; lines: string[] } {
   const lines = nameLines(name);
   let longest = 1;
   for (const l of lines) longest = Math.max(longest, textPixels(l));
   const pixel = Math.min(PIXEL_MOST, (PLATE_WIDE - 2 * PLATE_MARGIN) / longest);
   const rows = lines.length * GLYPH_H + (lines.length - 1) * LINE_GAP;
-  return { pixel, w: Math.max(0.6, longest * pixel + 2 * PLATE_MARGIN), h: rows * pixel + 2 * PLATE_MARGIN, lines };
+  return { pixel, w: PLATE_WIDE, h: rows * pixel + 2 * PLATE_MARGIN, lines };
 }
 
 /** A line of white letters on the plate: `pixel` metres a pixel, its first row's top at `top` over the plate's middle, centred across. */
-function letters(m: MeshBuilder, c: Plane, text: string, pixel: number, top: number): void {
+function letters(m: MeshBuilder, c: Plane, text: string, pixel: number, top: number, off: number): void {
   const width = textPixels(text) * pixel;
   for (const run of textRuns(text)) {
     const u0 = run.c0 * pixel - width / 2;
     const u1 = run.c1 * pixel - width / 2;
     const v0 = top - run.r0 * pixel;
     const v1 = top - run.r1 * pixel;
-    shape(m, c, [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], SIGN_WHITE, BORDER_OFF);
+    shape(m, c, [[u0, v1], [u1, v1], [u1, v0], [u0, v0]], SIGN_WHITE, off);
   }
 }
 
-/** The sign: a post and a plate on it facing along (nx, nz), with the turnout's name, under `withKnock`. */
-function sign(m: MeshBuilder, x: number, z: number, y0: number, nx: number, nz: number, name: string, lod: TurnoutLod): void {
+/** One face of the plate, as a viewer on its side reads it: the border and each line of the name in white, `FACE` off the slab's middle, `c` the plane looking toward that viewer. */
+function lettered(m: MeshBuilder, c: Plane, w: number, h: number, pixel: number, lines: readonly string[]): void {
+  withRetro(CAMERA_SHEETING, () => {
+    // A thin white border, and each line of the name under the one before.
+    const e = 0.012;
+    const t = 0.01;
+    const bar = (u0: number, v0: number, u1: number, v1: number): void => shape(m, c, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], SIGN_WHITE, FACE);
+    const hw = w / 2 - e;
+    const hh = h / 2 - e;
+    bar(-hw, hh - t, hw, hh);
+    bar(-hw, -hh, hw, -hh + t);
+    bar(-hw, -hh + t, -hw + t, hh - t);
+    bar(hw - t, -hh + t, hw, hh - t);
+    let top = h / 2 - PLATE_MARGIN;
+    for (const line of lines) {
+      letters(m, c, line, pixel, top, FACE);
+      top -= (GLYPH_H + LINE_GAP) * pixel;
+    }
+  });
+}
+
+/**
+ * The sign: a post and a slab plate on it, its faces looking along the road (along (ux, uz), the record's axis): the plate is wide across the road and thin along it, so a driver of either direction reads a face (each lettered to
+ * read left to right from its own side), both sheeted. All under `withKnock`.
+ */
+function sign(m: MeshBuilder, x: number, z: number, y0: number, ux: number, uz: number, name: string, lod: TurnoutLod): void {
   const { pixel, w, h, lines } = plateSize(name);
-  const c: Plane = { x, y: y0 + SIGN.centre, z, nx, nz };
-  const pts: [number, number][] = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+  const cy = y0 + SIGN.centre;
   withKnock(() => {
-    withMat("steel", () => m.cylinder(x, z, y0 - 0.1, SIGN.post, SIGN.top + 0.1, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
+    withMat("steel", () => m.cylinder(x, z, y0 - 0.3, SIGN.post, SIGN.top + 0.3, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
     withMat("painted", () => {
-      withRetro(PLATE_SHEETING, () => m.poly(pts.map(([u, v]) => corner(c, u, v, PLATE_OFF)), [c.nx, 0, c.nz], SIGN_BROWN));
+      // The slab: its long axis across the road ((-uz, ux)), half its width, half `SLAB` thick, `h` tall about the plate's middle; brown on every face, with a bottom.
+      withRetro(PLATE_SHEETING, () => m.box(x, z, cy - h / 2, -uz, ux, w / 2, SLAB, h, SIGN_BROWN, SIGN_BROWN, true, SIGN_BROWN));
       if (lod === 0) {
-        withRetro(CAMERA_SHEETING, () => {
-          // A thin white border, and each line of the name under the one before.
-          const e = 0.03;
-          const bar = (u0: number, v0: number, u1: number, v1: number): void => shape(m, c, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], SIGN_WHITE, BORDER_OFF);
-          const hw = w / 2 - e;
-          const hh = h / 2 - e;
-          const t = 0.018;
-          bar(-hw, hh - t, hw, hh);
-          bar(-hw, -hh, hw, -hh + t);
-          bar(-hw, -hh + t, -hw + t, hh - t);
-          bar(hw - t, -hh + t, hw, hh - t);
-          let top = h / 2 - PLATE_MARGIN;
-          for (const line of lines) {
-            letters(m, c, line, pixel, top);
-            top -= (GLYPH_H + LINE_GAP) * pixel;
-          }
-        });
+        lettered(m, { x, y: cy, z, nx: ux, nz: uz }, w, h, pixel, lines);
+        lettered(m, { x, y: cy, z, nx: -ux, nz: -uz }, w, h, pixel, lines);
       }
-      m.poly(pts.map(([u, v]) => corner(c, -u, v, PLATE_BACK)).reverse(), [-c.nx, 0, -c.nz], SIGN_BACK);
     });
   });
 }
@@ -145,7 +157,7 @@ export function turnoutThings(m: MeshBuilder, t: Turnout, lod: TurnoutLod): void
     } else if (kind === ITEM_BIN) {
       binAt(m, x, z, y0, lod);
     } else if (kind === ITEM_SIGN) {
-      sign(m, x, z, y0, hx, hz, t.name, lod);
+      sign(m, x, z, y0, t.items[o + 6] as number, t.items[o + 7] as number, t.name, lod);
     }
   }
 }

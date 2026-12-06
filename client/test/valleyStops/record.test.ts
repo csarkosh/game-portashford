@@ -11,7 +11,7 @@ import { FURNITURE_ID_BASE } from "../../src/sim/furniture/lookup.js";
 import { FAR_ID_BASE } from "../../src/sim/town/roadsideTuning.js";
 import { PAD_ID_BASE } from "../../src/sim/roadside/pad.js";
 import { INLAND_FAR, roadStartX } from "../../src/sim/town/valleyRoad.js";
-import { VS_CELL, VS_DEPTH, VS_ID_BASE, VS_K_BIAS, VS_LEN, VS_MARGIN, VS_MAX_CURVE, VS_MAX_SLOPE, VS_SKIP, VS_TOL } from "../../src/sim/town/valleyStopTuning.js";
+import { VS_CELL, VS_DEPTH, VS_ID_BASE, VS_K_BIAS, VS_LEN, VS_MARGIN, VS_MAX_CURVE, VS_MAX_SLOPE, VS_SKIP, VS_TAPER, VS_TOL } from "../../src/sim/town/valleyStopTuning.js";
 import { dropTurnouts, turnoutAt, turnoutsNear } from "../../src/sim/valleyStops/lookup.js";
 import { TURNOUT_SUFFIXES, TURNOUT_WORDS } from "../../src/sim/valleyStops/names.js";
 import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, ITEMS, NODES, turnoutId, type Turnout } from "../../src/sim/valleyStops/record.js";
@@ -98,7 +98,7 @@ describe("a turnout's record", () => {
             expect(Math.abs(u)).toBeGreaterThanOrEqual(ROAD_BED_HALF - 0.05);
             expect(Math.abs(u)).toBeLessThanOrEqual(ROAD_BED_HALF + VS_DEPTH + 0.05);
           }
-          // The things: bench, bin, sign; each past the bed by a metre at least; headings are unit vectors toward the road; the sign nearer the downstream (lower x) end.
+          // The things: bench, bin, sign; each past the bed by a metre at least; headings are unit vectors toward the road; the sign at the upstream (lower x) end.
           expect(ITEMS).toBe(3);
           for (let n = 0; n < ITEMS; n++) {
             const o = n * ITEM_STRIDE;
@@ -119,6 +119,25 @@ describe("a turnout's record", () => {
           expect(t.items[ITEM_STRIDE + 1]).toBe(ITEM_BIN);
           expect(t.items[2 * ITEM_STRIDE + 1]).toBe(ITEM_SIGN);
           expect(t.items[2 * ITEM_STRIDE + 2] as number).toBeLessThan(t.x0 + 8);
+          // The sign: its plate looks along the road (the box's axis is the road's tangent, across the heading), is as wide as its box across the road, and stands clear of the bed (its near edge more than a metre
+          // past the bed's edge) and of the lot (its near edge outside the trapezoid at the plate's far end along the road, by 30 cm and more).
+          {
+            const o = 2 * ITEM_STRIDE;
+            const sx = t.items[o + 2] as number;
+            const r = inlandRoadAt(seed, k, sx) as NonNullable<ReturnType<typeof inlandRoadAt>>;
+            const len = Math.sqrt(1 + r.centreDz * r.centreDz);
+            expect(t.items[o + 6] as number).toBeCloseTo(1 / len, 5);
+            expect(t.items[o + 7] as number).toBeCloseTo(r.centreDz / len, 5);
+            expect(Math.abs((t.items[o + 6] as number) * (t.items[o + 4] as number) + (t.items[o + 7] as number) * (t.items[o + 5] as number))).toBeLessThan(1e-3);
+            const hu = t.items[o + 8] as number;
+            const hv = t.items[o + 9] as number;
+            expect(hv).toBeCloseTo(0.6, 9);
+            const b = Math.abs(((t.items[o + 3] as number) - r.centreZ) / len) - ROAD_BED_HALF;
+            expect(b - hv, `${t.name}: the plate's near edge past the bed`).toBeGreaterThan(1);
+            const a = sx - t.x0 + hu;
+            const depth = Math.max(0, Math.min((VS_DEPTH * a) / VS_TAPER, (VS_DEPTH * (VS_LEN - a)) / VS_TAPER, VS_DEPTH));
+            expect(b - hv, `${t.name}: the plate clear of the lot`).toBeGreaterThan(depth + 0.3);
+          }
         }
       }
       const spacing = km / found;
