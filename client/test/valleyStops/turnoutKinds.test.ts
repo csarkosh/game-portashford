@@ -9,9 +9,11 @@ import { describe, expect, it } from "vitest";
 import { KNOCK_ALPHA } from "../../src/game/town/paint.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { GRAVEL_LIFT } from "../../src/game/town/padGeometry.js";
-import { MARKER_HEIGHT, PATH_HALF, PATH_SPAN, apronStrips, kindThings, markerPost, tables } from "../../src/game/town/turnoutKinds.js";
+import { MARKER_HEIGHT, PATH_HALF, PATH_OVER, PATH_OVERLAP, PATH_RAISE, PATH_SPAN, PATH_TAPER, apronStrips, kindThings, markerPost, pathEnd, pathRows, tables } from "../../src/game/town/turnoutKinds.js";
 import { turnoutArrays } from "../../src/game/town/turnoutGeometry.js";
-import { ITEM_FAR_BENCH, ITEM_STRIDE, KIND_PICNIC, KIND_TRAIL, KIND_TURNOUT, TABLE_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { ITEM_FAR_BENCH, ITEM_STRIDE, KIND_PICNIC, KIND_TRAIL, KIND_TURNOUT, TABLE_STRIDE, turnoutPlaneAt, turnoutZ, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { VS_DEPTH } from "../../src/sim/town/valleyStopTuning.js";
+import type { Vec3 } from "../../src/game/town/meshBuilder.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
 const SEED = SEEDS[0] as number;
@@ -33,6 +35,13 @@ function inQuad(q: ArrayLike<number>, x: number, z: number, slack: number): bool
     else if (s !== sign) return false;
   }
   return true;
+}
+
+/** The path's length from the first node to node `end`. */
+function cumTotal(t: Turnout, end: number): number {
+  let s = 0;
+  for (let k = 1; k <= end; k++) s += Math.hypot((t.px[k] as number) - (t.px[k - 1] as number), (t.pz[k] as number) - (t.pz[k - 1] as number));
+  return s;
 }
 
 /** The distance in x and z from a point to the polyline of the record's path. */
@@ -201,11 +210,15 @@ describe("a river trail's path", () => {
         mine.push([x, p[i + 1] as number, z]);
         const over = (p[i + 1] as number) - elevationSampleAt(t.seed, x, z).h;
         expect(over, "over the ground").toBeGreaterThan(GRAVEL_LIFT - 1e-3);
-        expect(over, "a few cm over the ground").toBeLessThan(0.08);
+        expect(over, "a few cm over the ground, more where the ground dips under a coarse mesh").toBeLessThan(GRAVEL_LIFT + PATH_OVER + PATH_RAISE + 1e-3);
       }
-      expect(mine.length).toBeGreaterThanOrEqual(2 * (t.pathN - 1));
+      const end = pathEnd(t);
+      expect(mine.length).toBeGreaterThanOrEqual(2 * (end - 1));
       let widest = 0;
-      for (let k = 0; k + 1 < t.pathN; k++) {
+      let run = 0;
+      for (let k = 0; k <= end; k++) {
+        run += k === 0 ? 0 : Math.hypot((t.px[k] as number) - (t.px[k - 1] as number), (t.pz[k] as number) - (t.pz[k - 1] as number));
+        if (k === 0 || k === end || (cumTotal(t, end) - run) < PATH_TAPER + 0.5) continue;
         const x = t.px[k] as number;
         const z = t.pz[k] as number;
         const here = mine.filter((q) => Math.hypot((q[0] as number) - x, (q[2] as number) - z) < 0.4);
@@ -218,9 +231,92 @@ describe("a river trail's path", () => {
       // 0.6 m across, not the forest's 0.3.
       expect(widest).toBeGreaterThan(0.26);
       // From the head to the end: some vertex at the first node, and the last cross-section within 2 m of the end.
-      const last = t.pathN - 1;
+      const last = end;
       expect(mine.some((q) => Math.hypot((q[0] as number) - (t.px[0] as number), (q[2] as number) - (t.pz[0] as number)) < 0.4)).toBe(true);
       expect(mine.some((q) => Math.hypot((q[0] as number) - (t.px[last] as number), (q[2] as number) - (t.pz[last] as number)) < 2.2)).toBe(true);
+    }
+  });
+
+  it("starts on the gravel and is a whole worn strip from there: it overlaps the lot's back edge by 0.3 m, is never narrower than 0.5 m but at its end, never turned, and is over the ground it is laid on", () => {
+    for (const t of ofKind(KIND_TRAIL)) {
+      const p = pathRows(SEED, t);
+      expect(p, t.name).not.toBeNull();
+      if (p === null) continue;
+      const total = (p.s[p.s.length - 1] as number) - 0;
+      // The head: 0.3 m inside the lot's back edge (the first cross-section within 0.3 m of it), at the plane over the gravel by more than the gravel's own lift.
+      const head = p.rows[0] as Vec3[];
+      expect(p.s[0]).toBeCloseTo(-PATH_OVERLAP, 6);
+      for (const v of head) {
+        const backZ = turnoutZ(t, v[0] - t.x0, VS_DEPTH);
+        expect(Math.abs(v[2] - backZ), `${t.name} head within 0.3 m of the back edge (x ${v[0]})`).toBeLessThanOrEqual(PATH_OVERLAP + 0.15);
+        expect(inQuad(t.corners, v[0], v[2], 0.01), "the head is on the gravel").toBe(true);
+        expect(v[1] - turnoutPlaneAt(t, v[0]), "over the gravel's face").toBeGreaterThanOrEqual(GRAVEL_LIFT + 0.02 - 1e-9);
+      }
+      let side = 0;
+      for (let i = 0; i < p.rows.length; i++) {
+        const [l, r] = p.rows[i] as [Vec3, Vec3];
+        // Wide: measured across (the two edges are on the path's normal).
+        const w = Math.hypot(l[0] - r[0], l[2] - r[2]);
+        if ((p.s[i] as number) <= total - PATH_TAPER) expect(w, `${t.name} row ${i} (s ${p.s[i]}) is at least 0.5 m across`).toBeGreaterThanOrEqual(0.5);
+        // Heights: the engine's ground at each edge, plus the gravel's lift and the 2 cm that keeps it off both faces (the head's are checked above).
+        if ((p.s[i] as number) >= 0) for (const v of [l, r]) expect(v[1] - elevationSampleAt(SEED, v[0], v[2]).h, `${t.name} row ${i} over the ground`).toBeGreaterThanOrEqual(GRAVEL_LIFT + PATH_OVER - 1e-9);
+        // Not turned: the left edge stays on one side of the way the centre goes.
+        if (i + 1 < p.rows.length) {
+          const [l2, r2] = p.rows[i + 1] as [Vec3, Vec3];
+          const dx = (l2[0] + r2[0]) / 2 - (l[0] + r[0]) / 2;
+          const dz = (l2[2] + r2[2]) / 2 - (l[2] + r[2]) / 2;
+          const cross = dx * (l[2] - r[2]) - dz * (l[0] - r[0]);
+          const sgn = cross > 0 ? 1 : -1;
+          if (side === 0) side = sgn;
+          expect(sgn, `${t.name} row ${i} is turned`).toBe(side);
+          // One connected strip: the cross-sections follow each other by at most a node step.
+          expect(Math.hypot(dx, dz)).toBeLessThan(2.05);
+        }
+      }
+    }
+  });
+
+  it("ends beside the far bench, narrow and pointed: nothing beyond the bench's node, an end under 0.25 m across, within a metre of the bench's front", () => {
+    for (const t of ofKind(KIND_TRAIL)) {
+      const p = pathRows(SEED, t);
+      if (p === null) continue;
+      const e = pathEnd(t);
+      const o = ITEM_FAR_BENCH * ITEM_STRIDE;
+      const bx = t.items[o + 2] as number;
+      const bz = t.items[o + 3] as number;
+      const hx = t.items[o + 4] as number;
+      const hz = t.items[o + 5] as number;
+      expect(Math.hypot((t.px[e] as number) - bx, (t.pz[e] as number) - bz), "the end node is the bench's").toBeLessThan(1e-6);
+      const [l, r] = p.rows[p.end] as [Vec3, Vec3];
+      expect(Math.hypot(l[0] - r[0], l[2] - r[2]), `${t.name} end width`).toBeLessThan(0.25);
+      const cx = (l[0] + r[0]) / 2;
+      const cz = (l[2] + r[2]) / 2;
+      expect(Math.hypot(cx - (bx + hx * 0.22), cz - (bz + hz * 0.22)), "within a metre of the bench's front").toBeLessThan(1);
+      // The width narrows to a third (a half width a third of the full) by the last 1.5 m.
+      const widths = p.rows.map((row, i) => ({ s: (p.s[i] as number) - (p.s[p.end] as number), w: Math.hypot((row[0] as Vec3)[0] - (row[1] as Vec3)[0], (row[0] as Vec3)[2] - (row[1] as Vec3)[2]) }));
+      expect(widths.some((q) => q.s > -1.5 && q.w < 0.4)).toBe(true);
+      // Every vertex of the flat layer that is not the gravel's lies within the strip's width of the path from its head to the end node: no stray patch, no cap, nothing past the bench.
+      const flat = pos(turnoutArrays(SEED, t, 0).flat);
+      for (let i = 0; i < flat.length; i += 3) {
+        const x = flat[i] as number;
+        const z = flat[i + 2] as number;
+        if (inQuad(t.corners, x, z, 0.2)) continue;
+        let best = Infinity;
+        for (let k = 0; k < e; k++) {
+          const ax = t.px[k] as number;
+          const az = t.pz[k] as number;
+          const dx = (t.px[k + 1] as number) - ax;
+          const dz = (t.pz[k + 1] as number) - az;
+          const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+          best = Math.min(best, Math.hypot(x - ax - u * dx, z - az - u * dz));
+        }
+        expect(best, `${t.name} vertex ${i / 3}`).toBeLessThan(PATH_HALF + PATH_SPAN + 0.02);
+        // And none past the end node along the last step by more than 0.3 m.
+        const dxe = (t.px[e] as number) - (t.px[e - 1] as number);
+        const dze = (t.pz[e] as number) - (t.pz[e - 1] as number);
+        const le = Math.hypot(dxe, dze);
+        expect(((x - (t.px[e] as number)) * dxe + (z - (t.pz[e] as number)) * dze) / le, "beyond the end").toBeLessThanOrEqual(0.3);
+      }
     }
   });
 
@@ -303,7 +399,7 @@ describe("the built piece's bounds", () => {
         return { c, r: Math.hypot((hi[0] as number) - (lo[0] as number), (hi[1] as number) - (lo[1] as number), (hi[2] as number) - (lo[2] as number)) / 2 };
       });
       const within = (s: { c: number[]; r: number }, x: number, z: number): boolean => Math.hypot(x - (s.c[0] as number), z - (s.c[2] as number)) <= s.r;
-      for (let k = 0; k < t.pathN; k++) expect(within(spheres[0] as { c: number[]; r: number }, t.px[k] as number, t.pz[k] as number), `node ${k}`).toBe(true);
+      for (let k = 0; k <= pathEnd(t); k++) expect(within(spheres[0] as { c: number[]; r: number }, t.px[k] as number, t.pz[k] as number), `node ${k}`).toBe(true);
       const o = ITEM_FAR_BENCH * ITEM_STRIDE;
       expect(within(spheres[1] as { c: number[]; r: number }, t.items[o + 2] as number, t.items[o + 3] as number)).toBe(true);
       expect(within(spheres[1] as { c: number[]; r: number }, t.markerX, t.markerZ)).toBe(true);

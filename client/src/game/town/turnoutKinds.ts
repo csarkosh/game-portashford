@@ -2,14 +2,12 @@
  * What the valleys' other kinds of stop draw beyond a turnout's lot, bench, bin and sign (`turnoutGeometry.ts`; `sim/valleyStops/record.ts` says where each is): a picnic ground's tables and its mown apron, and a river
  * trail's foot path, its marker post and its far bench.
  *
- * - **Tables** stand at the record's boxes (`tables`: x, z, long axis, half 1.2 along, 0.95 across) on the lot's plane at each leg, drawn after the park's (`parkGeometry.ts`): a top, a bench each side and two trestle legs,
- *   filling the box to 1 cm (top and benches 2.38 m long, benches' outer edges 1.88 m apart). They are walls to a car and nothing to a knock, so they stand outside `withKnock`. The far level is the top and the two
+ * - **Tables** stand at the record's boxes (`tables`: x, z, long axis, half 1.2 along, 0.95 across) on the lot's plane at each foot, drawn after the park's (`parkGeometry.ts`): a top, a bench each side and, at each end, a timber trestle (two splayed leg boards forming an A seen from the table's end, each corner of a foot on the plane at its own x, and the cross board that carries the benches), in the boards' wood and colour, filling the box to 1 cm (top and benches 2.38 m long, benches' outer edges 1.88 m apart). They are walls to a car and nothing to a knock, so they stand outside `withKnock`. The far level is the top and the two
  *   benches, three boxes.
  * - **The apron** is the rectangle the simulation grades level with the lot (`apron`: four world corners), laid as the park's lawn is (the moss layer tinted green, `LAWN`) in strips of about 2 m along the road, each
  *   corner on the lot's plane at its x (the ground there is that plane) at the gravel's lift.
- * - **The path** is a strip of the forest's look (`forest/pathGeometry.ts`: the mud layer, a third darker, at the pads' gravel lift, the ground sampled at each edge, a ragged half width, tapering to nothing over the last 3 m) but
- *   wider, 0.6 m (half 0.26 to 0.34), as a made trail from a car park is: `pathArrays` takes a forest route piece and its width is its own, so the strip is written here. The heights are the ground's, `elevationSampleAt`, the
- *   engine's final ground (the lot's blend included) as the forest's and the town's are.
+ * - **The path** is one strip of the forest's look (`forest/pathGeometry.ts`: the mud layer, a third darker) but wider, 0.6 m (half 0.26 to 0.34), as a made trail from a car park is (`pathRows`). It starts `PATH_OVERLAP` (0.3 m) inside the gravel's back edge, 2 cm over the gravel's face, so that no ground shows between; runs on the record's nodes at the engine's ground (`elevationSampleAt`, the lot's blend included) plus the gravel's lift and the 2 cm that keeps it off both faces, raised where the drawn ground
+ *   is coarser than that function (over the first `PATH_EASE` m, where the blend falls away from the lot's plane, it keeps to the straight line from the plane to the ground there; elsewhere by the chord error of the ground over 2 m each way, to 0.3 m); and ends at the node of the far bench (the record's nodes run on toward the water), the last 4 m narrowing (`taperAt`) to a point.
  * - **The marker** is a timber post 1.1 m over the ground (buried 0.2 m) with a painted band near its top, in the forest's survey-tape orange (`markerGeometry.ts` draws tape on a trunk, which a post has none to take). Not solid, not knockable.
  * - **The far bench** is the pull-offs' bench (`benchAt`) under `withKnock`, on the natural ground at its own place (its lowest of middle and ends, so that no leg floats).
  */
@@ -29,7 +27,33 @@ const TOP_HALF = 0.4;
 const BENCH_HALF = 0.15;
 const BENCH_AT = TABLE_HALF_ACROSS - BENCH_HALF;
 const LEG_AT = 0.85;
-const LEG_HALF = 0.86;
+/** A trestle's leg boards: feet and apex as offsets across the table (an A: the feet far out, the apexes close under the top), their width along the table, their thickness across the board (horizontal), and the top's underside over the plane. */
+const LEG_FOOT = 0.8;
+const LEG_APEX = 0.12;
+const LEG_WIDTH = 0.05;
+const LEG_THICK = 0.03;
+const TOP_BASE = 0.72;
+/** The cross board under the benches: from `CROSS_LOW` to `CROSS_HIGH` over the plane (the seat's underside), half 0.9 across, thin along the table (less than the legs' width, so no face is shared with them). */
+const CROSS_LOW = 0.33;
+const CROSS_HIGH = 0.43;
+const CROSS_HALF = 0.9;
+const CROSS_THICK = 0.03;
+
+/** One leg board of a trestle at (`lx`, `lz`): from its foot at `foot` across the table (on the plane at its own x, each corner) up to `apex` at height `top` over the plane's height at the table's middle. */
+function legBoard(m: MeshBuilder, t: Turnout, lx: number, lz: number, ux: number, uz: number, ax: number, az: number, foot: number, apex: number, top: number, side: Rgb): void {
+  const corner = (su: number, sa: number, high: boolean): Vec3 => {
+    const a = (high ? apex : foot) + sa * LEG_THICK;
+    const x = lx + ux * su * LEG_WIDTH + ax * a;
+    const z = lz + uz * su * LEG_WIDTH + az * a;
+    return [x, high ? top : turnoutPlaneAt(t, x), z];
+  };
+  for (const sa of [-1, 1]) {
+    m.quad(corner(-1, sa, false), corner(1, sa, false), corner(1, sa, true), corner(-1, sa, true), [ax * sa, 0, az * sa], side);
+  }
+  for (const su of [-1, 1]) {
+    m.quad(corner(su, -1, false), corner(su, 1, false), corner(su, 1, true), corner(su, -1, true), [ux * su, 0, uz * su], side);
+  }
+}
 
 /** The apron's strips are about this wide along the road, metres. */
 export const APRON_STRIP = 2;
@@ -50,12 +74,12 @@ export function tableAt(m: MeshBuilder, t: Turnout, n: number, lod: PadLod): voi
     m.box(x, z, y0 + 0.72, ux, uz, TABLE_HALF_ALONG, TOP_HALF, 0.05, c, top);
     for (const side of [-1, 1]) m.box(x + ax * side * BENCH_AT, z + az * side * BENCH_AT, y0 + 0.43, ux, uz, TABLE_HALF_ALONG, BENCH_HALF, 0.05, c, top);
     if (lod === 1) return;
-    // Two trestle legs across the table, each standing on the plane at its own x.
+    // A trestle at each end: two splayed leg boards forming an A seen from the table's end, and the cross board that carries the benches.
     for (const end of [-1, 1]) {
       const lx = x + ux * end * LEG_AT;
       const lz = z + uz * end * LEG_AT;
-      const base = turnoutPlaneAt(t, lx);
-      m.box(lx, lz, base, ax, az, LEG_HALF, 0.04, y0 + 0.72 - base, scaled(c, 0.8), scaled(c, 0.8));
+      for (const side of [-1, 1]) legBoard(m, t, lx, lz, ux, uz, ax, az, side * LEG_FOOT, side * LEG_APEX, y0 + TOP_BASE, c);
+      m.box(lx, lz, y0 + CROSS_LOW, ax, az, CROSS_HALF, CROSS_THICK, CROSS_HIGH - CROSS_LOW, c, top, false);
     }
   });
 }
@@ -88,52 +112,135 @@ export function lawn(surf: Surface, t: Turnout): void {
   for (const strip of apronStrips(t)) surf.flat(strip, GRAVEL_LIFT, LAWN, over);
 }
 
-/** The trail's half width runs from `PATH_HALF` to `PATH_HALF + PATH_SPAN` (a made trail, 0.6 m across), tapering to nothing over the last `PATH_TAPER` m. */
+/** The trail's half width runs from `PATH_HALF` to `PATH_HALF + PATH_SPAN` (a made trail, 0.6 m across), narrowing over the last `PATH_TAPER` m to a point. */
 export const PATH_HALF = 0.26;
 export const PATH_SPAN = 0.08;
-export const PATH_TAPER = 3;
+export const PATH_TAPER = 4;
+/** How far the strip reaches back over the gravel's back edge, so that no ground shows between them (m), and how far over the gravel's own lift it lies there (m: the faces of one kind stand 2 cm apart). */
+export const PATH_OVERLAP = 0.3;
+export const PATH_OVER = 0.02;
+/** The ground just past the lot's back edge falls away over the lot's blend (`VS_BLEND`, 6 m) and the drawn ground is coarser than the engine's function: for `PATH_EASE` m from the head the strip keeps to the straight line from the lot's plane to the ground there, and everywhere it is raised by the chord error of the ground over `PATH_CHORD` m each way (to at most `PATH_RAISE`). */
+export const PATH_EASE = 8;
+export const PATH_CHORD = 2;
+export const PATH_RAISE = 0.3;
+/** The width left, as a share, at each distance from the end (m): 4 m out the whole, then to a third at about 1 m, then to a point. */
+const TAPER_AT: readonly (readonly [number, number])[] = [[PATH_TAPER, 1], [3, 0.75], [2, 0.5], [1, 0.34], [0.4, 0.2], [0, 0]];
 const EARTH: Rgb = [0.62 * 0.67, 0.55 * 0.67, 0.42 * 0.67];
 
-/** The trail's path laid into `b` (the flat layer): two vertices a node, at the ground's height at each edge plus the gravel's lift. */
-export function pathInto(b: MeshBuilder, seed: number, t: Turnout): void {
-  const n = t.pathN;
-  if (n < 2) return;
+/** The share of its width the path keeps `d` m from its end. */
+export function taperAt(d: number): number {
+  if (d >= PATH_TAPER) return 1;
+  for (let i = 1; i < TAPER_AT.length; i++) {
+    const [d1, w1] = TAPER_AT[i - 1] as readonly [number, number];
+    const [d0, w0] = TAPER_AT[i] as readonly [number, number];
+    if (d >= d0) return w0 + ((w1 - w0) * (d - d0)) / (d1 - d0);
+  }
+  return 0;
+}
+
+/** The node the path ends at: the one nearest the far bench, which stands on the path's last steps (the record's nodes run on past it toward the water). */
+export function pathEnd(t: Turnout): number {
+  const o = ITEM_FAR_BENCH * ITEM_STRIDE;
+  const bx = t.items[o + 2] as number;
+  const bz = t.items[o + 3] as number;
+  let best = t.pathN - 1;
+  let bestD = Infinity;
+  for (let k = 0; k < t.pathN; k++) {
+    const d = Math.hypot((t.px[k] as number) - bx, (t.pz[k] as number) - bz);
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/** What the strip is laid from: a cross-section a sample, each `[left edge, right edge]` in the world with its height, the distance of each along the path (0 at the first node; the head is -`PATH_OVERLAP`), and its half width. */
+export type PathRows = { rows: Vec3[][]; s: number[]; half: number[]; end: number };
+
+/** The path's cross-sections: from `PATH_OVERLAP` before the first node (on the gravel) to the bench, the last 4 m narrowing to a point. `null` for a turnout with no path. */
+export function pathRows(seed: number, t: Turnout): PathRows | null {
+  const last = pathEnd(t);
+  if (t.pathN < 2 || last < 1) return null;
   const px = t.px;
   const pz = t.pz;
-  const s = new Float64Array(n);
-  for (let k = 1; k < n; k++) s[k] = (s[k - 1] as number) + Math.hypot((px[k] as number) - (px[k - 1] as number), (pz[k] as number) - (pz[k - 1] as number));
-  const total = s[n - 1] as number;
+  const cum = new Float64Array(last + 1);
+  for (let k = 1; k <= last; k++) cum[k] = (cum[k - 1] as number) + Math.hypot((px[k] as number) - (px[k - 1] as number), (pz[k] as number) - (pz[k - 1] as number));
+  const total = cum[last] as number;
+  /** The point `d` m along the polyline (past either end it goes on in the end segment's direction). */
+  const at = (d: number): [number, number] => {
+    let k = 1;
+    while (k < last && (cum[k] as number) < d) k++;
+    const u = (d - (cum[k - 1] as number)) / Math.max(1e-9, (cum[k] as number) - (cum[k - 1] as number));
+    return [(px[k - 1] as number) + ((px[k] as number) - (px[k - 1] as number)) * u, (pz[k - 1] as number) + ((pz[k] as number) - (pz[k - 1] as number)) * u];
+  };
+  // Samples: the head, the nodes more than the taper's reach from the end, and the taper's own points.
+  const ss: number[] = [-PATH_OVERLAP];
+  for (let k = 0; k <= last; k++) if ((cum[k] as number) < total - PATH_TAPER - 0.3 || (k === 0 && total <= PATH_TAPER + 0.3)) ss.push(cum[k] as number);
+  for (const [d] of TAPER_AT) if (total - d > (ss[ss.length - 1] as number) + 0.05) ss.push(total - d);
+  const n = ss.length;
+  const xs = ss.map((v) => at(v)[0]);
+  const zs = ss.map((v) => at(v)[1]);
+  const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+  const centre = (v: number): number => {
+    const [x, z] = at(v);
+    return ground(x, z);
+  };
+  const plane0 = turnoutPlaneAt(t, at(0)[0]);
+  const farS = Math.min(PATH_EASE, total);
+  const far = centre(farS);
   const rows: Vec3[][] = [];
-  const insides: Vec3[] = [];
   const half: number[] = [];
-  const colours: Rgb[] = [];
   const id = ((t.k + 1024) * 128 + t.c) * 1024;
-  for (let k = 0; k < n; k++) {
-    const a = Math.max(0, k - 1);
-    const c = Math.min(n - 1, k + 1);
-    let tx = (px[c] as number) - (px[a] as number);
-    let tz = (pz[c] as number) - (pz[a] as number);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 1);
+    const c = Math.min(n - 1, i + 1);
+    let tx = (xs[c] as number) - (xs[a] as number);
+    let tz = (zs[c] as number) - (zs[a] as number);
     const tl = Math.hypot(tx, tz) || 1;
     tx /= tl;
     tz /= tl;
     const nx = -tz;
     const nz = tx;
-    const taper = Math.min(1, ((total - (s[k] as number)) / PATH_TAPER));
-    const w = (PATH_HALF + PATH_SPAN * hash01(id + k, 1)) * taper;
-    const x = px[k] as number;
-    const z = pz[k] as number;
-    const lh = elevationSampleAt(seed, x + nx * w, z + nz * w).h + GRAVEL_LIFT;
-    const rh = elevationSampleAt(seed, x - nx * w, z - nz * w).h + GRAVEL_LIFT;
-    rows.push([[x + nx * w, lh, z + nz * w], [x - nx * w, rh, z - nz * w]]);
-    insides.push([x, Math.min(lh, rh) - 20, z]);
+    const sv = ss[i] as number;
+    const w = (PATH_HALF + PATH_SPAN * hash01(id + Math.max(0, i - 1), 1)) * taperAt(total - sv);
+    const x = xs[i] as number;
+    const z = zs[i] as number;
     half.push(w);
-    const v = 0.88 + 0.24 * hash01(id + k, 2);
-    colours.push([EARTH[0] * v, EARTH[1] * v, EARTH[2] * v]);
+    const lx = x + nx * w;
+    const lz = z + nz * w;
+    const rx = x - nx * w;
+    const rz = z - nz * w;
+    if (sv < 0) {
+      // On the gravel: its lift and a little more.
+      rows.push([[lx, turnoutPlaneAt(t, lx) + GRAVEL_LIFT + PATH_OVER, lz], [rx, turnoutPlaneAt(t, rx) + GRAVEL_LIFT + PATH_OVER, rz]]);
+      continue;
+    }
+    const here = centre(sv);
+    let raise = 0;
+    if (sv < farS) raise = Math.max(raise, plane0 + ((far - plane0) * sv) / farS - here);
+    raise = Math.max(raise, (centre(Math.max(0, sv - PATH_CHORD)) + centre(Math.min(total, sv + PATH_CHORD))) / 2 - here);
+    raise = Math.min(PATH_RAISE, Math.max(0, raise));
+    const lift = GRAVEL_LIFT + PATH_OVER + raise;
+    rows.push([[lx, ground(lx, lz) + lift, lz], [rx, ground(rx, rz) + lift, rz]]);
   }
-  b.grid(rows, insides, {
+  return { rows, s: ss, half, end: n - 1 };
+}
+
+/** The trail's path laid into `b` (the flat layer): one strip from the gravel's back edge to the far bench. */
+export function pathInto(b: MeshBuilder, seed: number, t: Turnout): void {
+  const p = pathRows(seed, t);
+  if (p === null) return;
+  const id = ((t.k + 1024) * 128 + t.c) * 1024;
+  const colours: Rgb[] = p.rows.map((_, i) => {
+    const v = 0.88 + 0.24 * hash01(id + i, 2);
+    return [EARTH[0] * v, EARTH[1] * v, EARTH[2] * v];
+  });
+  const insides: Vec3[] = p.rows.map((r) => [((r[0] as Vec3)[0] + (r[1] as Vec3)[0]) / 2, Math.min((r[0] as Vec3)[1], (r[1] as Vec3)[1]) - 20, ((r[0] as Vec3)[2] + (r[1] as Vec3)[2]) / 2]);
+  b.grid(p.rows, insides, {
     colour: (i: number) => colours[i] as Rgb,
     layer: "mud",
-    uv: (i: number, j: number) => [s[i] as number, j === 0 ? 0 : 2 * (half[i] as number)],
+    uv: (i: number, j: number) => [(p.s[i] as number) + PATH_OVERLAP, j === 0 ? 0 : 2 * (p.half[i] as number)],
   });
 }
 
