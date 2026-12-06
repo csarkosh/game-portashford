@@ -2,7 +2,7 @@
  * Where a lookout tower stands. Towers have cells of their own (`TOWER_CELL` = 1,024 m, cell `(ti, tj)` spanning x from `FOREST_ORIGIN_X + 1,024 ti` and z from `1,024 tj`, `ti >= 0`), independent of glades: a glade's centre is a random
  * point and almost never a summit, so a cell's site is found by climbing. From a point of the cell's hash (120 m in from every edge) the climb moves, in rounds, to the highest of the eight neighbours (four on the axes at `step`, four on
  * the diagonals at `0.7071 step`, each held inside the cell's margin) while one is higher than here, first at step 32 and then at step 8, at most 40 rounds each. The summit found stands a tower unless a rule rejects it
- * (the first that holds sets `SITE_WHY`): on the margin's edge; past `FOREST_MAX_X`; within the town's reach or the highway's keep; under `SEA_MIN`; on a valley's floor; steeper than `SLOPE_MAX`; not a top (any of 24 points on the
+ * (the first that holds sets `SITE_WHY`): on the margin's edge; past `FOREST_MAX_X`; within the town's reach or the highway's keep; under `SEA_MIN`; on a valley's floor; steeper than `SLOPE_MAX`, or the land 6 m out more than 2 m under it; not a top (any of 24 points on the
  * rings at 30, 60 and 120 m is more than 1.5 m over it); not high over its surroundings (the mean drop to eight points at 200 m under 10 m); wooded (the mean `forestDensity` at eight points at 60 m is 0.15 or more); or within 40 m of
  * the glade centre of the forest cell that holds it.
  *
@@ -39,6 +39,9 @@ export const TOWER_GLADE = 11;
 /** How near a point must be to a tower's site to be at the tower, metres. */
 export const TOWER_REACH = 10;
 const TOP_SLACK = 1.5;
+/** The land this far from the summit, in the eight directions, is at most `FOOT_DROP` under it. */
+export const FOOT_REACH = 6;
+export const FOOT_DROP = 2;
 const DROP_MIN = 10;
 const DENSITY_MOST = 0.15;
 const GLADE_KEEP = 40;
@@ -148,6 +151,8 @@ function siteWhy(seed: number, x: number, z: number, g: number, xl: number, xh: 
   let slope = 0;
   for (let d = 0; d < 4; d++) slope = max(slope, abs(ground(seed, x + (DX[d] as number) * SLOPE_REACH, z + (DZ[d] as number) * SLOPE_REACH) - g) / SLOPE_REACH);
   if (slope > SLOPE_MAX) return TOWER_STEEP;
+  // The footprint: the land 6 m out, all round, within `FOOT_DROP` of the summit, so that the stair's foot is never a ladder.
+  for (let d = 0; d < 8; d++) if (g - ground(seed, x + (DX[d] as number) * FOOT_REACH, z + (DZ[d] as number) * FOOT_REACH) > FOOT_DROP) return TOWER_STEEP;
   for (let r = 0; r < 3; r++) {
     const ring = RINGS[r] as number;
     for (let d = 0; d < 8; d++) if (ground(seed, x + (DX[d] as number) * ring, z + (DZ[d] as number) * ring) - g > TOP_SLACK) return TOWER_NOT_TOP;

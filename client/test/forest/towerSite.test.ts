@@ -56,6 +56,7 @@ function expected(seed: number, ti: number, tj: number): [boolean, number, numbe
   let slope = 0;
   for (const [a, b] of D.slice(0, 4)) slope = Math.max(slope, Math.abs(h(seed, x + a * SLOPE_REACH, z + b * SLOPE_REACH) - g) / SLOPE_REACH);
   if (slope > SLOPE_MAX) return no;
+  for (const [a, b] of D) if (g - h(seed, x + a * 6, z + b * 6) > 2) return no;
   for (const r of [30, 60, 120]) for (const [a, b] of D) if (h(seed, x + a * r, z + b * r) - g > 1.5) return no;
   let mean = 0;
   for (const [a, b] of D) mean += (g - h(seed, x + a * 200, z + b * 200)) / 8;
