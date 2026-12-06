@@ -1,0 +1,173 @@
+/**
+ * The town one session built, kept for the next session of the page (`keptTown.ts`): the session with the same key builds none of it and has the
+ * same arrays a build from its own start would make, a key that differs builds and drops the entry, the entry is had once, the arrays the first
+ * session drew are left as they were, and the lettering's pixels are laid in place of painting.
+ */
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import "./world.js";
+import { finish, type Slices } from "@csarkosh/engine/game/syncJobs";
+import { claimTown, dropKeptTown, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownKey } from "../../src/game/town/keptTown.js";
+import { SignAtlas, type SignRequest } from "../../src/game/town/signAtlas.js";
+import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
+import { boundsOf } from "../../src/game/town/townParts.js";
+import { packSurface } from "../../src/game/town/surfacePack.js";
+import { packVertices } from "../../src/game/town/vertexPack.js";
+import { townStart } from "../../src/sim/town/start.js";
+
+const SEED = 20261121;
+const KEY: TownKey = { seed: SEED, detail: "full", through: false };
+
+/** The atlas a session at full detail places its signs on (`townParts.ts`). */
+const fullAtlas = (): SignAtlas => new SignAtlas(4096, 2048, 56);
+
+/** A builder that counts its calls and makes a single small batch. */
+function smallBuilder(): { build: () => Slices<TownBatch[]>; calls: () => number } {
+  let calls = 0;
+  return {
+    build: function* () {
+      calls++;
+      yield;
+      return [{ cx: 0, cz: 0, layer: "flat", arrays: { positions: new Float32Array(9), normals: new Float32Array(9), colors: new Float32Array(12), uvs: new Float32Array(6), surface: new Float32Array(36), indices: new Uint32Array([0, 1, 2]) } }];
+    },
+    calls: () => calls,
+  };
+}
+
+const SMALL: BuiltTown = {
+  batches: [{ cx: 1, cz: 1, layer: "solid", arrays: { positions: new Float32Array(9), normals: new Float32Array(9), colors: new Float32Array(12), uvs: new Float32Array(6), surface: new Float32Array(36), indices: new Uint32Array([0, 1, 2]) } }],
+  lettering: { width: 64, fittedHeight: 64, requests: [] },
+  pixels: new Uint8Array(64 * 64 * 4),
+};
+
+/** Whether two typed arrays hold the same bits. */
+const sameBits = (a: ArrayBufferView, b: ArrayBufferView): boolean => Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
+
+const ARRAYS = ["positions", "normals", "colors", "uvs", "surface", "indices"] as const;
+
+afterEach(() => {
+  dropKeptTown();
+});
+
+describe("the kept town", () => {
+  // The cold open's session builds from one place, the session after it from another (the drive in's start up the highway).
+  const first = townStart(SEED);
+  const second = { x: first.x + 900, z: first.z - 1400 };
+  let kept: BuiltTown & { readonly batches: TownBatch[] };
+  let fresh: TownBatch[];
+
+  beforeAll(() => {
+    const atlas = fullAtlas();
+    kept = finish(townFor(KEY, first, () => townGeometry(townGround(SEED), "full", first, atlas), atlas));
+    fresh = finish(townGeometry(townGround(SEED), "full", second, fullAtlas()));
+  });
+
+  it("is not built again by a session of the same key, which has a fresh build's arrays from its own start, batch for batch", () => {
+    keepTown(KEY, { batches: kept.batches, lettering: kept.lettering, pixels: null });
+    const held = keptTownBytes();
+    // The size held at full detail on the played seed: the arrays here, and the pixels of the atlas (four bytes a texel) where it was painted.
+    const pixels = kept.lettering.width * kept.lettering.fittedHeight * 4;
+    console.log(`kept town, seed ${SEED} at full detail: ${kept.batches.length} batches, ${(held / 2 ** 20).toFixed(1)} MiB of arrays, ${(pixels / 2 ** 20).toFixed(1)} MiB of lettering pixels (${kept.lettering.width} x ${kept.lettering.fittedHeight}), ${((held + pixels) / 2 ** 20).toFixed(1)} MiB in all`);
+    expect(held).toBe(townBytes(kept));
+    expect(held).toBeGreaterThan(0);
+    const builder = smallBuilder();
+    const had = finish(townFor(KEY, second, builder.build, fullAtlas()));
+    expect(builder.calls()).toBe(0);
+    expect(keptTownBytes()).toBe(0);
+    expect(had.lettering).toBe(kept.lettering);
+    // Ordered from its own start: not the order the keeping session had.
+    expect(had.batches.some((b, k) => b !== kept.batches[k])).toBe(true);
+    expect(had.batches.length).toBe(fresh.length);
+    for (let k = 0; k < fresh.length; k++) {
+      const a = had.batches[k] as TownBatch;
+      const b = fresh[k] as TownBatch;
+      expect([a.cx, a.cz, a.layer, a.model]).toEqual([b.cx, b.cz, b.layer, b.model]);
+      for (const name of ARRAYS) expect(sameBits(a.arrays[name], b.arrays[name]), `${k} ${a.layer} ${a.cx},${a.cz} ${name}`).toBe(true);
+    }
+  });
+
+  it("leaves the arrays the keeping session drew as they were when the next session makes its meshes of them (they are shared, not copied)", () => {
+    const before = kept.batches.map((b) => ARRAYS.map((name) => b.arrays[name].slice()));
+    keepTown(KEY, { batches: kept.batches, lettering: kept.lettering, pixels: null });
+    const had = finish(townFor(KEY, second, smallBuilder().build, fullAtlas()));
+    // What a session does with a batch's arrays short of the device: the packed normals, colours and indices, the packed surface, the bounds.
+    for (const b of had.batches) {
+      const a = b.arrays;
+      const packed = packVertices(a.positions.length / 3, a.normals, a.colors, a.indices);
+      expect(packed.normals).not.toBe(a.normals);
+      expect(packed.colors).not.toBe(a.colors);
+      expect(packSurface(a.surface)).not.toBe(a.surface);
+      boundsOf(a.positions);
+    }
+    const mine = new Set(kept.batches.map((b) => b.arrays));
+    for (const b of had.batches) expect(mine.has(b.arrays)).toBe(true);
+    kept.batches.forEach((b, k) => {
+      ARRAYS.forEach((name, n) => expect(sameBits(b.arrays[name], (before[k] as Float32Array[])[n] as Float32Array)).toBe(true));
+    });
+  });
+
+  it("is not had by a session of another seed, detail or way through the glass, which builds and drops it", () => {
+    for (const other of [{ ...KEY, seed: 1 }, { ...KEY, detail: "low" as const }, { ...KEY, through: true }]) {
+      keepTown(KEY, SMALL);
+      const builder = smallBuilder();
+      const built = finish(townFor(other, second, builder.build, fullAtlas()));
+      expect(builder.calls()).toBe(1);
+      expect(built.pixels).toBeNull();
+      expect(keptTownBytes()).toBe(0);
+      // Dropped: the session of the key it was kept for builds too.
+      const again = smallBuilder();
+      finish(townFor(KEY, second, again.build, fullAtlas()));
+      expect(again.calls()).toBe(1);
+    }
+  });
+
+  it("is had once: the build after the one that had it builds again", () => {
+    keepTown(KEY, SMALL);
+    const one = smallBuilder();
+    const had = finish(townFor(KEY, second, one.build, fullAtlas()));
+    expect(one.calls()).toBe(0);
+    expect(had.pixels).toBe(SMALL.pixels);
+    const two = smallBuilder();
+    finish(townFor(KEY, second, two.build, fullAtlas()));
+    expect(two.calls()).toBe(1);
+    expect(claimTown(KEY)).toBeNull();
+  });
+
+  it("keeps one entry: a new keep replaces the old, and letting it go leaves nothing", () => {
+    keepTown({ ...KEY, seed: 1 }, SMALL);
+    keepTown(KEY, SMALL);
+    expect(claimTown({ ...KEY, seed: 1 })).toBeNull();
+    keepTown(KEY, SMALL);
+    dropKeptTown();
+    expect(keptTownBytes()).toBe(0);
+    expect(claimTown(KEY)).toBeNull();
+  });
+
+  it("lays the kept pixels into the lettering's atlas and paints no text; with none, paints every rectangle", () => {
+    const painted: SignRequest[] = [];
+    let surfaces = 0;
+    const painter: LetteringPainter = {
+      surface: (width, height) => {
+        surfaces++;
+        return { width, height, ctx: { getImageData: (_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }) } as unknown as CanvasRenderingContext2D };
+      },
+      paint: (_surface, request) => void painted.push(request),
+    };
+    const plan = kept.lettering;
+    const pixels = new Uint8Array(plan.width * plan.fittedHeight * 4).fill(7);
+    keepTown(KEY, { batches: kept.batches, lettering: plan, pixels });
+    const had = finish(townFor(KEY, second, smallBuilder().build, fullAtlas()));
+    expect(had.pixels).toBe(pixels);
+    const laid = finish(letteringPixels(had.lettering, had.pixels, painter));
+    expect(laid).toBe(pixels);
+    expect(surfaces).toBe(0);
+    expect(painted.length).toBe(0);
+    // A session with no kept pixels paints its own.
+    expect(plan.requests.length).toBeGreaterThan(0);
+    const own = finish(letteringPixels(plan, null, painter));
+    expect(surfaces).toBe(1);
+    expect(painted).toEqual(plan.requests);
+    expect(own?.byteLength).toBe(plan.width * plan.fittedHeight * 4);
+    // Where there is no canvas, nothing.
+    expect(finish(letteringPixels(plan, null, { surface: () => null, paint: vi.fn() }))).toBeNull();
+  });
+});

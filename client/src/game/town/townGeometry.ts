@@ -218,6 +218,11 @@ export function* townGeometry(g: TownGround, detail: Detail, from: { x: number; 
   const shown = batches.filter((b) => b.layer !== "sign" || b.arrays.indices.length > 0);
   batches.length = 0;
   batches.push(...shown);
+  return orderBatches(batches, from);
+}
+
+/** Orders `batches` in place, the cells nearest `from` first (and in one cell, the layers in their drawing order), and gives them back. */
+export function orderBatches(batches: TownBatch[], from: { x: number; z: number }): TownBatch[] {
   const distance = (b: TownBatch): number => {
     const dx = (b.cx + 0.5) * CELL - from.x;
     const dz = (b.cz + 0.5) * CELL - from.z;

@@ -109,7 +109,8 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
     ...EMPTY_GAME,
     look,
     startOf: (seed) => coldSpawn(seed, flashChoice.calm()),
-    renderer: walkRenderer(creaturePartsWith(townPartsWith(coldTown(light)), stage)),
+    // The town it builds is kept for the session after it, the same world's, which then builds none of it (`town/keptTown.ts`).
+    renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light), keep: true }), stage)),
     audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {

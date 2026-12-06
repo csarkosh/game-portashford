@@ -1,0 +1,113 @@
+/**
+ * The town one session built, kept for the next session of the same page, so that it is not built twice back to back. The cold open's session builds
+ * the whole town (`townParts.ts`, `build`), and the session after it (the drive in, or the detective's at the municipal building) is the same world seed
+ * and the same plan: without this it built the same arrays again on the main thread, seconds of streets, the dark at the walls' feet, the lettering's
+ * canvas text, the buildings and the sidewalks, under the title card's black.
+ *
+ * What is kept is what a build made that a later build would make again: the batches of `townGeometry` (their arrays, already carried to the fitted
+ * atlas), the lettering atlas's plan (its width, the height it was fitted to and the rectangles it paints) and, where it was painted, its pixels. It is
+ * one entry, at page level: a new keep replaces the old.
+ *
+ * - **Only a session asked to keep keeps** (`townPartsWith`'s `keep`: the cold open's game, `coldOpen/coldGame.ts`). An ordinary session never holds
+ *   the extra memory.
+ * - **Any session's build looks, once** (`townFor`). Where the entry's key is its own (the world seed, the detail, and whether its panes read the frame
+ *   behind them, `through`: the only inputs of the arrays but for where the cells are made from, which only orders them), it has the entry, and the
+ *   entry is gone from here: it orders the batches by its own start and makes its meshes of them, and lays the kept pixels into its own atlas in place
+ *   of painting. Where the key differs, it builds as before, and the entry is dropped all the same.
+ * - **Let go** at the latest when the page goes back to the title page (`page.ts`, `cold.left`), so it never outlives the session after the one that
+ *   kept it.
+ *
+ * The arrays are not copied: the session that has them reads them only. The atlas's `carry` rewrote the sign batches' UV and indices inside
+ * `townGeometry`, before the keep, and is not run again; `createPackedMesh` copies them into GPU buffers and makes new arrays of the packed normals,
+ * colours and narrow indices; `packSurface` makes a new array; `leanMesh` only lets go of a mesh's references. Both sessions' meshes may stand on
+ * the same arrays (the first's until its leaner drops them, or until it is disposed), and neither writes them.
+ */
+import type { Slices } from "@csarkosh/engine/game/syncJobs";
+import type { SignAtlas, SignRequest } from "./signAtlas.js";
+import { createPaintSurface, paintRequest } from "./signPaint.js";
+import { orderBatches, type TownBatch } from "./townGeometry.js";
+import type { Detail } from "./townTypes.js";
+
+/** What a town's arrays are made from: a build of another key makes other arrays. */
+export type TownKey = { readonly seed: number; readonly detail: Detail; readonly through: boolean };
+
+/** The lettering's atlas as the batches' UV address it: its width, the height it was fitted to, and the rectangles painted on it. */
+export type LetteringPlan = { readonly width: number; readonly fittedHeight: number; readonly requests: readonly SignRequest[] };
+
+/** A town as a build left it: its batches (in any order), the atlas's plan, and the atlas's pixels where it was painted (RGBA, `width` by `fittedHeight`). */
+export type BuiltTown = { readonly batches: readonly TownBatch[]; readonly lettering: LetteringPlan; readonly pixels: Uint8Array | null };
+
+type Entry = BuiltTown & { readonly key: TownKey };
+
+/** The one town kept, or null. */
+let kept: Entry | null = null;
+
+const sameKey = (a: TownKey, b: TownKey): boolean => a.seed === b.seed && a.detail === b.detail && a.through === b.through;
+
+/** Keeps `town`, built for `key`, for the next build of the page; it replaces whatever was kept. */
+export function keepTown(key: TownKey, town: BuiltTown): void {
+  kept = { key, batches: town.batches.slice(), lettering: town.lettering, pixels: town.pixels };
+}
+
+/** The kept town, where it was built for `key`; it is gone from the keep either way. */
+export function claimTown(key: TownKey): BuiltTown | null {
+  const entry = kept;
+  kept = null;
+  if (entry === null || !sameKey(entry.key, key)) return null;
+  return { batches: entry.batches, lettering: entry.lettering, pixels: entry.pixels };
+}
+
+/** Lets the kept town go. */
+export function dropKeptTown(): void {
+  kept = null;
+}
+
+/** The bytes the keep holds now: every typed array of its batches, and the pixels. */
+export function keptTownBytes(): number {
+  return kept === null ? 0 : townBytes(kept);
+}
+
+/** The bytes of a built town's typed arrays and pixels. */
+export function townBytes(town: BuiltTown): number {
+  let bytes = town.pixels?.byteLength ?? 0;
+  for (const b of town.batches) {
+    const a = b.arrays;
+    bytes += a.positions.byteLength + a.normals.byteLength + a.colors.byteLength + a.uvs.byteLength + a.surface.byteLength + a.indices.byteLength;
+  }
+  return bytes;
+}
+
+/**
+ * The town for a session's build: the kept one where its key is `key` (ordered from `from`, nothing built), or what `build` makes, with `atlas` (the
+ * atlas `build` places its signs on) as its plan. Pixels come only with a kept town that had them.
+ */
+export function* townFor(key: TownKey, from: { x: number; z: number }, build: () => Slices<TownBatch[]>, atlas: SignAtlas): Slices<BuiltTown & { readonly batches: TownBatch[] }> {
+  const had = claimTown(key);
+  if (had !== null) return { batches: orderBatches(had.batches.slice(), from), lettering: had.lettering, pixels: had.pixels };
+  const batches = yield* build();
+  return { batches, lettering: { width: atlas.width, fittedHeight: atlas.fittedHeight, requests: atlas.requests.slice() }, pixels: null };
+}
+
+/** What painting the lettering asks for: a 2D canvas of a size (null where there is none), and the painting of one rectangle on it. */
+export type LetteringPainter = {
+  readonly surface: typeof createPaintSurface;
+  readonly paint: (surface: NonNullable<ReturnType<typeof createPaintSurface>>, request: SignRequest) => void;
+};
+
+const CANVAS: LetteringPainter = { surface: createPaintSurface, paint: paintRequest };
+
+/**
+ * The atlas's pixels: `pixels` where a kept town brought them (nothing painted), else every rectangle of `plan` painted on a canvas, a few a slice, and read
+ * back. Null where there is no canvas.
+ */
+export function* letteringPixels(plan: LetteringPlan, pixels: Uint8Array | null, painter: LetteringPainter = CANVAS): Slices<Uint8Array | null> {
+  if (pixels !== null) return pixels;
+  const surface = painter.surface(plan.width, plan.fittedHeight);
+  if (surface === null) return null;
+  for (let k = 0; k < plan.requests.length; k++) {
+    painter.paint(surface, plan.requests[k] as SignRequest);
+    if (k % 24 === 23) yield;
+  }
+  const px = surface.ctx.getImageData(0, 0, plan.width, plan.fittedHeight);
+  return new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength);
+}

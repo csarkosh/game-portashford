@@ -42,6 +42,7 @@ import { createOpening, domPointer, pageResources, startLoadCheck, type LoadChec
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
 import { AWAY, CARD } from "./game/town/away.js";
+import { dropKeptTown } from "./game/town/keptTown.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
 import { CAR_MODEL } from "./game/car/carParts.js";
@@ -209,6 +210,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   cold.left = () => {
     left();
     driveBed.drop();
+    // And the town the cold open kept for that session (`game/town/keptTown.ts`).
+    dropKeptTown();
   };
   coldOpen = cold;
   answerColdOpen((look) => cold.replay(look));

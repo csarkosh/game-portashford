@@ -194,6 +194,39 @@ geometry is otherwise the same on all three tiers. The glass and the signs are m
 registered, and know vertex colours only if a mesh of the scene had them then, so `townParts` stands one hidden triangle of no
 size with a colour a vertex in the scene from the start (`early`), as the engine's lake panorama does. The town's textured materials need nothing of the seed: their pipelines (the UV, the plugin's vertex data and its two texture arrays) are made when the first mesh of one joins the registered scene, as the engine's props' plugin pipelines are.
 
+### The town kept for the next session
+
+The cold open's session builds the whole town, and the session after it (the drive in, or the detective's where there is no run) is
+the same world seed and the same plan, so it built the same arrays again on the main thread, under the title card's black: the
+streets, the dark at the walls' feet, the lettering's canvas text, the buildings and the sidewalks, most of 20 s on a slow machine.
+`keptTown.ts` holds one town at page level for the next build to have instead. The arrays of `townGeometry` depend on the world's
+seed, the detail (the low tier's or the full) and whether the panes read the frame behind them (`through`), and on nothing else
+but where the cells are made from, which only orders them: the hour, the cold open's night look and red windows, the people,
+home's wash and the scene's keep are uniforms and materials. So that is the key.
+
+- **Kept.** A town part asked to keep (`townPartsWith`'s `keep`, set by the cold open's game alone) keeps, once its build has its
+  batches and its lettering: the batches (their arrays already carried to the fitted atlas), the atlas's plan (its width, its
+  fitted height and the rectangles it paints) and its pixels where they were painted. One entry: a new keep replaces it. An
+  ordinary session keeps nothing.
+- **Had once** (`townFor`). Every build of the town looks first. Where the entry's key is its own, it has the entry, which is
+  gone from the keep: it orders the batches from its own start (`orderBatches`, the same order a build of its own would give),
+  makes its meshes of them and uploads the kept pixels to its own atlas in place of painting (`letteringPixels`; with no kept
+  pixels, as where the cold open had no canvas or no lettering, it paints from the kept plan). Where the key differs, it builds
+  as before, and the entry is dropped all the same.
+- **Let go**: when it is had, when it is replaced, or when the page goes back to the title page or turns the visitor away
+  (`page.ts`, `cold.left`). It never outlives the session after the one that kept it.
+- **Not copied.** The session that has the arrays only reads them: the atlas's `carry` rewrote the sign batches' UV and indices
+  in the keeping session's `townGeometry` and is not run again; `createPackedMesh` copies them into GPU buffers and makes new
+  arrays of the packed normals, colours and narrow indices; `packSurface` makes a new array; `leanMesh` only lets go of a mesh's
+  references. Both sessions' meshes may stand on the same arrays, and neither writes them.
+- **What it costs.** The entry holds the typed arrays of every batch and the atlas's pixels (4 bytes a texel, 4096 wide and as
+  tall as it was fitted at full detail, 2048 by up to 1152 on the low tier) from the cold open's build until the next session's
+  build begins. `client/test/townWorld/keptTown.test.ts` prints what it holds for the played seed at full detail.
+
+What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
+stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing
+of the normals and colours, `packSurface`, the bounds, and the GPU buffers), a batch a slice.
+
 ### The town's textures
 
 The town's geometry wears scanned CC0 PBR textures (each work credited in `CREDITS.md`) on its walls, roofs and street surfaces. Everything else is still flat vertex colour. The rooms a player walks into have a second set of their own, loaded on first entry ("The rooms' own set", below).
@@ -1732,7 +1765,9 @@ the same town. The code is `client/src/game/coldOpen/`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
-  clock is held (`walkSide(host, true)`).
+  clock is held (`walkSide(host, true)`). Its town is kept for the session after it (`keep: true`; "The town kept for the next
+  session", under "How the town is drawn"), so the drive in, on the same seed, makes its meshes of the cold open's arrays and
+  builds none of them under the title card's black.
 - **Home** (`home.ts`): the building the walk heads to, chosen from each town's plan, and seen from the start. In sight is the
   2.5D test below, from the door or the street's middle beside it; that test knows the buildings only, not the trees, the ground or
   the fog, so it is trusted only within 260 m in a straight line (`SIGHT_REACH`): a light the test passes 360 m off was the tree

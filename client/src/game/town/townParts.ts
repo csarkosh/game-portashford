@@ -46,7 +46,7 @@ import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } fr
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
-import { createPaintSurface, paintRequest } from "./signPaint.js";
+import { keepTown, letteringPixels, townFor } from "./keptTown.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
@@ -245,11 +245,11 @@ const ROAD_FIRST_FRAMES = 600;
 
 /**
  * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
- * no arm loaded before it is wanted (`armsAhead: false`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
+ * no arm loaded before it is wanted (`armsAhead: false`), the town it builds kept for the next session of the page to have instead of building it again (`keep`: the cold open's; `keptTown.ts`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
  * asks nothing. `StartAway` is the drive in's.
  */
 export const townPartsWith = (
-  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null } & StartAway,
+  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean; keep?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null } & StartAway,
 ): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
@@ -981,35 +981,35 @@ export const townPartsWith = (
         people.setNose(noseOf);
       }
       streaks = createWaterStreaks({ engine, scene, air, ahead, aheadUnits: SHADE_AHEAD_UNITS, low }, ground);
-      // The paint surface and its pixels are this function's alone: they are let go when it returns.
-      function* paintAtlas(texture: NonNullable<typeof atlasTexture>): Slices {
-        const surface = createPaintSurface(atlas.width, atlas.fittedHeight);
-        if (surface === null) return;
-        for (let k = 0; k < atlas.requests.length; k++) {
-          paintRequest(surface, atlas.requests[k] as (typeof atlas.requests)[number]);
-          if (k % 24 === 23) yield;
-        }
-        const px = surface.ctx.getImageData(0, 0, atlas.width, atlas.fittedHeight);
-        updateTexture2DArrayFromPixels(engine, texture, new Uint8Array(px.data.buffer));
-        host.uploads.count("textures", px.data.byteLength, 4);
-      }
-
       function* build(): Slices {
-        const batches: TownBatch[] = yield* townGeometry(ground, host.tier === "low" ? "low" : "full", (opts.near ?? opts.from ?? townStart)(worldSeed), atlas, through);
+        const detail = host.tier === "low" ? "low" : "full";
+        const from = (opts.near ?? opts.from ?? townStart)(worldSeed);
+        const key = { seed: worldSeed, detail, through } as const;
+        // The town a session before this one kept, where it was built for this key (`keptTown.ts`: the cold open's, for the session after it); else built here.
+        const built = yield* townFor(key, from, () => townGeometry(ground, detail, from, atlas, through), atlas);
+        const lettering = built.lettering;
+        let pixels = built.pixels;
+        const batches: TownBatch[] = built.batches.slice();
         // A code-built car for each model vehicle until its model lands (and for good where its file fails): made first, so they stand with the town's first cells.
         if (fleet.length > 0) batches.unshift(...(yield* standInGeometry(ground, fleet)));
-        // The atlas is as tall as its signs reach (the sign batches' UV are already in its terms); made, painted a few signs a slice and uploaded once.
+        // The atlas is as tall as its signs reach (the sign batches' UV are already in its terms); made, painted a few signs a slice (or laid with the kept town's pixels) and uploaded once.
         if (seeThrough !== null) {
           try {
-            atlasTexture = createTexture2DArray(engine, atlas.width, atlas.fittedHeight, 1, { mipMaps: true, srgb: true });
+            atlasTexture = createTexture2DArray(engine, lettering.width, lettering.fittedHeight, 1, { mipMaps: true, srgb: true });
           } catch (error) {
             console.warn("the town's lettering atlas could not be made; its signs are not drawn:", error);
           }
           if (atlasTexture !== null) {
             seeThrough.sign = signMaterial(atlasTexture);
-            yield* paintAtlas(atlasTexture);
+            pixels = yield* letteringPixels(lettering, pixels);
+            if (pixels !== null) {
+              updateTexture2DArrayFromPixels(engine, atlasTexture, pixels);
+              host.uploads.count("textures", pixels.byteLength, 4);
+            }
           }
         }
+        // The cold open's town is kept for the session after it (`keptTown.ts`), which then builds none of it.
+        if (opts.keep === true) keepTown(key, { batches: built.batches, lettering, pixels });
         left = batches.length;
         // The count is known now: every batch, and the texture images the town waits for (`waiting` counts both down).
         partsTotal = batches.length + (textures === null ? 0 : TOWN_IMAGES);
