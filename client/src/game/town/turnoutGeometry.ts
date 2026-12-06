@@ -3,7 +3,7 @@
  * the pull-offs' two layers (`padGeometry.ts`): the flat one (the gravel) and the standing one (a bench, a bin and a sign post with its plate).
  *
  * - **The gravel** is the lot's trapezoid as the simulation grades it: 32 m on the road's edge (`VS_LEN`), `VS_DEPTH` out, each end cut back `VS_TAPER` over that depth. It is laid in strips 2 m wide along the road, each
- *   a convex polygon whose corners stand on the lot's plane (the road's grade at the corner's x, `turnoutPlaneAt`) plus the gravel's lift, in the pull-offs' look (`paveAll`: the same gravel, tint, dirt and wear): the lot is
+ *   a convex polygon whose corners stand on the lot's plane (the road's grade at the corner's x, `turnoutPlaneAt`) plus the gravel's lift, in the pull-offs' look (the same gravel, tint, dirt and wear as `paveAll`): the lot is
  *   level across and the strip's corners meet its chord, so a strip is planar and the lot follows the grade line's curve to a millimetre. No ground is read: the engine's ground under the lot is the plane itself.
  * - **The things** stand where the simulation's items do (`items` of the record: position, and the heading toward the road), on the plane's height at their x. The bench and the bin are the pull-offs' (`benchAt`,
  *   `binAt`), under `withKnock`: the town's vertex stage lays them down with a car's blow, as it does the pull-offs', from the box the simulation holds (`turnoutTouching`, asked by `sim/car/knock.ts`). The sign is a post (a
@@ -24,12 +24,13 @@ import { ITEM_BENCH, ITEM_BIN, ITEM_SIGN, ITEM_STRIDE, LOT_ITEMS, turnoutPlaneAt
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays } from "./meshBuilder.js";
 import {
-  CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN, SIGN_BROWN, SIGN_WHITE, benchAt, binAt, paveAll, shape,
+  CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN, SIGN_BROWN, SIGN_WHITE, benchAt, binAt, shape,
   type PadLod, type Plane,
 } from "./padGeometry.js";
 import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
-import { kindFlat, kindThings } from "./turnoutKinds.js";
+import { GRAVEL } from "./palette.js";
+import { TURNOUT_LIFT, kindFlat, kindThings } from "./turnoutKinds.js";
 import { townGround } from "./townGeometry.js";
 import type { TownGround } from "./townTypes.js";
 
@@ -171,7 +172,8 @@ export function* turnoutSlices(seed: number, t: Turnout, lod: TurnoutLod): Slice
   const flat = new MeshBuilder();
   const g: TownGround = { ...townGround(seed), heightAt: (x: number): number => turnoutPlaneAt(t, x) };
   const surf = new Surface(g, () => flat);
-  paveAll(surf, lotStrips(t));
+  // The pull-offs' look (`paveAll`'s gravel, tint, dirt and wear), at `TURNOUT_LIFT` over the plane: the drawn terrain stands up to 21.5 mm over it at the lot's edge.
+  for (const poly of lotStrips(t)) surf.pave(poly, TURNOUT_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
   kindFlat(surf, flat, seed, t);
   if (sliceDue()) yield;
   const solid = new MeshBuilder();

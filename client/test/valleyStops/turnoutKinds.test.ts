@@ -8,8 +8,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { KNOCK_ALPHA } from "../../src/game/town/paint.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
-import { GRAVEL_LIFT } from "../../src/game/town/padGeometry.js";
-import { MARKER_HEIGHT, PATH_HALF, PATH_OVER, PATH_OVERLAP, PATH_RAISE, PATH_SPAN, PATH_TAPER, apronStrips, kindThings, markerPost, pathEnd, pathRows, tables } from "../../src/game/town/turnoutKinds.js";
+import { MARKER_HEIGHT, PATH_HALF, PATH_FAR, PATH_LIFT, PATH_NEAR, PATH_NEAR_LENGTH, PATH_OVERLAP, PATH_SPAN, PATH_TAPER, TURNOUT_LIFT, apronStrips, kindThings, markerPost, pathEnd, pathRows, tables } from "../../src/game/town/turnoutKinds.js";
 import { turnoutArrays } from "../../src/game/town/turnoutGeometry.js";
 import { ITEM_FAR_BENCH, ITEM_STRIDE, KIND_PICNIC, KIND_TRAIL, KIND_TURNOUT, TABLE_STRIDE, turnoutPlaneAt, turnoutZ, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { VS_DEPTH } from "../../src/sim/town/valleyStopTuning.js";
@@ -157,7 +156,9 @@ describe("a picnic ground's apron", () => {
         const inLot = inQuad(t.corners, x, z, 0.2);
         const inApron = inQuad(t.apron, x, z, 0.2);
         expect(inLot || inApron, `${t.name} vertex ${i / 3} at ${x}, ${z}`).toBe(true);
-        expect(Math.abs((p[i + 1] as number) - turnoutPlaneAt(t, x)), "on the plane").toBeLessThan(0.02);
+        const over = (p[i + 1] as number) - turnoutPlaneAt(t, x);
+        expect(over, "over the plane by the lift").toBeLessThan(TURNOUT_LIFT + 0.001);
+        expect(over, "over the plane by the lift").toBeGreaterThan(TURNOUT_LIFT - 0.001);
         if (inApron && !inLot) on++;
       }
       expect(on).toBeGreaterThan(24);
@@ -196,7 +197,7 @@ describe("a picnic ground's apron", () => {
 });
 
 describe("a river trail's path", () => {
-  it("is a strip centred on the nodes, on the engine's ground by a few centimetres, from the head to the end", () => {
+  it("is a strip centred on the nodes, on the engine's ground by 4 cm, from the head to the end", () => {
     for (const t of ofKind(KIND_TRAIL)) {
       const p = pos(turnoutArrays(SEED, t, 1).flat);
       const mine: number[][] = [];
@@ -208,9 +209,11 @@ describe("a river trail's path", () => {
         expect(near || inQuad(t.corners, x, z, 0.2), `${t.name} vertex at ${x}, ${z}`).toBe(true);
         if (!near) continue;
         mine.push([x, p[i + 1] as number, z]);
+        // The head lies on the gravel (over the plane); the rest is 4 cm over the ground function at its own vertex.
+        if (inQuad(t.corners, x, z, 0.2)) continue;
         const over = (p[i + 1] as number) - elevationSampleAt(t.seed, x, z).h;
-        expect(over, "over the ground").toBeGreaterThan(GRAVEL_LIFT - 1e-3);
-        expect(over, "a few cm over the ground, more where the ground dips under a coarse mesh").toBeLessThan(GRAVEL_LIFT + PATH_OVER + PATH_RAISE + 1e-3);
+        expect(over, "over the ground").toBeGreaterThan(PATH_LIFT - 1e-3);
+        expect(over, "a few cm over the ground").toBeLessThan(PATH_LIFT + 1e-3);
       }
       const end = pathEnd(t);
       expect(mine.length).toBeGreaterThanOrEqual(2 * (end - 1));
@@ -243,14 +246,14 @@ describe("a river trail's path", () => {
       expect(p, t.name).not.toBeNull();
       if (p === null) continue;
       const total = (p.s[p.s.length - 1] as number) - 0;
-      // The head: 0.3 m inside the lot's back edge (the first cross-section within 0.3 m of it), at the plane over the gravel by more than the gravel's own lift.
+      // The head: 0.3 m inside the lot's back edge (the first cross-section within 0.3 m of it), 1 cm over the gravel's face.
       const head = p.rows[0] as Vec3[];
       expect(p.s[0]).toBeCloseTo(-PATH_OVERLAP, 6);
       for (const v of head) {
         const backZ = turnoutZ(t, v[0] - t.x0, VS_DEPTH);
         expect(Math.abs(v[2] - backZ), `${t.name} head within 0.3 m of the back edge (x ${v[0]})`).toBeLessThanOrEqual(PATH_OVERLAP + 0.15);
         expect(inQuad(t.corners, v[0], v[2], 0.01), "the head is on the gravel").toBe(true);
-        expect(v[1] - turnoutPlaneAt(t, v[0]), "over the gravel's face").toBeGreaterThanOrEqual(GRAVEL_LIFT + 0.02 - 1e-9);
+        expect(v[1] - turnoutPlaneAt(t, v[0]), "over the gravel's face").toBeGreaterThanOrEqual(TURNOUT_LIFT + 0.01 - 1e-9);
       }
       let side = 0;
       for (let i = 0; i < p.rows.length; i++) {
@@ -258,8 +261,8 @@ describe("a river trail's path", () => {
         // Wide: measured across (the two edges are on the path's normal).
         const w = Math.hypot(l[0] - r[0], l[2] - r[2]);
         if ((p.s[i] as number) <= total - PATH_TAPER) expect(w, `${t.name} row ${i} (s ${p.s[i]}) is at least 0.5 m across`).toBeGreaterThanOrEqual(0.5);
-        // Heights: the engine's ground at each edge, plus the gravel's lift and the 2 cm that keeps it off both faces (the head's are checked above).
-        if ((p.s[i] as number) >= 0) for (const v of [l, r]) expect(v[1] - elevationSampleAt(SEED, v[0], v[2]).h, `${t.name} row ${i} over the ground`).toBeGreaterThanOrEqual(GRAVEL_LIFT + PATH_OVER - 1e-9);
+        // Heights: the engine's ground at each edge plus 4 cm (the head's are checked above).
+        if ((p.s[i] as number) >= 0) for (const v of [l, r]) expect(v[1] - elevationSampleAt(SEED, v[0], v[2]).h, `${t.name} row ${i} over the ground`).toBeCloseTo(PATH_LIFT, 6);
         // Not turned: the left edge stays on one side of the way the centre goes.
         if (i + 1 < p.rows.length) {
           const [l2, r2] = p.rows[i + 1] as [Vec3, Vec3];
@@ -269,10 +272,76 @@ describe("a river trail's path", () => {
           const sgn = cross > 0 ? 1 : -1;
           if (side === 0) side = sgn;
           expect(sgn, `${t.name} row ${i} is turned`).toBe(side);
-          // One connected strip: the cross-sections follow each other by at most a node step.
-          expect(Math.hypot(dx, dz)).toBeLessThan(2.05);
+          // One connected strip: the cross-sections follow each other by at most a metre.
+          expect(Math.hypot(dx, dz)).toBeLessThan(PATH_FAR + 1e-6);
         }
       }
+    }
+  });
+
+  it("has cross-sections at most 0.5 m apart within 10 m of the lot's back edge and at most 1 m apart beyond, every strip vertex 3 to 6 cm over the ground outside the lot", () => {
+    for (const t of ofKind(KIND_TRAIL)) {
+      const p = pathRows(SEED, t);
+      expect(p, t.name).not.toBeNull();
+      if (p === null) continue;
+      for (let i = 1; i < p.s.length; i++) {
+        const gap = (p.s[i] as number) - (p.s[i - 1] as number);
+        const from = p.s[i - 1] as number;
+        if (from < 0) continue;
+        expect(gap, `${t.name} row ${i}`).toBeGreaterThan(0);
+        expect(gap, `${t.name} row ${i} (s ${from})`).toBeLessThanOrEqual(from < PATH_NEAR_LENGTH - 1e-9 ? PATH_NEAR + 1e-9 : PATH_FAR + 1e-9);
+      }
+      for (const row of p.rows) {
+        for (const v of row) {
+          if (inQuad(t.corners, v[0], v[2], 0.001)) continue;
+          const over = v[1] - elevationSampleAt(SEED, v[0], v[2]).h;
+          expect(over).toBeGreaterThanOrEqual(0.03);
+          expect(over).toBeLessThanOrEqual(0.06);
+        }
+      }
+    }
+  });
+
+  it("stays at least 8 mm over the terrain as drawn along Fern Crossing's centre line, from the lot's edge to 10 m", () => {
+    // Measured (seed 20261121, valley 0, cell 1; `head.md` of the roadside study): d m from node 0 along the path, the ground function `fn` and the drawn terrain (the clipmap's ring 0 as the worker sent it), metres.
+    const table: readonly (readonly [number, number, number])[] = [
+      [0, 23.077, 23.086], [0.25, 23.074, 23.082], [0.5, 23.064, 23.078], [0.75, 23.046, 23.072], [1, 23.021, 23.032], [1.25, 22.989, 22.992], [1.5, 22.949, 22.952], [1.75, 22.903, 22.912],
+      [2, 22.85, 22.857], [2.25, 22.79, 22.795], [2.5, 22.724, 22.733], [2.75, 22.654, 22.671], [3, 22.58, 22.597], [3.25, 22.502, 22.516], [3.5, 22.423, 22.434], [3.75, 22.342, 22.353],
+      [4, 22.262, 22.273], [4.25, 22.18, 22.192], [4.5, 22.101, 22.112], [4.75, 22.025, 22.032], [5, 21.955, 21.961], [5.25, 21.892, 21.912], [5.5, 21.837, 21.863], [5.75, 21.792, 21.815],
+      [6, 21.758, 21.773], [6.25, 21.737, 21.754], [6.5, 21.723, 21.734], [6.75, 21.709, 21.715], [7, 21.697, 21.697], [7.25, 21.685, 21.687], [7.5, 21.674, 21.676], [7.75, 21.664, 21.666],
+      [8, 21.655, 21.656], [8.25, 21.646, 21.648], [8.5, 21.637, 21.639], [8.75, 21.629, 21.63], [9, 21.622, 21.622], [9.25, 21.615, 21.617], [9.5, 21.61, 21.611], [9.75, 21.604, 21.606],
+      [10, 21.6, 21.6],
+    ];
+    const fnAt = (d: number): number => (table.find((r) => Math.abs((r[0] as number) - d) < 1e-9) as readonly number[])[1] as number;
+    // The strip from its rows (every PATH_NEAR m here, the function plus PATH_LIFT), linear between them.
+    const strip = (d: number): number => {
+      const a = Math.floor(d / PATH_NEAR + 1e-9) * PATH_NEAR;
+      const b = Math.min(PATH_NEAR_LENGTH, a + PATH_NEAR);
+      const u = b > a ? (d - a) / (b - a) : 0;
+      return fnAt(a) + PATH_LIFT + (fnAt(b) - fnAt(a)) * u;
+    };
+    let least = Infinity;
+    for (const [d, fn, drawn] of table) {
+      const s = strip(d);
+      least = Math.min(least, s - drawn);
+      expect(s - drawn, `d ${d}`).toBeGreaterThanOrEqual(0.008);
+      expect(s - fn, `d ${d} over the function`).toBeLessThanOrEqual(0.06);
+    }
+    expect(least).toBeGreaterThanOrEqual(0.008);
+    // And the built rows of that very path, their centres linear between rows, over the same drawn heights.
+    const t = turnoutsOf(SEED).find((u) => u.k === 0 && u.c === 1);
+    expect(t, "Fern Crossing").toBeDefined();
+    const p = pathRows(SEED, t as Turnout);
+    expect(p).not.toBeNull();
+    const rows = p as NonNullable<typeof p>;
+    const centre = (i: number): number => (((rows.rows[i] as Vec3[])[0] as Vec3)[1] + ((rows.rows[i] as Vec3[])[1] as Vec3)[1]) / 2;
+    for (const [d, , drawn] of table) {
+      let i = 1;
+      while (i + 1 < rows.s.length && (rows.s[i] as number) < d - 1e-9) i++;
+      const s0 = rows.s[i - 1] as number;
+      const s1 = rows.s[i] as number;
+      const y = centre(i - 1) + ((centre(i) - centre(i - 1)) * (d - s0)) / (s1 - s0);
+      expect(y - drawn, `built rows at d ${d}`).toBeGreaterThanOrEqual(0.008);
     }
   });
 
