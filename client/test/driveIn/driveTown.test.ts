@@ -88,7 +88,7 @@ vi.mock("@csarkosh/engine/game/lite/skinnedModels", async (original) => ({
     }),
 }));
 const { modelsAhead } = await import("../../src/game/town/modelsAhead.js");
-const { AWAY, CARD, MODELS_WAIT_S, resetAway } = await import("../../src/game/town/away.js");
+const { AWAY, CARD, resetAway } = await import("../../src/game/town/away.js");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 
 const SEED = 20261121;
@@ -351,8 +351,7 @@ describe("the wait for the models, and their fetch", () => {
   };
   const go = (t: ReturnType<typeof made>, seconds: number) => { for (let i = 0; i < Math.round(seconds * 60); i++) { vi.advanceTimersByTime(1000 / 60); t.frame(); } };
 
-  it("is four seconds at the most, counted from everything else being ready and not over before the card's own time: what is under way finishes, nothing more is begun, and it is read when the scene says", async () => {
-    expect(MODELS_WAIT_S).toBe(4);
+  it("is none past the card's own time: held as soon as everything else is ready once the card's time is up, never before it; what is under way finishes, nothing more is begun, and it is read when the scene says", async () => {
     const t = made(townPartsWith({ from: () => start }), "medium");
     const ready = t.side.ready();
     // The network first, one at a time: nothing is read yet but the car.
@@ -360,10 +359,12 @@ describe("the wait for the models, and their fetch", () => {
     vi.advanceTimersByTime(30_000);
     t.frame();
     await stood(t);
+    // On the card's own time they go on loading, however long everything else has stood.
     go(t, 3.5);
+    expect([AWAY.models, await told(ready)]).toEqual(["load", false]);
     CARD.up = true;
     expect([AWAY.models, await told(ready)]).toEqual(["load", false]);
-    go(t, 0.7);
+    go(t, 1 / 60);
     expect(AWAY.models).toBe("held");
     expect(files.asked[0]!.signal.aborted).toBe(false);
     go(t, 0.1);

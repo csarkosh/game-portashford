@@ -2468,8 +2468,8 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   comes whatever stands (the hand-off's own bound, its length the engine's `READY_MAX_MS`). A town whose making threw (`AWAY.failed`) starts the session again as the detective's,
   under the same black (`townFailed`).
 - **The models** (the people's and the parked vehicles', `AWAY.models`). They are read from the session's start, under the
-  card, and are waited for alone for `MODELS_WAIT_S` (4 s) at the most, once everything else stands (the car by its meshes, not
-  its pipelines) and the card's own time is up. After that wait, or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, they are held, until
+  card for as long as it stands, and the black never waits for them: once the card's own time is up, they are held as soon as everything
+  else stands (the car by its meshes, not its pipelines), or at the bound of `READY_BOUND_S`, or at the cut, whichever comes first, until
   `MODELS_AFTER_S` (3 s) after the hand-over (or after any other end of the scene): none is begun or drawn (one half read is
   finished first, and a file under way goes on over the network alone), so the first model frame is not in the scene; then they are free, as in play.
   They join as play's do (`town/lateJoin.ts`), and a model counts as in only with its pipelines. One that is in the scene whole as the hold begins

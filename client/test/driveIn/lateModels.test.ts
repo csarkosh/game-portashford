@@ -66,7 +66,7 @@ vi.mock("@csarkosh/engine/game/lite/skinnedModels", async (original) => ({
   },
 }));
 const { modelsAhead } = await import("../../src/game/town/modelsAhead.js");
-const { AWAY, CARD, MODELS_WAIT_S, resetAway } = await import("../../src/game/town/away.js");
+const { AWAY, CARD, resetAway } = await import("../../src/game/town/away.js");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 const { AHEAD_AFTER } = await import("../../src/game/hand/armLoad.js");
 const { HAND_SWITCH, resetHand } = await import("../../src/game/hand/handSwitch.js");
@@ -276,19 +276,15 @@ describe("how long the black waits for pipelines", () => {
     t.end();
   }, timeLimit(120_000));
 
-  it("is four seconds for the models from the rest's meshes, whatever still compiles", async () => {
+  it("holds the models once the card's time is up and the rest's meshes are made, whatever still compiles", async () => {
     const t = made(townPartsWith({ from: () => start }));
     await stood(t);
-    CARD.up = true;
-    for (let s = 0; s < MODELS_WAIT_S - 0.5; s += 0.5) {
-      vi.advanceTimersByTime(500);
-      await t.go(0.5);
-    }
+    // On the card's own time they go on loading.
+    vi.advanceTimersByTime(2000);
+    await t.go(2);
     expect(AWAY.models).toBe("load");
-    for (let i = 0; i < 2; i++) {
-      vi.advanceTimersByTime(500);
-      await t.go(0.5);
-    }
+    CARD.up = true;
+    await t.go(0.5);
     expect(AWAY.models).toBe("held");
     // And the cut waits for the car's own alone from there.
     expect(AWAY.stands).toBe(false);

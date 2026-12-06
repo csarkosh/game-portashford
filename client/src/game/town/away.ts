@@ -3,8 +3,9 @@
  * part of whichever renderer stands, the scene (`../driveIn/driveInSide.ts`) and the title card's hand-off (`../coldOpen/handOff.ts`). One
  * record for the page, as the one session there can be; the scene's side sets it up as it is made and gives it back as it goes.
  *
- * `models` is the people's and the parked vehicles': `load`, read from the session's start and not drawn; `held`, from the cut (or the
- * wait's bound) until a little after the hand-over: none is fetched, read or drawn; `free`, as in play.
+ * `models` is the people's and the parked vehicles': `load`, read from the session's start and not drawn; `held`, from the moment everything
+ * else stands with the card's own time up (or from the wait's bound, or the cut) until a little after the hand-over: none is fetched, read or
+ * drawn; `free`, as in play.
  */
 export type Away = {
   models: "load" | "held" | "free";
@@ -20,8 +21,6 @@ export type Away = {
 
 export const AWAY: Away = { models: "free", bound: false, stands: false, failed: false, renderers: 0 };
 
-/** How long the black waits for the people's and the vehicles' models alone, everything else ready and the card's own time up (s). */
-export const MODELS_WAIT_S = 4;
 /** Whether the title card's own time is up (`../coldOpen/handOff.ts`): what is waited for from then on is waited for on the black. */
 export const CARD = { up: false };
 

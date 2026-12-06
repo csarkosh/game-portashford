@@ -34,7 +34,7 @@ import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
 import { townStart } from "../../sim/town/start.js";
-import { AWAY, CARD, MODELS_WAIT_S, awayMark } from "./away.js";
+import { AWAY, CARD, awayMark } from "./away.js";
 import { modelsAhead } from "./modelsAhead.js";
 import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { nearestBridgeLamps } from "./bridgeLamps.js";
@@ -294,18 +294,13 @@ export const townPartsWith = (
       people?.hold();
     }
   };
-  /** How long everything but the models has been ready, seconds, and when that was last counted. */
-  let restFor = 0;
-  let restAt = NaN;
-  /** The models are waited for alone, from the rest's meshes and not its pipelines, for `MODELS_WAIT_S` at the most, and on the card for as long as it stands anyway; then they are held. */
+  /**
+   * The models load on the card for as long as it stands, and the black never waits for them: once the card's own time is up, they are held as soon as
+   * everything else stands (the car by its meshes, not its pipelines). The cut still waits for a read under way to finish (`standsNow`).
+   */
   const waitModels = (): void => {
-    if (AWAY.models !== "load") return;
-    const now = performance.now();
-    const rest = highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.made() === true && side.waiting() === 0;
-    // A page that stood still was not waiting.
-    if (rest && restAt === restAt) restFor += Math.min(1, (now - restAt) / 1000);
-    restAt = rest ? now : NaN;
-    if (CARD.up && restFor >= MODELS_WAIT_S) AWAY.models = "held";
+    if (AWAY.models !== "load" || !CARD.up) return;
+    if (highway?.stands() === true && rail?.stands(ROAD_REACH) === true && car?.made() === true && side.waiting() === 0) AWAY.models = "held";
   };
   /** Whether what the session waits for stands: the road, the railroad and the car always (the car by its meshes past the wait's bound, and before it with its own pipelines); the town, unless the wait's bound has come; the models while they load, and none half read while they are held. */
   const standsNow = (): boolean => {
