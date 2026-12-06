@@ -213,8 +213,13 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   makes its meshes of them and uploads the kept pixels to its own atlas in place of painting (`letteringPixels`; with no kept
   pixels, as where the cold open had no canvas or no lettering, it paints from the kept plan). Where the key differs, it builds
   as before, and the entry is dropped all the same.
-- **Let go**: when it is had, when it is replaced, or when the page goes back to the title page or turns the visitor away
-  (`page.ts`, `cold.left`). It never outlives the session after the one that kept it.
+- **Let go**: when it is had; when it is replaced; when a town part whose build has not yet looked is let go (`releaseBodies`:
+  the drive in's session disposed while its build still waits for the road); when the drive in's launch fails (`page.ts`, the
+  hand-off's `failed`); and when the page goes back to the title page or turns the visitor away (`page.ts`, `cold.left`). It never
+  outlives the session after the one that kept it.
+- **Seen** at `__portAshtonTown` in the page's console: `last()`, how the last build found the keep (`hit`, it had the kept
+  town; `miss`, a town of another key was kept and dropped; `built`, none was kept), with its key and the bytes it had, dropped or
+  built; and `held()`, the key and bytes the keep holds now. Nothing is written to the console.
 - **Not copied.** The session that has the arrays only reads them: the atlas's `carry` rewrote the sign batches' UV and indices
   in the keeping session's `townGeometry` and is not run again; `createPackedMesh` copies them into GPU buffers and makes new
   arrays of the packed normals, colours and narrow indices; `packSurface` makes a new array; `leanMesh` only lets go of a mesh's

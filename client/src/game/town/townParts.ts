@@ -46,7 +46,7 @@ import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } fr
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
-import { keepTown, letteringPixels, townFor } from "./keptTown.js";
+import { dropKeptTown, keepTown, letteringPixels, townFor } from "./keptTown.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
@@ -324,6 +324,8 @@ export const townPartsWith = (
   const walkOwner = {};
   let disposed = false;
   let building = false;
+  // Whether this part's build has looked at the kept town (`keptTown.ts`): one let go before it has (the drive in's, still waiting for the road) lets the kept town go.
+  let looked = false;
   let left = 0;
   // What the town makes in all, for a loading screen's count (`RenderSide.parts`): null until its batches are known.
   let partsTotal: number | null = null;
@@ -986,6 +988,7 @@ export const townPartsWith = (
         const from = (opts.near ?? opts.from ?? townStart)(worldSeed);
         const key = { seed: worldSeed, detail, through } as const;
         // The town a session before this one kept, where it was built for this key (`keptTown.ts`: the cold open's, for the session after it); else built here.
+        looked = true;
         const built = yield* townFor(key, from, () => townGeometry(ground, detail, from, atlas, through), atlas);
         const lettering = built.lettering;
         let pixels = built.pixels;
@@ -1379,6 +1382,7 @@ export const townPartsWith = (
 
     releaseBodies() {
       disposed = true;
+      if (!looked) dropKeptTown();
       lateJoin?.done();
       lateJoin = null;
       loading.abort();

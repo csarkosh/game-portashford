@@ -14,8 +14,11 @@
  *   behind them, `through`: the only inputs of the arrays but for where the cells are made from, which only orders them), it has the entry, and the
  *   entry is gone from here: it orders the batches by its own start and makes its meshes of them, and lays the kept pixels into its own atlas in place
  *   of painting. Where the key differs, it builds as before, and the entry is dropped all the same.
- * - **Let go** at the latest when the page goes back to the title page (`page.ts`, `cold.left`), so it never outlives the session after the one that
- *   kept it.
+ * - **Let go** when it is had or replaced; when a town part that never looked is let go (`townParts.ts`, `releaseBodies`: the drive in's session
+ *   disposed while its build still waits for the road, before `townFor`); when the drive in's launch fails (`page.ts`, the hand-off's `failed`); and
+ *   when the page goes back to the title page or turns the visitor away (`page.ts`, `cold.left`). So it never outlives the session after the one
+ *   that kept it.
+ * - **Seen** by a measuring tool at `__portAshtonTown` (`TownDebug`): how the last build found the keep, and what it holds.
  *
  * The arrays are not copied: the session that has them reads them only. The atlas's `carry` rewrote the sign batches' UV and indices inside
  * `townGeometry`, before the keep, and is not run again; `createPackedMesh` copies them into GPU buffers and makes new arrays of the packed normals,
@@ -44,9 +47,31 @@ let kept: Entry | null = null;
 
 const sameKey = (a: TownKey, b: TownKey): boolean => a.seed === b.seed && a.detail === b.detail && a.through === b.through;
 
+/**
+ * What a measuring tool may read of the keep (`globalThis.__portAshtonTown`, set the first time a build looks or a town is kept, for the page's life):
+ * how the last build that looked found it (`hit`: it had the kept town; `miss`: a town of another key was kept, and dropped; `built`: none was kept),
+ * with that build's key and the bytes it had (a hit), dropped (a miss) or built, and what the keep holds now. Copies; nothing is written to the console.
+ */
+export type TownDebug = {
+  last(): { outcome: "hit" | "miss" | "built"; key: TownKey; bytes: number } | null;
+  held(): { key: TownKey; bytes: number } | null;
+};
+
+let last: { outcome: "hit" | "miss" | "built"; key: TownKey; bytes: number } | null = null;
+
+const DEBUG: TownDebug = {
+  last: () => (last === null ? null : { ...last, key: { ...last.key } }),
+  held: () => (kept === null ? null : { key: { ...kept.key }, bytes: townBytes(kept) }),
+};
+
+function show(): void {
+  (globalThis as { __portAshtonTown?: TownDebug }).__portAshtonTown = DEBUG;
+}
+
 /** Keeps `town`, built for `key`, for the next build of the page; it replaces whatever was kept. */
 export function keepTown(key: TownKey, town: BuiltTown): void {
   kept = { key, batches: town.batches.slice(), lettering: town.lettering, pixels: town.pixels };
+  show();
 }
 
 /** The kept town, where it was built for `key`; it is gone from the keep either way. */
@@ -82,10 +107,18 @@ export function townBytes(town: BuiltTown): number {
  * atlas `build` places its signs on) as its plan. Pixels come only with a kept town that had them.
  */
 export function* townFor(key: TownKey, from: { x: number; z: number }, build: () => Slices<TownBatch[]>, atlas: SignAtlas): Slices<BuiltTown & { readonly batches: TownBatch[] }> {
+  const was = kept;
   const had = claimTown(key);
-  if (had !== null) return { batches: orderBatches(had.batches.slice(), from), lettering: had.lettering, pixels: had.pixels };
+  show();
+  if (had !== null) {
+    last = { outcome: "hit", key, bytes: townBytes(had) };
+    return { batches: orderBatches(had.batches.slice(), from), lettering: had.lettering, pixels: had.pixels };
+  }
+  last = { outcome: was === null ? "built" : "miss", key, bytes: was === null ? 0 : townBytes(was) };
   const batches = yield* build();
-  return { batches, lettering: { width: atlas.width, fittedHeight: atlas.fittedHeight, requests: atlas.requests.slice() }, pixels: null };
+  const lettering = { width: atlas.width, fittedHeight: atlas.fittedHeight, requests: atlas.requests.slice() };
+  if (was === null) last = { outcome: "built", key, bytes: townBytes({ batches, lettering, pixels: null }) };
+  return { batches, lettering, pixels: null };
 }
 
 /** What painting the lettering asks for: a 2D canvas of a size (null where there is none), and the painting of one rectangle on it. */

@@ -1,15 +1,18 @@
 /**
  * The town one session built, kept for the next session of the page (`keptTown.ts`): the session with the same key builds none of it and has the
  * same arrays a build from its own start would make, a key that differs builds and drops the entry, the entry is had once, the arrays the first
- * session drew are left as they were, and the lettering's pixels are laid in place of painting.
+ * session drew are left as they were, and the lettering's pixels are laid in place of painting. A town part let go before its build has looked lets
+ * the entry go, one that has looked leaves it, and a measuring tool reads how the last build found it.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import "./world.js";
 import { finish, type Slices } from "@csarkosh/engine/game/syncJobs";
-import { claimTown, dropKeptTown, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownKey } from "../../src/game/town/keptTown.js";
+import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
+import { createForest } from "@csarkosh/engine/sim/forest";
+import { claimTown, dropKeptTown, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
 import { SignAtlas, type SignRequest } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
-import { boundsOf } from "../../src/game/town/townParts.js";
+import { boundsOf, townPartsWith } from "../../src/game/town/townParts.js";
 import { packSurface } from "../../src/game/town/surfacePack.js";
 import { packVertices } from "../../src/game/town/vertexPack.js";
 import { townStart } from "../../src/sim/town/start.js";
@@ -169,5 +172,67 @@ describe("the kept town", () => {
     expect(own?.byteLength).toBe(plan.width * plan.fittedHeight * 4);
     // Where there is no canvas, nothing.
     expect(finish(letteringPixels(plan, null, { surface: () => null, paint: vi.fn() }))).toBeNull();
+  });
+});
+
+/** A host with only what the town's side reads of it (as `parts.test.ts` has it), and a scheduler that keeps the jobs it is handed. */
+function fakeHost(forest: RenderHost["forest"]): { host: RenderHost; begun: Slices[] } {
+  const begun: Slices[] = [];
+  const host = {
+    tier: "medium",
+    chained: true,
+    forest,
+    jobs: { begin: (_o: object, slices: Slices) => begun.push(slices), cancel: () => undefined, idle: () => undefined },
+    uploads: { count: () => undefined, made: () => undefined, dropped: () => undefined },
+  } as unknown as RenderHost;
+  return { host, begun };
+}
+
+const fakeMake = { engine: {}, scene: {}, shared: {}, air: () => ({ name: "air" }), wetAt: () => ({}), ahead: () => ({ name: "ahead" }), hardCover: undefined } as unknown as RenderMakeLate;
+
+describe("the kept town and the town's part", () => {
+  // The drive in's part waits for the road before its build looks; a part whose job is begun and not yet run stands for it here.
+  it("is let go when a part is let go before its build has looked (the drive in's, still waiting for the road)", () => {
+    const { host, begun } = fakeHost(createForest(SEED));
+    const { side } = townPartsWith({})(host);
+    // The fake engine has no device for the texture arrays: the town says so once.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    side.late(fakeMake);
+    warn.mockRestore();
+    expect(begun.length).toBe(1);
+    keepTown(KEY, SMALL);
+    side.releaseBodies();
+    side.release();
+    expect(keptTownBytes()).toBe(0);
+    expect(claimTown(KEY)).toBeNull();
+  });
+
+  it("is left alone when a part whose build has looked is let go (the cold open's, which kept it)", () => {
+    const { host, begun } = fakeHost(createForest(SEED));
+    const { side } = townPartsWith({ keep: true })(host);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    side.late(fakeMake);
+    warn.mockRestore();
+    // The build's first slice looks at the keep, then builds the first of the town.
+    expect((begun[0] as Slices).next().done).toBe(false);
+    keepTown(KEY, SMALL);
+    side.releaseBodies();
+    side.release();
+    expect(keptTownBytes()).toBe(townBytes(SMALL));
+  });
+
+  it("says how the last build found it, and what it holds, to a measuring tool", () => {
+    const seen = (): TownDebug => (globalThis as { __portAshtonTown?: TownDebug }).__portAshtonTown as TownDebug;
+    keepTown(KEY, SMALL);
+    expect(seen().held()).toEqual({ key: KEY, bytes: townBytes(SMALL) });
+    finish(townFor(KEY, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
+    expect(seen().last()).toEqual({ outcome: "hit", key: KEY, bytes: townBytes(SMALL) });
+    expect(seen().held()).toBeNull();
+    keepTown(KEY, SMALL);
+    const other = { ...KEY, seed: 1 };
+    finish(townFor(other, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
+    expect(seen().last()).toEqual({ outcome: "miss", key: other, bytes: townBytes(SMALL) });
+    const built = finish(townFor(KEY, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
+    expect(seen().last()).toEqual({ outcome: "built", key: KEY, bytes: townBytes(built) });
   });
 });

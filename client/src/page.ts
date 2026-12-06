@@ -197,6 +197,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       handOff.failed = () => {
         beginDrive = noDrive;
         driveBed.drop();
+        // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`).
+        dropKeptTown();
         failed();
       };
       return handOff;
