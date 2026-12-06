@@ -2503,9 +2503,13 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   catch has begun, or once the scene has ended for a party. The page asks the shell, where the session to come is the drive
   in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
   made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
-  the page's own `worldWorker` reads the game launched now, which is the cold open's). The drive in's start then finds it
-  made, as Play finds the world the title page made. A start that differs (the town fails and the detective's session starts
-  in the town) only loses the time: a scene sampled at another start is not used. `__portAshtonAway()` has `worldAsked` when
+  the page's own `worldWorker` reads the game launched now, which is the cold open's), and named by that start (`key`, the
+  worker's name, `worldWorkerName`). The drive in's start then finds it made, as Play finds the world the title page made.
+  Where the drive in's town fails and the page starts the detective's session in the town instead (`townFailed`), the ask is
+  withdrawn first (`nextWorld(null)`), so that session starts its own. The worker made ahead has its far channel as every
+  world worker has (`attachFar`) and has its turn among the workers the far windows are asked of from then; that costs the cold open nothing, since
+  no far window is asked from the town or the drive in's run (the town stands at the engine's cove, z = 0; the home stretch
+  runs to 19,968 m either way of it, and a window is asked for a body within 13,312 m of it). `__portAshtonAway()` has `worldAsked` when
   it is asked, and `worldAskRefused` where the shell said no (the address not a session's, a follower, the GPU's signals not
   in, a verdict that is not "can play").
 

@@ -49,7 +49,7 @@ import { CAR_MODEL } from "./game/car/carParts.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
-import type { WorldStart } from "./worldStart.js";
+import { worldWorkerName, type WorldStart } from "./worldStart.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 import { PORTASHTON_LOOK } from "./look.js";
@@ -137,13 +137,14 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   /**
    * The drive in's world, made ahead by the engine's shell during the cold open (`PageHost.nextWorld`): at the session's own address, at the tier the
    * cold open runs at, by a worker that centres its first scene on the drive in's start (the page's `worldWorker` reads the game launched now, which is
-   * the cold open's). Only where the session to come is the drive in, and never in a party.
+   * the cold open's), named by that start (`key`: another start is another world). Only where the session to come is the drive in, and never in a party.
    */
   const askDriveWorld = (): void => {
     const seed = worldSeedHere();
     if (seed === null || h.lobby !== null || driveInFor(seed, drive, EMPTY_GAME) !== drive) return;
+    const start = drive.startOf(seed);
     awayMark("worldAsked");
-    if (!h.nextWorld({ tier: "session", worker: () => WORLD_WORKERS.worldWorker(drive.startOf(seed)) })) awayMark("worldAskRefused");
+    if (!h.nextWorld({ tier: "session", worker: () => WORLD_WORKERS.worldWorker(start), key: worldWorkerName(start) })) awayMark("worldAskRefused");
   };
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
@@ -202,7 +203,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         timeUp: () => {
           CARD.up = true;
         },
-        townFailed: () => cold.ordinary(),
+        // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn first.
+        townFailed: () => {
+          h.nextWorld(null);
+          return cold.ordinary();
+        },
       });
       const failed = handOff.failed;
       handOff.failed = () => {

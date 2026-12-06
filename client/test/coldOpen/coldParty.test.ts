@@ -42,7 +42,7 @@ describe("a party that forms during the opening, on the page", () => {
     vi.stubGlobal("requestAnimationFrame", () => 0);
     const map = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
-    const page = { telemetry: { event: () => undefined }, lobby: null as unknown };
+    const page = { telemetry: { event: () => undefined }, nextWorld: () => true, lobby: null as unknown };
     const side = createPortAshtonPage(page as never);
     side.played();
     // The street opening Play made is on the page, and the game is the cold open's.
@@ -83,7 +83,7 @@ describe("a party that forms during the opening, on the page", () => {
     const renders: number[] = [];
     vi.stubGlobal("PopStateEvent", class {});
     (doc.window as unknown as { dispatchEvent: () => boolean }).dispatchEvent = () => (renders.push(1), true);
-    const page = { telemetry: { event: () => undefined }, lobby: null as unknown };
+    const page = { telemetry: { event: () => undefined }, nextWorld: () => true, lobby: null as unknown };
     const side = createPortAshtonPage(page as never);
     side.played();
     const host = fakeHost();
