@@ -10,7 +10,7 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { describe, expect, it } from "vitest";
 import { shapeD } from "../../src/sim/town/place.js";
 import { setValleyStopHooks } from "../../src/sim/town/valleyStopHooks.js";
-import { VS_BLEND, VS_DEPTH, VS_LEN, VS_TAPER, VS_TREE_RAMP, VS_TREE_SHUT } from "../../src/sim/town/valleyStopTuning.js";
+import { VS_APRON_DEEP, VS_BLEND, VS_DEPTH, VS_LEN, VS_TAPER, VS_TREE_RAMP, VS_TREE_SHUT } from "../../src/sim/town/valleyStopTuning.js";
 import { dropTurnouts } from "../../src/sim/valleyStops/lookup.js";
 import { registerValleyStopHooks } from "../../src/sim/valleyStops/hooks.js";
 import { turnoutPlaneAt, turnoutZ, type Turnout } from "../../src/sim/valleyStops/record.js";
@@ -102,7 +102,7 @@ describe("a turnout's lot as ground", () => {
           const insideLot = b >= 0 && b <= VS_DEPTH && a * VS_DEPTH - b * VS_TAPER >= 0 && (VS_LEN - a) * VS_DEPTH - b * VS_TAPER >= 0;
           const withHook = elevationSampleAt(SEED, x, z);
           const without = natural(SEED, x, z);
-          const far = a < -VS_BLEND - 0.5 || a > VS_LEN + VS_BLEND + 0.5 || b > VS_DEPTH + VS_BLEND + 0.5;
+          const far = a < -VS_BLEND - 0.5 || a > VS_LEN + VS_BLEND + 0.5 || b > VS_DEPTH + (t.kind === 1 ? VS_APRON_DEEP : 0) + VS_BLEND + 0.5;
           if (far) {
             expect(withHook, `turnout ${t.name}, a ${a}, b ${b}`).toEqual(without);
             outside++;
