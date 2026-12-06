@@ -20,6 +20,9 @@ const { min } = Math;
 /** A rail's half thickness, and how far it holds a hull off (the field's rail radius). */
 export const RAIL_HALF = 0.04;
 const RAIL_RADIUS = 0.2;
+/** Where the rails' centre lines lie: 12 cm in from the ring's outer edge and from the deck's edge (so that nothing of them is flush with a slab's edge). */
+export const RING_RAIL = DECK_HALF + STAIR_W - 0.12;
+export const DECK_RAIL = DECK_HALF - 0.12;
 /** The cab's wall thickness (a bar's full thickness), the doorway's width, the pedestal's half size. */
 export const CAB_WALL = 0.1;
 /** The drawn door is 0.85 wide; the gap is wider so that a person walking in does not have to aim. */
@@ -114,23 +117,25 @@ export function towerSteps(p: TowerPlan): Steps {
     stands.push({ kind: "porch steps", building: -2, w, s0: -STAIR_W / 2, s1: STAIR_W / 2, top, drawn: [0, FLIGHT_LENGTH], sides: true });
   }
   // The rails on the ring's outer edge: every flight, and the two outer edges of each corner landing.
-  const o0 = RING - 2 * RAIL_HALF;
+  const o0 = RING_RAIL - RAIL_HALF;
+  const o1 = RING_RAIL + RAIL_HALF;
   const d0 = DECK_HALF;
-  bars.push(barAB(p, o0, RING, -d0, d0, RAIL_RADIUS)); // flight 1
-  bars.push(barAB(p, o0, RING, d0, RING, RAIL_RADIUS), barAB(p, d0, RING, o0, RING, RAIL_RADIUS)); // landing 1
-  bars.push(barAB(p, -d0, d0, o0, RING, RAIL_RADIUS)); // flight 2
-  bars.push(barAB(p, -RING, -d0, o0, RING, RAIL_RADIUS), barAB(p, -RING, -o0, d0, RING, RAIL_RADIUS)); // landing 2
-  bars.push(barAB(p, -RING, -o0, -d0, d0, RAIL_RADIUS)); // flight 3
-  bars.push(barAB(p, -RING, -o0, -RING, -d0, RAIL_RADIUS), barAB(p, -RING, -d0, -RING, -o0, RAIL_RADIUS)); // landing 3
-  bars.push(barAB(p, -d0, d0, -RING, -o0, RAIL_RADIUS)); // flight 4
+  bars.push(barAB(p, o0, o1, -d0, d0, RAIL_RADIUS)); // flight 1
+  bars.push(barAB(p, o0, o1, d0, o1, RAIL_RADIUS), barAB(p, d0, o1, o0, o1, RAIL_RADIUS)); // landing 1
+  bars.push(barAB(p, -d0, d0, o0, o1, RAIL_RADIUS)); // flight 2
+  bars.push(barAB(p, -o1, -d0, o0, o1, RAIL_RADIUS), barAB(p, -o1, -o0, d0, o1, RAIL_RADIUS)); // landing 2
+  bars.push(barAB(p, -o1, -o0, -d0, d0, RAIL_RADIUS)); // flight 3
+  bars.push(barAB(p, -o1, -o0, -o1, -d0, RAIL_RADIUS), barAB(p, -o1, -d0, -o1, -o0, RAIL_RADIUS)); // landing 3
+  bars.push(barAB(p, -d0, d0, -o1, -o0, RAIL_RADIUS)); // flight 4
   // Across the end of the top landing, toward the start corner.
-  bars.push(barAB(p, d0 - 2 * RAIL_HALF, d0, -RING, -d0, RAIL_RADIUS));
+  const e0 = DECK_RAIL - RAIL_HALF;
+  const e1 = DECK_RAIL + RAIL_HALF;
+  bars.push(barAB(p, e0, e1, -o1, -d0, RAIL_RADIUS));
   // The deck's four edges, with the gap of the top landing on side 3.
-  const e0 = DECK_HALF - 2 * RAIL_HALF;
-  bars.push(barAB(p, e0, DECK_HALF, -d0, d0, RAIL_RADIUS));
-  bars.push(barAB(p, -d0, d0, e0, DECK_HALF, RAIL_RADIUS));
-  bars.push(barAB(p, -DECK_HALF, -e0, -d0, d0, RAIL_RADIUS));
-  bars.push(barAB(p, -d0, d0 - TOP_LANDING, -DECK_HALF, -e0, RAIL_RADIUS));
+  bars.push(barAB(p, e0, e1, -d0, d0, RAIL_RADIUS));
+  bars.push(barAB(p, -d0, d0, e0, e1, RAIL_RADIUS));
+  bars.push(barAB(p, -e1, -e0, -d0, d0, RAIL_RADIUS));
+  bars.push(barAB(p, -d0, d0 - TOP_LANDING, -e1, -e0, RAIL_RADIUS));
   // The cab's four walls (the door side, side 1, in two pieces where the doorway is) and the fire finder's pedestal.
   const c0 = CAB_HALF - CAB_WALL;
   bars.push(barAB(p, c0, CAB_HALF, -CAB_HALF, CAB_HALF, HULL_RADIUS));
