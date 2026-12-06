@@ -685,9 +685,9 @@ function earth(t: Tower): MeshArrays | null {
 
 function far(t: Tower): void {
   const { p, deckY, base } = t;
-  const rgb: Rgb = [0.33, 0.33, 0.32];
-  const dk: Rgb = [0.12, 0.11, 0.1];
-  // The legs: four boxes (no top or bottom), and one X per side per two tiers, as sheets.
+  // Every timber part in the grey of the near form's boards.
+  const rgb: Rgb = [0.34, 0.34, 0.33];
+  // The legs: four boxes (no top or bottom), and one X per side per two tiers, as thin boards.
   LEGS.forEach(([a, b], k) => t.post(a, b, LEG, LEG, (p.ground[k] as number) - 0.15, deckY - 0.35, rgb, [true, true, true, true, false, false]));
   const wl = DECK_HALF - 0.2 + LEG + 0.04;
   const sides: readonly (readonly [number, number])[] = [[1, 2], [3, 2], [0, 3], [0, 1]];
@@ -704,37 +704,49 @@ function far(t: Tower): void {
     const g1 = (p.ground[l1] as number) + 0.1;
     const lo = base + (LANDING_H[1] as number);
     const hi = deckY - 0.45;
-    t.face([P3(u0, g0), P3(u1, lo), P3(u1, lo + 0.12), P3(u0, g0 + 0.12)], out, dk);
-    t.face([P3(u1, g1), P3(u0, lo), P3(u0, lo + 0.12), P3(u1, g1 + 0.12)], out, dk);
-    t.face([P3(u0, lo), P3(u1, hi), P3(u1, hi + 0.1), P3(u0, lo + 0.1)], out, dk);
-    t.face([P3(u1, lo), P3(u0, hi), P3(u0, hi + 0.1), P3(u1, lo + 0.1)], out, dk);
+    t.face([P3(u0, g0), P3(u1, lo), P3(u1, lo + 0.12), P3(u0, g0 + 0.12)], out, rgb);
+    t.face([P3(u1, g1), P3(u0, lo), P3(u0, lo + 0.12), P3(u1, g1 + 0.12)], out, rgb);
+    t.face([P3(u0, lo), P3(u1, hi), P3(u1, hi + 0.1), P3(u0, lo + 0.1)], out, rgb);
+    t.face([P3(u1, lo), P3(u0, hi), P3(u0, hi + 0.1), P3(u1, lo + 0.1)], out, rgb);
   });
-  // The deck, and the landings and flights as top sheets at the stands' heights (a flight's never under the land); a flight's outer rail as a thin sheet.
-  t.box(-DECK_HALF, DECK_HALF, -DECK_HALF, DECK_HALF, deckY - 0.1, deckY, rgb, [true, true, true, true, true, false]);
+  // The deck, and the landings and flights as slabs 15 cm thick with nothing under them (a flight's never under the land).
+  t.box(-DECK_HALF, DECK_HALF, -DECK_HALF, DECK_HALF, deckY - 0.1, deckY + 0.1, rgb, [true, true, true, true, true, false]);
   LANDING_AT.forEach(([a, b], k) => {
     const y = base + (LANDING_H[k] as number);
     const h = STAIR_W / 2;
-    t.face([[a - h, b - h, y], [a + h, b - h, y], [a + h, b + h, y], [a - h, b + h, y]], [0, 0, 1], rgb, true);
+    t.box(a - h, a + h, b - h, b + h, y - 0.05, y + 0.1, rgb, [a > 0, a < 0, b > 0, b < 0, true, false]);
   });
-  FLIGHTS.forEach((_f, k) => {
-    const top = (o: number, s: number): Vec3 => {
-      const q = t.fl(k, o, s);
-      return [q[0], q[1], Math.max(t.flightTop(k, o), t.g(q[0], q[1]) + 0.02)];
+  FLIGHTS.forEach((f, k) => {
+    // A beam along the flight's middle line, 1.2 m wide, its top on the stand's line (lifted where the land rises to it).
+    const run = (o0: number, o1: number): void => {
+      const at = (o: number): Vec3 => {
+        const q = t.fl(k, o, 0);
+        let land = -Infinity;
+        for (const s of [-STAIR_W / 2, STAIR_W / 2]) {
+          const r = t.fl(k, o, s);
+          land = Math.max(land, t.g(r[0], r[1]));
+        }
+        return [q[0], q[1], Math.max(t.flightTop(k, o), land + 0.2) + 0.025];
+      };
+      t.beam(at(o0), at(o1), STAIR_W / 2, 0.075, rgb, false);
     };
-    t.face([top(0, -STAIR_W / 2), top(0, STAIR_W / 2), top(FLIGHT_LENGTH, STAIR_W / 2), top(FLIGHT_LENGTH, -STAIR_W / 2)], [0, 0, 1], rgb, true);
+    if (f.level > 0) {
+      run(0, f.level);
+      run(f.level, FLIGHT_LENGTH);
+    } else run(0, FLIGHT_LENGTH);
   });
-  // The ring's outer sides: a sheet from the ground to the rail's top along each side (the braced underside and the rail read as one at a distance).
+  // Under the stair, one X of thin boards on each side of the ring, from its end posts down to the ground.
   const R = RAIL_AT;
-  const D = DECK_HALF;
-  for (const [a0, b0, a1, b1] of [[R, -D, R, D], [R, D, R, R], [R, R, -R, R], [-R, R, -R, -R], [-R, -R, D, -R]] as const) {
-    const t0 = Math.max((t.topAt(a0, b0) ?? t.foot) + RAIL_H, t.g(a0, b0) + 0.1);
-    const t1 = Math.max((t.topAt(a1, b1) ?? t.foot) + RAIL_H, t.g(a1, b1) + 0.1);
-    t.face([[a0, b0, t.g(a0, b0) - 0.1], [a1, b1, t.g(a1, b1) - 0.1], [a1, b1, t1], [a0, b0, t0]], t.D(b1 - b0, -(a1 - a0), 0), dk);
-  }
-  // The deck's rail, along the three closed sides and the part of the fourth.
-  const E = DECK_RAIL;
-  for (const [a0, b0, a1, b1] of [[E, -E, E, E], [E, E, -E, E], [-E, E, -E, -E], [-E, -E, DECK_HALF - TOP_LANDING, -E]] as const) {
-    t.face([[a0, b0, deckY + 0.6], [a1, b1, deckY + 0.6], [a1, b1, deckY + RAIL_H], [a0, b0, deckY + RAIL_H]], t.D(b1 - b0, -(a1 - a0), 0), rgb, true);
+  for (const [a0, b0, a1, b1] of [[R, -DECK_HALF, R, R], [R, R, -R, R], [-R, R, -R, -R], [-R, -R, DECK_HALF, -R]] as const) {
+    const u0 = (t.topAt(a0, b0) ?? t.foot) - UNDER;
+    const u1 = (t.topAt(a1, b1) ?? t.foot) - UNDER;
+    const g0 = t.g(a0, b0) + 0.1;
+    const g1 = t.g(a1, b1) + 0.1;
+    const out = t.D(b1 - b0, -(a1 - a0), 0);
+    t.face([[a0, b0, g0], [a1, b1, Math.max(u1, g1 + 0.2)], [a1, b1, Math.max(u1, g1 + 0.2) + 0.12], [a0, b0, g0 + 0.12]], out, rgb);
+    t.face([[a1, b1, g1], [a0, b0, Math.max(u0, g0 + 0.2)], [a0, b0, Math.max(u0, g0 + 0.2) + 0.12], [a1, b1, g1 + 0.12]], out, rgb);
+    // A sill board along the ground between the end posts.
+    t.face([[a0, b0, g0 - 0.1], [a1, b1, g1 - 0.1], [a1, b1, g1 + 0.12], [a0, b0, g0 + 0.12]], out, rgb);
   }
   // The cab: a box with a dark window band, and the hip roof with its finial and mast.
   t.box(-CAB_HALF, CAB_HALF, -CAB_HALF, CAB_HALF, deckY, deckY + CAB_WALL_H, [0.27, 0.32, 0.27], [true, true, true, true, false, false]);
@@ -745,8 +757,6 @@ function far(t: Tower): void {
     };
     t.face([q(-1.3, WIN_LO), q(1.3, WIN_LO), q(1.3, WIN_HI), q(-1.3, WIN_HI)], [sd.na, sd.nb, 0], GLASS);
   }
-  // The fire finder's pedestal, a box.
-  t.box(-PEDESTAL_HALF, PEDESTAL_HALF, -PEDESTAL_HALF, PEDESTAL_HALF, deckY, deckY + 1.04, dk, [true, true, true, true, true, false]);
   const ey = deckY + CAB_WALL_H + 0.02;
   const H = CAB_HALF + 0.5;
   const apex: Vec3 = [0, 0, ey + 1.0];
