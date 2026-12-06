@@ -43,10 +43,9 @@ const SALT = 0x4c495445;
 /** The key of a place of `kind` in cell `(i, j)`: its cell (as the stream's own keys are) times four, plus the kind. */
 const keyOf = (kind: 1 | 2 | 3, i: number, j: number): number => (i * 8192 + (j + 4096)) * 4 + kind;
 
-/** The cabin's light, or null: only a cabin whose door is shut and whose window is neither boarded nor broken, and of those one in two. */
-export function cabinLight(plan: CabinPlan, seed: number, i: number, j: number): ForestLight | null {
-  if (plan.door !== 0 || plan.boarded || plan.panes !== 0) return null;
-  if ((cellHash(seed ^ SALT, i, j) & 1) !== 0) return null;
+/** The cabin's light, or null: every cabin whose door is shut and whose window is not boarded (a broken pane still shows the light; the first rule, whole panes and one in two, lit 2 cabins of 357). */
+export function cabinLight(plan: CabinPlan, _seed: number, i: number, j: number): ForestLight | null {
+  if (plan.door !== 0 || plan.boarded) return null;
   const w = cabinWindow(plan);
   return { key: keyOf(1, i, j), kind: 1, x: w.x, y: w.y, z: w.z, trip: CABIN_TRIP, back: CABIN_BACK, cabin: plan, camp: null, tower: null };
 }

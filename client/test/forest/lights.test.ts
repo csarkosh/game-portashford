@@ -47,13 +47,13 @@ function places(): NonNullable<typeof cache> {
 }
 
 describe("the forest's lights", () => {
-  it("lights a cabin only with a shut door and a whole, unboarded window, and then about half of them", () => {
+  it("lights a cabin only with a shut door and an unboarded window, every one", () => {
     const { cabins } = places();
     let eligible = 0;
     let lit = 0;
     for (const c of cabins) {
       const l = cabinLight(c.plan, c.seed, c.i, c.j);
-      const ok = c.plan.door === 0 && !c.plan.boarded && c.plan.panes === 0;
+      const ok = c.plan.door === 0 && !c.plan.boarded;
       if (!ok) expect(l, "an ineligible cabin has no light").toBeNull();
       if (ok) eligible++;
       if (l !== null) {
@@ -69,8 +69,7 @@ describe("the forest's lights", () => {
     }
     console.log(`lit cabins ${lit} of ${cabins.length} (${eligible} eligible)`);
     expect(eligible).toBeGreaterThan(3);
-    expect(lit).toBeGreaterThan(0);
-    expect(lit).toBeLessThan(eligible);
+    expect(lit).toBe(eligible);
   });
 
   it("lights a camp only with a standing lantern, and then about two in three", () => {
