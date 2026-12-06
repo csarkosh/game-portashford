@@ -104,8 +104,9 @@ export function keptTownBytes(): number {
 export function townBytes(town: BuiltTown): number {
   let bytes = town.pixels?.byteLength ?? 0;
   for (const b of town.batches) {
-    const a = b.arrays;
-    bytes += a.positions.byteLength + a.normals.byteLength + a.colors.byteLength + a.uvs.byteLength + a.surface.byteLength + a.indices.byteLength;
+    // A readout only: an array a batch does not have counts nothing, and never stops the build that asks.
+    const a: Partial<TownBatch["arrays"]> = b.arrays;
+    bytes += (a.positions?.byteLength ?? 0) + (a.normals?.byteLength ?? 0) + (a.colors?.byteLength ?? 0) + (a.uvs?.byteLength ?? 0) + (a.surface?.byteLength ?? 0) + (a.indices?.byteLength ?? 0);
   }
   return bytes;
 }
