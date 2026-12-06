@@ -1,6 +1,6 @@
 /**
  * The name of a turnout: a word of the river and the forest and a word for a place by the water, from the turnout's own hash (`VS_SALT_NAME`), in the letters a sign's face has (A to Z and a space). English, and never translated.
- * "BAR" is deliberately not a suffix: here it would read as a drinking place, and nothing on a turnout is one. The same rule keeps every word below clear of drink, tobacco, gambling, firearms and cannabis (held by `test/valleyStops/names.test.ts`).
+ * "BAR" is deliberately not a suffix: here it would read as a drinking place, and nothing on a turnout is one. The same rule keeps every word below clear of drink, tobacco, gambling, firearms and the like (held by `test/valleyStops/names.test.ts`).
  *
  * Simulation code: `+ - * /`, `floor`, `imul` only.
  */
