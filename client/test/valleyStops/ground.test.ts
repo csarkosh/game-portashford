@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { shapeD } from "../../src/sim/town/place.js";
 import { setValleyStopHooks } from "../../src/sim/town/valleyStopHooks.js";
 import { VS_BLEND, VS_DEPTH, VS_LEN, VS_TAPER, VS_TREE_RAMP, VS_TREE_SHUT } from "../../src/sim/town/valleyStopTuning.js";
+import { dropTurnouts } from "../../src/sim/valleyStops/lookup.js";
 import { registerValleyStopHooks } from "../../src/sim/valleyStops/hooks.js";
 import { turnoutPlaneAt, turnoutZ, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
@@ -182,5 +183,17 @@ describe("a turnout's lot as ground", () => {
     const placed = shapeD(SEED, x, z, 0, 0, base);
     expect(placed.h).toBeCloseTo(turnoutPlaneAt(t, x), 6);
     void ROAD_BED_HALF;
+  });
+
+  it("is the same when the cell is made inside the sample that first asks (no engine register is left wrong), whatever order the samples come in", () => {
+    const ts = samples();
+    const pts: [number, number][] = [];
+    for (const t of ts) for (const [a, b] of [[16, 6], [3, 2], [-2, 4], [16, 16], [34, 3], [16, 18.5], [10, 21], [16, -3]] as const) pts.push(at(t, a, b));
+    const warm = pts.map(([x, z]) => elevationSampleAt(SEED, x, z));
+    dropTurnouts();
+    // Cold, forward: each cell is made inside the first sample that reaches it.
+    pts.forEach(([x, z], i) => expect(elevationSampleAt(SEED, x, z), `forward ${i}`).toEqual(warm[i]));
+    dropTurnouts();
+    for (let i = pts.length - 1; i >= 0; i--) expect(elevationSampleAt(SEED, (pts[i] as [number, number])[0], (pts[i] as [number, number])[1]), `backward ${i}`).toEqual(warm[i]);
   });
 });

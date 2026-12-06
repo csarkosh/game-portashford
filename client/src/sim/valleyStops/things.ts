@@ -49,11 +49,6 @@ function touchesItem(t: Turnout, n: number): boolean {
   return true;
 }
 
-/** Whether a car at (x, z) can touch a thing of the turnout at all: inside its box grown by `REACH`. */
-function near(t: Turnout, x: number, z: number): boolean {
-  return !(x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH);
-}
-
 /**
  * The hits of one tick against what stands on the turnouts: each thing the car's body touches now and did not as the tick began takes its share of the car's speed (mutating `car.speed` and `car.slip`), as `knockCar`
  * does the town's. Answers how many. Makes nothing once the cell is made.
@@ -63,7 +58,9 @@ export function turnoutKnock(seed: number, car: Car, fromX: number, fromZ: numbe
   ASK[0] = car.x;
   ASK[1] = car.z;
   const t = heldFor(seed);
-  if (t === null || !near(t, car.x, car.z)) return 0;
+  if (t === null) return 0;
+  // Beyond the lot's box grown by `REACH` it touches nothing (written out here: a fraction handed to a call that is not folded into its caller is a number on the heap).
+  if (car.x < t.xLo - REACH || car.x > t.xHi + REACH || car.z < t.zLo - REACH || car.z > t.zHi + REACH) return 0;
   let hits = 0;
   for (let n = 0; n < ITEMS; n++) {
     BODY[0] = car.x;
@@ -95,7 +92,8 @@ export function turnoutTouching(seed: number, x: number, z: number, hx: number, 
   ASK[0] = x;
   ASK[1] = z;
   const t = heldFor(seed);
-  if (t === null || !near(t, x, z)) return;
+  if (t === null) return;
+  if (x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH) return;
   for (let n = 0; n < ITEMS; n++) {
     BODY[0] = x;
     BODY[1] = z;

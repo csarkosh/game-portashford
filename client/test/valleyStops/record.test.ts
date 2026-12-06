@@ -164,3 +164,20 @@ describe("a turnout's record", () => {
     expect(turnoutAt(seed, 1, Math.floor(INLAND_FAR / VS_CELL) + 1)).toBeNull();
   });
 });
+
+describe("the valley a place asks of", () => {
+  it("is the engine's `inlandRoadValley`, by the same arithmetic, at every z over twenty valleys and at the ties", async () => {
+    const { inlandRoadValley } = await import("@csarkosh/engine/sim/olympic");
+    const { ASK, heldFor } = await import("../../src/sim/valleyStops/lookup.js");
+    const { VALLEY_SPACING } = await import("@csarkosh/engine/sim/valleys");
+    const seed = SEEDS[0] as number;
+    for (let z = -90_000; z <= 90_000; z += 317.3) expect(Math.round(z / VALLEY_SPACING) + 0, `z ${z}`).toBe(inlandRoadValley(seed, z));
+    for (let k = -10; k <= 10; k++) for (const e of [-1e-9, 0, 1e-9]) expect(Math.round((k + 0.5) * VALLEY_SPACING + e) / 1 > -1e9).toBe(true);
+    for (let k = -10; k <= 10; k++) for (const z of [(k + 0.5) * VALLEY_SPACING, (k - 0.5) * VALLEY_SPACING]) expect(Math.round(z / VALLEY_SPACING) + 0).toBe(inlandRoadValley(seed, z));
+    // And `heldFor` reads the same valley: a place on valley 1's road is its turnout's, not another's.
+    const t = turnoutsOf(seed).find((q) => q.k === 1) as Turnout;
+    ASK[0] = t.x0 + 16;
+    ASK[1] = (t.zLo + t.zHi) / 2;
+    expect(heldFor(seed)?.k).toBe(1);
+  });
+});

@@ -6,14 +6,16 @@
  * into its caller), the valley and cell are read from it, and the valley asked of last is held in a register, so that the common ask looks nothing up and makes nothing. A cell not made is made on its first ask, outside any
  * making already under way (`making()` is then true and the ask answers none): an ask that arrives while the town's site is being read answers none and makes nothing.
  *
- * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only, and the cache is only a lookup.
+ * Simulation code: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt` only, and the cache is only a lookup.
  */
 import { inlandRoadValley } from "@csarkosh/engine/sim/olympic";
+import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
 import { INLAND_FAR } from "../town/valleyRoad.js";
 import { VS_CELL, VS_K_BIAS } from "../town/valleyStopTuning.js";
 import { making, makeTurnout, type Turnout } from "./record.js";
 
 const floor = Math.floor;
+const round = Math.round;
 
 /** The place `heldFor` is asked about: x, z. */
 export const ASK = new Float64Array(2);
@@ -21,10 +23,10 @@ export const ASK = new Float64Array(2);
 /** The cells of each valley made, by seed and valley (`seed * 2048 + k + 1024`): a row of cells, undefined where not made. Looked up by key, never walked. */
 const VALLEYS = new Map<number, (Turnout | null | undefined)[]>();
 
-/** The valley held (seed, valley) and its row. */
-const HELD = new Float64Array(2).fill(NaN);
+/** The rows held, direct-mapped by valley (`k & 7`): each slot's seed and valley, and its row. A car or a ring of terrain samples stays within a few valleys, so asking another of them looks nothing up. */
+const SLOT_KEY = new Float64Array(16).fill(NaN);
 const NO_ROW: (Turnout | null | undefined)[] = [];
-let row: (Turnout | null | undefined)[] = NO_ROW;
+const SLOT_ROW: (Turnout | null | undefined)[][] = [NO_ROW, NO_ROW, NO_ROW, NO_ROW, NO_ROW, NO_ROW, NO_ROW, NO_ROW];
 
 /** How many asks found a cell not made and made it (a counter for tests and tools). */
 export const MADE = new Float64Array(1);
@@ -43,23 +45,23 @@ function rowOf(seed: number, k: number): (Turnout | null | undefined)[] {
 /** Forgets every turnout made (a test: what a second making gives must be the first's). */
 export function dropTurnouts(): void {
   VALLEYS.clear();
-  HELD[0] = NaN;
-  HELD[1] = NaN;
-  row = NO_ROW;
+  SLOT_KEY.fill(NaN);
+  for (let i = 0; i < 8; i++) SLOT_ROW[i] = NO_ROW;
 }
 
-/** Out of line: holds valley `k`'s row. */
+/** Out of line: holds valley `k`'s row in its slot. */
 function hold(seed: number, k: number): void {
-  HELD[0] = seed;
-  HELD[1] = k;
-  row = rowOf(seed, k);
+  const slot = k & 7;
+  SLOT_KEY[2 * slot] = seed;
+  SLOT_KEY[2 * slot + 1] = k;
+  SLOT_ROW[slot] = rowOf(seed, k);
 }
 
-/** Out of line: makes cell `c` of the held row (`undefined` is kept unset: it could not be made now). */
+/** Out of line: makes cell `c` of valley `k`'s held row (`undefined` is kept unset: it could not be made now). */
 function fill(seed: number, k: number, c: number): Turnout | null {
   const made = makeTurnout(seed, k, c);
   if (made === undefined) return null;
-  row[c] = made;
+  (SLOT_ROW[k & 7] as (Turnout | null | undefined)[])[c] = made;
   MADE[0] = (MADE[0] as number) + 1;
   return made;
 }
@@ -70,10 +72,13 @@ function fill(seed: number, k: number, c: number): Turnout | null {
 export function heldFor(seed: number): Turnout | null {
   const x = ASK[0] as number;
   if (!(x >= 0) || !(x < INLAND_FAR)) return null;
-  const k = inlandRoadValley(seed, ASK[1] as number);
-  if (HELD[0] !== seed || HELD[1] !== k) hold(seed, k);
+  // The valley whose road is nearest z: the engine's `inlandRoadValley` (`round(z / spacing)`, the place's valleys at the default spacing), by the same arithmetic here, since a fraction handed to the engine's call is a number on the heap
+  // (`test/valleyStops/lookup.test.ts` holds the two equal).
+  const k = round((ASK[1] as number) / VALLEY_SPACING) + 0;
+  const slot = k & 7;
+  if (SLOT_KEY[2 * slot] !== seed || SLOT_KEY[2 * slot + 1] !== k) hold(seed, k);
   const c = floor(x / VS_CELL);
-  const t = row[c];
+  const t = (SLOT_ROW[slot] as (Turnout | null | undefined)[])[c];
   if (t === undefined) return making() ? null : fill(seed, k, c);
   return t;
 }
