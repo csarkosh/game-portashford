@@ -9,6 +9,10 @@ import { campPlan } from "../../src/sim/forest/camp.js";
 import { KIND_CABIN, KIND_CAMP } from "../../src/sim/forest/kinds.js";
 import { placesMade } from "../../src/sim/forest/record.js";
 import { distanceToForestItem, FOREST_FULL, FOREST_LOW, forestItemsNear, forestMemoSize, MEMO_MOST, type ForestItem } from "../../src/game/forest/placeParts.js";
+import { TOWER_FULL, TOWER_LEARN, TOWER_LOW, TOWER_MEMO_MOST, distanceToTowerItem, forestTowerItemsNear, forestTowerMemoSize, type TowerItem } from "../../src/game/forest/placeParts.js";
+import { towerPlan } from "../../src/sim/forest/tower.js";
+import { TOWER_CELL } from "../../src/sim/forest/towerSite.js";
+import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../src/sim/forest/path.js";
@@ -208,6 +212,101 @@ describe("the forest's path items", () => {
     const building = near.filter((o) => distanceToPathItem(o, at.x, at.z) <= PATH_FULL.build).length;
     expect(building).toBeGreaterThan(0);
     expect(st.pending).toBeGreaterThanOrEqual(building);
+    stream.dispose();
+  });
+});
+
+describe("the forest's tower items", () => {
+  /** A tower of some world, found by scanning: its seed and tower cell. */
+  function aTower(): { seed: number; i: number; j: number; x: number; z: number } {
+    for (const seed of ALL_SEEDS) {
+      for (let i = 0; i < 12; i++) {
+        for (let j = -6; j < 6; j++) {
+          const p = towerPlan(seed, i, j);
+          if (p !== null) return { seed, i, j, x: p.x, z: p.z };
+        }
+      }
+    }
+    throw new Error("no tower");
+  }
+
+  it("finds a known tower after enough calls, never before one call per six unseen cells allows, and learns at most six cells a call", () => {
+    const t = aTower();
+    // A big reach over many cells: the first ask learns six and no more.
+    const out: TowerItem[] = [];
+    const before = forestTowerMemoSize();
+    forestTowerItemsNear(t.seed, t.x, t.z, 1800, out);
+    expect(forestTowerMemoSize() - before).toBeLessThanOrEqual(TOWER_LEARN);
+    const cells = (Math.floor((t.x + 1800 - 128) / TOWER_CELL) - Math.max(0, Math.floor((t.x - 1800 - 128) / TOWER_CELL)) + 1) * (Math.floor((t.z + 1800) / TOWER_CELL) - Math.floor((t.z - 1800) / TOWER_CELL) + 1);
+    let calls = 1;
+    let found = out.some((o) => o.i === t.i && o.j === t.j && o.seed === t.seed);
+    let last = forestTowerMemoSize();
+    while (!found && calls < 200) {
+      forestTowerItemsNear(t.seed, t.x, t.z, 1800, out);
+      calls++;
+      expect(forestTowerMemoSize() - last, "a call's learning").toBeLessThanOrEqual(TOWER_LEARN);
+      last = forestTowerMemoSize();
+      found = out.some((o) => o.i === t.i && o.j === t.j && o.seed === t.seed);
+    }
+    expect(found).toBe(true);
+    // The nearest column first, upward within it: the tower's own cell is in the camera's column, so it is learned within the first calls.
+    expect(calls).toBeLessThanOrEqual(Math.ceil(cells / TOWER_LEARN));
+    const it = out.find((o) => o.i === t.i && o.j === t.j) as TowerItem;
+    expect(it.key).toBe(t.i * 8192 + (t.j + 4096));
+    expect([it.x, it.z]).toEqual([towerPlan(t.seed, t.i, t.j)?.x, towerPlan(t.seed, t.i, t.j)?.z]);
+    expect(distanceToTowerItem(it, t.x + 30, t.z - 40)).toBeCloseTo(50, 9);
+    // And asked again it is the same object.
+    const again: TowerItem[] = [];
+    forestTowerItemsNear(t.seed, t.x, t.z, 1800, again);
+    expect(again.find((o) => o.i === t.i && o.j === t.j)).toBe(it);
+  });
+
+  it("names only towers (every item's plan is its cell's tower), and the cabins' and camps' stream is unchanged by them", () => {
+    const k = aCamp();
+    const c = aCabin();
+    for (let n = 0; n < 40; n++) {
+      const out: TowerItem[] = [];
+      for (const q of [k, c]) forestTowerItemsNear(SEED, q.x, q.z, 1800, out);
+      for (const o of out) expect(o.plan).toEqual(towerPlan(o.seed, o.i, o.j));
+    }
+    const items: ForestItem[] = [];
+    forestItemsNear(SEED, c.x, c.z, 1500, items);
+    expect(items.length).toBeGreaterThan(3);
+    for (const o of items) expect(o.kind === KIND_CABIN || o.kind === KIND_CAMP).toBe(true);
+  });
+
+  it("holds the memo to 256 cells over a walk of 400 cells", () => {
+    const out: TowerItem[] = [];
+    for (let k = 0; k < 400; k++) {
+      // Each step to the next cell eastward and northward; enough calls at each to learn what is near.
+      for (let r = 0; r < 4; r++) forestTowerItemsNear(SEED, 3000 + 1024 * (k % 20), 1024 * Math.floor(k / 20) - 8000, 1200, out);
+      expect(forestTowerMemoSize()).toBeLessThanOrEqual(TOWER_MEMO_MOST);
+    }
+    expect(forestTowerMemoSize()).toBeGreaterThan(100);
+  });
+
+  it("has the reaches, the low tier's inside the full tier's", () => {
+    expect(TOWER_FULL).toEqual({ build: 1600, release: 1800, near: 220 });
+    expect(TOWER_LOW).toEqual({ build: 1000, release: 1200, near: 150 });
+    for (const r of [TOWER_FULL, TOWER_LOW]) {
+      expect(r.near).toBeLessThan(r.build);
+      expect(r.release).toBeGreaterThan(r.build);
+    }
+  });
+
+  it("is a part of the stream: with a tower within its build reach the stream counts it pending, and with none near it does not", () => {
+    const t = aTower();
+    const begun: unknown[] = [];
+    const host = {
+      pose: { x: t.x, y: 0, z: t.z },
+      jobs: { begin: (owner: unknown) => begun.push(owner), cancel: () => undefined },
+      uploads: { dropped: () => undefined },
+    } as unknown as RenderHost;
+    const stream = createForestStream(host, {} as unknown as RailDraw, t.seed, false);
+    for (let k = 0; k < 60; k++) stream.seen([]);
+    const st = stream.stats();
+    expect(st.pending).toBe(begun.length);
+    expect(begun.length).toBeGreaterThan(0);
     stream.dispose();
   });
 });

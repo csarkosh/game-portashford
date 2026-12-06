@@ -70,9 +70,12 @@ const stoneLook = (id: number): Look => {
 };
 const ashLook = (id: number): Look => ({ layer: "gravel", tint: [0.9, 0.9, 0.9], colour: ASH, wear: 0.1, kind: "grime", shift: 2 * hash01(id, 9) });
 
-/** The camp's frame and what it draws into. */
-class Cx {
-  constructor(readonly m: MeshBuilder, readonly p: CampPlan) {}
+/** What a place's frame needs: the world's seed, the centre and the front's direction. A camp's plan and a tower's both have it. */
+export type Frame = { readonly seed: number; readonly x: number; readonly z: number; readonly fx: number; readonly fz: number };
+
+/** The camp's frame and what it draws into (and the tower's: `towerGeometry.ts`). */
+export class Cx<P extends Frame = CampPlan> {
+  constructor(readonly m: MeshBuilder, readonly p: P) {}
   /** The world point of the camp's point `(s, f)` at height `y`. */
   w(s: number, f: number, y: number): Vec3 {
     return [this.p.x - this.p.fz * s + this.p.fx * f, y, this.p.z + this.p.fx * s + this.p.fz * f];
@@ -282,7 +285,9 @@ function ridgeTent(c: Cx, t: CampTent, id: number): void {
   }
   // The floor, seen only through an open door: near black as the inside is, drawn in from the walls' feet so that no edge of it shows outside them, 2 cm over the ground at each corner.
   if (t.state === 1) {
-    const cs = [pt(-l * 0.9, -w * 0.8), pt(l * 0.97, -w * 0.8), pt(l * 0.97, w * 0.8), pt(-l * 0.9, w * 0.8)] as const;
+    // (Where the sleeping bag lies half in at the door, the floor stops short of it: the bag is the floor's own height there.)
+    const fe = t.bagOut ? Math.max(-l * 0.9 + 0.2, Math.min(l * 0.97, l - 1.15)) : l * 0.97;
+    const cs = [pt(-l * 0.9, -w * 0.8), pt(fe, -w * 0.8), pt(fe, w * 0.8), pt(-l * 0.9, w * 0.8)] as const;
     c.face(cs.map((q): Vec3 => [q[0], c.g(q[0], q[1]) + 0.02, q[1]]), [0, 1, 0], DARK);
   }
   // Poles at the standing ends, and guy lines from the ends' tops to pegs on the ground.
@@ -465,7 +470,7 @@ const scaled3 = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
  * A patch of trodden earth in the flat layer, as the foot paths' strips are laid (`pathGeometry.ts`: the mud layer, the path's lift, each vertex at the ground's own height): an irregular blob of 16 rim stations whose radius
  * runs from `rMin` to `rMax` by hash, with a middle ring and a centre fan, darker toward the middle. `step` raises it a few millimetres over a patch laid before it, so that two that meet are not one depth.
  */
-function patch(c: Cx, b: MeshBuilder, x: number, z: number, rMin: number, rMax: number, id: number, step: number): void {
+export function patch(c: Cx<Frame>, b: MeshBuilder, x: number, z: number, rMin: number, rMax: number, id: number, step: number): void {
   const N = 16;
   const R = Array.from({ length: N }, (_, k) => rMin + (rMax - rMin) * hash01(id, k));
   const shade = [0.7, 0.88, 1];
