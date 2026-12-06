@@ -9,7 +9,8 @@
  * one entry, at page level: a new keep replaces the old.
  *
  * - **Only a session asked to keep keeps** (`townPartsWith`'s `keep`: the cold open's game, `coldOpen/coldGame.ts`). An ordinary session never holds
- *   the extra memory.
+ *   the extra memory. Nor does a machine that may not have it to spare (`keepsHere`): the low tier, or a page whose main pointer is a finger (a phone
+ *   or a tablet), where the kept town (about 284 MiB at full detail on the default world) held through the whole cold open could cost the tab.
  * - **Any session's build looks, once** (`townFor`). Where the entry's key is its own (the world seed, the detail, and whether its panes read the frame
  *   behind them, `through`: the only inputs of the arrays but for where the cells are made from, which only orders them), it has the entry, and the
  *   entry is gone from here: it orders the batches by its own start and makes its meshes of them, and lays the kept pixels into its own atlas in place
@@ -69,6 +70,13 @@ function show(): void {
 }
 
 /** Keeps `town`, built for `key`, for the next build of the page; it replaces whatever was kept. */
+/** Whether this machine keeps a town for the next session: not on the low tier, and not where the main pointer is a finger. */
+export function keepsHere(low: boolean, coarse: () => boolean = coarsePointer): boolean {
+  return !low && !coarse();
+}
+
+const coarsePointer = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+
 export function keepTown(key: TownKey, town: BuiltTown): void {
   kept = { key, batches: town.batches.slice(), lettering: town.lettering, pixels: town.pixels };
   show();

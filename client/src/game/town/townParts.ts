@@ -46,7 +46,7 @@ import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } fr
 import { createInlandStream, type InlandStream } from "./inlandRoadParts.js";
 import { createRailStream, type RailStream } from "./railParts.js";
 import { SignAtlas } from "./signAtlas.js";
-import { dropKeptTown, keepTown, letteringPixels, townFor } from "./keptTown.js";
+import { dropKeptTown, keepsHere, keepTown, letteringPixels, townFor } from "./keptTown.js";
 import { townGeometry, townGround, type TownBatch } from "./townGeometry.js";
 import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
@@ -1011,8 +1011,8 @@ export const townPartsWith = (
             }
           }
         }
-        // The cold open's town is kept for the session after it (`keptTown.ts`), which then builds none of it.
-        if (opts.keep === true) keepTown(key, { batches: built.batches, lettering, pixels });
+        // The cold open's town is kept for the session after it (`keptTown.ts`), which then builds none of it; not where memory may be short (`keepsHere`).
+        if (opts.keep === true && keepsHere(host.tier === "low")) keepTown(key, { batches: built.batches, lettering, pixels });
         left = batches.length;
         // The count is known now: every batch, and the texture images the town waits for (`waiting` counts both down).
         partsTotal = batches.length + (textures === null ? 0 : TOWN_IMAGES);

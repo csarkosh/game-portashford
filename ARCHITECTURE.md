@@ -226,7 +226,10 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   references. Both sessions' meshes may stand on the same arrays, and neither writes them.
 - **What it costs.** The entry holds the typed arrays of every batch and the atlas's pixels (4 bytes a texel, 4096 wide and as
   tall as it was fitted at full detail, 2048 by up to 1152 on the low tier) from the cold open's build until the next session's
-  build begins. `client/test/townWorld/keptTown.test.ts` prints what it holds for the played seed at full detail.
+  build begins: 284 MiB for the played seed at full detail (292 batches, 263 MiB of arrays and 21 MiB of pixels), which
+  `client/test/townWorld/keptTown.test.ts` prints. So a machine that may not have it to spare does not keep (`keepsHere`): the
+  low tier, and a page whose main pointer is a finger (a phone or a tablet). There the session after the cold open builds the
+  town as before, under the black.
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing

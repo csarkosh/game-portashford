@@ -9,7 +9,7 @@ import "./world.js";
 import { finish, type Slices } from "@csarkosh/engine/game/syncJobs";
 import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
 import { createForest } from "@csarkosh/engine/sim/forest";
-import { claimTown, dropKeptTown, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
+import { claimTown, dropKeptTown, keepsHere, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
 import { SignAtlas, type SignRequest } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 import { boundsOf, townPartsWith } from "../../src/game/town/townParts.js";
@@ -234,5 +234,14 @@ describe("the kept town and the town's part", () => {
     expect(seen().last()).toEqual({ outcome: "miss", key: other, bytes: townBytes(SMALL) });
     const built = finish(townFor(KEY, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
     expect(seen().last()).toEqual({ outcome: "built", key: KEY, bytes: townBytes(built) });
+  });
+});
+
+describe("where a town is kept", () => {
+  it("is not on the low tier, nor where the main pointer is a finger: the kept town is hundreds of MiB held through the cold open", () => {
+    expect(keepsHere(false, () => false)).toBe(true);
+    expect(keepsHere(true, () => false)).toBe(false);
+    expect(keepsHere(false, () => true)).toBe(false);
+    expect(keepsHere(true, () => true)).toBe(false);
   });
 });
