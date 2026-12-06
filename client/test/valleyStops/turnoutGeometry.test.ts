@@ -15,7 +15,8 @@ import { SEEDS, turnoutsOf } from "./worlds.js";
 
 const SEED = SEEDS[0] as number;
 const some = (): Turnout[] => {
-  const all = turnoutsOf(SEED);
+  // The plain turnouts: a picnic ground's flat layer holds its apron and a trail's its path as well (`turnoutKinds.test.ts`).
+  const all = turnoutsOf(SEED).filter((t) => t.kind === 0);
   return [...all.filter((t) => t.k === 1).slice(0, 2), ...all.filter((t) => t.k === -1).slice(0, 2)];
 };
 const verts = (a: MeshArrays | null): number => (a === null ? 0 : a.positions.length / 3);

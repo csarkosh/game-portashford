@@ -14,6 +14,8 @@
  *   the longer line, to 2.6 cm at the most: 1.72 cm for the longest names (SALMONBERRY, HUCKLEBERRY: 11 letters), a letter 12.06 cm tall, and more for the rest.
  * - **The far level** (`lod` 1) is the gravel, a box for the bench, a short can and the post and a bare plate; the near level has the parts, the border and the letters.
  *
+ * - **The other kinds** (`turnoutKinds.ts`): a picnic ground's three tables and mown apron, a river trail's foot path, marker post and far bench, in the same two layers.
+ *
  * Faces of one kind stand 2 cm or more apart, as the pull-offs' do.
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
@@ -27,6 +29,7 @@ import {
 } from "./padGeometry.js";
 import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
+import { kindFlat, kindThings } from "./turnoutKinds.js";
 import { townGround } from "./townGeometry.js";
 import type { TownGround } from "./townTypes.js";
 
@@ -167,10 +170,13 @@ export function* turnoutSlices(seed: number, t: Turnout, lod: TurnoutLod): Slice
   // The gravel, on the lot's plane: the town's ground with its height the plane's (the lot is level across and the engine's ground there is that plane), laid in the pull-offs' look.
   const flat = new MeshBuilder();
   const g: TownGround = { ...townGround(seed), heightAt: (x: number): number => turnoutPlaneAt(t, x) };
-  paveAll(new Surface(g, () => flat), lotStrips(t));
+  const surf = new Surface(g, () => flat);
+  paveAll(surf, lotStrips(t));
+  kindFlat(surf, flat, seed, t);
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   turnoutThings(solid, t, lod);
+  kindThings(solid, seed, t, lod);
   if (sliceDue()) yield;
   return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };
 }
