@@ -29,7 +29,6 @@ export type { MeshArrays };
 const FABRIC: readonly Rgb[] = [[0.30, 0.33, 0.20], [0.55, 0.33, 0.17], [0.30, 0.36, 0.42]];
 const DARK: Rgb = [0.018, 0.016, 0.014];
 const LITTER: Rgb = [0.2, 0.15, 0.09];
-const FLOOR: Rgb = [0.12, 0.11, 0.09];
 const ASH: Rgb = [0.34, 0.33, 0.32];
 const CHAR: Rgb = [0.05, 0.04, 0.035];
 const CHAR_END: Rgb = [0.11, 0.1, 0.09];
@@ -49,9 +48,9 @@ const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 /**
  * Why fabric came out white: `stucco` is a paintable layer, so the material multiplies its picture by `PAINT_GAIN` (2, which assumes the picture's mean is 0.5) and by the tint, but the stucco picture's real mean is 0.734,
- * so a tint equal to the colour lands 1.47 times too bright (and the sun and the sky lift it on). A tint of the colour times `CLOTH` (0.5 / 0.734, and 0.8 more for dirt and age) lands the fabric at 0.8 of the plan's colour.
+ * so a tint equal to the colour lands 1.47 times too bright (and the sun and the sky lift it on). A tint of the colour times `CLOTH` (0.5 / 0.734, and 0.42 more: seen in the game under the forest's sun and sky, 0.8 still read as near white) lands the fabric dull and dirty.
  */
-const CLOTH = (0.5 / 0.734) * 0.8;
+const CLOTH = (0.5 / 0.734) * 0.42;
 const clothTint = (rgb: Rgb): Rgb => [rgb[0] * CLOTH, rgb[1] * CLOTH, rgb[2] * CLOTH];
 const fabricLook = (rgb: Rgb, id: number, y0: number, h: number): Look => ({
   layer: "stucco",
@@ -67,7 +66,7 @@ const litterLook = (id: number): Look => ({ layer: "mud", tint: [0.95, 0.85, 0.7
 const steelLook = (rgb: Rgb, id: number): Look => ({ layer: "metal_aged", tint: [rgb[0] * 5, rgb[1] * 5, rgb[2] * 5], colour: rgb, wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
 const stoneLook = (id: number): Look => {
   const v = 0.8 + 0.3 * hash01(id, 41);
-  return { layer: "stone", tint: [3.4 * v, 3.4 * v, 3.3 * v], colour: [STONE[0] * v, STONE[1] * v, STONE[2] * v], wear: 0.3, kind: "moss", shift: 2 * hash01(id, 42) };
+  return { layer: "stone", tint: [1.9 * v, 1.9 * v, 1.85 * v], colour: [STONE[0] * v, STONE[1] * v, STONE[2] * v], wear: 0.15, kind: "grime", shift: 2 * hash01(id, 42) };
 };
 const ashLook = (id: number): Look => ({ layer: "gravel", tint: [0.9, 0.9, 0.9], colour: ASH, wear: 0.1, kind: "grime", shift: 2 * hash01(id, 9) });
 
@@ -281,9 +280,11 @@ function ridgeTent(c: Cx, t: CampTent, id: number): void {
       c.face([ml, mr, rr], out, fab);
     }
   }
-  // The floor, 2 cm over the ground at each corner.
-  const cs = [pt(-l, -w), pt(l, -w), pt(l, w), pt(-l, w)] as const;
-  c.face(cs.map((q): Vec3 => [q[0], c.g(q[0], q[1]) + 0.02, q[1]]), [0, 1, 0], FLOOR);
+  // The floor, seen only through an open door: near black as the inside is, drawn in from the walls' feet so that no edge of it shows outside them, 2 cm over the ground at each corner.
+  if (t.state === 1) {
+    const cs = [pt(-l * 0.9, -w * 0.8), pt(l * 0.97, -w * 0.8), pt(l * 0.97, w * 0.8), pt(-l * 0.9, w * 0.8)] as const;
+    c.face(cs.map((q): Vec3 => [q[0], c.g(q[0], q[1]) + 0.02, q[1]]), [0, 1, 0], DARK);
+  }
   // Poles at the standing ends, and guy lines from the ends' tops to pegs on the ground.
   const ends: readonly number[] = t.state === 3 ? [0] : [0, 1];
   for (const tk of ends) {
