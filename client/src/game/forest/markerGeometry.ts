@@ -9,19 +9,24 @@ import { MeshBuilder, withRetro, type Rgb, type Vec3 } from "../town/meshBuilder
 import type { Marker } from "./markers.js";
 
 /** The tape's share of a reflector's return. */
-export const MARKER_SHEETING = 0.5;
+export const MARKER_SHEETING = 1;
+/** A tack's side, metres, and its colour by day (it lights only in a lamp). */
+export const TACK = 0.07;
+const TACK_COLOUR: Rgb = [0.9, 0.9, 0.86];
 /** The tape's orange, before it is dulled. */
-const ORANGE: Rgb = [0.8, 0.34, 0.08];
+const ORANGE: Rgb = [1.25, 0.5, 0.1];
 /** The dulling of cloth in `campGeometry.ts` (`CLOTH`): the picture under the paint is brighter than the paint assumes, and a tint equal to the colour lands near white. */
-const DULL = (0.5 / 0.734) * 0.42;
+const DULL = 1;
 const TAPE: Rgb = [ORANGE[0] * DULL, ORANGE[1] * DULL, ORANGE[2] * DULL];
 
 export const BAND_SIDES = 10;
-export const BAND_HEIGHT = 0.045;
+export const BAND_HEIGHT = 0.07;
 export const BAND_SAG = 0.02;
+/** The trunk at the band's height is wider than the engine's figure for it (which is measured over the root flare): seen in the game, a band at that radius was buried in the bark on most of its round. */
+export const BAND_FLARE = 1.22;
 /** The band stands this far off the bark (m). */
-export const BAND_SKIN = 0.012;
-export const TAIL_WIDTH = 0.026;
+export const BAND_SKIN = 0.05;
+export const TAIL_WIDTH = 0.036;
 export const TAIL_SHORT = 0.22;
 export const TAIL_LONG = 0.34;
 export const TAIL_VARY = 0.06;
@@ -29,7 +34,7 @@ export const KNOT = 0.03;
 
 /** Lays one marker into `b`. */
 export function markerInto(b: MeshBuilder, m: Marker): void {
-  const R = m.r + BAND_SKIN;
+  const R = m.r * BAND_FLARE + BAND_SKIN;
   const half = BAND_HEIGHT / 2;
   const ring: { x: number; z: number; y: number; cx: number; cz: number }[] = [];
   for (let i = 0; i < BAND_SIDES; i++) {
@@ -40,7 +45,7 @@ export function markerInto(b: MeshBuilder, m: Marker): void {
     const away = Math.max(0, -(c * m.nx + s * m.nz));
     ring.push({ x: m.x + c * R, z: m.z + s * R, y: m.y - BAND_SAG * away, cx: c, cz: s });
   }
-  withMat("painted", () => withRetro(MARKER_SHEETING, () => {
+  withMat("painted", () => {
     for (let i = 0; i < BAND_SIDES; i++) {
       const p = ring[i] as (typeof ring)[number];
       const q = ring[(i + 1) % BAND_SIDES] as (typeof ring)[number];
@@ -80,6 +85,22 @@ export function markerInto(b: MeshBuilder, m: Marker): void {
       const e: Vec3 = [fx - wx * hw, top - L, fz - wz * hw];
       b.poly([a, c, d, e], [m.nx, 0, m.nz], TAPE);
       b.poly([e, d, c, a], [-m.nx, 0, -m.nz], TAPE);
+    }
+  });
+  // Three reflective tacks over the band (as trail tacks are pinned to a trunk): one toward the path and one to each side along it, so that a walker's torch finds one from either way. Only these are retroreflective: a
+  // retroreflective face takes no light but the lamp's (`withRetro`), and a whole tape laid so was black in the forest's shade by day.
+  withMat("painted", () => withRetro(MARKER_SHEETING, () => {
+    const tx = -m.nz;
+    const tz = m.nx;
+    const T = TACK / 2;
+    const dirs: readonly (readonly [number, number])[] = [[m.nx, m.nz], [(m.nx + tx) * Math.SQRT1_2, (m.nz + tz) * Math.SQRT1_2], [(m.nx - tx) * Math.SQRT1_2, (m.nz - tz) * Math.SQRT1_2]];
+    for (const [dx, dz] of dirs) {
+      const cx = m.x + dx * (R + 0.012);
+      const cz = m.z + dz * (R + 0.012);
+      const y = m.y + half + 0.05 + T;
+      const sx = -dz;
+      const sz = dx;
+      b.poly([[cx - sx * T, y - T, cz - sz * T], [cx + sx * T, y - T, cz + sz * T], [cx + sx * T, y + T, cz + sz * T], [cx - sx * T, y + T, cz - sz * T]], [dx, 0, dz], TACK_COLOUR);
     }
   }));
 }

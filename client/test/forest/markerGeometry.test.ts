@@ -1,9 +1,9 @@
-/** A tape marker drawn: well formed, round the real trunk, tails hanging, retroreflective throughout, under 70 vertices, the same twice; and a path's chunks hold each marker once. */
+/** A tape marker drawn: well formed, round the real trunk, tails hanging, plain tape with three retroreflective tacks over it, under 80 vertices, the same twice; and a path's chunks hold each marker once. */
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../src/sim/forest/path.js";
 import { RETRO_BASE, RETRO_SPAN, SURFACE_FLOATS, MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
-import { BAND_SIDES, MARKER_SHEETING, markerInto } from "../../src/game/forest/markerGeometry.js";
+import { BAND_FLARE, BAND_SIDES, MARKER_SHEETING, markerInto } from "../../src/game/forest/markerGeometry.js";
 import { markersOf, type Marker } from "../../src/game/forest/markers.js";
 import { pathArrays, pathChunks } from "../../src/game/forest/pathGeometry.js";
 import { routeLink, type PathPiece } from "../../src/game/forest/pathRoute.js";
@@ -26,17 +26,20 @@ function build(m: Marker): MeshArrays {
 const BAND = BAND_SIDES * 4;
 const KNOT = 9;
 
+/** The vertices of the three tacks, laid last. */
+const TACKS = 12;
+
 describe("a tape marker", () => {
   it("has markers to draw", () => {
     expect(MARKERS.length).toBeGreaterThan(20);
   });
 
-  it("is well formed: lengths agree, indices in range, no NaN, unit normals, under 70 vertices", () => {
+  it("is well formed: lengths agree, indices in range, no NaN, unit normals, under 80 vertices", () => {
     for (const m of MARKERS) {
       const a = build(m);
       const n = a.positions.length / 3;
       expect(n).toBeGreaterThan(40);
-      expect(n).toBeLessThan(70);
+      expect(n).toBeLessThan(80);
       expect(a.normals.length).toBe(a.positions.length);
       expect(a.colors.length / 4).toBe(n);
       expect(a.uvs.length / 2).toBe(n);
@@ -60,26 +63,32 @@ describe("a tape marker", () => {
         const z = a.positions[i * 3 + 2] as number;
         if (i < BAND) {
           const d = Math.hypot(x - m.x, z - m.z);
-          expect(d).toBeGreaterThanOrEqual(m.r - 1e-4);
-          expect(d).toBeLessThanOrEqual(m.r + 0.06);
+          expect(d).toBeGreaterThanOrEqual(m.r * BAND_FLARE - 1e-4);
+          expect(d).toBeLessThanOrEqual(m.r * BAND_FLARE + 0.06);
           expect(Math.abs(y - m.y)).toBeLessThanOrEqual(0.06);
         } else if (i < BAND + KNOT) {
           expect(Math.abs(y - m.y)).toBeLessThanOrEqual(0.06);
-        } else {
+        } else if (i < n - TACKS) {
           expect(y).toBeLessThanOrEqual(m.y + 1e-6);
           expect(y).toBeGreaterThanOrEqual(m.y - 0.5);
+        } else {
+          // The three tacks: just over the band, on the bark's side of it.
+          expect(y).toBeGreaterThan(m.y + 0.03);
+          expect(y).toBeLessThan(m.y + 0.2);
+          expect(Math.hypot(x - m.x, z - m.z)).toBeLessThanOrEqual(m.r * BAND_FLARE + 0.09);
         }
       }
     }
   });
 
-  it("is retroreflective at the tape's share on every vertex", () => {
+  it("is retroreflective on its three tacks and nowhere else (a retroreflective face takes no light but the lamp's, and the tape must show by day)", () => {
     for (const m of MARKERS.slice(0, 40)) {
       const a = build(m);
-      for (let i = 0; i < a.surface.length; i += SURFACE_FLOATS) {
-        const k = a.surface[i + 9] as number;
-        expect(k).toBeGreaterThan(RETRO_BASE - 0.1);
-        expect((k - RETRO_BASE) / RETRO_SPAN).toBeCloseTo(MARKER_SHEETING, 6);
+      const n = a.surface.length / SURFACE_FLOATS;
+      for (let v = 0; v < n; v++) {
+        const k = a.surface[v * SURFACE_FLOATS + 9] as number;
+        if (v >= n - TACKS) expect((k - RETRO_BASE) / RETRO_SPAN).toBeCloseTo(MARKER_SHEETING, 6);
+        else expect(k).toBeLessThan(RETRO_BASE - 0.1);
       }
     }
   });
