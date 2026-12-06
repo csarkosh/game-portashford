@@ -6,7 +6,7 @@
  * rings at 30, 60 and 120 m is more than 1.5 m over it); not high over its surroundings (the mean drop to eight points at 200 m under 10 m); wooded (the mean `forestDensity` at eight points at 60 m is 0.15 or more); or within 40 m of
  * the glade centre of the forest cell that holds it.
  *
- * A site is made on first ask (about 150 ground samples, and the density asks) in a pool of typed arrays per thread (16 slots, the least recently asked replaced), and made again after eviction it is the same to the bit. **Never call a
+ * A site is made on first ask (about 150 ground samples, and the density asks) in a pool of typed arrays per thread (32 slots, the least recently asked replaced), and made again after eviction it is the same to the bit. **Never call a
  * site inside a terrain sample.** `towerNear` is the held ask the walking field makes: it allocates nothing once the cell's site is held.
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
@@ -42,7 +42,7 @@ const TOP_SLACK = 1.5;
 const DROP_MIN = 10;
 const DENSITY_MOST = 0.15;
 const GLADE_KEEP = 40;
-const POOL = 16;
+const POOL = 32;
 
 export const SITE_OK = new Uint8Array(POOL);
 export const SITE_WHY = new Uint8Array(POOL);

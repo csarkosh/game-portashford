@@ -29,17 +29,24 @@ const SHINGLE: Rgb = [0.15, 0.14, 0.12];
 const ROPE: Rgb = [0.3, 0.27, 0.2];
 const IRON: Rgb = [0.16, 0.16, 0.17];
 
+/** The timber's flat colour and its tint (8.1 times it, as the cabin's boards'). */
+const TIMBER: Rgb = [0.45, 0.44, 0.42];
+const TIMBER_TINT: Rgb = [3.65, 3.56, 3.4];
+
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
-/** Weathered grey timber, varied by `id`, worn and darker toward the ground (`base` is the plan's) and under the deck. */
+/**
+ * Weathered grey timber, varied by `id`, in the way of the cabin's wall boards (`cabinGeometry.ts` `boards`): the `planks_weathered` layer, whose picture is dark (about an eighth), lifted by a tint of 8.1 times the flat colour so
+ * that the two meet at the colour (the cabin's WALL_TINT over WALL_COL), a grime that wears the lowest 1.3 m only, and the boards standing. A little paler and greyer than the cabin's (0.42, 0.39, 0.34).
+ */
 function grey(id: number, base: number): Look {
-  const v = 0.8 + 0.3 * hash01(id, 11);
-  return { layer: "planks_weathered", tint: [2.75 * v, 2.75 * v, 2.7 * v], colour: [0.34 * v, 0.34 * v, 0.33 * v], wear: (p: Vec3): number => 0.15 + 0.5 * clamp01(1 - (p[1] - base) / 3.5), kind: "grime", wear2: 0.12, kind2: "moss", shift: 2 * hash01(id, 13) };
+  const v = 0.85 + 0.3 * hash01(id, 11);
+  return { layer: "planks_weathered", tint: [TIMBER_TINT[0] * v, TIMBER_TINT[1] * v, TIMBER_TINT[2] * v], colour: [TIMBER[0] * v, TIMBER[1] * v, TIMBER[2] * v], wear: (p: Vec3): number => 0.12 + 0.55 * clamp01(1 - (p[1] - base) / 1.3), kind: "grime", wear2: 0.12 + 0.12 * hash01(id, 12), kind2: "moss", turned: true, shift: 2 * hash01(id, 13) };
 }
-/** The deck's and the landings' planking: the same grey, worn more by use and less by the ground. */
+/** The deck's and the landings' planking: the same timber, as the cabin's deck is worn (0.4) and mossy (0.18). */
 function planking(id: number): Look {
   const v = 0.85 + 0.25 * hash01(id, 31);
-  return { layer: "planks_weathered", tint: [2.9 * v, 2.85 * v, 2.75 * v], colour: [0.36 * v, 0.35 * v, 0.33 * v], wear: 0.35, kind: "grime", wear2: 0.15, kind2: "moss", shift: 2 * hash01(id, 32) };
+  return { layer: "planks_weathered", tint: [TIMBER_TINT[0] * 1.05 * v, TIMBER_TINT[1] * 1.05 * v, TIMBER_TINT[2] * 1.05 * v], colour: [TIMBER[0] * 1.05 * v, TIMBER[1] * 1.05 * v, TIMBER[2] * 1.05 * v], wear: 0.4, kind: "grime", wear2: 0.18, kind2: "moss", shift: 2 * hash01(id, 32) };
 }
 /** The cab's boards: faded green. */
 function green(id: number): Look {
@@ -287,15 +294,18 @@ function flight(t: Tower, k: number): void {
   }
   // Two stringers under the treads, along the stand's line and 16 cm under it, from the upper end down to where their underside meets the land (flight 1 meets it at the foot, or before it where the hill rises beside it).
   const o0 = f.level;
+  // (The beam's vertical half extent is its half depth over the cosine of the slope; it hangs that far under the line, and 4 cm more, so that its top stays under the treads and the rails' feet on a steep flight too.)
+  const sl = Math.abs(t.flightTop(k, FLIGHT_LENGTH) - t.flightTop(k, o0)) / (FLIGHT_LENGTH - o0);
+  const hang = 0.04 + 0.11 * Math.sqrt(1 + sl * sl);
   for (const s of [-STRINGER_AT, STRINGER_AT]) {
     let oEnd = o0;
     for (let o = o0; o <= FLIGHT_LENGTH + 1e-9; o += 0.1) {
       const [qa, qb] = t.fl(k, Math.min(o, FLIGHT_LENGTH), s);
-      if (t.flightTop(k, Math.min(o, FLIGHT_LENGTH)) - 0.16 - 0.12 < t.g(qa, qb) - 0.04) break;
+      if (t.flightTop(k, Math.min(o, FLIGHT_LENGTH)) - hang - 0.12 * Math.sqrt(1 + sl * sl) / 1.09 < t.g(qa, qb) - 0.04) break;
       oEnd = Math.min(o, FLIGHT_LENGTH);
     }
     if (oEnd - o0 < 0.2) continue;
-    t.beam(W(o0, s, t.flightTop(k, o0) - 0.16), W(oEnd, s, t.flightTop(k, oEnd) - 0.16), 0.025, 0.11, look);
+    t.beam(W(o0, s, t.flightTop(k, o0) - hang), W(oEnd, s, t.flightTop(k, oEnd) - hang), 0.025, 0.11, look);
   }
   // The treads: open planks, their lips on the stand's line. A tread whose top is under the land at any corner (the hill rises beside the stair) is not laid: the land is what is walked on there.
   const ls = lips(t, k);
@@ -345,12 +355,24 @@ function underside(t: Tower): void {
     const g0 = off(A, -0.035);
     const g1 = off(B, -0.035);
     // (Not where it would lie in the land: at the foot of the stair the girt is left out.)
-    if (A.u - 0.075 >= A.g + 0.02 && B.u - 0.075 >= B.g + 0.02) t.beam([g0[0], g0[1], A.u], [g1[0], g1[1], B.u], 0.01, 0.075, look(30 + k), false);
+    if (A.u - 0.075 >= A.g + 0.02 && B.u - 0.075 >= B.g + 0.02) {
+      // (Stopped short of each post, so that two girts that meet at one do not overlap.)
+      const len = Math.hypot(B.a - A.a, B.b - A.b);
+      const cut = 0.11 / len;
+      const au = A.u;
+      const bu = B.u;
+      const at = (u: number): [number, number, number] => [g0[0] + (g1[0] - g0[0]) * u, g0[1] + (g1[1] - g0[1]) * u, au + (bu - au) * u];
+      t.beam(at(cut), at(1 - cut), 0.01, 0.075, look(30 + k), false);
+    }
     const lo0 = A.g + 0.12;
     const lo1 = B.g + 0.12;
     const hi0 = A.u - 0.1;
     const hi1 = B.u - 0.1;
     if (hi0 - lo0 < 0.35 || hi1 - lo1 < 0.35) continue;
+    // (Under a flight steeper than 0.7 the stringer runs through where the braces would be: the bay keeps its girt and its posts.)
+    if (Math.abs(A.u - B.u) > 0.7 * Math.hypot(B.a - A.a, B.b - A.b)) continue;
+    // (Nor on a cliff, where a brace would be taller than 4.5 m: it would cross the stair's own timbers.)
+    if (Math.max(hi0 - lo0, hi1 - lo1) > 4.5) continue;
     const d0 = off(A, -0.005);
     const d1 = off(B, -0.005);
     const e0 = off(A, 0.025);
@@ -374,6 +396,11 @@ function underside(t: Tower): void {
 
 // ---------------------------------------------------------------------------------------------------------------- the rails
 
+/** The highest land under a rail post's footprint (0.05 round its centre). */
+function landAround(t: Tower, a: number, b: number): number {
+  return Math.max(t.g(a - 0.05, b - 0.05), t.g(a + 0.05, b - 0.05), t.g(a + 0.05, b + 0.05), t.g(a - 0.05, b + 0.05));
+}
+
 /** A rail along a polyline of the frame: `from` and `to` are `[a, b]`; posts at the ends and every 1.4 m at most, a top rail and a mid rail following the stand under it. */
 function railRun(t: Tower, pts: readonly (readonly [number, number])[], bigAt: (k: number) => boolean, id: number, endPost = true, sink = 0.02, bigPosts: readonly (readonly [number, number])[] = []): void {
   const look = grey(id, t.base);
@@ -388,15 +415,15 @@ function railRun(t: Tower, pts: readonly (readonly [number, number])[], bigAt: (
       const u = i / n;
       const a = a0 + (a1 - a0) * u;
       const b = b0 + (b1 - b0) * u;
-      stations.push({ a, b, y: t.topAt(a, b) ?? NaN });
+      stations.push({ a, b, y: Math.max(t.topAt(a, b) ?? NaN, landAround(t, a, b)) });
       isBig.push(i === 0 && bigAt(k));
     }
   }
   const [la, lb] = pts[pts.length - 1] as readonly [number, number];
-  stations.push({ a: la, b: lb, y: t.topAt(la, lb) ?? NaN });
+  stations.push({ a: la, b: lb, y: Math.max(t.topAt(la, lb) ?? NaN, landAround(t, la, lb)) });
   isBig.push(!endPost);
   stations.forEach((q, i) => {
-    if (!Number.isFinite(q.y) || isBig[i] === true || bigPosts.some((b) => Math.hypot(b[0] - q.a, b[1] - q.b) < 0.06)) return;
+    if (!Number.isFinite(q.y) || isBig[i] === true || bigPosts.some((b) => Math.hypot(b[0] - q.a, b[1] - q.b) < 0.12)) return;
     t.post(q.a, q.b, 0.05, 0.05, q.y - sink, q.y + RAIL_H, look);
   });
   for (let i = 0; i + 1 < stations.length; i++) {
@@ -686,7 +713,7 @@ function earth(t: Tower): MeshArrays | null {
 function far(t: Tower): void {
   const { p, deckY, base } = t;
   // Every timber part in the grey of the near form's boards.
-  const rgb: Rgb = [0.34, 0.34, 0.33];
+  const rgb: Rgb = TIMBER;
   // The legs: four boxes (no top or bottom), and one X per side per two tiers, as thin boards.
   LEGS.forEach(([a, b], k) => t.post(a, b, LEG, LEG, (p.ground[k] as number) - 0.15, deckY - 0.35, rgb, [true, true, true, true, false, false]));
   const wl = DECK_HALF - 0.2 + LEG + 0.04;

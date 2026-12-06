@@ -5,13 +5,14 @@
  * The items are found from the cell grid (`forestItemsNear`), once a frame it is asked: the cells the reach covers, in a fixed order, each cell's cabin made once and kept in a memo of at most `MEMO_MOST` cells (the oldest
  * dropped; a cell with no cabin is kept as none), so a frame that names no new cell asks the record pool for nothing, and a camera flying across many cells keeps the memo where it is.
  *
- * The lookout towers (`sim/forest/tower.ts`, built by `towerGeometry.ts`) are a part of their own with a longer reach (a tower is seen from far), found from the same cell grid through a memo of their own that learns at most `TOWER_LEARN` cells a call.
+ * The lookout towers (`sim/forest/tower.ts`, built by `towerGeometry.ts`) are a part of their own with a longer reach (a tower is seen from far), found from the tower cells of 1,024 m (`towerSite.ts`) through a memo of their own that learns at most `TOWER_LEARN` cells a call.
  */
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
 import { campPlan, type CampPlan } from "../../sim/forest/camp.js";
 import { KIND_CABIN, KIND_CAMP } from "../../sim/forest/kinds.js";
 import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
+import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { cabinSlices } from "./cabinGeometry.js";
@@ -195,13 +196,13 @@ export function forestPathMemoSize(): number {
 }
 
 /**
- * The lookout towers: a third kind of item, one tower to a cell. A tower is built within `build` of it (its far level is a few hundred vertices, so the reach is long), the near level within `near`. The cells are learned
- * from the record pool at most `TOWER_LEARN` a call (a plan reads the land at 40 places, and the first ask over 50 cells must not make 50 records in a frame), nearest column first, so that a tower close by is found
- * first; a cell not yet learned is not named until a later call has learned it. The memo is of at most `TOWER_MEMO_MOST` cells, the oldest dropped (a cell with no tower is kept as none).
+ * The lookout towers: a third kind of item, one tower to a tower cell of 1,024 m. A tower is built within `build` of it (its far level is a few hundred vertices, so the reach is long), the near level within `near`. The cells are
+ * learned at most `TOWER_LEARN` a call (a site climbs a summit and reads about 150 ground samples, and a plan 40 more, so the first ask over many cells must not make them all in a frame), nearest column first, so that a tower
+ * close by is found first; a cell not yet learned is not named until a later call has learned it. The memo is of at most `TOWER_MEMO_MOST` cells, the oldest dropped (a cell with no tower is kept as none).
  */
 export const TOWER_FULL: PartReach = { build: 1600, release: 1800, near: 220 };
 export const TOWER_LOW: PartReach = { build: 1000, release: 1200, near: 150 };
-export const TOWER_LEARN = 6;
+export const TOWER_LEARN = 3;
 export const TOWER_MEMO_MOST = 256;
 
 /** An item of the tower stream: the tower of one cell. */
@@ -256,11 +257,11 @@ function towerLearn(seed: number, i: number, j: number): TowerMemo {
  */
 export function forestTowerItemsNear(seed: number, x: number, z: number, reach: number, out: TowerItem[]): void {
   out.length = 0;
-  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / FOREST_CELL));
-  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / FOREST_CELL);
-  const j0 = Math.floor((z - reach) / FOREST_CELL);
-  const j1 = Math.floor((z + reach) / FOREST_CELL);
-  const ic = Math.min(i1, Math.max(i0, Math.floor((x - FOREST_ORIGIN_X) / FOREST_CELL)));
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / TOWER_CELL));
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / TOWER_CELL);
+  const j0 = Math.floor((z - reach) / TOWER_CELL);
+  const j1 = Math.floor((z + reach) / TOWER_CELL);
+  const ic = Math.min(i1, Math.max(i0, Math.floor((x - FOREST_ORIGIN_X) / TOWER_CELL)));
   let learned = 0;
   // Nearest column first: the camera's own, then one either side, and so on outward.
   for (let d = 0; learned < TOWER_LEARN && (ic - d >= i0 || ic + d <= i1); d++) {

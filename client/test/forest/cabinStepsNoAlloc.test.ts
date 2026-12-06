@@ -30,7 +30,8 @@ function bodyOf(source: string, name: string): string {
 }
 
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign|delete)\(|\b(Map|Set|Object|Array|JSON)\b/];
-const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor"]);
+const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor", "towerStepsNear"]);
+const TOWER_CALLABLE = new Set(["towerNear", "floor", "TOWERS.get", "entryForTower"]);
 
 describe("the cabin steps' ask, in source", () => {
   it("makes no object, array, closure, spread or collection and calls only what is listed", () => {
@@ -41,6 +42,17 @@ describe("the cabin steps' ask, in source", () => {
       const callee = m[1] as string;
       if (callee === "if" || callee === "for" || callee === "while") continue;
       expect(CALLABLE.has(callee), `forestStepsNear calls ${callee}`).toBe(true);
+    }
+  });
+
+  it("has a tower branch that makes no object, array, closure, spread or collection and calls only what is listed", () => {
+    const body = bodyOf(SOURCE, "towerStepsNear");
+    expect(body.length).toBeGreaterThan(100);
+    for (const re of OFFENDERS) expect(body, String(re)).not.toMatch(re);
+    for (const m of body.matchAll(/\b([A-Za-z_][\w.]*)\(/g)) {
+      const callee = m[1] as string;
+      if (callee === "if" || callee === "for" || callee === "while") continue;
+      expect(TOWER_CALLABLE.has(callee), `towerStepsNear calls ${callee}`).toBe(true);
     }
   });
 

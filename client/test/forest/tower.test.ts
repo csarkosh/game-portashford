@@ -1,12 +1,11 @@
 /**
- * The tower's plan (`sim/forest/tower.ts`) over the first 16 lookouts found by scanning the project's worlds (cells i 0..23, j -12..11): null where the cell is a cabin, a camp or nothing, frames exact, the base the highest of
+ * The tower's plan (`sim/forest/tower.ts`) over the first 16 towers found by scanning the project's worlds (tower cells ti 0..11, tj -6..5): null where no tower stands, frames exact, the base the highest of
  * 25 samples and every stored ground the engine's, the variants' rules (by the pure helper `towerDetails` as well, whatever the world holds), the same plan twice, and the ring within 8 m of the centre.
  */
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { KIND_CABIN, KIND_CAMP, KIND_LOOKOUT } from "../../src/sim/forest/kinds.js";
-import { PLACE_KIND, forestPlace } from "../../src/sim/forest/record.js";
+import { SITE_OK, SITE_X, SITE_Z, towerSite } from "../../src/sim/forest/towerSite.js";
 import { DECK_HALF, LEGS, OUTER_POSTS, START_CENTRE, STAIR_W, towerDetails, towerPlan } from "../../src/sim/forest/tower.js";
 import { sixteenTowers } from "./towers.js";
 
@@ -21,20 +20,25 @@ describe("the tower's plan", () => {
     expect(new Set(found.map((t) => t.plan.variant)).size).toBe(4);
   });
 
-  it("is null for a cabin's cell, a camp's cell and an empty cell", () => {
-    const seen = { cabin: 0, camp: 0, none: 0 };
-    for (let i = 0; i < 12 && seen.cabin + seen.camp + seen.none < 60; i++) {
+  it("is null where no tower stands in the tower cell and a plan on the site where one does", () => {
+    let towers = 0;
+    let none = 0;
+    for (let i = 0; i < 12; i++) {
       for (let j = -6; j < 6; j++) {
-        const k = PLACE_KIND[forestPlace(SEED, i, j)] as number;
-        expect(towerPlan(SEED, i, j) === null).toBe(k !== KIND_LOOKOUT);
-        if (k === KIND_CABIN) seen.cabin++;
-        else if (k === KIND_CAMP) seen.camp++;
-        else if (k !== KIND_LOOKOUT) seen.none++;
+        const slot = towerSite(SEED, i, j);
+        const ok = SITE_OK[slot] === 1;
+        const x = SITE_X[slot] as number;
+        const z = SITE_Z[slot] as number;
+        const p = towerPlan(SEED, i, j);
+        expect(p === null).toBe(!ok);
+        if (p !== null) {
+          expect([p.x, p.z]).toEqual([x, z]);
+          towers++;
+        } else none++;
       }
     }
-    expect(seen.cabin).toBeGreaterThan(0);
-    expect(seen.camp).toBeGreaterThan(0);
-    expect(seen.none).toBeGreaterThan(0);
+    expect(towers).toBeGreaterThan(0);
+    expect(none).toBeGreaterThan(50);
   }, 120_000);
 
   it("has a unit front, a base that is the highest of the 25 samples, and every ground the engine's", () => {

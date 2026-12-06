@@ -1,5 +1,5 @@
 /**
- * A fire lookout tower's plan: what the cell's record says is a lookout, turned into a timber tower with a stair that wraps once round its outside up to a railed deck and a small cab, the land under its legs and posts, and
+ * A fire lookout tower's plan: what the tower cell's site (`towerSite.ts`) says stands there, turned into a timber tower with a stair that wraps once round its outside up to a railed deck and a small cab, the land under its legs and posts, and
  * the unease left about (a door standing open, a shutter hanging, a chair on the catwalk facing out). A pure function of the world's seed and the cell, exact arithmetic only (the front is turned by the record's facing, a
  * Pythagorean triple from `FACINGS`; the other three sides are quarter turns of it, `(x, z) -> (-z, x)`). Allocates; made once per cell by its callers.
  *
@@ -13,8 +13,8 @@
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { cellHash } from "./cells.js";
-import { FACINGS, KIND_LOOKOUT } from "./kinds.js";
-import { PLACE_FACING, PLACE_KIND, PLACE_VARIANT, PLACE_X, PLACE_Z, forestPlace } from "./record.js";
+import { FACINGS } from "./kinds.js";
+import { SITE_OK, SITE_X, SITE_Z, towerSite } from "./towerSite.js";
 
 /** The deck is a square of this half side. */
 export const DECK_HALF = 2.8;
@@ -102,17 +102,36 @@ export function towerDetails(variant: number, hash: number): TowerDetails {
   return { door: 2, shutters: [1, 1, 1, 1], chair: { side, along: alongOf(side), tipped: true }, inside: null, mast: false };
 }
 
-/** The tower of cell `(i, j)`, or null where the cell's place is not a lookout. Allocates; made once per cell by its callers, never per frame or step. */
-export function towerPlan(seed: number, i: number, j: number): TowerPlan | null {
-  const slot = forestPlace(seed, i, j);
-  if ((PLACE_KIND[slot] as number) !== KIND_LOOKOUT) return null;
-  const variant = PLACE_VARIANT[slot] as number;
-  const facing = FACINGS[PLACE_FACING[slot] as number] as readonly [number, number, number];
-  const x = PLACE_X[slot] as number;
-  const z = PLACE_Z[slot] as number;
-  const fx = facing[0] / facing[2];
-  const fz = facing[1] / facing[2];
-  const hash = cellHash(seed ^ 0x544f5752, i, j);
+/** The tower of tower cell `(ti, tj)` (`towerSite.ts`), or null where no tower stands in it. Allocates; made once per cell by its callers, never per frame or step. */
+export function towerPlan(seed: number, ti: number, tj: number): TowerPlan | null {
+  const slot = towerSite(seed, ti, tj);
+  if ((SITE_OK[slot] as number) !== 1) return null;
+  // The site's pool is read now, before anything else can replace the slot.
+  const x = SITE_X[slot] as number;
+  const z = SITE_Z[slot] as number;
+  const hh = cellHash(seed ^ 0x544f5752, ti, tj);
+  const variant = (hh >>> 20) & 3;
+  const facing = FACINGS[(hh >>> 22) & 15] as readonly [number, number, number];
+  // The facing is the hash's, turned by whole quarter turns to the one whose start corner (where the stair begins) stands on the highest land: on a summit that falls away on some sides, the stair starts on the high side.
+  let fx = facing[0] / facing[2];
+  let fz = facing[1] / facing[2];
+  let best = -Infinity;
+  let bx = fx;
+  let bz = fz;
+  for (let q = 0; q < 4; q++) {
+    const g = elevationSampleAt(seed, x + fx * START_CENTRE[0] - fz * START_CENTRE[1], z + fz * START_CENTRE[0] + fx * START_CENTRE[1]).h;
+    if (g > best) {
+      best = g;
+      bx = fx;
+      bz = fz;
+    }
+    const t = fx;
+    fx = -fz;
+    fz = t;
+  }
+  fx = bx;
+  fz = bz;
+  const hash = cellHash(seed ^ 0x54574452, ti, tj);
   const land = (a: number, b: number): number => elevationSampleAt(seed, x + fx * a - fz * b, z + fz * a + fx * b).h;
   let base = -Infinity;
   for (let p = -2; p <= 2; p++) for (let q = -2; q <= 2; q++) base = Math.max(base, land(p * 2, q * 2));
