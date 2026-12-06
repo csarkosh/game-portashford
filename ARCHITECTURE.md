@@ -2496,6 +2496,18 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   the browser's cache. A file that brings nothing for `STALL_MS` (10 s) is given up and the next begins. It is not done on
   a slow line or with Save-Data (`slowConnection`), in a party, or in a world with no run. The file under way is not thrown
   away by the cold open's session going on to the drive in (`rest`), only where it is wanted no more (`stop`).
+- **The drive in's world made during the cold open** (`page.ts`'s `askDriveWorld`, the engine's `PageHost.nextWorld`). The
+  drive in's session waited for its world's terrain and first scene to be made after the card's cut. The cold open's side
+  asks once (`askWorld`, in `coldSide.ts`) on the first frame where its files are in (as `filesIn` is told) and its own render
+  queue is done, so the scene's render worker is up and through before another starts beside it; never in a party, once the
+  catch has begun, or once the scene has ended for a party. The page asks the shell, where the session to come is the drive
+  in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
+  made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
+  the page's own `worldWorker` reads the game launched now, which is the cold open's). The drive in's start then finds it
+  made, as Play finds the world the title page made. A start that differs (the town fails and the detective's session starts
+  in the town) only loses the time: a scene sampled at another start is not used. `__portAshtonAway()` has `worldAsked` when
+  it is asked, and `worldAskRefused` where the shell said no (the address not a session's, a follower, the GPU's signals not
+  in, a verdict that is not "can play").
 
 ## The scare
 

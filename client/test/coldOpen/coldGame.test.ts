@@ -1111,6 +1111,78 @@ describe("the scene's sound in its session", () => {
     side.dispose();
   });
 
+  /** A side whose renderer says what waits, on a bus that renders its queue, asking for the next session's world through `askWorld`. */
+  const asking = (scene: ReturnType<typeof scripted>["scene"] & { askWorld: () => void }, h = hooks(), engaged = false) => {
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost(engaged);
+    host.ambient = { ...ambient, coldRoar: () => undefined } as never;
+    const at = { waiting: 0 };
+    (host.renderer as unknown as { waitingItems(): number }).waitingItems = () => at.waiting;
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...scene, page }, () => () => undefined);
+    return { side, log, at, h };
+  };
+
+  it("asks for the next session's world once, on the first frame its files are in and its own queue is done", () => {
+    const ask = vi.fn();
+    const { side, log, at } = asking({ ...scripted().scene, askWorld: () => (log.push("ask"), ask()) });
+    at.waiting = 1;
+    const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
+    frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
+    // Its own queue is done, but the renderer still waits for something: not yet.
+    expect(log.filter((l) => l === "page.prepareCard").length).toBe(1);
+    expect(ask).not.toHaveBeenCalled();
+    at.waiting = 0;
+    frames(FILES_LOOK_FRAMES);
+    expect(ask).toHaveBeenCalledTimes(1);
+    frames(FILES_LOOK_FRAMES * 3);
+    expect(ask).toHaveBeenCalledTimes(1);
+    side.dispose();
+  });
+
+  it("asks for it only after the last of its own queue's jobs, however early its files are in", () => {
+    const { side, log } = asking({ ...scripted().scene, askWorld: () => void log.push("ask") });
+    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    const jobs = log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
+    expect(jobs.length).toBe(COLD_RENDERS.length);
+    expect(log.filter((l) => l === "ask").length).toBe(1);
+    expect(log.indexOf("ask")).toBeGreaterThan(jobs.at(-1)!);
+    side.dispose();
+  });
+
+  it("never asks for it in a party, nor once the scene has ended for one", () => {
+    const ask = vi.fn();
+    const h = hooks();
+    h.party.mockImplementation(() => true);
+    const { side } = asking({ ...scripted().scene, askWorld: ask }, h);
+    const alone = new Map([[1, walker()]]);
+    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
+    expect(ask).not.toHaveBeenCalled();
+    // A peer in the session: the scene ends for the party, with no card; the party gone after that, it still never asks.
+    side.beforeSync(undefined as never, state(1, new Map([[1, walker()], [2, walker()]])), 1, 1 / 60);
+    expect(h.endBare).toHaveBeenCalledTimes(1);
+    h.party.mockImplementation(() => false);
+    for (let i = 0; i < FILES_LOOK_FRAMES * 3; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
+    expect(ask).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
+  it("never asks for it once the catch has begun", () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.fn();
+      const { side } = asking({ ...scripted({ 1: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
+      const players = new Map([[1, walker()]]);
+      for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      }
+      expect(ask).not.toHaveBeenCalled();
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("feeds the scene's sound each frame from the player's own movement, and whether the scene is played", () => {
     for (const engaged of [true, false]) {
       const { ambient, frames } = soundBus();

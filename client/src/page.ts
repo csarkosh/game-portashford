@@ -41,7 +41,7 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
-import { AWAY, CARD } from "./game/town/away.js";
+import { AWAY, CARD, awayMark } from "./game/town/away.js";
 import { dropKeptTown } from "./game/town/keptTown.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -134,6 +134,17 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   };
   /** A slice of the drive in's music, in a spare frame of the cold open, where the session to come is the drive in: whether there is more. */
   const makeDriveMusic = (): boolean => h.lobby === null && driveInFor(worldSeedHere(), drive, EMPTY_GAME) === drive && driveBed.step();
+  /**
+   * The drive in's world, made ahead by the engine's shell during the cold open (`PageHost.nextWorld`): at the session's own address, at the tier the
+   * cold open runs at, by a worker that centres its first scene on the drive in's start (the page's `worldWorker` reads the game launched now, which is
+   * the cold open's). Only where the session to come is the drive in, and never in a party.
+   */
+  const askDriveWorld = (): void => {
+    const seed = worldSeedHere();
+    if (seed === null || h.lobby !== null || driveInFor(seed, drive, EMPTY_GAME) !== drive) return;
+    awayMark("worldAsked");
+    if (!h.nextWorld({ tier: "session", worker: () => WORLD_WORKERS.worldWorker(drive.startOf(seed)) })) awayMark("worldAskRefused");
+  };
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
@@ -158,7 +169,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             driveBed.drop();
           },
         },
-        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic,
+        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic, askDriveWorld,
       ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.

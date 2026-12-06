@@ -173,6 +173,12 @@ export type ColdScene = {
   filesIn?: () => void;
   /** A slice of work for the session after it, in each frame once the scene's own render queue is done, until the catch: whether there is more. */
   spare?: () => boolean;
+  /**
+   * Asks the page to make the next session's world ahead, off the page's thread (the engine's `PageHost.nextWorld`). Asked once, on the first frame
+   * where the scene's files are in (as `filesIn` is told) and its own render queue is done, so that the render worker is up and through before a
+   * second worker starts beside it; never in a party, once the catch has begun or once the scene has ended for a party.
+   */
+  askWorld?: () => void;
 };
 
 /** How many frames apart the scene looks whether its files are in. */
@@ -239,6 +245,8 @@ export function createColdOpenSide(
   /** Whether the session has had a frame: the console's words are answered only then (an address that carries them is not acted on). */
   let framed = false;
   let filesTold = false;
+  /** Whether the next session's world has been asked for (`scene.askWorld`): once. */
+  let worldAsked = false;
   let spare = scene.spare !== undefined;
   let filesLook = 0;
   let director: SceneDirector | null = null;
@@ -640,12 +648,17 @@ export function createColdOpenSide(
         const at = scene.gutter?.() ?? null;
         if (at !== null) sound.coldGutterAt(at.x, at.z);
       }
-      if (!filesTold && scene.filesIn !== undefined && ++filesLook % FILES_LOOK_FRAMES === 0 && host.renderer.waitingItems() === 0 && modelsAhead.loading() === 0 && (scare === null || scare.readout().ready)) {
+      if (!filesTold && (scene.filesIn !== undefined || scene.askWorld !== undefined) && ++filesLook % FILES_LOOK_FRAMES === 0 && host.renderer.waitingItems() === 0 && modelsAhead.loading() === 0 && (scare === null || scare.readout().ready)) {
         filesTold = true;
-        scene.filesIn();
+        scene.filesIn?.();
       }
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.
       if (queue.step() === null && spare && queue.done() && !caught.begun) spare = scene.spare!();
+      // The next session's world, once the scene's files are in and its own queue is done.
+      if (!worldAsked && scene.askWorld !== undefined && filesTold && queue.done() && !left && !caught.begun && !hooks.party()) {
+        worldAsked = true;
+        scene.askWorld();
+      }
       if (left || caught.begun) return;
       if (!hooks.party()) return;
       // A lobby is made from the pause screen (Invite), where the link is shown. The scene ends, with no catch and no flag, on the first of:
