@@ -3,13 +3,17 @@
  * with the ids `turnoutId` gives (`VS_ID_BASE`, 2^30 and 8 to a turnout: above the town's list, the roadside furniture's (2^24 and 16 a panel step, which reaches 2^30 only past 39,000 km of highway), the pull-offs'
  * (2^25 and 16 a stop) and the far windows' stops' (2^28 to under 2^29), and under 2^31). Nothing here is a wall: a walker passes the bench as a pull-off's, which holds no walker either.
  *
+ * **A picnic ground's tables are walls to a car** (`constrainTurnout`, asked by `car/body.ts` beside the pull-offs' `constrainPad`): each is a turned box (`t.tables`) a car's circle is pushed out of by the town's own rule (`pushOut`), the
+ * velocity's part into it taken away; a walker is held by nothing here, as at the pull-offs. A river trail's far bench is the fourth item (a bench, knocked as the lot's).
+ *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only. The lookups make nothing once the cell is made: the place asked is written to `ASK`, the one record a callback is handed is the same each time.
  */
 import type { Car } from "../car/types.js";
 import { CAR_LENGTH, CAR_WIDTH } from "../car/tuning.js";
 import { KNOCK_LOSS, type Knockable } from "../town/knockables.js";
 import { ASK, heldFor } from "./lookup.js";
-import { ITEMS, ITEM_BIN, ITEM_STRIDE, type Turnout } from "./record.js";
+import { pushOut, type TownSolids } from "../town/solid.js";
+import { ITEM_BIN, ITEM_FAR_BENCH, ITEM_STRIDE, LOT_ITEMS, TABLE_STRIDE, type Turnout } from "./record.js";
 
 const abs = Math.abs;
 const max = Math.max;
@@ -59,10 +63,13 @@ export function turnoutKnock(seed: number, car: Car, fromX: number, fromZ: numbe
   ASK[1] = car.z;
   const t = heldFor(seed);
   if (t === null) return 0;
-  // Beyond the lot's box grown by `REACH` it touches nothing (written out here: a fraction handed to a call that is not folded into its caller is a number on the heap).
-  if (car.x < t.xLo - REACH || car.x > t.xHi + REACH || car.z < t.zLo - REACH || car.z > t.zHi + REACH) return 0;
+  // Beyond the lot's box grown by `REACH` it touches nothing of the lot's (written out here: a fraction handed to a call that is not folded into its caller is a number on the heap); a river trail's far bench has a box of its own.
+  const lot = !(car.x < t.xLo - REACH || car.x > t.xHi + REACH || car.z < t.zLo - REACH || car.z > t.zHi + REACH);
+  const far = t.itemCount > LOT_ITEMS && abs(car.x - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 2] as number)) < REACH && abs(car.z - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 3] as number)) < REACH;
+  if (!lot && !far) return 0;
   let hits = 0;
-  for (let n = 0; n < ITEMS; n++) {
+  for (let n = lot ? 0 : ITEM_FAR_BENCH; n < t.itemCount; n++) {
+    if (n === LOT_ITEMS && !far) break;
     BODY[0] = car.x;
     BODY[1] = car.z;
     BODY[2] = car.hx;
@@ -93,8 +100,11 @@ export function turnoutTouching(seed: number, x: number, z: number, hx: number, 
   ASK[1] = z;
   const t = heldFor(seed);
   if (t === null) return;
-  if (x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH) return;
-  for (let n = 0; n < ITEMS; n++) {
+  const lot = !(x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH);
+  const far = t.itemCount > LOT_ITEMS && abs(x - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 2] as number)) < REACH && abs(z - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 3] as number)) < REACH;
+  if (!lot && !far) return;
+  for (let n = lot ? 0 : ITEM_FAR_BENCH; n < t.itemCount; n++) {
+    if (n === LOT_ITEMS && !far) break;
     BODY[0] = x;
     BODY[1] = z;
     BODY[2] = hx;
@@ -116,4 +126,34 @@ export function turnoutTouching(seed: number, x: number, z: number, hx: number, 
     SCRATCH.pz = SCRATCH.z;
     each(SCRATCH);
   }
+}
+
+/** One table's box, left where `pushOut` reads a building's. */
+const WALL = { rects: new Float64Array(8) } as unknown as TownSolids;
+const WALL_RECTS = (WALL as unknown as { rects: Float64Array }).rects;
+
+type Point = { x: number; y: number; z: number };
+
+/**
+ * Holds a hull of `radius` out of the picnic tables of the turnout whose cell holds it: each is pushed out of as a box (the town's rule, `pushOut`), the velocity's part into the wall taken away. Answers whether it moved the hull.
+ * Makes nothing once the cell is made; a cell with no tables is left at once.
+ */
+export function constrainTurnout(seed: number, pos: Point, vel: Point, radius: number): boolean {
+  ASK[0] = pos.x;
+  ASK[1] = pos.z;
+  const t = heldFor(seed);
+  if (t === null || t.tableCount === 0) return false;
+  if (pos.x < t.xLo - REACH || pos.x > t.xHi + REACH || pos.z < t.zLo - REACH || pos.z > t.zHi + REACH) return false;
+  let moved = false;
+  for (let n = 0; n < t.tableCount; n++) {
+    const o = n * TABLE_STRIDE;
+    WALL_RECTS[0] = t.tables[o] as number;
+    WALL_RECTS[1] = t.tables[o + 1] as number;
+    WALL_RECTS[2] = t.tables[o + 2] as number;
+    WALL_RECTS[3] = t.tables[o + 3] as number;
+    WALL_RECTS[4] = t.tables[o + 4] as number;
+    WALL_RECTS[5] = t.tables[o + 5] as number;
+    if (pushOut(WALL, 0, pos, vel, radius)) moved = true;
+  }
+  return moved;
 }

@@ -14,8 +14,8 @@ import type { Sink, TownGround } from "./townTypes.js";
 /** The lifts over the ground of the lawn, the path and the lot, metres (the path and the lot over the lawn by more than the depth buffer's rule). */
 export const LAWN_LIFT = 0.03;
 export const PATH_LIFT = 0.055;
-const LAWN: Rgb = [0.16, 0.3, 0.09];
-const BOARDS: Rgb = [0.3, 0.22, 0.14];
+export const LAWN: Rgb = [0.16, 0.3, 0.09];
+export const BOARDS: Rgb = [0.3, 0.22, 0.14];
 const POST: Rgb = [0.2, 0.15, 0.1];
 const SIGN_GREEN: Rgb = [0.05, 0.28, 0.17];
 

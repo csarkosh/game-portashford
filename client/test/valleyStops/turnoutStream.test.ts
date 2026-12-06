@@ -93,6 +93,22 @@ describe("the turnouts' stream", () => {
     stream.dispose();
   });
 
+  it("streams a trail's path and far bench with its lot: one piece of two layers built near the lot, nothing on a second pass", () => {
+    const t = turnoutsOf(SEED).find((x) => x.kind === 2) as (typeof turnoutsOf extends (s: number) => (infer T)[] ? T : never);
+    const at = { x: t.x0 + 16, z: ((t.corners[1] as number) + (t.corners[5] as number)) / 2 };
+    const { host, counts } = fakeHost(at);
+    const stream = createTurnoutStream(host, draw, SEED, false);
+    stream.seen(NONE);
+    expect(stream.stats().items).toBeGreaterThanOrEqual(1);
+    expect(stream.stats().meshes).toBe(stream.stats().items * 2);
+    const begun = counts.begun;
+    const added = calls.added;
+    for (let i = 0; i < 5; i++) stream.seen(NONE);
+    expect(counts.begun).toBe(begun);
+    expect(calls.added).toBe(added);
+    stream.dispose();
+  });
+
   it("names the same item objects for the same camera, and makes none for a second ask", () => {
     const { a } = pair();
     const items = newTurnoutItems();

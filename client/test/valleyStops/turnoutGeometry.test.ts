@@ -1,5 +1,5 @@
 /**
- * A turnout drawn (`game/town/turnoutGeometry.ts`): the gravel's vertices stand on the lot's plane (to 2 cm, the gravel's lift included) and inside the record's outline, the bench, bin and sign stand where the
+ * A turnout drawn (`game/town/turnoutGeometry.ts`): the gravel's vertices stand on the lot's plane (3 cm over it: `TURNOUT_LIFT`) and inside the record's outline, the bench, bin and sign stand where the
  * simulation's items do and face as they do, the sign's letters are the record's name, a knocked-down thing is a thing the town's vertex stage lays (its vertices carry the knock tag), and a turnout built twice is the same arrays.
  */
 import "../../src/terrain.js";
@@ -10,12 +10,13 @@ import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js
 import { GLYPH_H, textPixels, textRuns } from "../../src/game/town/signFont.js";
 import { TURNOUT_SUFFIXES, TURNOUT_WORDS } from "../../src/sim/valleyStops/names.js";
 import { PLATE_MARGIN, PLATE_WIDE, lotStrips, nameLines, plateSize, turnoutArrays, turnoutThings } from "../../src/game/town/turnoutGeometry.js";
-import { ITEM_SIGN, ITEMS, ITEM_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
+import { ITEM_SIGN, LOT_ITEMS, ITEM_STRIDE, turnoutPlaneAt, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
 const SEED = SEEDS[0] as number;
 const some = (): Turnout[] => {
-  const all = turnoutsOf(SEED);
+  // The plain turnouts: a picnic ground's flat layer holds its apron and a trail's its path as well (`turnoutKinds.test.ts`).
+  const all = turnoutsOf(SEED).filter((t) => t.kind === 0);
   return [...all.filter((t) => t.k === 1).slice(0, 2), ...all.filter((t) => t.k === -1).slice(0, 2)];
 };
 const verts = (a: MeshArrays | null): number => (a === null ? 0 : a.positions.length / 3);
@@ -39,7 +40,7 @@ function inside(t: Turnout, x: number, z: number, slack: number): boolean {
 }
 
 describe("a turnout's gravel", () => {
-  it("has every vertex on the lot's plane to 2 cm and inside the record's outline", () => {
+  it("has every vertex 3 cm over the lot's plane and inside the record's outline", () => {
     expect(some().length).toBeGreaterThanOrEqual(3);
     for (const t of some()) {
       const { flat } = turnoutArrays(SEED, t, 1);
@@ -50,7 +51,9 @@ describe("a turnout's gravel", () => {
         const x = p[i] as number;
         const y = p[i + 1] as number;
         const z = p[i + 2] as number;
-        expect(Math.abs(y - turnoutPlaneAt(t, x)), `${t.name} vertex ${i / 3}`).toBeLessThan(0.02);
+        const over = y - turnoutPlaneAt(t, x);
+        expect(over, `${t.name} vertex ${i / 3}`).toBeLessThan(0.031);
+        expect(over, `${t.name} vertex ${i / 3}`).toBeGreaterThan(0.029);
         expect(inside(t, x, z, 0.05), `${t.name} vertex ${i / 3} at ${x}, ${z}`).toBe(true);
       }
     }
@@ -93,7 +96,7 @@ describe("what stands on a turnout", () => {
       const p = a.positions;
       const c = a.colors;
       for (let i = 3; i < c.length; i += 4) expect(c[i] as number, "every thing is knockable").toBeCloseTo(KNOCK_ALPHA, 5);
-      for (let n = 0; n < ITEMS; n++) {
+      for (let n = 0; n < LOT_ITEMS; n++) {
         const o = n * ITEM_STRIDE;
         const x = t.items[o + 2] as number;
         const z = t.items[o + 3] as number;
