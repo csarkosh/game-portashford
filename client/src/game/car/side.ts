@@ -42,6 +42,7 @@ import { CUT_OFF_LINE } from "../words.js";
 import { createSeated, listenMenuKey, listenMenuNav, type MenuKeyTarget } from "../needs/seated.js";
 import { listenOrderKeys, ORDER_PICK, refusedPick, takeOrderBits, type OrderEntry, type OrderKeyTarget } from "../needs/orderList.js";
 import { HORN_HELD, createHornKey, type HornKeyTarget } from "./hornKey.js";
+import { stickThrottle } from "./touchThrottle.js";
 import { SPORT, listenSportKey, setDriving, type SportKeyTarget } from "./sportMode.js";
 
 type CapeSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
@@ -369,6 +370,8 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         out.buttons = SPORT.on ? out.buttons | MoveButton.Sprint : out.buttons & ~MoveButton.Sprint;
         // The horn is the seated driver's, from H or the HUD's button (`hornKey.ts`, `hud.ts`).
         if (hornKey.held() || HORN_HELD.button) out.buttons |= HORN_BIT;
+        // A touch driver's stick pushed sideways still has the car accelerate (`touchThrottle.ts`); the keyboard's A and D steer alone.
+        if (host.touchStart) return { ...out, moveZ: stickThrottle(out.moveX, out.moveZ) };
       }
       return out;
     },
