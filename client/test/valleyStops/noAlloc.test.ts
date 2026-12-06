@@ -1,6 +1,6 @@
 /**
  * The hard rule for the turnouts' hot paths: with the cells made, nothing is allocated per terrain sample (`valleyStopGroundInto`, and the mask where no lot is near), per wheel (`valleyStopSurfaceAt`) or per car step
- * (`turnoutKnock`, `turnoutTouching`). Held two ways, as `roadside/groundNoAlloc.test.ts` holds the pull-offs':
+ * (`turnoutKnock`, `turnoutTouching`, the picnic tables' wall `constrainTurnout`, and the mask beside a river trail's path). Held two ways, as `roadside/groundNoAlloc.test.ts` holds the pull-offs':
  *
  * (a) a source test over the hot functions: no object or array literal, no `new`, arrow function, spread, template, collection method, and no call but the ones listed;
  * (b) a heap test: 300,000 asks of each, at integer places (an integer is passed with no box) in the lots, round them, in cells with none and on the highway, grow the heap by under 0.5 MB and make no minor collection,
@@ -16,7 +16,7 @@ import { CAR_RADIUS } from "../../src/sim/car/body.js";
 import type { Car } from "../../src/sim/car/types.js";
 import { VALLEY_GROUND_R, valleyStopFeatureMask, valleyStopGroundInto, valleyStopSurfaceAt } from "../../src/sim/valleyStops/ground.js";
 import { heldFor, ASK, MADE } from "../../src/sim/valleyStops/lookup.js";
-import { turnoutKnock, turnoutTouching } from "../../src/sim/valleyStops/things.js";
+import { constrainTurnout, turnoutKnock, turnoutTouching } from "../../src/sim/valleyStops/things.js";
 import { turnoutZ, type Turnout } from "../../src/sim/valleyStops/record.js";
 import { SEEDS, turnoutsOf } from "./worlds.js";
 
@@ -31,8 +31,9 @@ const HOT: readonly [string, string, string][] = [
   [LOOKUP, "lookup.ts", "heldFor"],
   [THINGS, "things.ts", "turnoutKnock"],
   [THINGS, "things.ts", "turnoutTouching"],
+  [THINGS, "things.ts", "constrainTurnout"],
 ];
-const CALLABLE = new Set(["floor", "sqrt", "max", "abs", "readingWithoutStops", "readingSite", "heldFor", "frameOf", "distanceOf", "hold", "fill", "making", "round", "touchesItem", "each"]);
+const CALLABLE = new Set(["floor", "sqrt", "max", "abs", "readingWithoutStops", "readingSite", "heldFor", "frameOf", "distanceOf", "hold", "fill", "making", "round", "touchesItem", "each", "pushOut", "apronOf"]);
 
 function bodyOf(source: string, name: string): string {
   const start = source.indexOf(`export function ${name}(`);
@@ -102,6 +103,13 @@ function places(): { xs: Int32Array; zs: Int32Array; lots: number } {
     }
   }
   const lots = xs.length;
+  // Beside the river trails' paths: 3 to 5 m off them, inside their boxes and out of their bands, and on them.
+  for (const t of turnoutsOf(SEED)) {
+    for (let i = 4; i < t.pathN; i += 4) for (const d of [0, 3, 4, 5, -3, -4]) {
+      xs.push(Math.round((t.px[i] as number) + d));
+      zs.push(Math.round(t.pz[i] as number));
+    }
+  }
   for (let x = 100; x < 20000; x += 613) for (const z of [-17000, -8650, -300, 9700, 17000, 5000]) {
     xs.push(x);
     zs.push(z);
@@ -176,6 +184,20 @@ describe("the heap of the turnouts' hot paths, the cells made", () => {
     // The mask returns its input where no lot is near; near one it makes a record (as a pull-off's does): measured over the places far from every lot.
     const far: number[] = [];
     for (let i = 0; i < m; i++) if (!valleyStopSurfaceAt(SEED, xs[i] as number, zs[i] as number) && !valleyStopGroundInto(SEED, xs[i] as number, zs[i] as number, 60, 0, 0) && valleyStopFeatureMask(SEED, xs[i] as number, zs[i] as number, mask) === mask) far.push(i);
+    // Hulls about the lots and aprons that touch no table: the wall's answer is false and it writes nothing.
+    const poses: { x: number; y: number; z: number }[] = [];
+    const vel = { x: 1, y: 0, z: 0.5 };
+    for (let i = 0; poses.length < 64 && i < m; i++) {
+      const j = (i * 29) % m;
+      const p = { x: xs[j] as number, y: 0, z: zs[j] as number };
+      if (!constrainTurnout(SEED, { ...p }, { ...vel }, CAR_RADIUS)) poses.push(p);
+    }
+    expect(poses.length).toBe(64);
+    const wall = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) if (constrainTurnout(SEED, poses[i & 63] as { x: number; y: number; z: number }, vel, CAR_RADIUS)) sink += 1;
+      return sink + 1;
+    };
     const touchingRun = (n: number): number => {
       let sink = 0;
       for (let i = 0; i < n; i++) {
@@ -205,7 +227,7 @@ describe("the heap of the turnouts' hot paths, the cells made", () => {
       }
       return sink;
     };
-    const runs: [string, (n: number) => number][] = [["valleyStopGroundInto", ground], ["valleyStopSurfaceAt", surface], ["turnoutKnock", knock], ["turnoutTouching where nothing is touched", touchingRun], ["valleyStopFeatureMask far from a lot", maskFar]];
+    const runs: [string, (n: number) => number][] = [["valleyStopGroundInto", ground], ["valleyStopSurfaceAt", surface], ["turnoutKnock", knock], ["turnoutTouching where nothing is touched", touchingRun], ["valleyStopFeatureMask far from a lot", maskFar], ["constrainTurnout touching nothing", wall]];
     for (const [, f] of runs) for (let r = 0; r < 3; r++) await cost(f, 100_000);
     for (let r = 0; r < 3; r++) await cost(made, 100_000);
     expect(far.length).toBeGreaterThan(50);

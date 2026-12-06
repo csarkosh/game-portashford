@@ -13,7 +13,7 @@ import { CAR_LENGTH, CAR_WIDTH } from "../car/tuning.js";
 import { KNOCK_LOSS, type Knockable } from "../town/knockables.js";
 import { ASK, heldFor } from "./lookup.js";
 import { pushOut, type TownSolids } from "../town/solid.js";
-import { ITEM_BIN, ITEM_STRIDE, TABLE_STRIDE, type Turnout } from "./record.js";
+import { ITEM_BIN, ITEM_FAR_BENCH, ITEM_STRIDE, LOT_ITEMS, TABLE_STRIDE, type Turnout } from "./record.js";
 
 const abs = Math.abs;
 const max = Math.max;
@@ -63,10 +63,13 @@ export function turnoutKnock(seed: number, car: Car, fromX: number, fromZ: numbe
   ASK[1] = car.z;
   const t = heldFor(seed);
   if (t === null) return 0;
-  // Beyond the lot's box grown by `REACH` it touches nothing (written out here: a fraction handed to a call that is not folded into its caller is a number on the heap).
-  if (car.x < t.xLo - REACH || car.x > t.xHi + REACH || car.z < t.zLo - REACH || car.z > t.zHi + REACH) return 0;
+  // Beyond the lot's box grown by `REACH` it touches nothing of the lot's (written out here: a fraction handed to a call that is not folded into its caller is a number on the heap); a river trail's far bench has a box of its own.
+  const lot = !(car.x < t.xLo - REACH || car.x > t.xHi + REACH || car.z < t.zLo - REACH || car.z > t.zHi + REACH);
+  const far = t.itemCount > LOT_ITEMS && abs(car.x - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 2] as number)) < REACH && abs(car.z - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 3] as number)) < REACH;
+  if (!lot && !far) return 0;
   let hits = 0;
-  for (let n = 0; n < t.itemCount; n++) {
+  for (let n = lot ? 0 : ITEM_FAR_BENCH; n < t.itemCount; n++) {
+    if (n === LOT_ITEMS && !far) break;
     BODY[0] = car.x;
     BODY[1] = car.z;
     BODY[2] = car.hx;
@@ -97,8 +100,11 @@ export function turnoutTouching(seed: number, x: number, z: number, hx: number, 
   ASK[1] = z;
   const t = heldFor(seed);
   if (t === null) return;
-  if (x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH) return;
-  for (let n = 0; n < t.itemCount; n++) {
+  const lot = !(x < t.xLo - REACH || x > t.xHi + REACH || z < t.zLo - REACH || z > t.zHi + REACH);
+  const far = t.itemCount > LOT_ITEMS && abs(x - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 2] as number)) < REACH && abs(z - (t.items[ITEM_FAR_BENCH * ITEM_STRIDE + 3] as number)) < REACH;
+  if (!lot && !far) return;
+  for (let n = lot ? 0 : ITEM_FAR_BENCH; n < t.itemCount; n++) {
+    if (n === LOT_ITEMS && !far) break;
     BODY[0] = x;
     BODY[1] = z;
     BODY[2] = hx;
