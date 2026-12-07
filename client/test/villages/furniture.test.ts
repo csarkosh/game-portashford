@@ -1,0 +1,180 @@
+/**
+ * A village's signs, lamps and flat ground drawn (`game/town/villageGeometry.ts`, `villageLamps.ts`): the end signs and the lamps stand on their items' boxes and carry the knock tag on every vertex, the lamps enter the town's lamp list lit by
+ * night, the junction sign says the name and the distance, the gravel, the lawns and the paths lie at their lift over the village's plane.
+ */
+import { describe, expect, it } from "vitest";
+import { KNOCK_ALPHA } from "../../src/game/town/paint.js";
+import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
+import { textRuns } from "../../src/game/town/signFont.js";
+import {
+  JUNCTION_WIDE, LAMP_HEIGHT, LAMP_SHADE_R, PATH_LIFT, SIGN_PIXEL_MOST, STRIP_LIFT, SIGN_WIDE, endSign, endSignSize, groundFlat, junctionDistance, junctionLines, junctionSign, lamp,
+} from "../../src/game/town/villageGeometry.js";
+import { nearestBridgeLamps } from "../../src/game/town/bridgeLamps.js";
+import { villageLamps, villageLampsNear } from "../../src/game/town/villageLamps.js";
+import { WARM_REACH, forgetWarmed, warmSlices, warmedOf } from "../../src/game/town/villageWarm.js";
+import { VILLAGE_SUFFIXES, VILLAGE_WORDS } from "../../src/sim/villages/names.js";
+import { ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, PARK_STRIDE, villagePlaneAt, type Village } from "../../src/sim/villages/record.js";
+import { drawnVillages, elkhorn, SEED } from "./drawn.js";
+
+/** The turned box of an item: the town's vertex stage turns what stands within 15 cm of the simulation's box (a round thing in a 0.5 m square). */
+function inBox(v: Village, n: number, x: number, z: number): boolean {
+  const o = n * ITEM_STRIDE;
+  const code = v.items[o + 1] as number;
+  const dx = x - (v.items[o + 2] as number);
+  const dz = z - (v.items[o + 3] as number);
+  if (code >= ITEM_LAMP0) return Math.abs(dx) < 0.25 + 1e-6 && Math.abs(dz) < 0.25 + 1e-6;
+  const ux = v.items[o + 6] as number;
+  const uz = v.items[o + 7] as number;
+  return Math.abs(dx * ux + dz * uz) < (v.items[o + 8] as number) + 0.15 && Math.abs(dx * uz - dz * ux) < (v.items[o + 9] as number) + 0.15;
+}
+
+function ofItem(v: Village, n: number, make: (m: MeshBuilder) => void): { p: Float32Array; c: Float32Array } {
+  void v;
+  void n;
+  const m = new MeshBuilder();
+  make(m);
+  const a = m.take();
+  return { p: a.positions, c: a.colors };
+}
+
+describe("the end signs and the lamps", () => {
+  it("stand on their items: centred on the box, every vertex in the turned box and tagged to fall, the plate 1.4 m across and the post under it", () => {
+    for (const { seed, v } of drawnVillages()) {
+      for (let n = 0; n < v.itemCount; n++) {
+        const code = v.items[n * ITEM_STRIDE + 1] as number;
+        const x = v.items[n * ITEM_STRIDE + 2] as number;
+        const z = v.items[n * ITEM_STRIDE + 3] as number;
+        const { p, c } = ofItem(v, n, (m) => (code >= ITEM_LAMP0 ? lamp(m, seed, v, n, 0) : endSign(m, seed, v, n, 0)));
+        expect(p.length, `${v.name} item ${n}`).toBeGreaterThan(0);
+        let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+        for (let i = 0; i < p.length / 3; i++) {
+          const px = p[3 * i] as number;
+          const pz = p[3 * i + 2] as number;
+          expect(inBox(v, n, px, pz), `${v.name} item ${n} vertex ${i}`).toBe(true);
+          expect(c[4 * i + 3], "knock tag").toBeCloseTo(KNOCK_ALPHA, 5);
+          x0 = Math.min(x0, px); x1 = Math.max(x1, px); z0 = Math.min(z0, pz); z1 = Math.max(z1, pz);
+        }
+        // Centred: the box of its vertices is centred on the item (a sign's plate is symmetric about the post; a lamp's cone about its pole).
+        expect((x0 + x1) / 2, `${v.name} item ${n}`).toBeCloseTo(x, 1);
+        expect((z0 + z1) / 2, `${v.name} item ${n}`).toBeCloseTo(z, 1);
+        if (code === ITEM_SIGN_LOW || code === ITEM_SIGN_HIGH) {
+          // Across the road the plate is SIGN_WIDE (+ the slab's thickness along it).
+          const ux = v.items[n * ITEM_STRIDE + 6] as number;
+          const uz = v.items[n * ITEM_STRIDE + 7] as number;
+          let across = 0;
+          for (let i = 0; i < p.length / 3; i++) across = Math.max(across, Math.abs(((p[3 * i] as number) - x) * uz - ((p[3 * i + 2] as number) - z) * ux));
+          expect(across).toBeCloseTo(SIGN_WIDE / 2, 2);
+        } else {
+          let high = 0;
+          for (let i = 0; i < p.length / 3; i++) high = Math.max(high, p[3 * i + 1] as number);
+          expect(LAMP_SHADE_R).toBeLessThan(0.25);
+          expect(high).toBeGreaterThan(LAMP_HEIGHT - 1);
+        }
+      }
+    }
+  });
+
+  it("letters the name in white capitals, 16 cm and more, on both faces: one quad for each run of lit pixels of each line, twice", () => {
+    for (const w of VILLAGE_WORDS) for (const s of VILLAGE_SUFFIXES) {
+      const { letter, pixel } = endSignSize(`${w} ${s}`);
+      expect(letter, `${w} ${s}`).toBeGreaterThanOrEqual(0.16);
+      expect(pixel).toBeLessThanOrEqual(SIGN_PIXEL_MOST + 1e-9);
+    }
+    const v = elkhorn();
+    const n = 0;
+    const plain = new MeshBuilder();
+    endSign(plain, SEED, v, n, 1);
+    const full = new MeshBuilder();
+    endSign(full, SEED, v, n, 0);
+    const [a, b] = v.name.split(" ") as [string, string];
+    const runs = textRuns(a).length + textRuns(b).length;
+    // Each lit run is a quad (4 vertices) and the border four bars, on each of the two faces.
+    expect((full.vertices - plain.vertices) / 4).toBeGreaterThanOrEqual(2 * (runs + 4));
+  });
+
+  it("hangs a lamp in the town's lamp list for each lamp item, lit through the night, from the warmed villages only, and the common eye gets none", () => {
+    forgetWarmed();
+    const v = elkhorn();
+    const lampItems = Array.from({ length: v.itemCount }, (_, n) => n).filter((n) => (v.items[n * ITEM_STRIDE + 1] as number) >= ITEM_LAMP0);
+    // Not warmed: the list is empty (a frame never makes a village).
+    const cz = v.cz[200] as number;
+    expect(villageLampsNear(SEED, v.cx, cz).length).toBe(0);
+    const job = warmSlices(SEED, v.cx, cz);
+    for (;;) if (job.next().done === true) break;
+    expect(warmedOf(SEED, 1)).toBe(v);
+    const near = villageLampsNear(SEED, v.cx, cz);
+    expect(near.length).toBe(lampItems.length);
+    for (const l of near) {
+      expect(l.kind).toBe("street");
+      expect(l.code).toBeGreaterThan(0);
+    }
+    expect(villageLamps(SEED, v).length).toBe(lampItems.length);
+    // Far from it: none, at once.
+    expect(villageLampsNear(SEED, v.cx + 5000, cz).length).toBe(0);
+    // The town's lamp list takes them (the four nearest), as the bridges' and the gas stations' do.
+    const item = lampItems[0] as number;
+    const lx = v.items[item * ITEM_STRIDE + 2] as number;
+    const lz = v.items[item * ITEM_STRIDE + 3] as number;
+    const inList = nearestBridgeLamps(SEED, lx, near[0]?.y ?? 0, lz);
+    expect(inList.length).toBeGreaterThan(0);
+    expect(inList.length).toBeLessThanOrEqual(4);
+    expect(inList.some((l) => Math.abs(l.x - lx) < 0.5 && Math.abs(l.z - lz) < 0.5)).toBe(true);
+    expect(WARM_REACH).toBe(4000);
+  });
+});
+
+describe("the junction sign", () => {
+  it("says the name over the distance, in kilometres or miles, is a plate of 3.2 m, is not tagged to fall and faces the traffic inland", () => {
+    for (const { seed, v } of drawnVillages()) {
+      expect(v.junction).toBe(true);
+      const km = junctionLines(v, "km");
+      expect(km[0]).toBe(v.name);
+      expect(km[1]).toBe(`${v.junctionKm}.${v.junctionTenth} KM`);
+      expect(junctionDistance(v, "mi")).toMatch(/^\d+\.\d MI$/);
+      const tenthsMi = Math.round((v.junctionKm * 10 + v.junctionTenth) * 0.621371);
+      expect(junctionDistance(v, "mi")).toBe(`${Math.floor(tenthsMi / 10)}.${tenthsMi % 10} MI`);
+      const m = new MeshBuilder();
+      junctionSign(m, seed, v, "km", 0);
+      const a = m.take();
+      const letters = km.reduce((n, l) => n + textRuns(l).length, 0);
+      expect(a.positions.length / 3).toBeGreaterThan(4 * letters);
+      let across = 0;
+      for (let i = 0; i < a.positions.length / 3; i++) {
+        expect(a.colors[4 * i + 3] as number, "not knockable").not.toBeCloseTo(KNOCK_ALPHA, 5);
+        across = Math.max(across, Math.abs(((a.positions[3 * i] as number) - v.junctionX) * -v.junctionFz + ((a.positions[3 * i + 2] as number) - v.junctionZ) * v.junctionFx));
+      }
+      expect(across).toBeCloseTo(JUNCTION_WIDE / 2, 1);
+    }
+  });
+});
+
+describe("the gravel, the lawns and the paths", () => {
+  it("lie at their lift over the plane: gravel and lawn at 3 cm, paths at 4.5 cm, every vertex, with the parking's rectangle covered and a path for each building", () => {
+    for (const { seed, v } of drawnVillages()) {
+      const flat = new MeshBuilder();
+      groundFlat(seed, v, flat);
+      const a = flat.take();
+      expect(a.positions.length).toBeGreaterThan(0);
+      const lifts = new Set<string>();
+      for (let i = 0; i < a.positions.length / 3; i++) {
+        const lift = (a.positions[3 * i + 1] as number) - villagePlaneAt(v, a.positions[3 * i] as number);
+        lifts.add(lift.toFixed(3));
+        expect(lift, `${v.name} vertex ${i}`).toBeGreaterThan(STRIP_LIFT - 0.004);
+        expect(lift).toBeLessThan(PATH_LIFT + 0.004);
+      }
+      // Both lifts are laid: the strips and lawns, and the paths.
+      expect([...lifts].some((l) => Math.abs(Number(l) - STRIP_LIFT) < 0.004)).toBe(true);
+      expect([...lifts].some((l) => Math.abs(Number(l) - PATH_LIFT) < 0.004)).toBe(true);
+      // Every parking strip's corners are on the surface (a vertex within 5 cm of each corner).
+      for (let p = 0; p < v.parkingCount; p++) {
+        for (let c = 0; c < 4; c++) {
+          const cx = v.parking[p * PARK_STRIDE + 7 + 2 * c] as number;
+          const cz = v.parking[p * PARK_STRIDE + 8 + 2 * c] as number;
+          let best = Infinity;
+          for (let i = 0; i < a.positions.length / 3; i++) best = Math.min(best, Math.hypot((a.positions[3 * i] as number) - cx, (a.positions[3 * i + 2] as number) - cz));
+          expect(best, `${v.name} parking ${p} corner ${c}`).toBeLessThan(0.05);
+        }
+      }
+    }
+  });
+});

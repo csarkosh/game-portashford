@@ -28,7 +28,7 @@ import { bayGeo } from "../../sim/town/port/business/units.js";
 import { range, type Rng } from "../../sim/town/rng.js";
 import type { Building, BuildingUse, Lot, Material, TownPlan, Trade, Unit } from "../../sim/town/types.js";
 import {
-  B_ERA, B_HU, B_HV, B_ID, B_KIND, B_NX, B_NZ, B_ROOF, B_SEED, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE,
+  B_ERA, B_HU, B_HV, B_KIND, B_NX, B_NZ, B_ROOF, B_SEED, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE,
   KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, ROOF_GABLE, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
 import { buildingGeometry } from "./buildingGeometry.js";
