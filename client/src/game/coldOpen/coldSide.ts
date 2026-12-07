@@ -102,6 +102,7 @@ import { stepSmoke } from "./smoke.js";
 import { homeLight, type HomeLightKnob, type HomeLightValues } from "./coldLight.js";
 import type { ColdMix } from "./coldMix.js";
 import { COLD_NEXT_COMMAND, COLD_STATE_COMMAND } from "./coldOpenCommand.js";
+import { awayMark } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import type { DirectorView, Placed, Stage } from "./director.js";
@@ -176,7 +177,8 @@ export type ColdScene = {
   /**
    * Asks the page to make the next session's world ahead, off the page's thread (the engine's `PageHost.nextWorld`). Asked once, on the first frame
    * where the scene's files are in (as `filesIn` is told) and its own render queue is done, so that the render worker is up and through before a
-   * second worker starts beside it; never in a party, once the catch has begun or once the scene has ended for a party.
+   * second worker starts beside it, and at the latest on the first frame of the catch (`worldAskedLate` in `__portAshtonAway()`); never in a party,
+   * nor once the scene has ended for one.
    */
   askWorld?: () => void;
 };
@@ -597,6 +599,16 @@ export function createColdOpenSide(
   resetHand();
   resetWatch();
   hooks.started();
+  /** Asks for the next session's world (`scene.askWorld`), once: when the scene's files are in and its own queue is done, or, failing that, as the catch begins; never in a party, nor once the scene has ended for one. */
+  const askNext = (): void => {
+    if (worldAsked || scene.askWorld === undefined || left || hooks.party()) return;
+    const settled = filesTold && queue.done();
+    if (!settled && !caught.begun) return;
+    worldAsked = true;
+    if (!settled) awayMark("worldAskedLate");
+    scene.askWorld();
+  };
+
   return {
     ...base,
     atRest() {
@@ -655,10 +667,7 @@ export function createColdOpenSide(
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.
       if (queue.step() === null && spare && queue.done() && !caught.begun) spare = scene.spare!();
       // The next session's world, once the scene's files are in and its own queue is done.
-      if (!worldAsked && scene.askWorld !== undefined && filesTold && queue.done() && !left && !caught.begun && !hooks.party()) {
-        worldAsked = true;
-        scene.askWorld();
-      }
+      askNext();
       if (left || caught.begun) return;
       if (!hooks.party()) return;
       // A lobby is made from the pause screen (Invite), where the link is shown. The scene ends, with no catch and no flag, on the first of:
@@ -753,6 +762,8 @@ export function createColdOpenSide(
             gateOpen = false;
             scare?.gate(SEEN_GATE, false);
             caught.begin();
+            // The next session's world, at the latest now: the card and its black are all the time it has left.
+            askNext();
             // The shake settles: stepped once more below with no visit, every part at rest and nothing kept for the smear.
             twitchOn = 0;
             // The bright swell from the catch to the silence, where the scare plays its full variant (read as its first section starts:

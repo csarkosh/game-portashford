@@ -19,8 +19,9 @@
  * - **The wait.** A session not ready when the black's time is up is waited for on it. It is bare for `WAIT_LINE_MS` more, then has one quiet
  *   line (`TitleCard.wait`) until the cut, or until only the click is waited for. A session that starts on the highway (`away`,
  *   `../town/away.ts`) is waited for by what its standing renderer says, since the engine's word is its first renderer's alone and comes by a
- *   clock: `READY_BOUND_S` after the title's cut the road and the car are enough, and without them the wait goes on to the engine's own
- *   bound. Time the page is hidden is not counted: nothing is made in it. A town whose making threw starts the session again as the
+ *   clock: it may be cut to once its renderer stands and the engine has said it is ready, or once it has stood for `READY_GRACE_MS` of the
+ *   page's shown time without that word (`graceCut` in `__portAshtonAway()`); `READY_BOUND_S` after the title's cut the road and the car are
+ *   enough, and without them the wait goes on to the engine's own bound. Time the page is hidden is not counted: nothing is made in it. A town whose making threw starts the session again as the
  *   detective's own (`townFailed`), under the same black.
  * - **Every way out** (the start failed, the page left, the panel) takes it all off the page at once, the music with it (`music.stop`).
  */
@@ -37,6 +38,8 @@ import { CARD_BLACK_MS, CARD_MS, type TitleCard } from "./titleCard.js";
 export const WAIT_LINE_MS = 3000;
 /** How long after the title's cut a session on the highway is waited for whole (s): from then its road and its car are enough. */
 export const READY_BOUND_S = 25;
+/** How long a session on the highway whose renderer stands is waited for the engine's word, at the most (ms of the page shown): the engine's word can come seconds after all it draws stands. */
+export const READY_GRACE_MS = 1000;
 /** How often the wait is looked at (ms), and the most of one look that is counted (s): a page that stood still has not been waiting. */
 const WATCH_MS = 100;
 const WATCH_MOST_S = 5;
@@ -123,6 +126,8 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   /** The seconds waited since the title's cut with the page shown, and when that was last counted. */
   let waited = 0;
   let counted = 0;
+  /** The seconds, with the page shown, the renderer of a session on the highway has stood without a break. */
+  let stood = 0;
   let stopWatch: () => void = () => undefined;
   /** The session's controls asked for the mouse and were refused it: only a click asks again. */
   let refused = false;
@@ -133,8 +138,10 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   /** Whether what is under the black may be cut to. */
   const standing = (): boolean => {
     if (away === null) return ready;
-    return (away.stands && (ready || away.bound || away.renderers > 1)) || waited * 1000 >= READY_MAX_MS;
+    return (away.stands && (ready || away.bound || away.renderers > 1 || stood * 1000 >= READY_GRACE_MS)) || waited * 1000 >= READY_MAX_MS;
   };
+  /** Whether the cut would come by the grace alone: the renderer has stood long enough, and nothing else would let it come. */
+  const byGrace = (): boolean => away !== null && away.stands && !ready && !away.bound && away.renderers <= 1 && waited * 1000 < READY_MAX_MS;
 
   const lift = (): void => {
     const go = release;
@@ -170,6 +177,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
 
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
+    if (byGrace()) awayMark("graceCut");
     awayMark("engage");
     engaging = true;
     void h.engage().then(
@@ -199,8 +207,10 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     stopWatch = later(WATCH_MS, () => {
       if (ended) return;
       const at = now();
-      if (!hidden()) waited += Math.min(WATCH_MOST_S, (at - counted) / 1000);
+      const shown = hidden() ? 0 : Math.min(WATCH_MOST_S, (at - counted) / 1000);
+      waited += shown;
       counted = at;
+      stood = away !== null && away.stands ? stood + shown : 0;
       if (away !== null) {
         if (away.failed && deps.townFailed?.() === true) {
           // That session is going: nothing of it is waited for or lifted. Its place is taken at the next launch.
@@ -267,6 +277,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     launched(h) {
       if (ended) return;
       handle = h;
+      stood = 0;
       awayMark("launched");
       away = deps.away?.() ?? null;
       release = h.cover(deps.probe ?? (() => notPlaying()));

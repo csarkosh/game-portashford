@@ -8,7 +8,8 @@ import { createColdOpen, type ColdOpenHooks } from "../../src/game/coldOpen/cold
 import { EMPTY_GAME } from "../../src/game.js";
 import { COLD_LOOK_NAMES, COLD_OPEN_COMMANDS, answerColdOpen, coldSkipAsked, sayColdOpen } from "../../src/game/coldOpen/coldOpenCommand.js";
 import { READY_MAX_MS } from "@csarkosh/engine/game/startReady";
-import { createHandOff, READY_BOUND_S, WAIT_LINE_MS, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
+import { createHandOff, READY_BOUND_S, READY_GRACE_MS, WAIT_LINE_MS, type HandOffOpening } from "../../src/game/coldOpen/handOff.js";
+import { AWAY_TIMES } from "../../src/game/town/away.js";
 import { SEEN_NAME, createSeenFlag, seenKey } from "../../src/game/coldOpen/seenFlag.js";
 import { CARD_BLACK_MS, CARD_MS, CARD_STYLE, createTitleCard, type TitleCard } from "../../src/game/coldOpen/titleCard.js";
 import { TITLE_CREAM } from "../../src/game/titleColours.js";
@@ -652,14 +653,58 @@ describe("the wait on the black", () => {
     w.away.stands = true;
     await w.go(200);
     expect(w.handOff.live()).toBe(false);
-    // The first renderer's own needs the session's word as well: the forest is the engine's.
+  });
+
+  it("cuts to a session whose renderer stands at once on the engine's word, and without it once it has stood for a second of the page shown", async () => {
+    expect(READY_GRACE_MS).toBe(1000);
+    // Standing without the engine's word: cut by the grace, a second after it first stood, and marked so.
+    delete AWAY_TIMES.graceCut;
     const one = waiting();
+    await one.go(BLACK + 2000);
     one.away.stands = true;
-    await one.go(BLACK + 4000);
+    await one.go(READY_GRACE_MS - 300);
     expect(one.handOff.live()).toBe(true);
-    one.ready();
+    await one.go(500);
+    expect([one.handOff.live(), one.cut.mock.calls.length, AWAY_TIMES.graceCut !== undefined]).toEqual([false, 1, true]);
+    // The engine's word before the second is up: cut at once, not by the grace.
+    delete AWAY_TIMES.graceCut;
+    const two = waiting();
+    await two.go(BLACK + 2000);
+    two.away.stands = true;
+    await two.go(200);
+    expect(two.handOff.live()).toBe(true);
+    two.ready();
     await settle();
-    expect(one.handOff.live()).toBe(false);
+    expect(two.handOff.live()).toBe(false);
+    expect(AWAY_TIMES.graceCut).toBeUndefined();
+    // Standing from the title's cut: the second is counted from there, past the black's own time.
+    const three = waiting();
+    three.away.stands = true;
+    await three.go(CARD_MS + READY_GRACE_MS - 200);
+    expect(three.handOff.live()).toBe(true);
+    await three.go(400);
+    expect(three.handOff.live()).toBe(false);
+  });
+
+  it("never cuts by the grace to a session that does not stand, nor counts a stand that broke off, nor the time the page is hidden", async () => {
+    const w = waiting();
+    await w.go(BLACK + 20_000);
+    expect(w.handOff.live()).toBe(true);
+    // Stood, then not, then stood again: each counted from its own start.
+    w.away.stands = true;
+    await w.go(600);
+    w.away.stands = false;
+    await w.go(200);
+    w.away.stands = true;
+    await w.go(600);
+    expect(w.handOff.live()).toBe(true);
+    // Hidden, it is not counted.
+    w.page.hidden = true;
+    await w.go(5000);
+    expect(w.handOff.live()).toBe(true);
+    w.page.hidden = false;
+    await w.go(600);
+    expect(w.handOff.live()).toBe(false);
   });
 
   it("starts the session again as the detective's, under the same black, where the town's making failed; the first one's word counts no more", async () => {

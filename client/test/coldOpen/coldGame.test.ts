@@ -10,6 +10,7 @@ import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
+import { AWAY_TIMES } from "../../src/game/town/away.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, RED_REACH, STRETCH_MOST, STRETCH_TURN, coldOpening, sceneRedFor, stretchEnd, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
@@ -1166,13 +1167,61 @@ describe("the scene's sound in its session", () => {
     side.dispose();
   });
 
-  it("never asks for it once the catch has begun", () => {
+  it("asks for it at the latest as the catch begins, once, where its files never came in; and marks that it came late", () => {
+    vi.useFakeTimers();
+    try {
+      delete AWAY_TIMES.worldAskedLate;
+      const ask = vi.fn();
+      const { side, at } = asking({ ...scripted({ 3: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
+      at.waiting = 1;
+      const players = new Map([[1, walker()]]);
+      const frame = (i: number): void => {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      };
+      for (let i = 0; i < 3; i++) frame(i);
+      expect(ask).not.toHaveBeenCalled();
+      // The catch's frame: asked in it.
+      frame(3);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(AWAY_TIMES.worldAskedLate).toBeDefined();
+      at.waiting = 0;
+      for (let i = 4; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) frame(i);
+      expect(ask).toHaveBeenCalledTimes(1);
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask for it again at the catch where it was asked when its files were in", () => {
     vi.useFakeTimers();
     try {
       const ask = vi.fn();
-      const { side } = asking({ ...scripted({ 1: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
+      const catchAt = (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2;
+      const { side } = asking({ ...scripted({ [catchAt]: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
       const players = new Map([[1, walker()]]);
-      for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) {
+      for (let i = 0; i <= catchAt + 5; i++) {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      }
+      expect(ask).toHaveBeenCalledTimes(1);
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never asks for it at the catch in a party", () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.fn();
+      const h = hooks();
+      h.party.mockImplementation(() => true);
+      const { side, at } = asking({ ...scripted({ 1: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, h, true);
+      at.waiting = 1;
+      const players = new Map([[1, walker()]]);
+      for (let i = 0; i < 60; i++) {
         side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
         side.afterSync(undefined as never, state(i, players), 1, walker(), null);
       }
