@@ -1,6 +1,6 @@
 /**
  * The name of a village: a word of the settlers' and the land's names and a word for a settlement, from the village's own stream (`VG_SALT_NAME`), in the letters a sign's face has (A to Z and a space). English, never translated.
- * Nothing here reads as drink, tobacco, gambling, firearms or cannabis ("BAR" is not a suffix), held by `test/villages/names.test.ts` against the turnouts' banned list. A village's name differs from every turnout name of its valley
+ * Nothing here reads as drink, tobacco, gambling, firearms or the like ("BAR" is not a suffix), held by `test/villages/names.test.ts` against the turnouts' banned list. A village's name differs from every turnout name of its valley
  * (`villageNameFor` draws again on a clash; the turnouts' names are a pure function of (seed, valley, cell), so no turnout is made to know them).
  *
  * Simulation code: `+ - * /`, `floor`, `imul` only.
