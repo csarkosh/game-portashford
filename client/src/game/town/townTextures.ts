@@ -16,6 +16,7 @@
 import { createTexture2DArray, updateTexture2DArrayFromPixels, type EngineContext } from "@babylonjs/lite";
 import { textureUrl } from "@csarkosh/engine/game/assetUrls";
 import { decodeGroundLayer } from "@csarkosh/engine/game/groundLayers";
+import { awayMark } from "./away.js";
 import { claimImages, keepImages } from "./keptTown.js";
 import { LAYER_SIZE, TOWN_LAYERS } from "./townLayers.js";
 import type { TownTextureSet } from "./townMaterial.js";
@@ -75,7 +76,12 @@ export function createTownTextures(engine: EngineContext, low: boolean, signal: 
   const had = signal.aborted ? null : claimImages(size);
   return createLayerTextures(engine, townFiles(low), signal, landed, {
     had: had === null ? null : { color: had.color, data: had.data },
-    keep: keep ? (color, data) => keepImages({ size, color, data }) : undefined,
+    keep: keep
+      ? (color, data) => {
+          keepImages({ size, color, data });
+          awayMark("imagesKept");
+        }
+      : undefined,
   });
 }
 
@@ -107,6 +113,7 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
     const had = kept.had;
     if (had != null && had.color.byteLength === colorPer * layers && had.data.byteLength === dataPer * layers) {
       left = 0;
+      awayMark("imagesHad");
       updateTexture2DArrayFromPixels(engine, color, had.color);
       updateTexture2DArrayFromPixels(engine, data, had.data);
       // A session that keeps and had them (the cold open's renderer made again) keeps them again for the next.

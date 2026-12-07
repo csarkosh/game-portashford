@@ -660,9 +660,19 @@ export function createColdOpenSide(
         const at = scene.gutter?.() ?? null;
         if (at !== null) sound.coldGutterAt(at.x, at.z);
       }
-      if (!filesTold && (scene.filesIn !== undefined || scene.askWorld !== undefined) && ++filesLook % FILES_LOOK_FRAMES === 0 && host.renderer.waitingItems() === 0 && modelsAhead.loading() === 0 && (scare === null || scare.readout().ready)) {
-        filesTold = true;
-        scene.filesIn?.();
+      if (!filesTold && (scene.filesIn !== undefined || scene.askWorld !== undefined) && ++filesLook % FILES_LOOK_FRAMES === 0) {
+        // Each thing the files wait on, read once a look; when each was first in is marked for a measuring tool (`away.ts`, `AWAY_TIMES`).
+        const items = host.renderer.waitingItems() === 0;
+        const models = modelsAhead.loading() === 0;
+        const clip = scare === null || scare.readout().ready;
+        if (items) awayMark("coldItemsIn");
+        if (models) awayMark("coldModelsIn");
+        if (clip) awayMark("coldScareIn");
+        if (queue.done()) awayMark("coldQueueDone");
+        if (items && models && clip) {
+          filesTold = true;
+          scene.filesIn?.();
+        }
       }
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.
       if (queue.step() === null && spare && queue.done() && !caught.begun) spare = scene.spare!();
