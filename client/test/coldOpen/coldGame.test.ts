@@ -1113,34 +1113,44 @@ describe("the scene's sound in its session", () => {
   });
 
   /** A side whose renderer says what waits, on a bus that renders its queue, asking for the next session's world through `askWorld`. */
-  const asking = (scene: ReturnType<typeof scripted>["scene"] & { askWorld: () => void }, h = hooks(), engaged = false) => {
+  const asking = (scene: ReturnType<typeof scripted>["scene"] & { askWorld: () => void; scare?: () => unknown; filesIn?: () => void }, h = hooks(), engaged = false) => {
     const { ambient, page, log } = soundBus();
     const { host } = fakeHost(engaged);
     host.ambient = { ...ambient, coldRoar: () => undefined } as never;
     const at = { waiting: 0 };
     (host.renderer as unknown as { waitingItems(): number }).waitingItems = () => at.waiting;
-    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...scene, page }, () => () => undefined);
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...scene, page } as never, () => () => undefined);
     return { side, log, at, h };
   };
 
-  it("asks for the next session's world once, on the first frame its files are in and its own queue is done", () => {
+  it("asks for the next session's world once, on the first frame its own queue is done, no model is fetched ahead and the scare's clip is in, though the renderer still waits for its items", () => {
     const ask = vi.fn();
-    const { side, log, at } = asking({ ...scripted().scene, askWorld: () => (log.push("ask"), ask()) });
+    const clip = { ready: false };
+    const scare = { readout: () => ({ ready: clip.ready }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
+    const filesIn = vi.fn();
+    const { side, log, at } = asking({ ...scripted().scene, scare: () => scare as never, filesIn, askWorld: () => (log.push("ask"), ask()) });
+    // The town's textures still loading: the renderer waits for its items the whole time.
     at.waiting = 1;
+    modelsAhead.began();
     const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
     frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
-    // Its own queue is done, but the renderer still waits for something: not yet.
+    // Its own queue is done, but a model is being fetched ahead and the clip is not in: not yet.
     expect(log.filter((l) => l === "page.prepareCard").length).toBe(1);
     expect(ask).not.toHaveBeenCalled();
-    at.waiting = 0;
-    frames(FILES_LOOK_FRAMES);
+    clip.ready = true;
+    frames(5);
+    expect(ask).not.toHaveBeenCalled();
+    modelsAhead.ended("one of the town's", true);
+    frames(1);
     expect(ask).toHaveBeenCalledTimes(1);
     frames(FILES_LOOK_FRAMES * 3);
     expect(ask).toHaveBeenCalledTimes(1);
+    // The files are still not in: their own rule is the renderer's items as well.
+    expect(filesIn).not.toHaveBeenCalled();
     side.dispose();
   });
 
-  it("asks for it only after the last of its own queue's jobs, however early its files are in", () => {
+  it("asks for it only after the last of its own queue's jobs, however early the rest is in", () => {
     const { side, log } = asking({ ...scripted().scene, askWorld: () => void log.push("ask") });
     for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
     const jobs = log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
@@ -1167,7 +1177,7 @@ describe("the scene's sound in its session", () => {
     side.dispose();
   });
 
-  it("asks for it at the latest as the catch begins, once, where its files never came in; and marks that it came late", () => {
+  it("asks for it at the latest as the catch begins, once, where its own queue was not yet done; and marks that it came late", () => {
     vi.useFakeTimers();
     try {
       delete AWAY_TIMES.worldAskedLate;
@@ -1194,7 +1204,7 @@ describe("the scene's sound in its session", () => {
     }
   });
 
-  it("does not ask for it again at the catch where it was asked when its files were in", () => {
+  it("does not ask for it again at the catch where it was asked before it", () => {
     vi.useFakeTimers();
     try {
       const ask = vi.fn();

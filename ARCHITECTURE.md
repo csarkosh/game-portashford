@@ -2470,9 +2470,7 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   town, the highway's cells, the railroad's and the car all stand, and the people's and the parked vehicles' models while
   they load (below), and have for `STANDS_FRAMES` (3) frames. The engine's word that its session is ready is waited for
   with it, but not once the bound below has come, nor where a renderer was made again (that word is its first renderer's
-  alone), and for `READY_GRACE_MS` (1 s of the page shown, counted from when the renderer last began to stand) at the most:
-  that word could come seconds after everything it draws stood, and a cut that came by the grace alone is marked `graceCut`
-  in `__portAshtonAway()`. The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
+  alone). The card's black is `CARD_BLACK_MS` (0.75 s) at the least; past it the cut comes
   as soon as the session stands. The black is bare for `WAIT_LINE_MS` (3 s) more, then shows one quiet line,
   "Almost there..." (`STILL_LOADING`, `TitleCard.wait`), until the cut. `READY_BOUND_S` (25 s) after the title's cut, counted
   with the page shown, the road, the railroad and the car's meshes are enough, without the town and whatever compiles: the car is then shown as its
@@ -2500,10 +2498,10 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   away by the cold open's session going on to the drive in (`rest`), only where it is wanted no more (`stop`).
 - **The drive in's world made during the cold open** (`page.ts`'s `askDriveWorld`, the engine's `PageHost.nextWorld`). The
   drive in's session waited for its world's terrain and first scene to be made after the card's cut. The cold open's side
-  asks once (`askWorld`, in `coldSide.ts`) on the first frame where its files are in (as `filesIn` is told) and its own render
-  queue is done, so the scene's render worker is up and through before another starts beside it, and at the latest on the
-  catch's first frame (marked `worldAskedLate`), where the files or the queue never came in; never in a party, nor once the
-  scene has ended for one. The page asks the shell, where the session to come is the drive
+  asks once (`askWorld`, in `coldSide.ts`) on the first frame where its own render queue is done (the render worker up and
+  through, so another does not start beside it), no model is being fetched ahead and its scare's clip is ready: not waiting
+  for the town's textures, which `filesIn` waits for and which can come in a minute later or not before the catch. At the
+  latest it asks on the catch's first frame (marked `worldAskedLate`); never in a party, nor once the scene has ended for one. The page asks the shell, where the session to come is the drive
   in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
   made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
   the page's own `worldWorker` reads the game launched now, which is the cold open's), and named by that start (`key`, the

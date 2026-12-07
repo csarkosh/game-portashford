@@ -176,9 +176,9 @@ export type ColdScene = {
   spare?: () => boolean;
   /**
    * Asks the page to make the next session's world ahead, off the page's thread (the engine's `PageHost.nextWorld`). Asked once, on the first frame
-   * where the scene's files are in (as `filesIn` is told) and its own render queue is done, so that the render worker is up and through before a
-   * second worker starts beside it, and at the latest on the first frame of the catch (`worldAskedLate` in `__portAshtonAway()`); never in a party,
-   * nor once the scene has ended for one.
+   * where its own render queue is done (so that the render worker is up and through before a second worker starts beside it), no model is being
+   * fetched ahead and the scare's clip is ready, whatever the renderer still waits for, and at the latest on the first frame of the catch
+   * (`worldAskedLate` in `__portAshtonAway()`); never in a party, nor once the scene has ended for one.
    */
   askWorld?: () => void;
 };
@@ -599,10 +599,14 @@ export function createColdOpenSide(
   resetHand();
   resetWatch();
   hooks.started();
-  /** Asks for the next session's world (`scene.askWorld`), once: when the scene's files are in and its own queue is done, or, failing that, as the catch begins; never in a party, nor once the scene has ended for one. */
+  /**
+   * Asks for the next session's world (`scene.askWorld`), once: when its own render queue is done, no model is being fetched ahead and the scare's clip is
+   * ready (not the renderer's items: the town's textures can come a minute after the rest, or not before the catch), or, failing that, as the catch
+   * begins; never in a party, nor once the scene has ended for one.
+   */
   const askNext = (): void => {
     if (worldAsked || scene.askWorld === undefined || left || hooks.party()) return;
-    const settled = filesTold && queue.done();
+    const settled = queue.done() && modelsAhead.loading() === 0 && (scare === null || scare.readout().ready);
     if (!settled && !caught.begun) return;
     worldAsked = true;
     if (!settled) awayMark("worldAskedLate");
@@ -676,7 +680,7 @@ export function createColdOpenSide(
       }
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.
       if (queue.step() === null && spare && queue.done() && !caught.begun) spare = scene.spare!();
-      // The next session's world, once the scene's files are in and its own queue is done.
+      // The next session's world, once its own queue is done, the models fetched ahead and the scare's clip in.
       askNext();
       if (left || caught.begun) return;
       if (!hooks.party()) return;
