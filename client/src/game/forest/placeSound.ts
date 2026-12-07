@@ -22,9 +22,12 @@ export const HEARD_MOST = 3;
 /** How far a kind is heard, metres in plan (index: the light's kind, 1 cabin, 2 camp, 3 tower; 0 unused). */
 export const HEARD_RANGE: readonly number[] = [0, 110, 55, 220];
 /** Each kind's emitter: gain, reference distance (inside it the sound is at full gain) and the distance past which the engine's panner stops falling off. Inverse falloff: the gain at d metres is `ref / d` of it. */
-export const EMITTER_GAIN: readonly number[] = [0, 0.5, 0.3, 0.5];
+export const EMITTER_GAIN: readonly number[] = [0, 2, 1, 2];
 export const EMITTER_REF: readonly number[] = [0, 12, 6, 25];
 export const EMITTER_MAX: readonly number[] = [0, 110, 55, 220];
+/** The edge of hearing fades in: the gain is the kind's times `edge`, 0 at the range rising linearly to 1 at `EDGE_SHARE` of the range, in `EDGE_STEPS` steps (the gain is set only when the step changes). */
+export const EDGE_SHARE = 0.7;
+export const EDGE_STEPS = 16;
 /** The widest of the ranges, which is how far lights are asked for. */
 const REACH = 220;
 
@@ -41,6 +44,8 @@ export function lightsLit(hour: number): boolean {
 }
 
 const DIST = new Float64Array(HEARD_MOST);
+/** Each kind's steps of fade a metre: `EDGE_STEPS` over the stretch from the range in to `EDGE_SHARE` of it. */
+const STEPS_A_METRE = Float64Array.from(HEARD_RANGE, (r) => (r > 0 ? EDGE_STEPS / (r * (1 - EDGE_SHARE)) : 0));
 
 const AT: { x: number; z: number } = { x: 0, z: 0 };
 
@@ -111,11 +116,21 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
     emitters[s] = null;
     lights[s] = null;
     keys[s] = -1;
+    steps[s] = -1;
   };
-  const begin = (s: number, light: ForestLight): void => {
+  // The step of the edge fade each slot's gain was last set to.
+  const steps = new Int8Array(HEARD_MOST).fill(-1);
+  const tune = (s: number, kind: number, step: number): void => {
+    if (steps[s] === step) return;
+    steps[s] = step;
+    const e = emitters[s] as LoopEmitter | null;
+    if (e !== null) e.setGain(((EMITTER_GAIN[kind] as number) * step) / EDGE_STEPS);
+  };
+  const begin = (s: number, light: ForestLight, step: number): void => {
     keys[s] = light.key;
+    steps[s] = step;
     lights[s] = light;
-    emitters[s] = audio.loopEmitter(VOICES[light.kind] as (ctx: BaseAudioContext) => VoiceSource, light.x, light.y, -light.z, EMITTER_GAIN[light.kind] as number, EMITTER_REF[light.kind] as number, EMITTER_MAX[light.kind] as number);
+    emitters[s] = audio.loopEmitter(VOICES[light.kind] as (ctx: BaseAudioContext) => VoiceSource, light.x, light.y, -light.z, ((EMITTER_GAIN[light.kind] as number) * step) / EDGE_STEPS, EMITTER_REF[light.kind] as number, EMITTER_MAX[light.kind] as number);
   };
   const stopAll = (): void => {
     for (let s = 0; s < HEARD_MOST; s++) if (keys[s] !== -1) free(s);
@@ -157,7 +172,11 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
           break;
         }
         if (slot === -1) continue;
-        if (emitters[slot] === null) begin(slot, light);
+        // How far up the edge fade, 0 to `EDGE_STEPS` (whole): inline, as a number passed to a function would be boxed.
+        const up = ((HEARD_RANGE[light.kind] as number) - (DIST[k] as number)) * (STEPS_A_METRE[light.kind] as number);
+        const step = up >= EDGE_STEPS ? EDGE_STEPS : up <= 0 ? 0 : up | 0;
+        if (emitters[slot] === null) begin(slot, light, step);
+        else tune(slot, light.kind, step);
       }
     },
     dispose: stopAll,

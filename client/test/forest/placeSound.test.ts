@@ -15,7 +15,7 @@ vi.mock("../../src/game/forest/placeParts.js", () => ({
   },
 }));
 
-import { EMITTER_GAIN, EMITTER_MAX, EMITTER_REF, HEARD_MOST, HEARD_RANGE, createPlaceSound, heardLights, lightsLit } from "../../src/game/forest/placeSound.js";
+import { EDGE_SHARE, EDGE_STEPS, EMITTER_GAIN, EMITTER_MAX, EMITTER_REF, HEARD_MOST, HEARD_RANGE, createPlaceSound, heardLights, lightsLit } from "../../src/game/forest/placeSound.js";
 
 let nextKey = 1;
 function light(kind: 1 | 2 | 3, x: number, z = 0): ForestLight {
@@ -179,6 +179,39 @@ describe("the emitters", () => {
     s.hear(1, 0, 0, 0, NIGHT);
     expect(audio.made.length).toBe(1);
     expect(audio.asked.n).toBe(3);
+  });
+
+  it("fades in over the last stretch of hearing, in steps, setting the gain only when the step changes", () => {
+    const audio = fakeAudio();
+    const s = createPlaceSound(audio as never);
+    LIT.lights = [light(1, 0, 0)];
+    const gain = EMITTER_GAIN[1] as number;
+    const range = HEARD_RANGE[1] as number;
+    // 100 m out: 10 m into a fade 33 m long.
+    s.hear(1, 100, 0, 0, NIGHT);
+    const m = audio.made[0] as Made;
+    expect(m.gain).toBeCloseTo((gain * Math.floor((10 / (range * (1 - EDGE_SHARE))) * EDGE_STEPS)) / EDGE_STEPS, 6);
+    expect(m.gain).toBeGreaterThan(0);
+    expect(m.gain).toBeLessThan(gain);
+    // The same step a little nearer: no call.
+    s.hear(1, 99.9, 0, 0, NIGHT);
+    s.hear(1, 100, 0, 0, NIGHT);
+    expect(m.gains).toEqual([]);
+    // Nearer by several steps: one call each time the step changes, rising.
+    s.hear(1, 90, 0, 0, NIGHT);
+    s.hear(1, 80, 0, 0, NIGHT);
+    expect(m.gains.length).toBe(2);
+    expect(m.gains[1] as number).toBeGreaterThan(m.gains[0] as number);
+    // Inside EDGE_SHARE of the range it is full.
+    s.hear(1, range * EDGE_SHARE - 1, 0, 0, NIGHT);
+    expect(m.gains[m.gains.length - 1]).toBe(gain);
+    const n = m.gains.length;
+    s.hear(1, 10, 0, 0, NIGHT);
+    expect(m.gains.length).toBe(n);
+    // Just inside the range it starts silent.
+    const edge = createPlaceSound(audio as never);
+    edge.hear(1, range - 0.5, 0, 0, NIGHT);
+    expect((audio.made[1] as Made).gain).toBe(0);
   });
 
   it("stops every emitter on dispose", () => {

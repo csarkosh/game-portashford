@@ -78,7 +78,7 @@ describe("the places' sounds, in source", () => {
   });
 
   it("hear makes nothing and calls only what is listed", () => {
-    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsAround", "heardAround", "free", "begin"]), "hear");
+    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsAround", "heardAround", "free", "begin", "tune"]), "hear");
   });
 });
 
