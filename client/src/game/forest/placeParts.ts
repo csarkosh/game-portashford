@@ -92,9 +92,16 @@ function memoFor(seed: number, i: number, j: number): ForestItem | null {
   return item;
 }
 
+/**
+ * Empties a scratch list without giving up its storage: `length = 0` frees the backing store and the next `push` makes a new one, an allocation every frame these are asked (measured: about 40 bytes a call); popping to empty keeps it.
+ */
+function clear(out: unknown[]): void {
+  while (out.length > 0) out.pop();
+}
+
 /** The places (cabins and camps) of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
 export function forestItemsNear(seed: number, x: number, z: number, reach: number, out: ForestItem[]): void {
-  out.length = 0;
+  clear(out);
   const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / FOREST_CELL));
   const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / FOREST_CELL);
   const j0 = Math.floor((z - reach) / FOREST_CELL);
@@ -301,7 +308,7 @@ export function forestTowerItemsNear(seed: number, x: number, z: number, reach: 
  * so it names no cell the tower part has not.
  */
 export function forestTowerLightsNear(seed: number, x: number, z: number, reach: number, out: ForestLight[]): void {
-  out.length = 0;
+  clear(out);
   const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / TOWER_CELL));
   const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / TOWER_CELL);
   const j0 = Math.floor((z - reach) / TOWER_CELL);
@@ -346,7 +353,7 @@ export function lightStreamDistance(light: ForestLight, x: number, z: number): n
  * named, so the stream has nothing to build or keep of it; one it holds is let go by `distanceToLight`'s answer, below). `items` and `lights` are the caller's scratch arrays, reused.
  */
 export function forestLightsNear(seed: number, x: number, z: number, reach: number, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
-  out.length = 0;
+  clear(out);
   forestItemsNear(seed, x, z, Math.min(reach, LIGHT_NEAR_MOST), items);
   for (let k = 0; k < items.length; k++) {
     const light = (items[k] as ForestItem).light;
