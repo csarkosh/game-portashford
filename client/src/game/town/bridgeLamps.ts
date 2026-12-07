@@ -14,6 +14,7 @@ import { pylonBoxes } from "../../sim/town/bridgeDeck.js";
 import { frameAt } from "./railGeometry.js";
 import { railWorld } from "./railWorld.js";
 import { stationLampsNear } from "./padLamps.js";
+import { villageLampsNear } from "./villageLamps.js";
 import { swingLights } from "./swingGeometry.js";
 
 /** At most this many of the bridge's lamps enter the list at a time, the nearest to the eye. */
@@ -104,6 +105,9 @@ export function nearestBridgeLamps(seed: number, ex: number, ey: number, ez: num
   // The gas stations' lamps (`padLamps.ts`): those open round the clock whose z is within the lamps' reach of the eye, none for the common eye.
   const stations = stationLampsNear(seed, ez);
   if (stations.length > 0) insertNearest(stations, ex, ey, ez);
+  // The valleys' villages' lamps (`villageLamps.ts`): those of the villages the warm-up has made within the lamps' reach of the eye, none for the common eye.
+  const villages = villageLampsNear(seed, ex, ez);
+  if (villages.length > 0) insertNearest(villages, ex, ey, ez);
   return NEAREST;
 }
 
