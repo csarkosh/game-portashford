@@ -96,6 +96,88 @@ export function knockSamples(rate: number): Float32Array {
   return out;
 }
 
+/**
+ * The door's creak, one shot of `CREAK_S` seconds (about 1.8), synthesised once a session by `creakSamples`: stick-slip friction, a train of short noise bursts (an attack of about a millisecond, a decay of a third of the gap between them)
+ * whose rate rises from `CREAK_RATE[0]` to `CREAK_RATE[1]` a second at the middle and falls again, each through a band-pass resonator (`CREAK_Q`) tuned between `CREAK_HZ[0]` and `CREAK_HZ[1]`, drifting slowly up and back with a little
+ * from burst to burst. The whole sits under a slow envelope (rising over `CREAK_ATTACK_S`, falling over the last `CREAK_RELEASE_S`), so that it has no sudden peak, and is held to a peak of `CREAK_PEAK`.
+ */
+export const CREAK_S = 1.8, CREAK_ATTACK_S = 0.6, CREAK_RELEASE_S = 0.5, CREAK_PEAK = 0.7, CREAK_Q = 5;
+export const CREAK_RATE: readonly [number, number] = [9, 30];
+export const CREAK_HZ: readonly [number, number] = [500, 1400];
+const CREAK_SEED = 0xc4ea4;
+
+/** The creak at `rate` samples a second: deterministic, its peak `CREAK_PEAK`, its first 150 ms well under a quarter of it. */
+export function creakSamples(rate: number): Float32Array {
+  const n = Math.round(CREAK_S * rate);
+  const out = new Float32Array(n);
+  const r = stream(CREAK_SEED);
+  let phase = 0.5;
+  let age = 1;
+  let decay = 0.02;
+  let level = 1;
+  let jitter = 1;
+  let y1 = 0;
+  let y2 = 0;
+  let x2 = 0;
+  let x1 = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / rate;
+    const u = t / CREAK_S;
+    // The rate of the bursts rises, then falls.
+    const sw = Math.sin(Math.PI * u);
+    const hz = CREAK_RATE[0] + (CREAK_RATE[1] - CREAK_RATE[0]) * sw * sw;
+    phase += hz / rate;
+    if (phase >= 1) {
+      phase -= 1;
+      age = 0;
+      decay = 0.35 / hz;
+      level = 0.5 + 0.5 * r();
+      jitter = 0.92 + 0.16 * r();
+    }
+    const gate = (1 - Math.exp(-age / 0.001)) * Math.exp(-age / decay);
+    age += 1 / rate;
+    const x = (r() * 2 - 1) * gate * level;
+    // The band-pass, its centre drifting up and back over the whole and a little from burst to burst.
+    const fc = (CREAK_HZ[0] + (CREAK_HZ[1] - CREAK_HZ[0]) * (0.5 + 0.5 * Math.sin(2 * Math.PI * (0.8 * u - 0.25)))) * jitter;
+    const w = (2 * Math.PI * fc) / rate;
+    const alpha = Math.sin(w) / (2 * CREAK_Q);
+    const b0 = alpha;
+    const a0 = 1 + alpha;
+    const a1 = -2 * Math.cos(w);
+    const a2 = 1 - alpha;
+    const y = (b0 * x - b0 * x2 - a1 * y1 - a2 * y2) / a0;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    const up = Math.min(1, t / CREAK_ATTACK_S);
+    const down = Math.min(1, (CREAK_S - t) / CREAK_RELEASE_S);
+    const env = up * up * (3 - 2 * up) * (down * down * (3 - 2 * down));
+    out[i] = y * env;
+  }
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i] as number));
+  if (peak > 0) {
+    const k = CREAK_PEAK / peak;
+    for (let i = 0; i < n; i++) out[i] = (out[i] as number) * k;
+  }
+  return out;
+}
+
+const CREAKS = new WeakMap<BaseAudioContext, AudioBuffer>();
+
+/** The context's creak, made once a session (a context). */
+export function creakOf(ctx: BaseAudioContext): AudioBuffer {
+  let b = CREAKS.get(ctx);
+  if (b === undefined) {
+    const samples = creakSamples(ctx.sampleRate);
+    b = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    b.getChannelData(0).set(samples);
+    CREAKS.set(ctx, b);
+  }
+  return b;
+}
+
 const NOISES = new WeakMap<BaseAudioContext, AudioBuffer>();
 const KNOCKS = new WeakMap<BaseAudioContext, AudioBuffer>();
 

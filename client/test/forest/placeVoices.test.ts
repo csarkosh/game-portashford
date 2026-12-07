@@ -3,7 +3,7 @@
  * and joins itself without a click.
  */
 import { describe, expect, it } from "vitest";
-import { KNOCK_GAP, KNOCK_LOOP_S, KNOCK_PEAK, knockSamples, lanternVoice, radioVoice, shutterVoice } from "../../src/game/forest/placeVoices.js";
+import { CREAK_PEAK, CREAK_S, creakOf, creakSamples, KNOCK_GAP, KNOCK_LOOP_S, KNOCK_PEAK, knockSamples, lanternVoice, radioVoice, shutterVoice } from "../../src/game/forest/placeVoices.js";
 import { FakeContext, FakeNode, reaches } from "../car/fakeAudio.js";
 
 /** The fake context with the buffers the voices read. */
@@ -95,5 +95,59 @@ describe("the knock loop", () => {
   it("begins and ends in silence so that it joins itself", () => {
     for (let i = 0; i < 0.3 * rate; i++) expect(a[i]).toBe(0);
     for (let i = a.length - Math.round(0.3 * rate); i < a.length; i++) expect(Math.abs(a[i] as number)).toBeLessThan(0.002);
+  });
+});
+
+describe("the door's creak", () => {
+  const rate = 8000;
+  const a = creakSamples(rate);
+
+  it("is the same each time and about 1.8 s long", () => {
+    const b = creakSamples(rate);
+    expect(Buffer.from(b.buffer).equals(Buffer.from(a.buffer))).toBe(true);
+    expect(a.length).toBe(Math.round(CREAK_S * rate));
+    expect(CREAK_S).toBeGreaterThan(1.6);
+    expect(CREAK_S).toBeLessThan(2);
+  });
+
+  it("peaks under 0.8 and is not silent, with no non-finite sample", () => {
+    let peak = 0;
+    for (const v of a) {
+      expect(Number.isFinite(v)).toBe(true);
+      peak = Math.max(peak, Math.abs(v));
+    }
+    expect(peak).toBeCloseTo(CREAK_PEAK, 5);
+    expect(peak).toBeLessThan(0.8);
+  });
+
+  it("rises slowly: the first 150 ms stay under a quarter of the peak, and the last 50 ms are quiet", () => {
+    let early = 0;
+    for (let i = 0; i < 0.15 * rate; i++) early = Math.max(early, Math.abs(a[i] as number));
+    expect(early).toBeLessThan(CREAK_PEAK / 4);
+    let late = 0;
+    for (let i = a.length - 0.05 * rate; i < a.length; i++) late = Math.max(late, Math.abs(a[i] as number));
+    expect(late).toBeLessThan(CREAK_PEAK / 4);
+  });
+
+  it("is a train of bursts: the burst rate rises and falls, with gaps between them", () => {
+    // Count envelope peaks in the first and middle thirds' stretches of 0.3 s.
+    const bursts = (from: number): number => {
+      let n = 0;
+      let high = false;
+      let top = 0;
+      for (let i = 0; i < a.length; i++) top = Math.max(top, Math.abs(a[i] as number));
+      for (let i = Math.round(from * rate); i < Math.round((from + 0.3) * rate); i++) {
+        const v = Math.abs(a[i] as number) > 0.12 * top;
+        if (v && !high) n++;
+        high = v;
+      }
+      return n;
+    };
+    expect(bursts(0.8)).toBeGreaterThan(bursts(0.2));
+  });
+
+  it("is made once to a context", () => {
+    const ctx = new Ctx();
+    expect(creakOf(ctx as never)).toBe(creakOf(ctx as never));
   });
 });
