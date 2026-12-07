@@ -7,5 +7,6 @@
  * - 3: a gas station's lot and the aprons of its mouths read PAVED (`roadside/pad.ts`, `stationSurfaceAtU`).
  * - 4: the road inland of every valley is paved to the car (valley 0's alone was): within `ROAD_BED_HALF` of its centre at any x a wheel reads PAVED (`car/surface.ts`).
  * - 5: a gravel turnout beside the road inland of a valley reads GRAVEL (`valleyStops/ground.ts`, `valleyStopSurfaceAt`).
+ * - 6: a valley village's parking strips read GRAVEL (`villages/ground.ts`, `villageSurfaceAt`).
  */
-export const CAR_SURFACE_TUNABLES: Readonly<Record<string, number>> = { CAR_SURFACE_RULE: 5 };
+export const CAR_SURFACE_TUNABLES: Readonly<Record<string, number>> = { CAR_SURFACE_RULE: 6 };

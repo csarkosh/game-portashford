@@ -13,7 +13,7 @@ import {
 import { dropVillages, villageCovers, villageOf, villagesNear } from "../../src/sim/villages/lookup.js";
 import { roadStartX } from "../../src/sim/town/valleyRoad.js";
 import {
-  B_HU, B_HV, B_KIND, B_NX, B_NZ, B_SEED, B_SIDE, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ERAS, KIND_CAFE, KIND_HALL, KIND_HOUSE, KIND_STORE, B_ERA, B_ROOF, B_ID, ITEM_STRIDE, JUNCTION_CODE, type Village, villagePlaneAt, wantsVillage,
+  B_HU, B_HV, B_KIND, B_NX, B_NZ, B_SEED, B_SIDE, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ERAS, KIND_CAFE, KIND_BAR, KIND_HOUSE, KIND_STORE, B_ERA, B_ROOF, B_ID, ITEM_STRIDE, JUNCTION_CODE, type Village, villagePlaneAt, wantsVillage,
 } from "../../src/sim/villages/record.js";
 import { digestVillage } from "./digest.js";
 import { census, KS, SEEDS, villagesOf } from "./census.js";
@@ -99,13 +99,13 @@ describe("where a village stands and the fit's rules", () => {
 });
 
 describe("the layout", () => {
-  it("has 10 to 16 buildings, one store, one cafe and one hall, one or two lots empty, houses of 1 or 2 storeys with a roof, era and a 32-bit seed, and the footprints' sizes", () => {
+  it("has 10 to 16 buildings, one store, one cafe and one bar, one or two lots empty, houses of 1 or 2 storeys with a roof, era and a 32-bit seed, and the footprints' sizes", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
       expect(v.buildingCount).toBeGreaterThanOrEqual(10);
       expect(v.buildingCount).toBeLessThanOrEqual(16);
       expect(v.kinds[KIND_STORE]).toBe(1);
       expect(v.kinds[KIND_CAFE]).toBe(1);
-      expect(v.kinds[KIND_HALL]).toBe(1);
+      expect(v.kinds[KIND_BAR]).toBe(1);
       expect(v.kinds[KIND_HOUSE]).toBe(v.buildingCount - 3);
       const empty = v.lotCount - v.buildingCount;
       expect(empty === 1 || empty === 2).toBe(true);
@@ -121,9 +121,9 @@ describe("the layout", () => {
           expect(dep).toBeGreaterThanOrEqual(7);
           expect(dep).toBeLessThanOrEqual(10);
           expect([1, 2]).toContain(v.buildings[o + B_STOREYS]);
-        } else if (kind === KIND_HALL) {
-          expect(len).toBeGreaterThanOrEqual(14);
-          expect(len).toBeLessThanOrEqual(18);
+        } else if (kind === KIND_BAR) {
+          expect(len).toBeGreaterThanOrEqual(12);
+          expect(len).toBeLessThanOrEqual(16);
           expect(dep).toBeGreaterThanOrEqual(10);
           expect(dep).toBeLessThanOrEqual(12);
         } else {
@@ -186,7 +186,7 @@ describe("the layout", () => {
     }
   });
 
-  it("holds the lots, strips and paths to their own rules: a strip 6 m deep on the store, cafe and hall alone; a path from each door to the bed's edge", () => {
+  it("holds the lots, strips and paths to their own rules: a strip 6 m deep on the store, cafe and bar alone; a path from each door to the bed's edge", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
       expect(v.parkingCount).toBe(3);
       expect(v.pathCount).toBe(v.buildingCount);
@@ -196,7 +196,7 @@ describe("the layout", () => {
         const lot = v.parking[o] as number;
         const b = v.lots[lot * 13 + 3] as number;
         expect(b).toBeGreaterThanOrEqual(0);
-        expect([KIND_STORE, KIND_CAFE, KIND_HALL]).toContain(v.buildings[b * BUILDING_STRIDE + B_KIND]);
+        expect([KIND_STORE, KIND_CAFE, KIND_BAR]).toContain(v.buildings[b * BUILDING_STRIDE + B_KIND]);
         // Clear of every building.
         const strip: Rect = { cx: v.parking[o + 1] as number, cz: v.parking[o + 2] as number, ux: v.parking[o + 3] as number, uz: v.parking[o + 4] as number, hu: v.parking[o + 5] as number, hv: 3 };
         for (let i = 0; i < v.buildingCount; i++) expect(rectGap(strip, rectOf(v, i)), `${v.name} strip ${p} against building ${i}`).toBeGreaterThan(0.5);

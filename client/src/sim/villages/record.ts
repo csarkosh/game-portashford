@@ -7,8 +7,8 @@
  *
  * - **Which valleys and where.** Valley k other than 0 has a village when a hash is under `VG_SHARE`. Its centre is the best of `VG_CANDIDATES` hashed x in `VG_FROM` to `VG_TO` past the road's start: the one whose worst deviation of
  *   the engine's ground (before the place's shape, `valleyGroundAt`) from the road's grade is least over a grid, both sides, out to 40 m (`fit`); none fits, no village.
- * - **Layout.** Lots on each side from `-VG_SPAN` to `VG_SPAN`; one store, one cafe, one hall and houses on the lots; one or two lots empty. Each building: a record of `BUILDING_STRIDE` numbers (see `B_*`).
- * - **Ground and walls.** `rects` (`RECT_STRIDE` numbers each): every building's footprint, its parking strip (store, cafe, hall) and its front path as an oriented rectangle: the ground is graded to the road's plane under them
+ * - **Layout.** Lots on each side from `-VG_SPAN` to `VG_SPAN`; one store, one cafe, one bar and houses on the lots; one or two lots empty. Each building: a record of `BUILDING_STRIDE` numbers (see `B_*`).
+ * - **Ground and walls.** `rects` (`RECT_STRIDE` numbers each): every building's footprint, its parking strip (store, cafe, bar) and its front path as an oriented rectangle: the ground is graded to the road's plane under them
  *   (`ground.ts`), the mask shut over them, the cars and walkers held out of the footprints (`things.ts`).
  * - **Signs and lamps.** `items` (`ITEM_STRIDE`): the two end signs and the lamps, knockable; the junction sign's place and its distance in `junction*`.
  *
@@ -26,7 +26,7 @@ import { HULL_RADIUS } from "../town/hull.js";
 import { VS_CELL } from "../town/valleyStopTuning.js";
 import { INLAND_FAR, roadStartX } from "../town/valleyRoad.js";
 import {
-  VG_BACK0, VG_BACK_D, VG_BACK_SHOP, VG_CANDIDATES, VG_FROM, VG_HALF, VG_HALL_DL, VG_HALL_DW, VG_HALL_L0, VG_HALL_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_ID_BASE, VG_JUNCTION_A,
+  VG_BACK0, VG_BACK_D, VG_BACK_SHOP, VG_CANDIDATES, VG_FROM, VG_HALF, VG_BAR_DL, VG_BAR_DW, VG_BAR_L0, VG_BAR_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_ID_BASE, VG_JUNCTION_A,
   VG_JUNCTION_OUT, VG_K_BIAS, VG_LAMP_OUT, VG_LAMP_R, VG_LAMP_SPAN, VG_LAMPS0, VG_LOT_DEEP, VG_LOT_DW, VG_LOT_W0, VG_LOTS0, VG_MAX_CURVE, VG_MAX_SLOPE, VG_OUT0, VG_OUT1, VG_OUT2, VG_PARK, VG_PATH_W, VG_REACH,
   VG_RIVER_CLEAR, VG_DRY, VG_SALT_LAYOUT, VG_SALT_PLACE, VG_SHARE, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0, VG_SIDE_GAP, VG_SIGN_A, VG_SIGN_HU, VG_SIGN_HV, VG_SIGN_OUT, VG_SPAN, VG_STEP, VG_TO, VG_TOL,
 } from "../town/villageTuning.js";
@@ -47,7 +47,7 @@ export const NODES = 2 * VG_HALF + 1;
 export const KIND_HOUSE = 0;
 export const KIND_STORE = 1;
 export const KIND_CAFE = 2;
-export const KIND_HALL = 3;
+export const KIND_BAR = 3;
 /** A house's roof (`B_ROOF`). */
 export const ROOF_GABLE = 0;
 export const ROOF_HIP = 1;
@@ -115,7 +115,7 @@ export class Village {
   cellHi = 0;
   buildingCount = 0;
   buildings: Float64Array = ZEROS;
-  /** The count of each kind: house, store, cafe, hall. */
+  /** The count of each kind: house, store, cafe, bar. */
   kinds = [0, 0, 0, 0];
   lotCount = 0;
   lots: Float64Array = ZEROS;
@@ -300,7 +300,7 @@ function layout(v: Village): void {
     }
   }
   const empty = 1 + floor(rnd() * 2);
-  // The store on the lot nearest the centre (the + side first on a tie); the cafe on the opposite side within 45 m, else the nearest other lot; the hall on a hashed one of the rest; then the empties.
+  // The store on the lot nearest the centre (the + side first on a tie); the cafe on the opposite side within 45 m, else the nearest other lot; the bar on a hashed one of the rest; then the empties.
   const store = nearestLot(lots, 0, 0, Infinity);
   (lots[store] as Lot).kind = KIND_STORE;
   let cafe = nearestLot(lots, (lots[store] as Lot).ac, -(lots[store] as Lot).side, 45);
@@ -308,8 +308,8 @@ function layout(v: Village): void {
   (lots[cafe] as Lot).kind = KIND_CAFE;
   const rest: number[] = [];
   for (let i = 0; i < lots.length; i++) if ((lots[i] as Lot).kind === -1) rest.push(i);
-  const hall = rest.splice(floor(rnd() * rest.length), 1)[0] as number;
-  (lots[hall] as Lot).kind = KIND_HALL;
+  const bar = rest.splice(floor(rnd() * rest.length), 1)[0] as number;
+  (lots[bar] as Lot).kind = KIND_BAR;
   const empties: number[] = [];
   for (let e = 0; e < empty; e++) empties.push(rest.splice(floor(rnd() * rest.length), 1)[0] as number);
   for (const i of empties) (lots[i] as Lot).kind = -2;
@@ -319,7 +319,7 @@ function layout(v: Village): void {
   v.buildingCount = built;
   v.buildings = new Float64Array(built * BUILDING_STRIDE);
   v.lots = new Float64Array(lots.length * LOT_STRIDE);
-  const shops = lots.filter((l) => l.kind === KIND_STORE || l.kind === KIND_CAFE || l.kind === KIND_HALL).length;
+  const shops = lots.filter((l) => l.kind === KIND_STORE || l.kind === KIND_CAFE || l.kind === KIND_BAR).length;
   v.parking = new Float64Array(shops * PARK_STRIDE);
   v.paths = new Float64Array(built * PATH_STRIDE);
   v.rects = new Float64Array((built * 2 + shops) * RECT_STRIDE);
@@ -363,9 +363,9 @@ function layout(v: Village): void {
     if (l.kind === KIND_HOUSE) {
       len = VG_HOUSE_L0 + rnd() * VG_HOUSE_DL;
       dep = VG_HOUSE_W0 + rnd() * VG_HOUSE_DW;
-    } else if (l.kind === KIND_HALL) {
-      len = VG_HALL_L0 + rnd() * VG_HALL_DL;
-      dep = VG_HALL_W0 + rnd() * VG_HALL_DW;
+    } else if (l.kind === KIND_BAR) {
+      len = VG_BAR_L0 + rnd() * VG_BAR_DL;
+      dep = VG_BAR_W0 + rnd() * VG_BAR_DW;
     } else {
       len = VG_SHOP_L0 + rnd() * VG_SHOP_DL;
       dep = VG_SHOP_W0 + rnd() * VG_SHOP_DW;
@@ -384,7 +384,7 @@ function layout(v: Village): void {
     const nx = (lean * l.side) / tl;
     const nz = -l.side / tl;
     const z = villageZ(v, x, l.side, setback + dep / 2);
-    const storeys = l.kind === KIND_HOUSE ? 1 + floor(rnd() * 2) : l.kind === KIND_HALL ? 1 + floor(rnd() * 2) : 1;
+    const storeys = l.kind === KIND_HOUSE ? 1 + floor(rnd() * 2) : l.kind === KIND_BAR ? 1 + floor(rnd() * 2) : 1;
     const roof = rnd() < 0.5 ? ROOF_GABLE : ROOF_HIP;
     const era = floor(rnd() * ERAS);
     const seed32 = villageHash(v.seed, v.k, VG_SALT_LAYOUT, 4096 + bi);

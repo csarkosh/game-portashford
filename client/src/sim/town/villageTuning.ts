@@ -41,7 +41,7 @@ export const VG_LOTS0 = 6;
 export const VG_LOT_W0 = 22;
 export const VG_LOT_DW = 8;
 export const VG_LOT_DEEP = 30;
-/** A building stands back `VG_BACK0` to `VG_BACK0 + VG_BACK_D` m from the bed's edge (a shop, cafe or hall `VG_BACK_SHOP` to the same top, with a parking strip of `VG_PARK` m before it); it keeps `VG_SIDE_GAP` m of its lot's frontage free each side, and `VG_BED_CLEAR` m from the bed. */
+/** A building stands back `VG_BACK0` to `VG_BACK0 + VG_BACK_D` m from the bed's edge (a shop, cafe or bar `VG_BACK_SHOP` to the same top, with a parking strip of `VG_PARK` m before it); it keeps `VG_SIDE_GAP` m of its lot's frontage free each side, and `VG_BED_CLEAR` m from the bed. */
 export const VG_BACK0 = 6;
 export const VG_BACK_D = 4;
 export const VG_BACK_SHOP = 7;
@@ -49,7 +49,7 @@ export const VG_SIDE_GAP = 3;
 export const VG_BED_CLEAR = 5;
 export const VG_APART = 4;
 export const VG_PARK = 6;
-/** Footprints (m): a house `VG_HOUSE_L0` + `VG_HOUSE_DL` along by `VG_HOUSE_W0` + `VG_HOUSE_DW` deep; a shop (store or cafe) and the hall likewise. */
+/** Footprints (m): a house `VG_HOUSE_L0` + `VG_HOUSE_DL` along by `VG_HOUSE_W0` + `VG_HOUSE_DW` deep; a shop (store or cafe) and the bar likewise. */
 export const VG_HOUSE_L0 = 8;
 export const VG_HOUSE_DL = 4;
 export const VG_HOUSE_W0 = 7;
@@ -58,10 +58,10 @@ export const VG_SHOP_L0 = 12;
 export const VG_SHOP_DL = 4;
 export const VG_SHOP_W0 = 10;
 export const VG_SHOP_DW = 2;
-export const VG_HALL_L0 = 14;
-export const VG_HALL_DL = 4;
-export const VG_HALL_W0 = 10;
-export const VG_HALL_DW = 2;
+export const VG_BAR_L0 = 12;
+export const VG_BAR_DL = 4;
+export const VG_BAR_W0 = 10;
+export const VG_BAR_DW = 2;
 
 /** The ground: the apron round a building (m), the front path's width and what the ground takes round it, the blend to the natural ground (m). */
 export const VG_APRON = 3;
@@ -145,10 +145,10 @@ export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VG_SHOP_DL,
   VG_SHOP_W0,
   VG_SHOP_DW,
-  VG_HALL_L0,
-  VG_HALL_DL,
-  VG_HALL_W0,
-  VG_HALL_DW,
+  VG_BAR_L0,
+  VG_BAR_DL,
+  VG_BAR_W0,
+  VG_BAR_DW,
   VG_APRON,
   VG_PATH_W,
   VG_PATH_PAD,
