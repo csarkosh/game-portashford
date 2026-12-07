@@ -7,21 +7,37 @@
  */
 import { VG_LIMIT, VG_LIMIT_ACROSS, VG_LIMIT_EASE, VG_LIMIT_HALF } from "../town/villageTuning.js";
 import { ASK, heldVillage } from "./lookup.js";
-import { villageCentreAt } from "./record.js";
+import { NODES } from "./record.js";
 
 const abs = Math.abs;
+const floor = Math.floor;
 const min = Math.min;
 
-/** The most speed (m/s) a car at (x, z) is let reach: `normal` outside a village's road, the village's limit inside it, easing between. */
-export function villageLimitAt(seed: number, x: number, z: number, normal: number): number {
+/** Where `villageLimitInto` leaves its answer. Read at once. */
+export const LIMIT_R = new Float64Array(1);
+
+/** Leaves in `LIMIT_R[0]` the most speed (m/s) a car at (x, z) is let reach: `normal` outside a village's road, the village's limit inside it, easing between. Allocates nothing (an answer returned as a fraction is a number on the heap). */
+export function villageLimitInto(seed: number, x: number, z: number, normal: number): void {
+  LIMIT_R[0] = normal;
   ASK[0] = x;
   ASK[1] = z;
   const v = heldVillage(seed);
-  if (v === null) return normal;
+  if (v === null) return;
   const along = abs(x - v.cx);
-  if (along >= VG_LIMIT_HALF + VG_LIMIT_EASE) return normal;
-  if (abs(z - villageCentreAt(v, x)) > VG_LIMIT_ACROSS) return normal;
-  if (VG_LIMIT >= normal) return normal;
+  if (along >= VG_LIMIT_HALF + VG_LIMIT_EASE) return;
+  // The road's centre z at x, from the tables (written out here: a call that answers a fraction hands back a number on the heap).
+  const s = x - v.nx0;
+  const j = floor(s);
+  const n = j < 0 ? 0 : j > NODES - 2 ? NODES - 2 : j;
+  const c0 = v.cz[n] as number;
+  if (abs(z - (c0 + ((v.cz[n + 1] as number) - c0) * (s - n))) > VG_LIMIT_ACROSS) return;
+  if (VG_LIMIT >= normal) return;
   const e = along <= VG_LIMIT_HALF ? 0 : (along - VG_LIMIT_HALF) / VG_LIMIT_EASE;
-  return min(normal, VG_LIMIT + (normal - VG_LIMIT) * e);
+  LIMIT_R[0] = min(normal, VG_LIMIT + (normal - VG_LIMIT) * e);
+}
+
+/** `villageLimitInto`'s answer as a return value, for what asks once (a tool, a test). */
+export function villageLimitAt(seed: number, x: number, z: number, normal: number): number {
+  villageLimitInto(seed, x, z, normal);
+  return LIMIT_R[0] as number;
 }

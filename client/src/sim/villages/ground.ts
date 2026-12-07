@@ -23,6 +23,9 @@ const sqrt = Math.sqrt;
 /** Where `villageGroundInto` leaves the ground with the village laid over it (height, then the partials in x and z). Read at once. */
 export const VILLAGE_GROUND_R = new Float64Array(3);
 
+/** The nearest graded shape so far in `villageGroundInto`: its distance (less its pad) and the unit direction away from it. Registers, not locals: a number that is a whole number at one turn of the loop and a fraction at the next is a number on the heap. */
+const NEAR = new Float64Array(3);
+
 /** What `rectDistance` leaves: the distance from the place asked to the rectangle (0 inside it) and the unit direction away from it (x, z). */
 const D = new Float64Array(3);
 
@@ -64,9 +67,9 @@ export function villageGroundInto(seed: number, x: number, z: number, sh: number
   const v = heldVillage(seed);
   if (v === null) return false;
   if (x < v.xLo || x > v.xHi || z < v.zLo || z > v.zHi) return false;
-  let best = VG_BLEND;
-  let gx = 0;
-  let gz = 0;
+  NEAR[0] = VG_BLEND;
+  NEAR[1] = 0;
+  NEAR[2] = 0;
   for (let i = 0; i < v.rectCount; i++) {
     const o = i * RECT_STRIDE;
     const r = v.rects[o + 7] as number;
@@ -77,13 +80,16 @@ export function villageGroundInto(seed: number, x: number, z: number, sh: number
     const kind = v.rects[o + 6] as number;
     const pad = kind === RECT_BUILDING ? VG_APRON : kind === RECT_PATH ? VG_PATH_PAD : 0;
     const d = (D[0] as number) > pad ? (D[0] as number) - pad : 0;
-    if (d < best) {
-      best = d;
-      gx = D[1] as number;
-      gz = D[2] as number;
+    if (d < (NEAR[0] as number)) {
+      NEAR[0] = d;
+      NEAR[1] = D[1] as number;
+      NEAR[2] = D[2] as number;
     }
   }
+  const best = NEAR[0] as number;
   if (best >= VG_BLEND) return false;
+  const gx = NEAR[1] as number;
+  const gz = NEAR[2] as number;
   const u = best / VG_BLEND;
   const k = 1 - u * u * (3 - 2 * u);
   const dk = (-6 * u * (1 - u)) / VG_BLEND;
