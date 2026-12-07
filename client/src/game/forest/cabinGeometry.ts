@@ -20,8 +20,10 @@
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import type { CabinPlan } from "../../sim/forest/cabin.js";
+import type { RoomPlan } from "../../sim/forest/cabinRoom.js";
 import { PORCH_DEPTH } from "../../sim/forest/cabin.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
+import { roomOf } from "./cabinRoomGeometry.js";
 import type { LayerName } from "../town/townLayers.js";
 import type { Fx, Surface, UvFrame, WearKind } from "../town/townSurface.js";
 
@@ -109,7 +111,7 @@ export type Look = {
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** The cabin's frame and what it draws into. */
-class Cx {
+export class Cx {
   readonly hw: number;
   readonly hd: number;
   readonly porch: number;
@@ -1000,7 +1002,7 @@ function far(c: Cx, roof: Roof): void {
 // ---------------------------------------------------------------------------------------------------------------- entry points
 
 /** One cabin's arrays at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). */
-export function* cabinSlices(plan: CabinPlan, lod: CabinLod): Slices<{ solid: MeshArrays | null }> {
+export function* cabinSlices(plan: CabinPlan, lod: CabinLod, room?: RoomPlan | null): Slices<{ solid: MeshArrays | null }> {
   const m = new MeshBuilder();
   const c = new Cx(m, plan);
   const roof = new Roof(c);
@@ -1019,12 +1021,14 @@ export function* cabinSlices(plan: CabinPlan, lod: CabinLod): Slices<{ solid: Me
   woodpile(c);
   chair(c);
   barrel(c);
+  // The room's things last, so that a test finds them after the shell's vertices; the near form only.
+  if (room !== undefined && room !== null) roomOf(c, room);
   return { solid: m.vertices > 0 ? m.take() : null };
 }
 
 /** One cabin's arrays, built at once. */
-export function cabinArrays(plan: CabinPlan, lod: CabinLod): { solid: MeshArrays | null } {
-  const it = cabinSlices(plan, lod);
+export function cabinArrays(plan: CabinPlan, lod: CabinLod, room?: RoomPlan | null): { solid: MeshArrays | null } {
+  const it = cabinSlices(plan, lod, room);
   for (;;) {
     const r = it.next();
     if (r.done === true) return r.value;

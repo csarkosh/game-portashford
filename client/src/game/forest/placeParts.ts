@@ -15,6 +15,7 @@ import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
 import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
+import { roomPlan } from "../../sim/forest/cabinRoom.js";
 import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
 import { lightSlices } from "./lightGeometry.js";
@@ -412,7 +413,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     distance: distanceToForestItem,
     *build(it, lod) {
-      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod) : yield* campSlices(it.camp as CampPlan, lod);
+      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod, lod === 0 ? roomPlan(it.seed, it.i, it.j, it.cabin as CabinPlan) : null) : yield* campSlices(it.camp as CampPlan, lod);
     },
     full: FOREST_FULL,
     low: FOREST_LOW,

@@ -44,8 +44,8 @@ export const ROOM_BLANKET_FLOOR = 23;
 export const ROOM_KINDS = 24;
 
 /** Footprints at turn 0, centimetres: across the facing (`s`) and along it (`f`). Even numbers, so a half is whole. */
-export const ROOM_KIND_W: readonly number[] = [110, 30, 8, 40, 44, 80, 44, 40, 14, 22, 30, 30, 80, 40, 100, 70, 28, 200, 8, 160, 50, 40, 50, 70];
-export const ROOM_KIND_D: readonly number[] = [70, 18, 8, 40, 80, 190, 44, 12, 14, 22, 30, 30, 190, 40, 22, 70, 28, 2, 8, 36, 50, 40, 40, 60];
+export const ROOM_KIND_W: readonly number[] = [110, 30, 8, 40, 88, 80, 44, 40, 14, 22, 30, 30, 80, 40, 100, 70, 28, 200, 8, 160, 50, 40, 50, 70];
+export const ROOM_KIND_D: readonly number[] = [70, 18, 8, 40, 44, 190, 44, 12, 14, 22, 30, 30, 190, 40, 22, 70, 28, 2, 8, 36, 50, 40, 40, 60];
 /** Heights, centimetres, above what each stands on (the floor, or the base in `state` for what stands on another thing). */
 export const ROOM_KIND_H: readonly number[] = [75, 20, 9, 85, 40, 45, 85, 160, 24, 3, 18, 45, 60, 80, 6, 3, 30, 190, 9, 180, 45, 35, 25, 4];
 /** Whether a walker is held out of it (a bar in `cabinSteps.ts`). */
