@@ -5,23 +5,22 @@
  * - **The gravel** of each parking strip (`parking`: the gravel in front of the store, the cafe and the bar) is its rectangle in the record's four corners, laid in strips 2 m along the road, every corner on the village's plane
  *   (`villagePlaneAt`: the road's grade at x, level across: the ground the simulation grades under a strip) plus `TURNOUT_LIFT`, in the turnouts' look (their gravel, tint, dirt and wear). The drawn terrain stands up to 21.5 mm over a graded
  *   plane at the edge of the grading (measured at a turnout, `turnoutKinds.ts`), so nothing flat is laid under 3 cm.
- * - **The paths** run from each building's door to the edge of the road's bed, on the plane, at `PATH_LIFT` (4.5 cm: over the gravel's and the lawn's lifts, in the next rank): the simulation grades a 1.2 m strip from the middle of the front
+ * - **The paths** run from each building's door to the edge of the road's bed, on the plane, at `PATH_LIFT` (4.5 cm: over the gravel's lift, in the next rank): the simulation grades a 1.2 m strip from the middle of the front
  *   wall straight out (`paths`), so the part of the path past the first metre is the sim's, 0.9 m wide; a door that is off the middle of the front (the town's builders put it where the plan's bay has it) is joined to that strip by a walk along
  *   the wall, inside the 3 m the simulation grades round a building. A shop's path ends at its parking's edge.
- * - **The lawn** is a house's front yard: a strip along the front, 2 m by 2 m, from the wall out to a depth of 1.6 to 2.9 m that changes from one strip to the next (an edge that wanders), the town's moss layer tinted green as the
- *   picnic grounds' lawn is, on the plane at the gravel's lift. It stays inside the 3 m the simulation grades round a building.
+ * - **No lawn.** A house has no front yard laid: the ground round it is the place's grass (a laid lawn read as a hard dark rectangle against it), so the flat layer holds the gravel and the paths only.
  * - **The end signs** are the turnouts' sign made larger: a post and a plate 1.4 m across (the simulation's box is 1.2 m across and the town's vertex stage turns what stands within 15 cm more), the village's name on two lines in
  *   white capitals 16 cm tall and more, on both faces, which look along the road: all under `withKnock`, centred on the item's box, on the engine's ground at the item (the turnouts' signs are on their lot's plane; a village sign stands 2 m past
  *   the bed, where the ground is the road's embankment).
  * - **The lamps** are a pole with a shaded lamp, 5.6 m tall, round their item (a pole 12 cm thick, the shade within the 25 cm the vertex stage turns), under `withKnock`, a sodium lens under the shade lit at night by the same night
  *   code as the lamp the lamp list holds (`villageLamps.ts`).
- * - **The junction sign** is a guide sign beside the valley road near its start: a green plate on two posts, the village's name over its distance ("6.5 KM", or in miles for a player whose units are miles: `game/units.ts`), in white capitals 20 cm
+ * - **The junction sign** is a guide sign beside the valley road 45 m past its start (past the bridge and the join's deck), on the driver's right, each post buried 0.3 m in the ground under it: a green plate on two posts, the village's name over its distance ("6.5 KM", or in miles for a player whose units are miles: `game/units.ts`), in white capitals 20 cm
  *   tall and more, facing the traffic that goes inland, with a plain back. Not solid, not knocked.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
-  B_HU, B_HV, B_KIND, B_NX, B_NZ, B_SEED, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_HOUSE, KIND_STORE, KIND_CAFE, KIND_BAR,
+  B_HV, B_KIND, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_STORE, KIND_CAFE, KIND_BAR,
   PARK_STRIDE, PATH_STRIDE, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
 import { VG_PARK, VG_PATH_W } from "../../sim/town/villageTuning.js";
@@ -29,21 +28,20 @@ import { nightCode } from "./hours.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { hoursNightCode } from "./fixtures.js";
 import { withMat } from "./materials.js";
-import { MeshBuilder, hash01, withKnock, withRetro, type MeshArrays, type Rgb } from "./meshBuilder.js";
+import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb } from "./meshBuilder.js";
 import { CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN_BROWN, corner, shape, type Plane } from "./padGeometry.js";
 import { GRAVEL, SIGN_GREEN, SIGN_WHITE } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
 import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
 import { TURNOUT_LIFT } from "./turnoutKinds.js";
-import { LAWN } from "./parkGeometry.js";
 import { buildingInto, doorOffsetOf, planeGround, villageFar, type VillageLevel } from "./villageBuildings.js";
 
-/** What a village's flat layers lie at over the plane: the gravel and the lawn at the turnouts' 3 cm, a path 1.5 cm over them (a rank of its own). */
+/** What a village's flat layers lie at over the plane: the gravel at the turnouts' 3 cm, a path 1.5 cm over them (a rank of its own). */
 export const STRIP_LIFT = TURNOUT_LIFT;
 export const PATH_LIFT = TURNOUT_LIFT + 0.015;
 
-/** Parking strips and the lawn are laid in strips this wide along the road, metres. */
+/** Parking strips are laid in strips this wide along the road, metres. */
 export const STRIP = 2;
 /** The path's width in the sim's strip stretch: less than the sim's grading (`VG_PATH_W`, 1.2 m), so the edge stands inside the grading. */
 export const PATH_WIDE = 0.9;
@@ -67,8 +65,8 @@ export const LAMP_POLE = 0.06;
 export const LAMP_HEIGHT = 5.6;
 export const LAMP_SHADE_R = 0.22;
 export const LAMP_SHADE_H = 0.22;
-/** The lens' height over the ground: the lamp list's lamp hangs here. */
-export const LAMP_LENS_Y = LAMP_HEIGHT - 0.05;
+/** The lens' height over the ground (a lamp's lens is 1 cm under the shade's mouth): the lamp list's lamp hangs here. */
+export const LAMP_LENS_Y = LAMP_HEIGHT - LAMP_SHADE_H - 0.01;
 const POLE_COLOUR: Rgb = [0.3, 0.3, 0.29];
 const SHADE_COLOUR: Rgb = [0.16, 0.2, 0.18];
 
@@ -76,7 +74,7 @@ const SHADE_COLOUR: Rgb = [0.16, 0.2, 0.18];
 export const JUNCTION_WIDE = 3.2;
 export const JUNCTION_MARGIN = 0.18;
 export const JUNCTION_BOTTOM = 2.1;
-const JUNCTION_PIXEL_MOST = 0.032;
+export const JUNCTION_PIXEL_MOST = 0.032;
 
 /** The letters' pixel for the lines on a plate `wide` across with margin `margin`, at most `most`. */
 export function pixelFor(lines: readonly string[], wide: number, margin: number, most: number): number {
@@ -223,13 +221,20 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
   const z = v.junctionZ;
   const fx = v.junctionFx;
   const fz = v.junctionFz;
-  const y0 = groundAt(seed, x, z);
-  const cy = y0 + JUNCTION_BOTTOM + h / 2;
   // Across the road (the plate's wide direction): the face's right, (-fz, fx).
   const rx = -fz;
   const rz = fx;
+  // The ground falls away from the road's bed on its right (a shoulder, then the bank): each post is buried 0.3 m in the ground under it, and the plate hangs `JUNCTION_BOTTOM` over the higher of the two.
+  const postAt = (s: number): { x: number; z: number; g: number } => {
+    const px = x + rx * s * (JUNCTION_WIDE / 2 - 0.35);
+    const pz = z + rz * s * (JUNCTION_WIDE / 2 - 0.35);
+    return { x: px, z: pz, g: groundAt(seed, px, pz) };
+  };
+  const posts = [postAt(-1), postAt(1)];
+  const y0 = Math.max((posts[0] as { g: number }).g, (posts[1] as { g: number }).g);
+  const cy = y0 + JUNCTION_BOTTOM + h / 2;
   withMat("steel", () => {
-    for (const s of [-1, 1]) m.cylinder(x + rx * s * (JUNCTION_WIDE / 2 - 0.35), z + rz * s * (JUNCTION_WIDE / 2 - 0.35), y0 - 0.3, 0.05, JUNCTION_BOTTOM + h + 0.3, lod === 0 ? 6 : 4, POST_GREY, POST_GREY);
+    for (const p of posts) m.cylinder(p.x, p.z, p.g - 0.3, 0.05, y0 + JUNCTION_BOTTOM + h - (p.g - 0.3), lod === 0 ? 6 : 4, POST_GREY, POST_GREY);
   });
   withMat("painted", () => {
     withRetro(PLATE_SHEETING, () => m.box(x + fx * 0.12, z + fz * 0.12, cy - h / 2, -fz, fx, JUNCTION_WIDE / 2, 0.03, h, SIGN_GREEN, SIGN_GREEN, true, SIGN_GREEN));
@@ -237,7 +242,7 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
   });
 }
 
-/** The flat layer of a village: the parking gravel, the front yards' lawn and the paths, on the plane. */
+/** The flat layer of a village: the parking gravel and the paths, on the plane. */
 export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
   const gravel: Over = { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 };
@@ -257,25 +262,6 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
       const s0 = -1 + (2 * i) / n;
       const s1 = -1 + (2 * (i + 1)) / n;
       surf.pave([at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)], STRIP_LIFT, GRAVEL, gravel);
-    }
-  }
-  // The front yards of the houses.
-  const lawnOver: Over = { layer: "moss", tint: [0.55, 0.78, 0.4], wear: 0.04, rank: RANK.base };
-  for (let b = 0; b < v.buildingCount; b++) {
-    const o = b * BUILDING_STRIDE;
-    if ((v.buildings[o + B_KIND] as number) !== KIND_HOUSE) continue;
-    const f = (k: number): number => v.buildings[o + k] as number;
-    const hu = f(B_HU);
-    const hv = f(B_HV);
-    const seedB = f(B_SEED) | 0;
-    const n = Math.max(1, Math.round((2 * hu) / STRIP));
-    // In the building's frame: s along its axis from the front wall's middle, d out from the wall.
-    const at = (s: number, d: number): P2 => [f(B_X) + f(B_UX) * s + f(B_NX) * (hv + d), f(B_Z) + f(B_UZ) * s + f(B_NZ) * (hv + d)];
-    const depth = (i: number): number => 1.6 + 1.3 * hash01(seedB + i * 7, 41);
-    for (let i = 0; i < n; i++) {
-      const s0 = -hu + (2 * hu * i) / n;
-      const s1 = -hu + (2 * hu * (i + 1)) / n;
-      surf.flat([at(s0, 0.15), at(s1, 0.15), at(s1, depth(i + 1)), at(s0, depth(i))], STRIP_LIFT, LAWN, lawnOver);
     }
   }
   // The paths.

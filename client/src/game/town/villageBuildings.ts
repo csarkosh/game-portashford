@@ -120,13 +120,25 @@ function materialOf(r: VillageBuilding): Material {
   return era < 1950 ? (h < 4 && r.storeys < 2 ? "brick" : "wood") : h < 4 ? "stucco" : "concrete";
 }
 
+/**
+ * What the town's `height` of a house holds over its walls: the roof's rise (`sim/town/port/buildings.ts` `heightFor`: `2.8 * storeys + 0.3` plus 2.2 for a gable and 1.9 for a hip). The drawing (`roofHeights`) takes the rise off the height
+ * again to find the walls' top, so a house given the walls' height alone is built with walls `rise` lower: a one-storey house's eave stood 0.4 m to 1.1 m over the ground.
+ */
+export const HOUSE_RISE_GABLE = 2.2;
+export const HOUSE_RISE_HIP = 1.9;
+
+/** The height of a house's walls over its floor (the town's `2.8 * storeys + 0.3`), which the far level's box is built to. */
+export function houseWallHeight(storeys: number): number {
+  return 2.8 * storeys + 0.3;
+}
+
 /** The town's `Building` for a record, at plan id `id`. */
 export function buildingOf(r: VillageBuilding, id: number): Building {
   const era = ERA_YEAR[r.era] as number;
   const kind = r.kind === KIND_HOUSE ? "house" : "storefront";
   const storeys = r.kind === KIND_HOUSE || r.kind === KIND_BAR ? Math.max(1, Math.min(2, r.storeys)) : 1;
-  const height = r.kind === KIND_HOUSE ? 2.8 * storeys + 0.3 : 4.2 + 3 * (storeys - 1);
   const roof = r.kind === KIND_HOUSE ? (r.roof === ROOF_GABLE ? "gable" : "hip") : "flat";
+  const height = r.kind === KIND_HOUSE ? houseWallHeight(storeys) + (roof === "gable" ? HOUSE_RISE_GABLE : HOUSE_RISE_HIP) : 4.2 + 3 * (storeys - 1);
   return {
     id, lot: 0, centre: { x: r.x, z: r.z }, halfAlong: r.hu, halfAcross: r.hv, bearing: { a: r.ux, b: r.uz, c: 1, deg: 0 }, storeys, height, roof, kind,
     era, material: materialOf(r), state: "open", front: { x: r.nx, z: r.nz },
@@ -318,7 +330,7 @@ export function villageFar(m: MeshBuilder, v: Village, index: number): void {
   // The lowest plane under the corners, less 0.3 m: a wall stands to it.
   const ys = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)].map(([x]) => villagePlaneAt(v, x));
   const y0 = Math.min(...ys) - 0.3;
-  const H = b.height - 0.3 + (Math.max(...ys) - Math.min(...ys));
+  const H = (r.kind === KIND_HOUSE ? houseWallHeight(b.storeys) : b.height) - 0.3 + (Math.max(...ys) - Math.min(...ys));
   withMat("painted", () => {
     m.box(r.x, r.z, y0, r.ux, r.uz, hu, hv, H, wall, roofColour, b.roof === "flat", null);
     if (b.roof !== "flat") {

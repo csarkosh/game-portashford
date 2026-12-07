@@ -3,8 +3,8 @@
  *
  * Two streamed parts over the same villages, so that each building is its own item at three levels (the stream has two):
  *
- * - **The detail part**: an item for each building, one for each village's ground (the parking gravel, the front yards, the paths, the end signs and the lamps: its distance is taken from the village's extent, 190 m about its centre) and one
- *   for each junction sign. Built within `VILLAGE_FULL.build` (700 m; 450 on the low tier) of the item's nearest point, let go past `release`, and the full level within `near` (250 m; 160) of it, the low level beyond: so only the buildings within
+ * - **The detail part**: an item for each building, one for each village's ground (the parking gravel, the paths, the end signs and the lamps: its distance is taken from the village's extent, 190 m about its centre) and one
+ *   for each junction sign (asked for by its own distance: it stands at the road's start, kilometres from its village's box, so the village's box does not find it). Built within `VILLAGE_FULL.build` (700 m; 450 on the low tier) of the item's nearest point, let go past `release`, and the full level within `near` (250 m; 160) of it, the low level beyond: so only the buildings within
  *   250 m of the camera are drawn full, the rest of the village at the low level.
  * - **The far part**: a box with a roof and a band of window for each building (`villageFar`), built from 1,500 m (1,000 on the low tier) in to `FAR_FROM` (660 m; 410) and let go inside it: its distance is the building's, but read as far away
  *   (`NOT_FAR`) inside `FAR_FROM`. The two levels overlap for the 100 m between where the far one is let go and where the detail one is (a far box is 5 cm inside the building's walls, and the same colour).
@@ -25,7 +25,7 @@ import { BUILDING_STRIDE, B_HU, B_HV, B_X, B_Z, type Village } from "../../sim/v
 import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "./streamedPart.js";
 import type { RailDraw } from "./railParts.js";
 import { type DistanceUnit, villageBuildingSlices, villageGroundSlices, villageJunctionSlices } from "./villageGeometry.js";
-import { WARM_STEP, WARM_VERSION, warmedNear, warmSlices } from "./villageWarm.js";
+import { WARM_STEP, WARM_VERSION, warmedJunctionNear, warmedNear, warmSlices } from "./villageWarm.js";
 
 /** The detail part's reaches, metres: built within 700, let go past 760, the full level within 250 of the item. The low tier's are 450, 510 and 160. */
 export const VILLAGE_FULL: PartReach = { build: 700, release: 760, near: 250 };
@@ -91,6 +91,7 @@ type Found = { readonly out: VillageItem[]; x: number; z: number; reach: number;
 export const NEAR_SLACK = 32;
 
 const NEAR_VILLAGES: Village[] = [];
+const NEAR_JUNCTIONS: Village[] = [];
 
 function nearItems(seed: number, found: Found, x: number, z: number, reach: number, far: boolean, farFrom: number): readonly VillageItem[] {
   const half = NEAR_SLACK / 2;
@@ -107,10 +108,20 @@ function nearItems(seed: number, found: Found, x: number, z: number, reach: numb
     const list = far ? items.far : items.detail;
     for (let j = 0; j < list.length; j++) {
       const it = list[j] as VillageItem;
+      // The junction sign is not of the village's box (it stands kilometres off, at the road's start): it is asked for by its own distance, below.
+      if (it.kind === "junction") continue;
       const d = distanceToItem(it, x, z);
       if (d > reach + NEAR_SLACK) continue;
       if (far && d <= farFrom) continue;
       out.push(it);
+    }
+  }
+  if (!far) {
+    const m = warmedJunctionNear(seed, x, z, reach + NEAR_SLACK + 8, NEAR_JUNCTIONS);
+    for (let i = 0; i < m; i++) {
+      const list = itemsOf(NEAR_JUNCTIONS[i] as Village).detail;
+      const it = list[list.length - 1] as VillageItem;
+      if (it.kind === "junction" && distanceToItem(it, x, z) <= reach + NEAR_SLACK) out.push(it);
     }
   }
   out.sort((a, b) => distanceToItem(a, x, z) - distanceToItem(b, x, z) || a.village.k - b.village.k || a.index - b.index);

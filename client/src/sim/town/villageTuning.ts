@@ -85,13 +85,13 @@ export const VG_LIMIT_EASE = 80;
 /** How far from the road's centre (m) the limit is held. */
 export const VG_LIMIT_ACROSS = 40;
 
-/** The lamps: `VG_LAMPS0` to `VG_LAMPS0 + 2` of them over `VG_LAMP_SPAN` either way of the centre, `VG_LAMP_OUT` m out from the bed's edge; the end signs `VG_SIGN_OUT` m out; the junction sign `VG_JUNCTION_A` m of x past the road's start, `VG_JUNCTION_OUT` m out. */
+/** The lamps: `VG_LAMPS0` to `VG_LAMPS0 + 2` of them over `VG_LAMP_SPAN` either way of the centre, `VG_LAMP_OUT` m out from the bed's edge; the end signs `VG_SIGN_OUT` m out; the junction sign `VG_JUNCTION_A` m of x past the road's start (past the join's deck, `JOIN_LEN` 36, and the bridge's end), its middle `VG_JUNCTION_OUT` m out from the bed's edge on the driver's right (the plate is 3.2 m wide: its near edge stands 2 m or more off the bed). */
 export const VG_LAMPS0 = 4;
 export const VG_LAMP_SPAN = 120;
 export const VG_LAMP_OUT = 3;
 export const VG_SIGN_OUT = 2;
-export const VG_JUNCTION_A = 30;
-export const VG_JUNCTION_OUT = 3;
+export const VG_JUNCTION_A = 45;
+export const VG_JUNCTION_OUT = 3.8;
 /** The knock boxes' half extents (m) of an end sign's plate (along the road, across it) and of a lamp post's radius. */
 export const VG_SIGN_HU = 0.1;
 export const VG_SIGN_HV = 0.6;

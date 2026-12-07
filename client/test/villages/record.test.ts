@@ -8,13 +8,16 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { describe, expect, it } from "vitest";
 import { VS_CELL } from "../../src/sim/town/valleyStopTuning.js";
 import {
-  VG_APART, VG_BED_CLEAR, VG_DRY, VG_FROM, VG_HALF, VG_LOT_DW, VG_LOT_W0, VG_MAX_CURVE, VG_MAX_SLOPE, VG_RIVER_CLEAR, VG_TO, VG_TOL, VG_ID_BASE, VILLAGE_GEN,
+  VG_APART, VG_BED_CLEAR, VG_JUNCTION_A, VG_DRY, VG_FROM, VG_HALF, VG_LOT_DW, VG_LOT_W0, VG_MAX_CURVE, VG_MAX_SLOPE, VG_RIVER_CLEAR, VG_TO, VG_TOL, VG_ID_BASE, VILLAGE_GEN,
 } from "../../src/sim/town/villageTuning.js";
 import { dropVillages, villageCovers, villageOf, villagesNear } from "../../src/sim/villages/lookup.js";
 import { roadStartX } from "../../src/sim/town/valleyRoad.js";
 import {
   B_HU, B_HV, B_KIND, B_NX, B_NZ, B_SEED, B_SIDE, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ERAS, KIND_CAFE, KIND_BAR, KIND_HOUSE, KIND_STORE, B_ERA, B_ROOF, B_ID, ITEM_STRIDE, JUNCTION_CODE, type Village, villagePlaneAt, wantsVillage,
 } from "../../src/sim/villages/record.js";
+import { JOIN_LEN } from "../../src/sim/town/roadJoin.js";
+import { BRIDGE_HALF } from "../../src/sim/town/bridgeDeck.js";
+import { JUNCTION_WIDE } from "../../src/game/town/villageGeometry.js";
 import { digestVillage } from "./digest.js";
 import { census, KS, SEEDS, villagesOf } from "./census.js";
 import { corners, rectGap, pointGap, type Rect } from "./geom.js";
@@ -215,7 +218,7 @@ describe("the layout", () => {
 });
 
 describe("the signs, the lamps and the junction", () => {
-  it("has the two end signs at a = -170 and +170 on the right of a driver entering, 4 to 6 lamps alternating sides 3 m out, and the junction sign 30 m past the start with its distance", () => {
+  it("has the two end signs at a = -170 and +170 on the right of a driver entering, 4 to 6 lamps alternating sides 3 m out, and the junction sign 30 to 60 m past the start with its distance", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
       expect(v.itemCount).toBeGreaterThanOrEqual(6);
       expect(v.itemCount).toBeLessThanOrEqual(8);
@@ -237,7 +240,7 @@ describe("the signs, the lamps and the junction", () => {
         expect(Math.abs(x - v.cx)).toBeLessThanOrEqual(130);
       }
       expect(v.junction).toBe(true);
-      expect(v.junctionX - roadStartX(seed, v.k)).toBeCloseTo(30, 9);
+      expect(v.junctionX - roadStartX(seed, v.k)).toBeCloseTo(VG_JUNCTION_A, 9);
       expect(v.junctionId).toBe(VG_ID_BASE + 64 * (v.k + 1024) + JUNCTION_CODE);
       const tenths = v.junctionKm * 10 + v.junctionTenth;
       expect(Math.abs(tenths * 100 - (v.cx - v.junctionX))).toBeLessThanOrEqual(50);
@@ -265,3 +268,26 @@ describe("the lookups", () => {
   });
 });
 void B_ID;
+
+describe("the junction sign stands where a driver leaving the highway inland sees it", () => {
+  it("is 30 to 60 m up the valley road, past the bridge and the join's deck, on the driver's right (the road's -z side when x rises), its plate 2 m or more off the bed", () => {
+    for (const seed of SEEDS) for (const v of villagesOf(seed)) {
+      expect(v.junction).toBe(true);
+      const start = roadStartX(seed, v.k);
+      const along = v.junctionX - start;
+      expect(along, `${v.name} along`).toBeGreaterThanOrEqual(30);
+      expect(along).toBeLessThanOrEqual(60);
+      // Past the join's deck (its retaining walls) and well clear of the bridge's end and rails (the highway's deck is `BRIDGE_HALF` each side of its centre, on the road's start).
+      expect(along, `${v.name} past the join`).toBeGreaterThan(JOIN_LEN + 4);
+      expect(along).toBeGreaterThan(BRIDGE_HALF + 20);
+      const road = inlandRoadAt(seed, v.k, v.junctionX) as NonNullable<ReturnType<typeof inlandRoadAt>>;
+      // x rises as a driver goes inland, and a driver facing +x has -z on the right hand (the town's own rule: `railGeometry.ts`'s right of the travel (tz, -tx), the jetties' red light).
+      const across = (v.junctionZ - road.centreZ) * (1 / Math.sqrt(1 + road.centreDz * road.centreDz));
+      expect(across, `${v.name} on the right`).toBeLessThan(0);
+      // The plate's near edge (half its width off its middle) is 2 m or more from the bed's edge.
+      expect(-across - ROAD_BED_HALF - JUNCTION_WIDE / 2, `${v.name} plate off the bed`).toBeGreaterThanOrEqual(2);
+      // Its face looks back down the road (toward the highway), at a driver coming inland.
+      expect(v.junctionFx).toBeLessThan(-0.95);
+    }
+  });
+});

@@ -2,14 +2,14 @@
  * The light a village's lamps throw, as records of the town's lamp list (`lampLight.ts`): a sodium lens under each lamp's shade, by the night code its geometry glows by (`villageGeometry.ts`: the same `lampNightCode`). They are not in the
  * plan: the town's list of 24 is the town's, so a village's lamps enter it as the gas stations' and the bridges' do (`bridgeLamps.ts`), by the nearest of them to the eye and only in the dark; past `LAMP_REACH` of the eye a lamp is its glow alone.
  *
- * Read from the villages the warm-up has made (`villageWarm.ts`): this never makes a village. Made once for a village and kept (a list of its lamps), so the common eye, far from every village, costs one pass over a short list and allocates nothing.
+ * Read from the villages the warm-up has made (`villageWarm.ts`), and the eye's own valley's (`adoptNearest`: a lookup of a village a terrain sample has made, or makes it by the route the terrain's asks make it). Made once for a village and kept (a list of its lamps), so the common eye, far from every village, costs one pass over a short list and allocates nothing.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { ITEM_LAMP0, ITEM_STRIDE, type Village } from "../../sim/villages/record.js";
 import { LAMP_REACH, type Lamp } from "./lampLight.js";
 import { LAMP_COLOUR, STREET_RANGE } from "./props/lamps.js";
 import { LAMP_LENS_Y, lampNightCode } from "./villageGeometry.js";
-import { warmedNear } from "./villageWarm.js";
+import { adoptNearest, warmedNear } from "./villageWarm.js";
 
 /** How far from the eye a village's box may lie and still be asked: the reach, and a lamp's room. */
 const ASK = LAMP_REACH + 20;
@@ -38,8 +38,12 @@ export function villageLamps(seed: number, v: Village): readonly Lamp[] {
   return made;
 }
 
-/** The lamps of the warmed villages whose box is within reach of the eye: the module's own list (the shared empty one at once for the common eye), read before the next call. */
+/**
+ * The lamps of the warmed villages whose box is within reach of the eye: the module's own list (the shared empty one at once for the common eye), read before the next call. The village of the valley the eye is in is taken into the
+ * warmed list first if it is not there (`adoptNearest`): the town fills its lamp list only when the eye or the hour moves, so a list filled before the warm-up reached a village the eye stands in had no village's lamps and kept none.
+ */
 export function villageLampsNear(seed: number, ex: number, ez: number): readonly Lamp[] {
+  adoptNearest(seed, ex, ez);
   if (warmedNear(seed, ex, ez, ASK, VILLAGES) === 0) return NONE;
   NEAR.length = 0;
   for (let i = 0; i < VILLAGES.length; i++) for (const l of villageLamps(seed, VILLAGES[i] as Village)) NEAR.push(l);

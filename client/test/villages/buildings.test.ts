@@ -5,9 +5,10 @@
 import { describe, expect, it } from "vitest";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
 import {
-  buildingInto, doorOffsetOf, recordOf, villageFar, villageRecords,
+  buildingInto, doorOffsetOf, recordOf, villageFar, villageGround, villageRecords,
 } from "../../src/game/town/villageBuildings.js";
 import { villageArrays } from "../../src/game/town/villageGeometry.js";
+import { buildingLevels, roofHeights } from "../../src/sim/town/steps/levels.js";
 import { KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, villagePlaneAt } from "../../src/sim/villages/record.js";
 import { drawnVillages, elkhorn } from "./drawn.js";
 
@@ -145,3 +146,47 @@ describe("the doors and windows", () => {
     expect([...kinds].sort()).toEqual([KIND_HOUSE, KIND_STORE, KIND_CAFE, KIND_BAR]);
   });
 });
+
+describe("the walls stand their full height (not sunk, not a roof on the grass)", () => {
+  it("every building of ELKHORN FORD and of the other test seeds' villages: the door's sill is within 0.3 m of the ground at the door, the eave and the front wall's top stand over the ground by a storey's worth", () => {
+    for (const { seed, v } of drawnVillages()) {
+      for (let i = 0; i < v.buildingCount; i++) {
+        const r = recordOf(v, i);
+        const rec = villageRecords(seed, v, i);
+        const g = villageGround(seed, v, rec.plan);
+        const lv = buildingLevels(g, rec.building);
+        const rh = roofHeights(rec.building, lv);
+        const storeys = rec.building.storeys;
+        const tag = `${v.name} #${i} (kind ${r.kind}, ${storeys} storey, ${rec.building.roof})`;
+        // The sill at the door against the drawn ground (the plane) at the door's place on the front, 1.2 m out.
+        const off = doorOffsetOf(seed, v, i);
+        const dx = r.x + r.nx * (r.hv + 1.2) + r.ux * off;
+        const sill = lv.frontFloorY - villagePlaneAt(v, dx);
+        expect(sill, `${tag} door sill`).toBeLessThan(0.3);
+        expect(sill, `${tag} door sill`).toBeGreaterThan(-0.1);
+        // The eave (the wall's top less the town's 15 cm) over the ground at each of the four corners: a storey's worth of 2.2 m, or the shop's 2.2 m at least.
+        for (const [su, sv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+          const [cx] = lv.corner(su, sv);
+          const eave = rh.wallTop - 0.15 - villagePlaneAt(v, cx);
+          expect(eave, `${tag} eave over the ground at a corner`).toBeGreaterThanOrEqual(2.2 * storeys);
+        }
+        expect(rh.wallTop - lv.floorY, `${tag} wall height`).toBeGreaterThanOrEqual(2.3 * storeys);
+        // The mesh itself: the front wall's face (its normal is the record's, it lies on the box's front) reaches the eave: its highest vertex is a storey's worth over the ground at the middle of the front.
+        const m = new MeshBuilder();
+        buildingInto(m, seed, v, i, "full");
+        const a = m.take();
+        let wallHigh = -Infinity;
+        for (let q = 0; q < a.positions.length / 3; q++) {
+          if (Math.abs(a.normals[3 * q + 1] as number) > 0.1) continue;
+          const x = a.positions[3 * q] as number;
+          const z = a.positions[3 * q + 2] as number;
+          const nw = (a.normals[3 * q] as number) * r.nx + (a.normals[3 * q + 2] as number) * r.nz;
+          const w = (x - r.x) * r.nx + (z - r.z) * r.nz;
+          if (nw > 0.9 && Math.abs(w - r.hv) < 0.1) wallHigh = Math.max(wallHigh, (a.positions[3 * q + 1] as number) - villagePlaneAt(v, x));
+        }
+        expect(wallHigh, `${tag} the front wall's highest vertex over the ground`).toBeGreaterThanOrEqual(2.2 * storeys);
+      }
+    }
+  });
+});
+

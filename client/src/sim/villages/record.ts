@@ -488,15 +488,14 @@ function furnish(v: Village): void {
     }
     spot(2 + i, ITEM_LAMP0 + i, a, side, VG_LAMP_OUT, 1, VG_LAMP_R, VG_LAMP_R);
   }
-  // The junction sign, VG_JUNCTION_A m past the road's start, beside the road on the driver's right unless the ground is a metre better on the other side.
+  // The junction sign, VG_JUNCTION_A m past the road's start (past the join's deck and clear of the bridge), beside the road on the driver's right, always: leaving the highway inland (x rising) the right hand is the road's -z side. The ground
+  // there falls away from the bed (about 0.2 m at 3 m out, 1.2 m at 6 m): the drawing buries each post in the ground under it.
   const start = roadStartX(v.seed, v.k);
   const jx = start + VG_JUNCTION_A;
   const road = inlandRoadAt(v.seed, v.k, jx);
   if (road !== null) {
     const len = sqrt(1 + road.centreDz * road.centreDz);
-    const right = valleyGroundAt(v.seed, jx, road.centreZ - (ROAD_BED_HALF + VG_JUNCTION_OUT) * len).h - road.grade;
-    const left = valleyGroundAt(v.seed, jx, road.centreZ + (ROAD_BED_HALF + VG_JUNCTION_OUT) * len).h - road.grade;
-    const side = abs(left) + 1 < abs(right) ? 1 : -1;
+    const side = -1;
     v.junction = true;
     v.junctionX = jx;
     v.junctionZ = road.centreZ + side * (ROAD_BED_HALF + VG_JUNCTION_OUT) * len;

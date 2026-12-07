@@ -123,6 +123,29 @@ describe("the villages' stream", () => {
     stream.dispose();
   });
 
+  it("streams the junction sign by its own distance: a camera on the highway near it builds it (and warms its village, kilometres off), a camera that leaves lets it go", () => {
+    forgetWarmed();
+    const v = elkhorn();
+    // On the highway 80 m before the valley road's start (x about -516), at the road's z: the village (6.5 km up the road) is warmed by the job, and the sign, 125 m from the camera, is built.
+    const here = { x: v.junctionX - 125, z: v.junctionZ };
+    const { host } = fakeHost(here);
+    const stream = createVillageStream(host, draw, SEED, false, "km");
+    stream.seen(NONE);
+    expect(warmedOf(SEED, 1), "the village's record is warmed from the junction").toBe(v);
+    const s = stream.stats();
+    expect(s.items, "the junction sign and nothing of the village (6.5 km off)").toBe(1);
+    expect(s.meshes).toBeGreaterThanOrEqual(1);
+    // Up the valley road, 300 m on: still within 700 m of the sign.
+    here.x = v.junctionX + 300;
+    stream.seen(NONE);
+    expect(stream.stats().items).toBe(1);
+    // Past its release (760 m): none.
+    here.x = v.junctionX + 900;
+    stream.seen(NONE);
+    expect(stream.stats().items).toBe(0);
+    stream.dispose();
+  });
+
   it("holds each building to one level: the far boxes are let go inside the far part's inner distance, where the detail part has them", () => {
     forgetWarmed();
     const v = elkhorn();
