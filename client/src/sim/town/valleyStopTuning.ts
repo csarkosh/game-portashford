@@ -6,10 +6,12 @@
  * - `VALLEY_STOP_GEN` 2: a stop has a kind: 0 the turnout (as in 1), 1 a picnic ground (the lot, and a graded grass apron behind it holding three picnic tables the car cannot pass), 2 a river trail (the lot on the river's side of the road, a foot path
  *   over the natural ground to the river's bank, a bench at its end and a marker at its head); chosen from the cell's hash.
  *
+ * - `VALLEY_STOP_GEN` 3: a cell that a valley's village covers (`villages/`, `VILLAGE_GEN`) has no turnout; every other cell's is as in 2, bit for bit.
+ *
  * The frame is the road's own, as the engine gives it (`inlandRoadFrameAt`): `a` along the road in metres of world x from the lot's upstream end (x grows inland), `b` across from the bed's edge (`ROAD_BED_HALF`) outward on the lot's side.
  * The lot is a trapezoid in (a, b): `LEN` long on the road's edge (b = 0), `DEPTH` deep, its two ends cut back `TAPER` along the road over that depth, level across and on the road's grade along it.
  */
-export const VALLEY_STOP_GEN = 2;
+export const VALLEY_STOP_GEN = 3;
 
 /** A cell of the road's x: one turnout at most. The candidates stand in its middle `CELL - 2 * MARGIN` metres, and no cell that begins within `SKIP` m of the road's start has one. */
 export const VS_CELL = 2048;
