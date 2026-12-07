@@ -9,7 +9,7 @@ const LIT: { lights: ForestLight[] } = { lights: [] };
 
 vi.mock("../../src/game/forest/placeParts.js", () => ({
   distanceToLight: (l: ForestLight, x: number, z: number): number => Math.hypot(x - l.x, z - l.z),
-  forestLightsNear: (_seed: number, _x: number, _z: number, _reach: number, _items: unknown, _towers: unknown, out: ForestLight[]): void => {
+  forestLightsAround: (_seed: number, _at: unknown, _reach: number, _items: unknown, _towers: unknown, out: ForestLight[]): void => {
     out.length = 0;
     for (const l of LIT.lights) out.push(l);
   },
@@ -190,5 +190,46 @@ describe("the emitters", () => {
     expect(audio.made.map((m) => m.stopped)).toEqual([1, 1]);
     s.dispose();
     expect(audio.made.map((m) => m.stopped)).toEqual([1, 1]);
+  });
+});
+
+describe("the side", () => {
+  function host() {
+    const nodes: { kind: string; stopped: number; disconnected: number }[] = [];
+    const param = () => ({ value: 0, setTargetAtTime() {} });
+    const node = (kind: string) => {
+      const n: Record<string, unknown> = { kind, stopped: 0, disconnected: 0, gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param(), connect() {}, disconnect() { n.disconnected = (n.disconnected as number) + 1; }, start() {}, stop() { n.stopped = (n.stopped as number) + 1; } };
+      nodes.push(n as never);
+      return n;
+    };
+    const ctx = { currentTime: 0, sampleRate: 8000, createGain: () => node("gain"), createPanner: () => node("panner"), createOscillator: () => node("osc"), createBiquadFilter: () => node("filter"), createBufferSource: () => node("source"), createBuffer: (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }) };
+    const ear = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0 };
+    return { h: { ctx, world: {}, ear } as never, ear, nodes };
+  }
+
+  it("does nothing before audio is unlocked, hears by the listener (z mirrored back) after, and lets go on disposed", async () => {
+    const { placeSound } = await import("../../src/game/forest/placeSound.js");
+    const { h, ear, nodes } = host();
+    const g = placeSound();
+    LIT.lights = [light(1, 0, -50)];
+    g.api.places(1, NIGHT);
+    expect(nodes.length).toBe(0);
+    g.side.unlocked(h);
+    // The eye is at game z -100 (Web Audio z 100): 50 m from the light at game z -50.
+    ear.z = 100;
+    g.api.places(1, NIGHT);
+    const panners = nodes.filter((n) => n.kind === "panner");
+    expect(panners.length).toBe(1);
+    expect((panners[0] as unknown as { positionZ: { value: number } }).positionZ.value).toBe(50);
+    // Moved to game z 0 (audio z 0), the light is 50 m off still; at game z -400 it is out of range.
+    ear.z = 400;
+    g.api.places(1, NIGHT);
+    expect(nodes.filter((n) => n.kind === "source").every((n) => n.stopped === 1)).toBe(true);
+    ear.z = 100;
+    g.api.places(1, NIGHT);
+    g.side.disposed();
+    expect(nodes.filter((n) => n.kind === "panner").every((n) => n.disconnected >= 1)).toBe(true);
+    g.api.places(1, NIGHT);
+    expect(nodes.filter((n) => n.kind === "panner").length).toBe(2);
   });
 });

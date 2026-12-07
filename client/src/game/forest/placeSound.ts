@@ -10,10 +10,11 @@
  * The per-frame path (`hear`, `heardLights`) allocates nothing: fixed slots, scratch arrays reused (`placeSoundNoAlloc.test.ts`). An emitter is made only when the set changes (`loopEmitter` answers null until the browser unlocks audio: a slot
  * whose emitter is null asks again on the next frame).
  */
-import type { LoopEmitter, VoiceSource } from "@csarkosh/engine/game/ambientAudio";
+import type { EarFrame } from "@csarkosh/engine/game/listenerPose";
+import type { LoopEmitter, SoundGame, SoundHost, VoiceSource } from "@csarkosh/engine/game/ambientAudio";
 import { UNTIL_DAWN, nightCode, nightTimes, wrapHour } from "../town/hours.js";
 import type { ForestLight } from "./lights.js";
-import { distanceToLight, forestLightsNear, type ForestItem } from "./placeParts.js";
+import { distanceToLight, forestLightsAround, type Eye, type ForestItem } from "./placeParts.js";
 import { lanternVoice, radioVoice, shutterVoice } from "./placeVoices.js";
 
 /** At most this many sound at once. */
@@ -41,25 +42,36 @@ export function lightsLit(hour: number): boolean {
 
 const DIST = new Float64Array(HEARD_MOST);
 
+const AT: { x: number; z: number } = { x: 0, z: 0 };
+
 /**
  * The nearest lit lights the eye at (x, z) hears: of the `n` in `lights`, those within their kind's range, nearest first, at most `HEARD_MOST`, written into `out` (the first returned count of it); nothing when `lit` is false. Allocates nothing.
  */
 export function heardLights(lights: readonly ForestLight[], n: number, x: number, z: number, lit: boolean, out: (ForestLight | null)[]): number {
+  AT.x = x;
+  AT.z = z;
+  return heardAround(lights, n, AT, lit, out);
+}
+
+/** `heardLights` with the eye as a record, read in place (a frame then passes no number). */
+export function heardAround(lights: readonly ForestLight[], n: number, at: Eye, lit: boolean, out: (ForestLight | null)[]): number {
   if (!lit) return 0;
+  const x = at.x;
+  const z = at.z;
   let count = 0;
   for (let i = 0; i < n; i++) {
     const light = lights[i] as ForestLight;
     const d = distanceToLight(light, x, z);
     if (d > (HEARD_RANGE[light.kind] as number)) continue;
     if (count === HEARD_MOST && d >= (DIST[HEARD_MOST - 1] as number)) continue;
-    let at = count < HEARD_MOST ? count : HEARD_MOST - 1;
-    while (at > 0 && (DIST[at - 1] as number) > d) {
-      DIST[at] = DIST[at - 1] as number;
-      out[at] = out[at - 1] as ForestLight;
-      at--;
+    let slot = count < HEARD_MOST ? count : HEARD_MOST - 1;
+    while (slot > 0 && (DIST[slot - 1] as number) > d) {
+      DIST[slot] = DIST[slot - 1] as number;
+      out[slot] = out[slot - 1] as ForestLight;
+      slot--;
     }
-    DIST[at] = d;
-    out[at] = light;
+    DIST[slot] = d;
+    out[slot] = light;
     if (count < HEARD_MOST) count++;
   }
   return count;
@@ -73,6 +85,8 @@ export type PlaceAudio = {
 export type PlaceSound = {
   /** Once a frame: the eye's place and the hour of day. Starts and stops emitters only as the set heard changes. */
   hear(seed: number, x: number, y: number, z: number, hour: number): void;
+  /** The same, the eye given as the bus's listener record (Web Audio's frame: its z is the game's, mirrored). Read in place, so a frame passes no number. */
+  listen(seed: number, ear: { readonly x: number; readonly y: number; readonly z: number }, hour: number): void;
   /** Stops every emitter. */
   dispose(): void;
 };
@@ -107,14 +121,25 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
     for (let s = 0; s < HEARD_MOST; s++) if (keys[s] !== -1) free(s);
   };
 
+  const scratch = { x: 0, y: 0, z: 0 };
+  const eye = { x: 0, z: 0 };
   return {
-    hear(seed, x, _y, z, hour) {
+    hear(seed, x, y, z, hour) {
+      scratch.x = x;
+      scratch.y = y;
+      scratch.z = -z;
+      this.listen(seed, scratch, hour);
+    },
+    listen(seed, ear, hour) {
+      // The ear is Web Audio's (its z the game's, mirrored): the eye in the game's frame, in a record.
+      eye.x = ear.x;
+      eye.z = -ear.z;
       if (!lightsLit(hour)) {
         stopAll();
         return;
       }
-      forestLightsNear(seed, x, z, REACH, items, towers, near);
-      const n = heardLights(near, near.length, x, z, true, heard);
+      forestLightsAround(seed, eye, REACH, items, towers, near);
+      const n = heardAround(near, near.length, eye, true, heard);
       // Let go of what is no longer heard.
       for (let s = 0; s < HEARD_MOST; s++) {
         if (keys[s] === -1) continue;
@@ -138,3 +163,81 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
     dispose: stopAll,
   };
 }
+
+/** What the bus wears for the places' sounds. */
+export type PlaceSoundApi = {
+  /** Once a frame: the world's seed and the hour of day. The place is the listener's own (the camera's, as the lights' going out is), read from the bus. Inert until the browser unlocks audio. */
+  places(seed: number, hour: number): void;
+};
+
+/** How long a emitter's gain takes to reach its target (the engine's `LOOP_GAIN_RAMP_S`). */
+const RAMP_S = 0.1;
+
+/**
+ * An emitter as the engine's `loopEmitter` makes one, built on the side's host (a side cannot reach `loopEmitter`): the voice into an equal-power `PannerNode` with the inverse distance model and rolloff 1, into a gain, into the world's bus.
+ * Coordinates in Web Audio's frame.
+ */
+function hostEmitter(host: SoundHost, build: (ctx: BaseAudioContext) => VoiceSource, x: number, y: number, z: number, gain: number, ref: number, max: number): LoopEmitter {
+  const ctx = host.ctx;
+  const voice = build(ctx);
+  const panner = ctx.createPanner();
+  panner.panningModel = "equalpower";
+  panner.distanceModel = "inverse";
+  panner.refDistance = ref;
+  panner.maxDistance = max;
+  panner.rolloffFactor = 1;
+  panner.positionX.value = x;
+  panner.positionY.value = y;
+  panner.positionZ.value = z;
+  const g = ctx.createGain();
+  g.gain.value = gain;
+  voice.output.connect(panner);
+  panner.connect(g);
+  g.connect(host.world);
+  let playing = true;
+  return {
+    move(nx, ny, nz) {
+      if (!playing) return;
+      panner.positionX.value = nx;
+      panner.positionY.value = ny;
+      panner.positionZ.value = nz;
+    },
+    setGain(v) {
+      if (!playing) return;
+      g.gain.setTargetAtTime(v, ctx.currentTime, RAMP_S / 3);
+    },
+    stop() {
+      if (!playing) return;
+      playing = false;
+      voice.stop();
+      panner.disconnect();
+      g.disconnect();
+    },
+  };
+}
+
+/** The places' sounds as a side of the engine's audio bus (`SoundGame`): made when the browser unlocks audio, let go with the bus. */
+export const placeSound: SoundGame<PlaceSoundApi> = () => {
+  let sound: PlaceSound | null = null;
+  // The listener as the bus last placed it, in Web Audio's frame: one record, written in place.
+  let ear: EarFrame | null = null;
+  return {
+    side: {
+      unlocked(host) {
+        ear = host.ear;
+        sound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => hostEmitter(host, build, x, y, z, gain, ref, max) });
+      },
+      disposed() {
+        sound?.dispose();
+        sound = null;
+        ear = null;
+      },
+    },
+    api: {
+      places(seed, hour) {
+        if (sound === null || ear === null) return;
+        sound.listen(seed, ear, hour);
+      },
+    },
+  };
+};

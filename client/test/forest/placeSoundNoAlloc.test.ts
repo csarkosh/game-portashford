@@ -10,7 +10,7 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { cabinLight } from "../../src/game/forest/lights.js";
-import { createPlaceSound, heardLights } from "../../src/game/forest/placeSound.js";
+import { createPlaceSound, heardLights, placeSound } from "../../src/game/forest/placeSound.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SOURCE = readFileSync(new URL("../../src/game/forest/placeSound.ts", import.meta.url), "utf8");
@@ -27,11 +27,21 @@ function bodyOf(source: string, name: string): string {
   return strip(source.slice(open, close + 2));
 }
 
-/** The per-frame method inside `createPlaceSound`. */
+/** The per-frame method of the side's api. */
+function placesBody(source: string): string {
+  const head = source.indexOf("places(seed, hour) {");
+  expect(head, "places is in the source").toBeGreaterThanOrEqual(0);
+  const start = head + "places(seed, hour) {".length;
+  const end = source.indexOf("\n      },", start);
+  expect(end).toBeGreaterThan(start);
+  return strip(source.slice(start, end));
+}
+
+/** The per-frame method inside `createPlaceSound` (`listen`; `hear` hands it a scratch record). */
 function hearBody(source: string): string {
-  const head = source.indexOf("hear(seed, x, _y, z, hour) {");
+  const head = source.indexOf("listen(seed, ear, hour) {");
   expect(head, "hear is in the source").toBeGreaterThanOrEqual(0);
-  const start = head + "hear(seed, x, _y, z, hour) {".length;
+  const start = head + "listen(seed, ear, hour) {".length;
   const end = source.indexOf("\n    },\n    dispose", start);
   expect(end).toBeGreaterThan(start);
   return strip(source.slice(start, end));
@@ -50,16 +60,25 @@ function clean(body: string, callable: ReadonlySet<string>, what: string): void 
 }
 
 describe("the places' sounds, in source", () => {
-  it("heardLights makes no object, array, closure, spread or collection and calls only distanceToLight", () => {
-    clean(bodyOf(SOURCE, "heardLights"), new Set(["distanceToLight"]), "heardLights");
+  it("heardAround makes no object, array, closure, spread or collection and calls only distanceToLight, and heardLights only it", () => {
+    clean(bodyOf(SOURCE, "heardAround"), new Set(["distanceToLight"]), "heardAround");
+    const small = bodyOf(SOURCE, "heardLights");
+    for (const re of OFFENDERS) expect(small, String(re)).not.toMatch(re);
+    expect(small).toMatch(/heardAround\(/);
   });
 
   it("lightsLit calls only wrapHour", () => {
     clean(bodyOf(SOURCE, "lightsLit"), new Set(["wrapHour"]), "lightsLit");
   });
 
+  it("places reads the ear and calls only hear", () => {
+    const body = placesBody(SOURCE);
+    for (const re of OFFENDERS) expect(body, String(re)).not.toMatch(re);
+    expect(body).toMatch(/sound\.listen\(/);
+  });
+
   it("hear makes nothing and calls only what is listed", () => {
-    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsNear", "heardLights", "free", "begin"]), "hear");
+    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsAround", "heardAround", "free", "begin"]), "hear");
   });
 });
 
@@ -116,6 +135,14 @@ function fakeBus(): { started: number; stopped: number; loopEmitter: (...a: unkn
   return bus;
 }
 
+/** A host the side can stand on: nodes that do nothing, an ear set where the test says. */
+function sideHost(x: number, z: number): never {
+  const param = (): object => ({ value: 0, setTargetAtTime(): void {} });
+  const node = (): object => ({ gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param(), connect(): void {}, disconnect(): void {}, start(): void {}, stop(): void {} });
+  const ctx = { currentTime: 0, sampleRate: 8000, createGain: node, createPanner: node, createOscillator: node, createBiquadFilter: node, createBufferSource: node, createBuffer: (_c: number, n: number): object => ({ getChannelData: () => new Float32Array(n) }) };
+  return { ctx, world: {}, ear: { x, y: 0, z: -z, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0 } } as never;
+}
+
 describe("the places' sounds' heap", () => {
   it("hears a lit cabin by night, and nothing by day", () => {
     const at = standing();
@@ -137,10 +164,14 @@ describe("the places' sounds' heap", () => {
     const startedBefore = bus.started;
     expect(startedBefore).toBeGreaterThan(0);
     const { seed, x, z } = at;
+    const side = placeSound();
+    side.api.places(seed, 23);
+    side.side.unlocked(sideHost(x, z));
     const frame = (n: number): number => {
       let sink = 0;
       for (let i = 0; i < n; i++) {
         s.hear(seed, x, 0, z, 23);
+        side.api.places(seed, 23);
         sink += 1;
       }
       return sink;
@@ -173,10 +204,13 @@ describe("the places' sounds' heap", () => {
     const s = createPlaceSound(fakeBus() as never);
     for (let i = 0; i < 20; i++) s.hear(at.seed, at.x, 0, at.z, 23);
     const { seed, x, z } = at;
+    const side = placeSound();
+    side.side.unlocked(sideHost(x, z));
     const made = (n: number): number => {
       let sink = 0;
       for (let i = 0; i < n; i++) {
         s.hear(seed, x, 0, z, 23);
+        side.api.places(seed, 23);
         KEEP[i & 63] = { i, x };
         sink += 1;
       }
