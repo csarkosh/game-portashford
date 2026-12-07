@@ -92,9 +92,30 @@ function memoFor(seed: number, i: number, j: number): ForestItem | null {
   return item;
 }
 
+/**
+ * Empties a scratch list without giving up its storage: `length = 0` frees the backing store and the next `push` makes a new one, an allocation every frame these are asked (measured: about 40 bytes a call); popping to empty keeps it.
+ */
+/** The eye as a record. */
+export type Eye = { readonly x: number; readonly z: number };
+/** Scratch for the numeric asks to hand their numbers on in a record. */
+const AT = { x: 0, z: 0 };
+
+function clear(out: unknown[]): void {
+  while (out.length > 0) out.pop();
+}
+
 /** The places (cabins and camps) of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
 export function forestItemsNear(seed: number, x: number, z: number, reach: number, out: ForestItem[]): void {
-  out.length = 0;
+  AT.x = x;
+  AT.z = z;
+  forestItemsAround(seed, AT, reach, out);
+}
+
+/** `forestItemsNear` with the eye as a record, read in place: a caller whose numbers live in a record (the audio bus's ear) passes no number, so a frame makes no boxed one. */
+export function forestItemsAround(seed: number, at: Eye, reach: number, out: ForestItem[]): void {
+  clear(out);
+  const x = at.x;
+  const z = at.z;
   const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / FOREST_CELL));
   const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / FOREST_CELL);
   const j0 = Math.floor((z - reach) / FOREST_CELL);
@@ -301,7 +322,16 @@ export function forestTowerItemsNear(seed: number, x: number, z: number, reach: 
  * so it names no cell the tower part has not.
  */
 export function forestTowerLightsNear(seed: number, x: number, z: number, reach: number, out: ForestLight[]): void {
-  out.length = 0;
+  AT.x = x;
+  AT.z = z;
+  forestTowerLightsAround(seed, AT, reach, out);
+}
+
+/** `forestTowerLightsNear` with the eye as a record. */
+export function forestTowerLightsAround(seed: number, at: Eye, reach: number, out: ForestLight[]): void {
+  clear(out);
+  const x = at.x;
+  const z = at.z;
   const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / TOWER_CELL));
   const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / TOWER_CELL);
   const j0 = Math.floor((z - reach) / TOWER_CELL);
@@ -346,13 +376,22 @@ export function lightStreamDistance(light: ForestLight, x: number, z: number): n
  * named, so the stream has nothing to build or keep of it; one it holds is let go by `distanceToLight`'s answer, below). `items` and `lights` are the caller's scratch arrays, reused.
  */
 export function forestLightsNear(seed: number, x: number, z: number, reach: number, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
-  out.length = 0;
-  forestItemsNear(seed, x, z, Math.min(reach, LIGHT_NEAR_MOST), items);
+  AT.x = x;
+  AT.z = z;
+  forestLightsAround(seed, AT, reach, items, towers, out);
+}
+
+/** `forestLightsNear` with the eye as a record, read in place (the places' sounds ask it every frame, from the audio bus's ear). */
+export function forestLightsAround(seed: number, at: Eye, reach: number, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
+  clear(out);
+  const x = at.x;
+  const z = at.z;
+  forestItemsAround(seed, at, Math.min(reach, LIGHT_NEAR_MOST), items);
   for (let k = 0; k < items.length; k++) {
     const light = (items[k] as ForestItem).light;
     if (light !== null && !lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);
   }
-  forestTowerLightsNear(seed, x, z, reach, towers);
+  forestTowerLightsAround(seed, at, reach, towers);
   for (let k = 0; k < towers.length; k++) {
     const light = towers[k] as ForestLight;
     if (!lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);

@@ -384,6 +384,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const down = cmd !== null && (cmd.buttons & INTERACT_BIT) !== 0;
       watchClick(watch, now, down, ride, ride !== undefined && slowEnough(ride, cars));
       const seed = world === undefined ? null : (world as WalkWorld).forest.seed;
+      if (seed !== null) host.ambient.places(seed, host.appliedHour);
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
       set(lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values())));

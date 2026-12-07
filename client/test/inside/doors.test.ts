@@ -203,7 +203,7 @@ describe("the console's goin", () => {
     const host = {
       base: { hour: 12 }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined }, touchStart: false,
       touchModel: { interactDown: () => undefined, interactUp: () => undefined },
-      ambient: { voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: () => undefined, thud: () => undefined, door: () => undefined, horn: () => undefined, indoor: () => undefined, indoorHeard: () => ({ level: 0, voices: 0 }) },
+      ambient: { places: () => undefined, voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: () => undefined, thud: () => undefined, door: () => undefined, horn: () => undefined, indoor: () => undefined, indoorHeard: () => ({ level: 0, voices: 0 }) },
       input: { engaged: true },
     hud: { setMap: () => undefined, setDrive: () => undefined, setHorn: () => undefined, setSport: () => undefined, setLampKind: () => undefined, setReveal: () => undefined, setDark: (d: boolean) => dark.push(d), setSpeech: () => undefined, setMenu: () => undefined, setMenuRow: () => undefined, setHeard: () => undefined, setPrompt: () => undefined, flash: (l: string) => flash.push(l) },
       get activeWorld() { return world.current; },
