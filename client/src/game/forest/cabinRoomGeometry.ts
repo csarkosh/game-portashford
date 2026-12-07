@@ -27,7 +27,7 @@ const CLOTH = (0.5 / 0.734) * 0.42;
 const clothTint = (rgb: Rgb): Rgb => [rgb[0] * CLOTH, rgb[1] * CLOTH, rgb[2] * CLOTH];
 const clothLook = (rgb: Rgb, id: number): Look => ({ layer: "stucco", tint: clothTint(rgb), colour: rgb, wear: 0.3, kind: "grime", shift: 2 * hash01(id, 5) });
 const woodLook = (id: number, k = 1): Look => ({ layer: "planks_weathered", tint: [2.8 * k, 2.5 * k, 2.2 * k], colour: [0.36 * k, 0.3 * k, 0.22 * k], wear: 0.45, kind: "grime", shift: 0.4 + hash01(id, 7) });
-const ironLook = (id: number): Look => ({ layer: "metal_aged", tint: [0.7, 0.72, 0.75], colour: [0.14, 0.145, 0.15], wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
+const ironLook = (id: number): Look => ({ layer: "metal_aged", tint: [0.07, 0.07, 0.075], colour: [0.05, 0.05, 0.055], wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
 const tinLook = (id: number): Look => ({ layer: "metal_aged", tint: [1.5, 1.5, 1.45], colour: [0.3, 0.3, 0.28], wear: 0.25, kind: "rust", shift: 2 * hash01(id, 9) });
 const enamelLook = (rgb: Rgb, id: number): Look => ({ layer: "metal_painted", tint: [0.5, 0.5, 0.52], colour: rgb, wear: 0.3, kind: "rust", shift: 2 * hash01(id, 10) });
 const litterLook = (id: number): Look => ({ layer: "mud", tint: [0.95, 0.85, 0.72], colour: [0.24, 0.17, 0.1], wear: 0.2, kind: "leaf", shift: 2 * hash01(id, 6) });

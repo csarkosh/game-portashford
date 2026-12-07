@@ -186,7 +186,7 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
 }
 
 /** The creak's emitter: a one-shot at the door, its level a little under the cabin's radio static at 5 m (the radio's peak 0.5 times its emitter gain of 2, the creak's peak 0.7 times 1), heard to `CREAK_MAX` metres. */
-export const CREAK_GAIN = 1;
+export const CREAK_GAIN = 6;
 export const CREAK_REF = 6;
 export const CREAK_MAX = 45;
 /** How high over the floor the creak sounds, metres (the leaf's middle). */
