@@ -32,7 +32,7 @@ import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb } from "./
 import { CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN_BROWN, corner, shape, type Plane } from "./padGeometry.js";
 import { GRAVEL, SIGN_GREEN, SIGN_WHITE } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
-import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
+import { GLYPH_H, textPixels, textRuns, type TextRun } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
 import { TURNOUT_LIFT } from "./turnoutKinds.js";
 import { buildingInto, doorOffsetOf, planeGround, villageFar, type VillageLevel } from "./villageBuildings.js";
@@ -117,10 +117,28 @@ export function junctionLines(v: Village, unit: DistanceUnit): string[] {
   return [v.name, junctionDistance(v, unit)];
 }
 
+/** The dot of a distance, in letter pixels: a square a fifth of the letter's height. The font has no "." glyph, so the dot is drawn here, between the digits with a pixel clear on either side. */
+const DOT = GLYPH_H / 5;
+
+/** A line of text as the junction sign draws it: its runs and its width in letter pixels. A "." is one small square on the baseline between what is before it and after it. */
+export function letterRuns(text: string): { runs: TextRun[]; width: number } {
+  const at = text.indexOf(".");
+  if (at < 0) return { runs: textRuns(text), width: textPixels(text) };
+  const before = text.slice(0, at);
+  const after = text.slice(at + 1);
+  const b = textPixels(before);
+  const dot = b + 1;
+  const a = dot + DOT + 1;
+  const runs: TextRun[] = [...textRuns(before), { c0: dot, c1: dot + DOT, r0: GLYPH_H - DOT, r1: GLYPH_H }];
+  for (const r of textRuns(after)) runs.push({ ...r, c0: r.c0 + a, c1: r.c1 + a });
+  return { runs, width: a + textPixels(after) };
+}
+
 /** A line of white letters on a plate: `pixel` metres a pixel, its first row's top at `top` over the plate's middle, centred across. */
 function letters(m: MeshBuilder, c: Plane, text: string, pixel: number, top: number, off: number): void {
-  const width = textPixels(text) * pixel;
-  for (const run of textRuns(text)) {
+  const laid = letterRuns(text);
+  const width = laid.width * pixel;
+  for (const run of laid.runs) {
     const u0 = run.c0 * pixel - width / 2;
     const u1 = run.c1 * pixel - width / 2;
     shape(m, c, [[u0, top - run.r1 * pixel], [u1, top - run.r1 * pixel], [u1, top - run.r0 * pixel], [u0, top - run.r0 * pixel]], SIGN_WHITE, off);

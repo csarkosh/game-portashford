@@ -5,9 +5,9 @@
 import { describe, expect, it } from "vitest";
 import { KNOCK_ALPHA } from "../../src/game/town/paint.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
-import { textRuns } from "../../src/game/town/signFont.js";
+import { textPixels, textRuns } from "../../src/game/town/signFont.js";
 import {
-  JUNCTION_MARGIN, JUNCTION_PIXEL_MOST, pixelFor, JUNCTION_WIDE, LAMP_HEIGHT, LAMP_SHADE_R, PATH_LIFT, SIGN_PIXEL_MOST, STRIP_LIFT, SIGN_WIDE, endSign, endSignSize, groundFlat, junctionDistance, junctionLines, junctionSign, lamp,
+  JUNCTION_MARGIN, JUNCTION_PIXEL_MOST, pixelFor, JUNCTION_WIDE, LAMP_HEIGHT, LAMP_SHADE_R, PATH_LIFT, SIGN_PIXEL_MOST, STRIP_LIFT, SIGN_WIDE, endSign, endSignSize, groundFlat, junctionDistance, junctionLines, junctionSign, lamp, letterRuns,
 } from "../../src/game/town/villageGeometry.js";
 import { nearestBridgeLamps } from "../../src/game/town/bridgeLamps.js";
 import { villageLamps, villageLampsNear } from "../../src/game/town/villageLamps.js";
@@ -204,6 +204,29 @@ describe("the junction sign", () => {
         across = Math.max(across, Math.abs(((a.positions[3 * i] as number) - v.junctionX) * -v.junctionFz + ((a.positions[3 * i + 2] as number) - v.junctionZ) * v.junctionFx));
       }
       expect(across).toBeCloseTo(JUNCTION_WIDE / 2, 1);
+    }
+  });
+
+  it("letters the distance with a small square dot on the baseline between the digits, in both units, and the text fits the plate with its margin", () => {
+    for (const { v } of drawnVillages()) {
+      for (const unit of ["km", "mi"] as const) {
+        const text = junctionDistance(v, unit);
+        const { runs, width } = letterRuns(text);
+        const intPart = text.slice(0, text.indexOf("."));
+        const left = textPixels(intPart);
+        const dots = runs.filter((r) => r.r1 === GLYPH_H && Math.abs(r.r1 - r.r0 - GLYPH_H / 5) < 1e-9 && Math.abs(r.c1 - r.c0 - GLYPH_H / 5) < 1e-9);
+        expect(dots, `${text} dot`).toHaveLength(1);
+        const dot = dots[0] as (typeof runs)[number];
+        expect(dot.c0).toBeGreaterThanOrEqual(left + 1);
+        expect(dot.r1 - dot.r0).toBeCloseTo(GLYPH_H / 5, 5);
+        // Digits on both sides of it.
+        expect(runs.some((r) => r.c1 <= dot.c0 - 1 + 1e-9 && r.c0 < dot.c0 && r !== dot)).toBe(true);
+        expect(runs.some((r) => r.c0 >= dot.c1 + 1 - 1e-9)).toBe(true);
+        expect(Math.max(...runs.map((r) => r.c1))).toBeCloseTo(width, 5);
+        const lines = junctionLines(v, unit);
+        const pixel = pixelFor(lines, JUNCTION_WIDE, JUNCTION_MARGIN, JUNCTION_PIXEL_MOST);
+        expect(width * pixel, `${text} width`).toBeLessThanOrEqual(JUNCTION_WIDE - 2 * JUNCTION_MARGIN + 1e-9);
+      }
     }
   });
 
