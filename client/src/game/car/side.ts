@@ -35,7 +35,6 @@ import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
 import { CAR_HELD } from "./carHeld.js";
-import { createPlaceSound } from "../forest/placeSound.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -226,8 +225,6 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     shown = next;
     host.hud.setPrompt(next, next !== null && host.touchStart ? press : undefined);
   };
-  // The lit places' quiet sounds (`forest/placeSound.ts`), heard each frame from the eye's place.
-  const placeSound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => host.ambient.loopEmitter(build, x, y, z, gain, ref, max) });
   /** The car's voice, the thud and the door of this frame. The ear is the local player's own place: seated, that is the car's, whatever the chase camera does. */
   const hear = (world: WalkWorld | undefined, state: WalkState, self: Walker | undefined): void => {
     const audio = host.ambient;
@@ -333,7 +330,6 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     },
     dispose() {
       base.dispose();
-      placeSound.dispose();
       line = null;
       shown = null;
       hostWorld = null;
@@ -388,7 +384,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       const down = cmd !== null && (cmd.buttons & INTERACT_BIT) !== 0;
       watchClick(watch, now, down, ride, ride !== undefined && slowEnough(ride, cars));
       const seed = world === undefined ? null : (world as WalkWorld).forest.seed;
-      if (seed !== null && self !== undefined) placeSound.hear(seed, self.pos.x, self.pos.y, self.pos.z, host.appliedHour);
+      if (seed !== null) host.ambient.places(seed, host.appliedHour);
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
       set(lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values())));
