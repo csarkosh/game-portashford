@@ -80,6 +80,7 @@ function scene(o: Options = {}) {
     seed: SEED, base: { hour: 12, weather: {} }, appliedHour: 12, appliedWeather: {}, renderer: { setView: () => undefined }, touchStart: o.touch ?? false, debugOn: false,
     touchModel: { interactDown: () => undefined, interactUp: () => undefined }, input, hud, activeWorld: null,
     ambient: {
+      places: () => undefined,
       speak: (b: unknown, level: number) => { said.spoken.push((b as { line: number }).line); log.push(`speak ${(b as { line: number }).line} ${level > 0}`); },
       cutSpeech: () => { said.cuts++; log.push("cut"); }, unlock: () => log.push("unlock"), decode: () => Promise.resolve(null),
       voice: () => ({ hz: 0, engine: 0, tyres: 0 }), car: (s: unknown) => void said.voice.push(s === null ? null : { ...(s as object) }), thud: () => void said.thuds++, door: () => undefined, horn: () => undefined, indoor: () => undefined,
