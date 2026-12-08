@@ -54,6 +54,14 @@ export const PATH_BAND_TREE_RAMP = 1.0;
 /** No glade stands, and so no path, place or band, where its centre is within this of the axis of a valley (in z, metres): the valleys' roads and floors are another system's. */
 export const VALLEY_KEEP = 1000;
 
+/**
+ * A trailhead's numbers (stage 14a), kept out of `FOREST_TUNABLES` until the stage's `FOREST_GEN` is raised (nothing reads a trailhead yet, so the level id stays what it was): the deepest cut a pull-off may have to have a trail, the search grid's
+ * spacing, and the steepest step (rise over run) a trail may climb.
+ */
+export const TRAIL_CUT_MOST = 6;
+export const TRAIL_GRID = 4;
+export const TRAIL_CLIMB = 0.7;
+
 export const FOREST_TUNABLES = {
   FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,
   PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP, VALLEY_KEEP,
