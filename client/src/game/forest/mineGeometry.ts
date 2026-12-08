@@ -242,13 +242,16 @@ export const PANE_F = CLOSURE_F + POST_R + 0.03 - 0.03 - 0.05;
 /** The top of the dark things, under the caps. */
 export const PANE_TOP = OPEN_H - 0.05;
 /** The painted sheet 3 cm in front of the backing: near black, a little less dark toward the floor (no picture). */
-export const SHEET_F = BACKING_F + 0.03;
+/**
+ * How far behind the closure the dark sheet stands. The land itself is under the collar's floor here (`mine.test.ts`), but the DRAWN land is a coarser mesh: on a bank this steep its faces span from the low ground in front
+ * to the high ground behind and so stand up to a metre over the true land near the back of the collar, where the hill's pale rock showed through the bars. The sheet stands well in front of that.
+ */
+export const SHEET_BEHIND = 0.38;
+export const SHEET_F = PANE_F - SHEET_BEHIND;
 const SHEET_BANDS: readonly (readonly [number, number, Rgb])[] = [[0, 0.5, [0.016, 0.017, 0.024]], [0.5, 1.1, [0.01, 0.011, 0.017]], [1.1, OPEN_H, [0.006, 0.007, 0.012]]];
 /** What is hinted at behind the closure: cold, near black, a little over the walls' own. */
-const HINT_RAIL: Rgb = [0.014, 0.014, 0.02];
 const HINT_TIMBER: Rgb = [0.01, 0.011, 0.016];
-const HINT_ROCK: Rgb = [0.014, 0.015, 0.021];
-export const HINT_SET_F = 0.62;
+const HINT_RAIL: Rgb = [0.014, 0.014, 0.02];
 
 /** What gives the dark its depth: the painted sheet, the rails run on to it, one more set of dark prisms, a slumped heap of rock on one side. In the standing layer, dark, low in contrast. */
 function dark(c: Cx, p: MinePlan): void {
@@ -258,12 +261,7 @@ function dark(c: Cx, p: MinePlan): void {
   const jamb = 0.69;
   for (const sg of [-1, 1]) c.face([[sg * jamb, SHEET_F, y], [sg * jamb, PANE_F - 0.01, y], [sg * (jamb - BATTER), PANE_F - 0.01, y + PANE_TOP], [sg * (jamb - BATTER), SHEET_F, y + PANE_TOP]], [-sg, 0, 0], BACKING_COL);
   c.face([[-0.54, SHEET_F, y + PANE_TOP], [-0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, SHEET_F, y + PANE_TOP]], [0, 0, -1], BACKING_COL);
-  const h = OPEN_H - 0.2;
-  for (const sg of [-1, 1]) bx(c, sg * 0.6 - 0.07, sg * 0.6 + 0.07, HINT_SET_F - 0.07, HINT_SET_F + 0.07, y, y + h, HINT_TIMBER, [true, true, true, true, false, false]);
-  bx(c, -0.72, 0.72, HINT_SET_F - 0.08, HINT_SET_F + 0.08, y + h, y + h + 0.16, HINT_TIMBER, [true, true, true, true, true, false]);
-  const sg = hash01(p.hash, 3300) < 0.5 ? -1 : 1;
-  bx(c, sg * 0.18, sg * 0.64, 0.35, 0.95, y, y + 0.26, HINT_ROCK, [true, true, true, true, true, false]);
-  bx(c, sg * 0.34, sg * 0.64, 0.5, 0.85, y + 0.26, y + 0.46, HINT_ROCK, [true, true, true, true, true, false]);
+  // Nothing else stands in the recess: a hinted set and a heap of rock were tried and read pale through the bars, so the dark is left plain.
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the dump
