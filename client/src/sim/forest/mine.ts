@@ -322,7 +322,7 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   // A spur is laid only where it crosses none of the things on its side and the top has room beyond the collar.
   const spurF = Math.max(len - 4.5 - draw(h2, 3), OUTER_F + 0.6);
   if (spurF + 2.7 > len) spur = 0;
-  for (const t of things) if (spur !== 0 && Math.sign(t.s) === spur && t.f + t.hf > spurF - 0.5 && t.f - t.hf < spurF + 2.7) spur = 0;
+  for (const t of things) if (spur !== 0 && (t.s > 0 ? 1 : t.s < 0 ? -1 : 0) === spur && t.f + t.hf > spurF - 0.5 && t.f - t.hf < spurF + 2.7) spur = 0;
   // The car: on the rails near the lip (clear of the collar), or on its side on the dump's slope.
   // On the rails only where the dump runs at least 4 m past the collar, so that the car never stands in front of the gate and hides the way down.
   const carMode: 1 | 2 = ((hash >>> 8) & 1) === 1 || len < OUTER_F + 4 ? 2 : 1;

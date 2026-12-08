@@ -195,7 +195,8 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
       items.push({ kind: ITEM_SPOON, s: m(seat.ps), f: m(seat.pf - 17 * rf), ds: fs, df: 0, state: 0, seat: k });
     }
     const benches: TableBench[] = [];
-    sides.forEach((sgn, k) => {
+    for (let k = 0; k < sides.length; k++) {
+      const sgn = sides[k] as (typeof sides)[number];
       // A bench's frame faces the table (`ds, df`), so its length lies along `(df, -ds)`.
       let pose: 0 | 1 | 2 | 3 = 0;
       if (k === 0 && state === 1) pose = u(9) < 0.5 ? 1 : 2;
@@ -207,13 +208,13 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
         // Pushed back and turned by the triple (5, 12, 13) (about 23 degrees), clear of the top's edge by 10 cm at its nearest corner.
         df = u(11) < 0.5 ? 5 / 13 : -5 / 13;
         ds = (-sgn * 12) / 13;
-        cs = tsc + sgn * Math.ceil(45 + 10 + (blc / 2) * (5 / 13) + 14 * (12 / 13));
+        cs = tsc + sgn * -Math.floor(-(45 + 10 + (blc / 2) * (5 / 13) + 14 * (12 / 13)));
       } else if (pose === 2) cs = tsc + sgn * 110;
       else cs = tsc + sgn * (45 + 10 + pick(40 + k, 11) + 14);
       const cf = tfc;
       const drop = pose === 3 ? (u(12) < 0.5 ? 1 : -1) : 0;
       benches.push({ s: m(cs), f: m(cf), ds, df, pose, side: sgn, length: m(blc), drop, ground: groundAt(m(cs), m(cf)) });
-    });
+    }
     // A single short bench or a log round, by hash, two or three metres off, facing the trees.
     let loose: TableLoose | null = null;
     if (!short && u(10) < 1 / 3) {
@@ -227,7 +228,7 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
     const stands: number[] = [];
     for (const b of benches) {
       if (b.pose === 2) stands.push(b.ground);
-      else for (const x of benchFeet(b.length)) if (!(b.pose === 3 && Math.sign(x) === b.drop)) stands.push(groundAt(b.s + b.df * x, b.f - b.ds * x));
+      else for (const x of benchFeet(b.length)) if (!(b.pose === 3 && (x > 0 ? 1 : x < 0 ? -1 : 0) === b.drop)) stands.push(groundAt(b.s + b.df * x, b.f - b.ds * x));
     }
     if (loose !== null) {
       if (loose.kind === 1) stands.push(loose.ground);
