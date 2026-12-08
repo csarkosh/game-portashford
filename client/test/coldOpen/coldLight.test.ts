@@ -133,7 +133,7 @@ describe("home's wash", () => {
     }
   }, timeLimit(240_000));
 
-  it("keeps its numbers: a source the grade leaves white, bright from 200 m out and eased down from there to 40 m", () => {
+  it("keeps its numbers: a source the 19:30 grade leaves as near white as it can, bright from 200 m out and eased down from there to 40 m", () => {
     expect(HOME_WASH).toEqual({ r: 1, g: 0.5036, b: 0.1234, gain: 2.2083, nearGain: 0.4167, windows: 1.6458, nearWindows: 0.6042, from: 200, near: 40 });
     for (const d of [200, 300, 450, 700]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 2.2083, windows: 1.6458 });
     for (const d of [40, 19, 5, 0]) expect(washGainsAt(d, HOME_WASH), `${d} m`).toEqual({ walls: 0.4167, windows: 0.6042 });
@@ -150,9 +150,9 @@ describe("home's wash", () => {
   it("keeps its wash as near white as the 19:30 grade allows at every distance, the porch's included, and near does not bloom", () => {
     /** The share of the gain a wall of albedo `a` gives back (`WASH_FLOOR` 0.35 plus the rest of its own colour). */
     const share = (a: number): number => 0.35 + 0.65 * a;
-    // White: the grade's teal pull and the source's warmth cancel, at every brightness it is lit at from the porch out to 450 m. A wall
-    // of middling paint and the windows: red, green and blue within 0.03 of one another at the porch (40 m and in), within 0.055 on the way
-    // there. A dark roof and the palest paint, lit fainter and brighter at the same distance, which no one colour holds alike: within 0.06.
+    // Near white: the 19:30 grade's deep-blue pull and the source's warmth nearly cancel, at every brightness it is lit at from the porch out to 450 m. A wall
+    // of middling paint and the windows: red, green and blue within `TOL_NEAR` (0.093) of one another at the porch (40 m and in), within `TOL_FAR` (0.108) on the way
+    // there. A dark roof and the palest paint, lit fainter and brighter at the same distance, which no one colour holds alike: within `TOL_EDGE` (0.114).
     for (let d = 0; d <= 450; d += 5) {
       const gains = washGainsAt(d, HOME_WASH);
       // Widened for the 19:30 deep-blue grade (was 0.03/0.055/0.06); the look-tuning task settles the wash by eye.

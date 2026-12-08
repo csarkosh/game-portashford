@@ -82,7 +82,7 @@ export function washGainsAt(distance: number, v: Pick<HomeLightValues, "gain" | 
   return { walls: v.nearGain + (v.gain - v.nearGain) * s, windows: v.nearWindows + (v.windows - v.nearWindows) * s };
 }
 
-/** The walls' gain the zoom eases toward at its narrowest: a middling wall then 0.78 of the halation's measure, the windows over it. */
+/** The walls' gain the zoom eases toward at its narrowest: a middling wall then measures about 0.75 to the halation (its luminance 0.5817 times the wall's share 0.675 of the gain, times the 2.6175 exposure), the windows over it. */
 export const ZOOM_WALLS = 0.7292;
 
 /** The lens by which the walls are eased all the way to `ZOOM_WALLS` (radians): the zoom's on a flat 90 m off; a farther home's zoom, narrower, is past it. */
