@@ -51,8 +51,11 @@ const CHAR: Rgb = [0.03, 0.027, 0.024];
 const STICK: Rgb = [0.3, 0.2, 0.1];
 /** The camp's fire-ring stone grey (`campGeometry.ts`). */
 const STONE: Rgb = [0.3, 0.29, 0.26];
-/** Char: a dark colour AND a dark tint (a pale tint renders pale). */
-const charLook = (id: number): Look => ({ layer: "metal_aged", tint: [0.07, 0.07, 0.075], colour: [0.05, 0.045, 0.04], wear: 0.2, kind: "grime", shift: 2 * hash01(id, 8) });
+/**
+ * Char: a plain near-black colour, no layer, as the mine's dark sheet is laid (`mineGeometry.ts` `SHEET_BANDS`, 0.006 to 0.016): the textured `metal_aged` layer with a dark tint still rendered pale blue-grey on an up-facing face
+ * (the tint was [0.07, 0.07, 0.075] over colour [0.05, 0.045, 0.04]). It is in the solid layer (the shelter's mesh has no flat one).
+ */
+const CHAR_DISC: Rgb = [0.012, 0.011, 0.01];
 const NEEDLE: Rgb = [0.36, 0.17, 0.07];
 const SHEATH_COL: Rgb = [0.1, 0.085, 0.07];
 /** The log wall's profile: 20 cm deep, 17 cm high, the corners cut 2.5 cm, so that a course's flat outer face is 12 cm of the 16 cm it is stacked at (no gap shows between courses, and no face looks down at the viewer). */
@@ -439,7 +442,7 @@ function ringOf(c: Cx, p: ShelterPlan): void {
     const f = r.f + Math.sin(a) * (r.radius - 0.17);
     pts.push([s, f, c.ground(s, f) + 0.02]);
   }
-  c.face(pts, [0, 0, 1], charLook(p.hash));
+  c.face(pts, [0, 0, 1], CHAR_DISC);
   if (p.state === 1) {
     // A few half-burnt sticks lying toward the middle, the burnt ends dark.
     for (let k = 0; k < 3; k++) {

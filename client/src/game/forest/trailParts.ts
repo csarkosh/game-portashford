@@ -19,7 +19,7 @@ import { backX } from "../../sim/forest/trailSearch.js";
 import { pathSlices } from "./pathGeometry.js";
 import { shelterSlices } from "./shelterGeometry.js";
 import { trailKitSlices, type TrailKit } from "./trailKit.js";
-import { postArrays } from "./trailPostGeometry.js";
+import { postWithStakesArrays } from "./trailPostGeometry.js";
 import type { RailDraw } from "../town/railParts.js";
 import { createStreamedPart, type PartArrays, type PartReach, type StreamedPart } from "../town/streamedPart.js";
 
@@ -221,7 +221,8 @@ export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number,
     },
     distance: distanceToTrailItem,
     *build(it) {
-      return postArrays((it.entry.kit as TrailKit).post);
+      const kit = it.entry.kit as TrailKit;
+      return postWithStakesArrays(kit.post, kit.stakes);
     },
     full: POST_FULL,
     low: POST_LOW,

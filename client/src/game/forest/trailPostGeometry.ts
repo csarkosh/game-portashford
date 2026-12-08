@@ -91,6 +91,19 @@ function boardOf(id: number): Look {
 /** The post's arrays: one standing mesh. */
 export function postArrays(p: PostPlan): { solid: MeshArrays | null; flat: MeshArrays | null } {
   const m = new MeshBuilder();
+  addPost(m, p);
+  return { solid: m.take(), flat: null };
+}
+
+/** The post's arrays with the trail's stakes laid into the same mesh (the `forest_trail_post` part's one item: no streamed part of their own). */
+export function postWithStakesArrays(p: PostPlan, stakes: readonly StakePlan[]): { solid: MeshArrays | null; flat: MeshArrays | null } {
+  const m = new MeshBuilder();
+  addPost(m, p);
+  for (let k = 0; k < stakes.length; k++) addStake(m, p.seed, stakes[k] as StakePlan);
+  return { solid: m.take(), flat: null };
+}
+
+function addPost(m: MeshBuilder, p: PostPlan): void {
   const c = frameCx(m, p);
   const y0 = p.ground - SUNK;
   const y1 = p.ground + POST_HEIGHT;
@@ -139,5 +152,122 @@ export function postArrays(p: PostPlan): { solid: MeshArrays | null; flat: MeshA
   limb([-0.015, -0.035], [-0.1, -0.155], 0.045, 3);
   limb([0.02, 0.055], [0.115, 0.0], 0.038, 4);
   limb([0.13, 0.15], [0.105, -0.16], 0.036, 5);
-  return { solid: m.take(), flat: null };
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the stakes
+
+/** A stake: 7 cm square timber, 1.3 m over the ground at its high edge, its top cut at a slant (4 cm over the 7 cm), leaning at most 4 degrees, a pale band round its top 12 cm, 2 mm proud. Drawn only (never in the simulation's steps). */
+export const STAKE_SIDE = 0.07;
+export const STAKE_HEIGHT = 1.3;
+export const STAKE_CUT = 0.04;
+export const STAKE_BAND = 0.12;
+export const STAKE_PROUD = 0.002;
+export const STAKE_LEAN_MOST = 4;
+/** How far a stake stands to the side of the route, and the least path length between the strip's start and the first stake's station. */
+export const STAKE_OFFSET = 0.6;
+export const STAKE_START = 3;
+/** The station of the first stake lies this far outside the flat at least (so the stake itself, 0.6 m aside, is 3 m or more from it). */
+export const STAKE_FLAT = STAKE_START + STAKE_OFFSET + 0.1;
+/** The path length between stakes, about. */
+export const STAKE_EVERY = 10;
+/** The stretch under which none stand, and under which one stands. */
+export const STAKE_NONE = 6;
+export const STAKE_ONE = 12;
+/** The most vertices a stake has (nine quads). */
+export const STAKE_VERTICES = 36;
+/** The most vertices the post plus its stakes have (measured 188 to 404 over the 30 records of the test worlds, 3 to 9 stakes each; the bound allows 12 stakes). */
+export const POST_STAKES_MOST = POST_MOST + 12 * STAKE_VERTICES;
+
+export type StakePlan = {
+  readonly x: number;
+  readonly z: number;
+  readonly ground: number;
+  readonly hash: number;
+  /** The square's yaw as a unit vector, and the lean (the top stands `leanS`, `leanF` over its foot at the top's height; the angle in degrees). */
+  readonly fx: number;
+  readonly fz: number;
+  readonly leanS: number;
+  readonly leanF: number;
+  readonly lean: number;
+  /** The path length along the strip at which the stake stands, from the strip's start. */
+  readonly arc: number;
+};
+
+/** How many stakes a stretch of `length` metres of path has: none under 6 m, one to 12 m, then one about every 10 m (two at least). */
+export function stakeCount(length: number): number {
+  if (length < STAKE_NONE) return 0;
+  if (length <= STAKE_ONE) return 1;
+  return Math.max(2, Math.round(length / STAKE_EVERY) + 1);
+}
+
+/**
+ * The stakes of a strip: stations `0..last` of `xs`, `zs` (the strip's, `last` the one just before the record's `exit`), the stretch from the first station that is 3 m of path past the strip's start (and `STAKE_FLAT` outside the flat, by `outside`)
+ * to station `last`, the stakes evenly over it, each 0.6 m right or left of the route (the side from the stake's index), on the ground's own height there.
+ */
+export function stakePlans(seed: number, hash: number, xs: ArrayLike<number>, zs: ArrayLike<number>, last: number, outside: (x: number, z: number) => number): { stakes: StakePlan[]; from: number; to: number } {
+  const none = { stakes: [] as StakePlan[], from: 0, to: 0 };
+  if (last < 1 || last >= xs.length) return none;
+  const cum = new Float64Array(last + 1);
+  for (let j = 1; j <= last; j++) cum[j] = (cum[j - 1] as number) + Math.hypot((xs[j] as number) - (xs[j - 1] as number), (zs[j] as number) - (zs[j - 1] as number));
+  let ja = 0;
+  while (ja <= last && !((cum[ja] as number) >= STAKE_START && outside(xs[ja] as number, zs[ja] as number) >= STAKE_FLAT)) ja++;
+  if (ja >= last) return none;
+  const a0 = cum[ja] as number;
+  const a1 = cum[last] as number;
+  const n = stakeCount(a1 - a0);
+  const stakes: StakePlan[] = [];
+  let j = ja;
+  for (let i = 0; i < n; i++) {
+    const a = n === 1 ? (a0 + a1) / 2 : a0 + ((a1 - a0) * i) / (n - 1);
+    while (j + 1 < last && (cum[j + 1] as number) < a) j++;
+    const seg = (cum[j + 1] as number) - (cum[j] as number);
+    if (seg < 1e-9) continue;
+    const t = Math.min(1, Math.max(0, (a - (cum[j] as number)) / seg));
+    const dx = ((xs[j + 1] as number) - (xs[j] as number)) / seg;
+    const dz = ((zs[j + 1] as number) - (zs[j] as number)) / seg;
+    const side = i % 2 === 0 ? 1 : -1;
+    const x = (xs[j] as number) + ((xs[j + 1] as number) - (xs[j] as number)) * t + dz * STAKE_OFFSET * side;
+    const z = (zs[j] as number) + ((zs[j + 1] as number) - (zs[j] as number)) * t - dx * STAKE_OFFSET * side;
+    const id = Math.imul(hash | 0, 31) + i * 7 + 5;
+    const lean = STAKE_LEAN_MOST * (0.1 + 0.9 * hash01(id, 81));
+    const a2 = hash01(id, 82) * Math.PI * 2;
+    const yaw = hash01(id, 83) * Math.PI;
+    const run = (STAKE_HEIGHT + SUNK) * Math.tan((lean * Math.PI) / 180);
+    stakes.push({ x, z, ground: elevationSampleAt(seed, x, z).h, hash: id, fx: Math.cos(yaw), fz: Math.sin(yaw), leanS: Math.cos(a2) * run, leanF: Math.sin(a2) * run, lean, arc: a });
+  }
+  return { stakes, from: a0, to: a1 };
+}
+
+const CORNERS: readonly (readonly [number, number])[] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+const OUTWARD: readonly (readonly [number, number])[] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+function addStake(m: MeshBuilder, seed: number, k: StakePlan): void {
+  const c = frameCx(m, { seed, x: k.x, z: k.z, fx: k.fx, fz: k.fz });
+  const hs = STAKE_SIDE / 2;
+  const y0 = k.ground - SUNK;
+  const y1 = k.ground + STAKE_HEIGHT;
+  const look = timber(k.hash, 0.95);
+  const tt = (y: number): number => (y - y0) / (y1 - y0);
+  const at = (q: number, y: number): P3 => {
+    const cs = CORNERS[q % 4] as readonly [number, number];
+    return [k.leanS * tt(y) + cs[0] * hs, k.leanF * tt(y) + cs[1] * hs, y];
+  };
+  const topY = (q: number): number => y1 - (STAKE_CUT * (1 - (CORNERS[q % 4] as readonly [number, number])[1])) / 2;
+  for (let q = 0; q < 4; q++) {
+    const o = OUTWARD[q] as readonly [number, number];
+    const r = (q + 1) % 4;
+    // The side: the corner `q` to `r`; the bottom at the foot, the top at the cut.
+    c.face([at(q, y0), at(r, y0), at(r, topY(r)), at(q, topY(q))], [o[0], o[1], 0], look);
+  }
+  for (let q = 0; q < 4; q++) {
+    const o = OUTWARD[q] as readonly [number, number];
+    const r = (q + 1) % 4;
+    // The band, 2 mm out of the side, all along the cut's slant.
+    const lift = (i: number, up: number): P3 => {
+      const base = at(i, topY(i) - up);
+      return [base[0] + o[0] * STAKE_PROUD, base[1] + o[1] * STAKE_PROUD, base[2]];
+    };
+    c.face([lift(q, STAKE_BAND), lift(r, STAKE_BAND), lift(r, 0), lift(q, 0)], [o[0], o[1], 0], PAINT_COL, { paint: 1 });
+  }
+  c.face([0, 1, 2, 3].map((q) => at(q, topY(q))), [0, 0, 1], look);
 }

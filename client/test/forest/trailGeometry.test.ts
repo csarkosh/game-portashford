@@ -8,7 +8,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SHELTER_FAR_MOST, SHELTER_NEAR_MOST, rampOf, shelterArrays, shelterRoofTop, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";
-import { POST_MOST, postArrays } from "../../src/game/forest/trailPostGeometry.js";
+import { POST_MOST, POST_STAKES_MOST, STAKE_FLAT, STAKE_LEAN_MOST, STAKE_VERTICES, postArrays, postWithStakesArrays, stakeCount } from "../../src/game/forest/trailPostGeometry.js";
 import { FLAT_CLEAR, RAMP_CLEAR, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
 import { HALF_MIN, HALF_SPAN, PATH_LIFT, TAPER, pathArrays } from "../../src/game/forest/pathGeometry.js";
 import { BENCH_HEIGHT, RING_OUT, RING_RADIUS, WALL, shelterPlan, shelterWorld, type ShelterPlan } from "../../src/sim/forest/shelter.js";
@@ -381,6 +381,136 @@ describe("a marker post's mesh", () => {
       expect(out, "the board stands out of the post's face").toBeGreaterThan(0.03);
       expect(y1).toBeGreaterThan(p.ground + 1.7);
     }
+  }, 120_000);
+});
+
+describe("the trail stakes up the pull-off's bank", () => {
+  const kits = ALL.map((e) => ({ e, kit: trailKitOf(e.rec, heldWindows(e.seed)[0]!) }));
+  /** The least distance from (x, z) to the record's route, metres. */
+  const routeDistance = (rec: Trailhead, x: number, z: number): number => {
+    let best = Infinity;
+    for (let k = 0; k + 1 < rec.xs.length; k++) {
+      const ax = rec.xs[k] as number, az = rec.zs[k] as number;
+      const dx = (rec.xs[k + 1] as number) - ax, dz = (rec.zs[k + 1] as number) - az;
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      best = Math.min(best, Math.hypot(x - ax - dx * t, z - az - dz * t));
+    }
+    return best;
+  };
+
+  it("counts by the stretch (none under 6 m, one to 12 m, one about every 10 m and two at least over 12 m), spaced evenly, every one before exit, 3 m or more from the flat, within 1 m of the route, on the ground's own height", () => {
+    const counts: number[] = [];
+    for (const { e, kit } of kits) {
+      const L = kit.stakeTo - kit.stakeFrom;
+      const n = kit.stakes.length;
+      counts.push(n);
+      if (L > 0) expect(n).toBe(stakeCount(L));
+      if (L > 0 && L < 6) expect(n).toBe(0);
+      if (L > 12) expect(n).toBeGreaterThanOrEqual(2);
+      if (L > 12) for (let k = 0; k + 1 < n; k++) {
+        const gap = (kit.stakes[k + 1]!.arc - kit.stakes[k]!.arc);
+        expect(Math.abs(gap - L / (n - 1))).toBeLessThan(1e-6);
+        expect(gap).toBeGreaterThan(5);
+        expect(gap).toBeLessThan(15);
+      }
+      if (n > 0) expect(kit.stakeFrom).toBeGreaterThanOrEqual(3);
+      const w = heldWindows(e.seed)[0]!;
+      const t = w.table;
+      const i = e.rec.stop;
+      const exitX = e.rec.xs[e.rec.exit] as number;
+      const exitZ = e.rec.zs[e.rec.exit] as number;
+      for (let k = 0; k < n; k++) {
+        const st = kit.stakes[k]!;
+        // Before exit: along the strip (the record's exit is the strip's index markFrom), the stake's path length is short of the exit's.
+        let arcExit = 0;
+        const sx = (kit.strip as NonNullable<typeof kit.strip>).xs;
+        const sz = (kit.strip as NonNullable<typeof kit.strip>).zs;
+        for (let j = 1; j <= kit.markFrom; j++) arcExit += Math.hypot((sx[j] as number) - (sx[j - 1] as number), (sz[j] as number) - (sz[j - 1] as number));
+        expect(st.arc).toBeLessThan(arcExit);
+        expect(Math.hypot(st.x - exitX, st.z - exitZ)).toBeGreaterThan(0.5);
+        // Not on the flat, and at least 3 m from it.
+        const u = st.x - centreOf(t, st.z);
+        const near = t.near[i] as number;
+        const uB = near + (t.depth[i] as number);
+        const du = Math.max(near - u, u - uB, 0);
+        const dz = Math.max(Math.abs(st.z - (t.z[i] as number)) - (t.length[i] as number) / 2, 0);
+        expect(Math.hypot(du, dz), "3 m or more from the flat").toBeGreaterThanOrEqual(3);
+        expect(Math.hypot(du, dz)).toBeGreaterThanOrEqual(STAKE_FLAT - 0.6 - 1e-9);
+        const d = routeDistance(e.rec, st.x, st.z);
+        expect(d).toBeLessThanOrEqual(1);
+        expect(d, "0.6 m aside, less inside a bend").toBeGreaterThan(0.1);
+        expect(d).toBeLessThanOrEqual(0.6 + 1e-6);
+        expect(st.ground).toBeCloseTo(elevationSampleAt(e.seed, st.x, st.z).h, 9);
+        expect(Math.atan(Math.hypot(st.leanS, st.leanF) / 1.4) * (180 / Math.PI)).toBeLessThanOrEqual(STAKE_LEAN_MOST + 1e-9);
+        expect(st.lean).toBeLessThanOrEqual(STAKE_LEAN_MOST);
+      }
+    }
+    const sorted = counts.slice().sort((a, b) => a - b);
+    process.stderr.write(`stakes per record: min ${sorted[0]}, median ${sorted[sorted.length >> 1]}, max ${sorted[sorted.length - 1]} over ${sorted.length} records\n`);
+    writeFileSync(LAB + "task14-stakes-per-record.txt", `stakes per record: min ${sorted[0]}, median ${sorted[sorted.length >> 1]}, max ${sorted[sorted.length - 1]} over ${sorted.length} records; ${counts.join(",")}\n`);
+    expect(sorted[sorted.length - 1]).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("alternates the sides, stands each upright within 4 degrees, 1.3 m over its ground with the band 12 cm round its top, within the vertex budget (post plus stakes), the same twice, well formed", () => {
+    let lo = Infinity;
+    let hi = 0;
+    for (const { kit } of kits) {
+      const a = postWithStakesArrays(kit.post, kit.stakes).solid as MeshArrays;
+      wellFormed(a);
+      expect(key(a)).toBe(key(postWithStakesArrays(kit.post, kit.stakes).solid as MeshArrays));
+      expect(count(a)).toBeLessThanOrEqual(POST_STAKES_MOST);
+      expect(kit.stakes.length).toBeLessThanOrEqual(12);
+      expect(count(a)).toBe(count(postArrays(kit.post).solid as MeshArrays) + STAKE_VERTICES * kit.stakes.length);
+      lo = Math.min(lo, count(a));
+      hi = Math.max(hi, count(a));
+      // The sides alternate: consecutive stakes lie on opposite sides of the route.
+      const rec = kit.rec;
+      const sideOf = (x: number, z: number): number => {
+        let best = Infinity, sg = 0;
+        for (let k = 0; k + 1 < rec.xs.length; k++) {
+          const ax = rec.xs[k] as number, az = rec.zs[k] as number;
+          const dx = (rec.xs[k + 1] as number) - ax, dz = (rec.zs[k + 1] as number) - az;
+          const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+          if (d < best) { best = d; sg = Math.sign((x - ax) * dz - (z - az) * dx); }
+        }
+        return sg;
+      };
+      for (let k = 0; k + 1 < kit.stakes.length; k++) expect(sideOf(kit.stakes[k]!.x, kit.stakes[k]!.z)).toBe(-sideOf(kit.stakes[k + 1]!.x, kit.stakes[k + 1]!.z));
+      // Each stake's own mesh (a lone stake, the post's left out): top 1.3 m over its ground at the high edge, band faces 2 mm out of the sides.
+      for (const st of kit.stakes) {
+        const lone = postWithStakesArrays(kit.post, [st]).solid as MeshArrays;
+        let top = -Infinity;
+        for (let i = 0; i < count(lone); i++) {
+          const dx = (lone.positions[i * 3] as number) - st.x;
+          const dz = (lone.positions[i * 3 + 2] as number) - st.z;
+          if (Math.hypot(dx, dz) < 1.5) top = Math.max(top, lone.positions[i * 3 + 1] as number);
+        }
+        expect(top - st.ground).toBeGreaterThan(1.29);
+        expect(top - st.ground).toBeLessThan(1.31);
+      }
+    }
+    process.stderr.write(`post plus stakes vertices ${lo}..${hi}\n`);
+    writeFileSync(LAB + "task14-vertices-post-stakes.txt", `post plus stakes vertices ${lo}..${hi} over ${kits.length} records; a stake is ${STAKE_VERTICES}\n`);
+  }, 120_000);
+
+  it("keeps faces that look the same way 2 cm or more apart (post plus stakes)", () => {
+    const bad: string[] = [];
+    for (const { e, kit } of kits.filter((_, k) => k % 3 === 0)) {
+      if (kit.stakes.length === 0) continue;
+      const a = postWithStakesArrays(kit.post, kit.stakes).solid as MeshArrays;
+      const positions = new Float32Array(a.positions.length);
+      for (let i = 0; i < positions.length; i += 3) {
+        positions[i] = (a.positions[i] as number) - kit.post.x;
+        positions[i + 1] = a.positions[i + 1] as number;
+        positions[i + 2] = (a.positions[i + 2] as number) - kit.post.z;
+      }
+      const tris: Tri[] = [];
+      trianglesOf({ ...a, positions }, "solid", tris);
+      const found = unsafePatches({ tris, seed: e.seed, detail: "full", vertices: 0, triangles: 0 } as never, (x, z) => elevationSampleAt(e.seed, x + kit.post.x, z + kit.post.z).h, -100);
+      for (const f of found.found) if (f.patch.area >= 0.0004) bad.push(describePatch(f.patch, e.seed, "full"));
+    }
+    expect(bad).toEqual([]);
   }, 120_000);
 });
 

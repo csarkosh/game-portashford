@@ -16,7 +16,7 @@ import type { Trailhead } from "../../sim/forest/trailhead.js";
 import { pathChunks } from "./pathGeometry.js";
 import { PIECE_MIN, type PathPiece } from "./pathRoute.js";
 import { rampOf } from "./shelterGeometry.js";
-import { postPlan, type PostPlan } from "./trailPostGeometry.js";
+import { postPlan, stakePlans, type PostPlan, type StakePlan } from "./trailPostGeometry.js";
 
 /** How far from the pad's flat the strip's first station must lie, and how far short of the ramp's end the strip stops, metres. */
 export const FLAT_CLEAR = 0.3;
@@ -30,6 +30,10 @@ export type TrailKit = {
   readonly rec: Trailhead;
   readonly plan: ShelterPlan;
   readonly post: PostPlan;
+  /** The trail's stakes up the bank from the strip's start to the record's `exit`, and the path lengths (along the strip) of the stretch they stand over. */
+  readonly stakes: readonly StakePlan[];
+  readonly stakeFrom: number;
+  readonly stakeTo: number;
   /** The worn strip, or null where the route has too little outside the flat and short of the ramp. */
   readonly strip: PathPiece | null;
   /** The record's station the strip begins at, and the strip's station from which the tape is laid (the record's `exit`). */
@@ -114,7 +118,16 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
       markFrom = Math.max(0, rec.exit - first);
     }
   }
-  return { rec, plan, post, strip, first, markFrom, chunks, ramp, padX: midX, padZ: midZ };
+  let stakes: StakePlan[] = [];
+  let stakeFrom = 0;
+  let stakeTo = 0;
+  if (strip !== null) {
+    const made = stakePlans(rec.seed, rec.hash, strip.xs, strip.zs, markFrom - 1, (x, z) => outsideFlat(w, i, x, z));
+    stakes = made.stakes;
+    stakeFrom = made.from;
+    stakeTo = made.to;
+  }
+  return { rec, plan, post, stakes, stakeFrom, stakeTo, strip, first, markFrom, chunks, ramp, padX: midX, padZ: midZ };
 }
 
 /** The kit built at once (tests, tools). */
