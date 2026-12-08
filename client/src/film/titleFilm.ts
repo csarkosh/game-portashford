@@ -14,7 +14,7 @@ import { PORTASHTON_IDENTITY } from "../identity.js";
 import { createCapeSide } from "../game/car/side.js";
 import { townPartsWith } from "../game/town/townParts.js";
 import { createSceneAir, OPENING_MIST, type AirRenderer } from "../game/sceneAir.js";
-import { AIR_WINDOW_RADIUS, AIR_WINDOW_STRENGTH, redWindowLights } from "../game/town/airWindows.js";
+import { AIR_WINDOW_OUT, AIR_WINDOW_RADIUS, AIR_WINDOW_STRENGTH, redWindowLights } from "../game/town/airWindows.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
 import { TITLE_LIGHTNING, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
@@ -24,7 +24,7 @@ import type { WindowLight } from "../game/town/townMaterial.js";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
 
 /** What the opening hangs in the air, as the film digests read it: the fog, and a window light's size and strength. A change to any makes recorded frames stale. */
-export const OPENING_AIR = { mist: OPENING_MIST, radius: AIR_WINDOW_RADIUS, strength: AIR_WINDOW_STRENGTH };
+export const OPENING_AIR = { mist: OPENING_MIST, radius: AIR_WINDOW_RADIUS, out: AIR_WINDOW_OUT, strength: AIR_WINDOW_STRENGTH };
 
 /**
  * `side` with the opening's fog and the lights of the red windows `windows` lights hung in the air on the host's renderer, set at its first frame
