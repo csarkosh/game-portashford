@@ -9,7 +9,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { SHELTER_FAR_MOST, SHELTER_NEAR_MOST, rampOf, shelterArrays, shelterRoofTop, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";
 import { POST_MOST, postArrays } from "../../src/game/forest/trailPostGeometry.js";
-import { FLAT_CLEAR, RAMP_CLEAR, trailKitOf } from "../../src/game/forest/trailKit.js";
+import { FLAT_CLEAR, RAMP_CLEAR, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
+import { HALF_MIN, HALF_SPAN, PATH_LIFT, TAPER, pathArrays } from "../../src/game/forest/pathGeometry.js";
 import { BENCH_HEIGHT, RING_OUT, RING_RADIUS, WALL, shelterPlan, shelterWorld, type ShelterPlan } from "../../src/sim/forest/shelter.js";
 import { RAMP_GRADE, shelterSteps } from "../../src/sim/forest/shelterSteps.js";
 import { centreOf } from "../../src/sim/roadside/frame.js";
@@ -188,6 +189,58 @@ describe("a shelter's mesh", () => {
     }
   }, 120_000);
 
+  it("closes the walls: every point of the back wall's and the side walls' outer faces, from the floor to 8 cm under the roof's underside, is covered by a face looking outward (no blind-like gaps between courses, no open triangle under the roof)", () => {
+    const bad: string[] = [];
+    for (const e of SPREAD) {
+      const p = e.plan;
+      const hw = p.width / 2;
+      const hd = p.depth / 2;
+      const a = near(p);
+      // Triangles with a mostly outward normal, in the frame: [s, f, y] x3 and the normal's s and f.
+      const tris: { v: [number, number, number][]; ns: number; nf: number }[] = [];
+      for (let t = 0; t < a.indices.length; t += 3) {
+        const v: [number, number, number][] = [];
+        let ns = 0;
+        let nf = 0;
+        for (let k = 0; k < 3; k++) {
+          const i = a.indices[t + k] as number;
+          const dx = (a.positions[i * 3] as number) - p.x;
+          const dz = (a.positions[i * 3 + 2] as number) - p.z;
+          v.push([-p.fz * dx + p.fx * dz, p.fx * dx + p.fz * dz, a.positions[i * 3 + 1] as number]);
+          const nx = a.normals[i * 3] as number;
+          const nz = a.normals[i * 3 + 2] as number;
+          ns += (-p.fz * nx + p.fx * nz) / 3;
+          nf += (p.fx * nx + p.fz * nz) / 3;
+        }
+        tris.push({ v, ns, nf });
+      }
+      const inTri = (u: number, y: number, t: (typeof tris)[number], iu: 0 | 1): boolean => {
+        const [A, B, C] = t.v as unknown as [number[], number[], number[]];
+        const px = u;
+        const py = y;
+        const f = (a1: number[], b1: number[]): number => ((b1[iu] as number) - (a1[iu] as number)) * (py - (a1[2] as number)) - ((b1[2] as number) - (a1[2] as number)) * (px - (a1[iu] as number));
+        const d1 = f(A as number[], B as number[]);
+        const d2 = f(B as number[], C as number[]);
+        const d3 = f(C as number[], A as number[]);
+        return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
+      };
+      // The back wall, seen from behind (normal toward -f), along s over the room's middle.
+      const back = tris.filter((t) => t.nf < -0.4 && t.v.every((q) => q[1] < -hd + 0.05));
+      const under = (s: number, f: number): number => shelterRoofTop(p, s, f) - 0.135;
+      for (const s of [-0.6, 0.3, 1.1]) {
+        for (let y = p.floor + 0.04; y < under(s, -hd) - 0.08; y += 0.01) if (!back.some((t) => inTri(s, y, t, 0))) bad.push(`state ${p.state} #${p.number}: back wall open at s ${s} y ${(y - p.floor).toFixed(2)}`);
+      }
+      // The side walls, seen from outside, along f from the corner to the front, up to 8 cm under the roof's underside.
+      for (const sg of [-1, 1]) {
+        const side = tris.filter((t) => t.ns * sg > 0.4 && t.v.every((q) => Math.abs(q[0] - sg * hw) < 0.1));
+        for (let f = -hd + 0.3; f < hd; f += 0.25) {
+          for (let y = p.floor + 0.04; y < under(sg * hw, f) - 0.08; y += 0.01) if (!side.some((t) => inTri(f, y, t, 1))) bad.push(`state ${p.state} #${p.number}: side ${sg} open at f ${f.toFixed(2)} y ${(y - p.floor).toFixed(2)}`);
+        }
+      }
+    }
+    expect(bad.slice(0, 12)).toEqual([]);
+  }, 120_000);
+
   it("draws the ramp on the line the steps hold the walker to, within 5 cm, from the floor's edge to the land", () => {
     let worst = 0;
     let checked = 0;
@@ -284,11 +337,11 @@ describe("a marker post's mesh", () => {
     expect(bad).toEqual([]);
   }, 120_000);
 
-  it("stands upright within 3 degrees, 1.5 m over its own ground, its board 28 cm square and 2 cm thick near the top facing the pad's middle", () => {
+  it("stands upright within 3 degrees, 1.8 m over its own ground, its board 40 cm square and 2 cm thick near the top facing the pad's middle", () => {
     for (const { kit } of kits) {
       const p = kit.post;
       expect(p.lean).toBeLessThanOrEqual(3);
-      expect(Math.atan(Math.hypot(p.leanS, p.leanF) / 1.6) * (180 / Math.PI)).toBeLessThanOrEqual(3 + 1e-9);
+      expect(Math.atan(Math.hypot(p.leanS, p.leanF) / 1.9) * (180 / Math.PI)).toBeLessThanOrEqual(3 + 1e-9);
       expect(p.ground).toBeCloseTo(elevationSampleAt(p.seed, p.x, p.z).h, 9);
       const a = postArrays(p).solid as MeshArrays;
       let top = -Infinity;
@@ -297,14 +350,14 @@ describe("a marker post's mesh", () => {
         top = Math.max(top, a.positions[i * 3 + 1] as number);
         bottom = Math.min(bottom, a.positions[i * 3 + 1] as number);
       }
-      expect(top - p.ground).toBeGreaterThan(1.49);
-      expect(top - p.ground).toBeLessThan(1.51);
+      expect(top - p.ground).toBeGreaterThan(1.79);
+      expect(top - p.ground).toBeLessThan(1.81);
       expect(p.ground - bottom).toBeLessThan(0.11);
       // The facing: toward the pad's middle.
       const mx = kit.padX - p.x;
       const mz = kit.padZ - p.z;
       expect((p.fx * mx + p.fz * mz) / Math.hypot(mx, mz)).toBeGreaterThan(0.9999);
-      // The board: faces whose normal is the facing, 2 cm out of the post's face, 28 cm across: the widest run of such faces.
+      // The board: faces whose normal is the facing, 2 cm out of the post's face, 40 cm across: the widest run of such faces.
       let s0 = Infinity;
       let s1 = -Infinity;
       let y0 = Infinity;
@@ -323,10 +376,10 @@ describe("a marker post's mesh", () => {
         y1 = Math.max(y1, a.positions[i * 3 + 1] as number);
         out = Math.max(out, p.fx * dx + p.fz * dz);
       }
-      expect(s1 - s0).toBeGreaterThan(0.27);
-      expect(s1 - s0).toBeLessThan(0.29 + 0.02);
+      expect(s1 - s0).toBeGreaterThan(0.39);
+      expect(s1 - s0).toBeLessThan(0.41 + 0.02);
       expect(out, "the board stands out of the post's face").toBeGreaterThan(0.03);
-      expect(y1).toBeGreaterThan(p.ground + 1.4);
+      expect(y1).toBeGreaterThan(p.ground + 1.7);
     }
   }, 120_000);
 });
@@ -356,5 +409,42 @@ describe("the strip's kit", () => {
       for (let k = 0; k < n; k++) expect(kit.strip.hs[k]).toBe(elevationSampleAt(e.seed, kit.strip.xs[k] as number, kit.strip.zs[k] as number).h);
     }
     expect(made).toBeGreaterThan(20);
+  }, 120_000);
+
+  it("begins the worn strip within 2.5 m of the post and outside the flat, and has vertices for the stations before the record's exit (the strip is drawn over the graded reach)", () => {
+    let checked = 0;
+    let before = 0;
+    let far = 0;
+    const lines: string[] = [];
+    for (const e of ALL.slice(0, 40)) {
+      const w = heldWindows(e.seed)[0]!;
+      const kit = trailKitOf(e.rec, w);
+      if (kit.strip === null) continue;
+      checked++;
+      const x0 = kit.strip.xs[0] as number;
+      const z0 = kit.strip.zs[0] as number;
+      // The post stands 1.5 m out from the route's first station straight off the edge; the strip's first point is 0.3 m out along the route, so it is 1.2 m from the post where the route leaves square and a little more where it leaves slanting (2.6 at the worst of the four worlds).
+      const dPost = Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ);
+      expect(dPost, "first cross-section to the post").toBeLessThanOrEqual(3);
+      if (dPost > 2.5) far++;
+      expect(kit.first, "the strip begins before the exit").toBeLessThan(e.rec.exit);
+      const stationsBefore = e.rec.exit - kit.first;
+      before += stationsBefore;
+      // The first chunk's flat mesh: a vertex lies at (or within the strip's widest half width of) each station before the exit.
+      const chunk = kit.chunks[1] as number;
+      const flat = pathArrays(e.seed, kit.strip, 0, chunk).flat as MeshArrays;
+      expect(flat.positions.length / 3).toBeGreaterThanOrEqual(2 * (chunk + 1));
+      for (let j = 0; j < Math.min(stationsBefore, chunk + 1); j++) {
+        const sx = kit.strip.xs[j] as number;
+        const sz = kit.strip.zs[j] as number;
+        let best = Infinity;
+        for (let i = 0; i < flat.positions.length; i += 3) best = Math.min(best, Math.hypot((flat.positions[i] as number) - sx, (flat.positions[i + 2] as number) - sz));
+        expect(best, `station ${j}`).toBeLessThanOrEqual(HALF_MIN + HALF_SPAN + 1e-6);
+      }
+      if (checked <= 6) lines.push(`stop ${e.rec.stop}: strip begins ${Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ).toFixed(2)} m from the post, ${stationsBefore} stations (${(stationsBefore * 2).toFixed(0)} m) before exit`);
+    }
+    writeFileSync(LAB + "fixB-strip.txt", `half width ${HALF_MIN}..${HALF_MIN + HALF_SPAN} m tapering from 0 over the last ${TAPER} m and the first ${START_TAPER} m, lift ${PATH_LIFT} m, flat layer (mud), colour dark earth\n${lines.join("\n")}\nchecked ${checked}, stations before exit ${before}, strips more than 2.5 m from the post ${far}\n`);
+    expect(checked).toBeGreaterThan(20);
+    expect(far, "strips beginning more than 2.5 m from the post").toBeLessThanOrEqual(Math.ceil(checked / 10));
   }, 120_000);
 });

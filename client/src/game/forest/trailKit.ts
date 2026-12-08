@@ -2,7 +2,8 @@
  * Everything the drawing of one trailhead needs that is not the record itself, made once per record and kept with its stop (`trailParts.ts`): the shelter's plan, the marker post's plan, and the worn strip as one `PathPiece` (`pathRoute.ts`'s type, so that
  * `pathGeometry.ts`'s builder and `markers.ts` take it as they take a glade's link) with the stations its chunks are cut at.
  *
- * **The strip** runs along the record's stations from the first one that lies outside the pad's flat by 0.3 m or more (the flat spans `u` from the stop's `near` to its back edge and `z` over its length: the strip never lies on it, so never on the lot, the apron or the drive
+ * **The strip** runs along the record's stations from the point of the route that lies exactly 0.3 m outside the pad's flat (found between the last station inside that distance and the first outside it, so the strip's first cross-section is a metre or so from the post and not up to two stations away),
+ * through the stations that lie outside the flat by 0.3 m or more (the flat spans `u` from the stop's `near` to its back edge and `z` over its length: the strip never lies on it, so never on the lot, the apron or the drive
  * either, which are in front of `near`; it crosses the graded reach as a drawn-only decal, the mask's trail band still beginning at `exit`) to the last station that is `RAMP_CLEAR` farther from the site than the shelter's ramp ends (3 m short of the ramp, and never
  * nearer the site than the fire ring's far edge and a margin: the ring stands 2.6 m past the floor's front edge). Its heights are the ground's own at each station, as `pathRoute.ts` takes them. The tape is laid only from `exit` on.
  */
@@ -22,6 +23,8 @@ export const FLAT_CLEAR = 0.3;
 export const RAMP_CLEAR = 3;
 /** The strip stops at least this far past the ring's far edge. */
 export const RING_CLEAR = 0.4;
+/** The strip's width grows from nothing over this many metres at its start (the forest's paths take 3: a trail leaves a pad at once). */
+export const START_TAPER = 0.5;
 
 export type TrailKit = {
   readonly rec: Trailhead;
@@ -66,14 +69,38 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
   while (k0 < n && outsideFlat(w, i, rec.xs[k0] as number, rec.zs[k0] as number) < FLAT_CLEAR) k0++;
   const hd = plan.depth / 2;
   const stop = Math.max(hd + ramp + RAMP_CLEAR, hd + RING_OUT + RING_RADIUS + RING_CLEAR);
+  // The record's station the strip's first point stands at or just after (the strip's index 0 is the point `FLAT_CLEAR` out between this station and the next).
+  const first = k0 > 0 ? k0 - 1 : 0;
   let k1 = n - 1;
   while (k1 > k0 && Math.hypot((rec.xs[k1] as number) - rec.x, (rec.zs[k1] as number) - rec.z) < stop) k1--;
   let strip: PathPiece | null = null;
   let chunks: number[] = [];
   let markFrom = 0;
   if (k0 < n && k1 > k0) {
-    const xs = rec.xs.slice(k0, k1 + 1);
-    const zs = rec.zs.slice(k0, k1 + 1);
+    let xs = rec.xs.slice(k0, k1 + 1);
+    let zs = rec.zs.slice(k0, k1 + 1);
+    // The strip's first cross-section lies exactly `FLAT_CLEAR` outside the flat: a point between station `k0 - 1` and `k0`, by bisection.
+    if (k0 > 0) {
+      const ax = rec.xs[k0 - 1] as number;
+      const az = rec.zs[k0 - 1] as number;
+      const bx = rec.xs[k0] as number;
+      const bz = rec.zs[k0] as number;
+      let lo = 0;
+      let hi = 1;
+      for (let it = 0; it < 30; it++) {
+        const m = (lo + hi) / 2;
+        if (outsideFlat(w, i, ax + (bx - ax) * m, az + (bz - az) * m) < FLAT_CLEAR) lo = m;
+        else hi = m;
+      }
+      const nx = new Float64Array(xs.length + 1);
+      const nz = new Float64Array(zs.length + 1);
+      nx[0] = ax + (bx - ax) * hi;
+      nz[0] = az + (bz - az) * hi;
+      nx.set(xs, 1);
+      nz.set(zs, 1);
+      xs = nx;
+      zs = nz;
+    }
     const hs = new Float64Array(xs.length);
     let length = 0;
     for (let k = 0; k < xs.length; k++) {
@@ -82,12 +109,12 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
       if (sliceDue()) yield;
     }
     if (length >= PIECE_MIN) {
-      strip = { xs, zs, hs };
+      strip = { xs, zs, hs, startTaper: START_TAPER };
       chunks = pathChunks(strip);
-      markFrom = Math.max(0, rec.exit - k0);
+      markFrom = Math.max(0, rec.exit - first);
     }
   }
-  return { rec, plan, post, strip, first: k0, markFrom, chunks, ramp, padX: midX, padZ: midZ };
+  return { rec, plan, post, strip, first, markFrom, chunks, ramp, padX: midX, padZ: midZ };
 }
 
 /** The kit built at once (tests, tools). */

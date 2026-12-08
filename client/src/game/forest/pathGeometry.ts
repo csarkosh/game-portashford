@@ -75,7 +75,8 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     const nx = -tz;
     const nz = tx;
     const sk = s[k] as number;
-    const taper = Math.min(1, sk / TAPER, (total - sk) / TAPER);
+    const t0 = piece.startTaper ?? TAPER;
+    const taper = Math.min(1, t0 > 0 ? sk / t0 : 1, (total - sk) / TAPER);
     const w = (HALF_MIN + HALF_SPAN * stationHash(piece, k, 1)) * taper;
     const x = piece.xs[k] as number;
     const z = piece.zs[k] as number;
