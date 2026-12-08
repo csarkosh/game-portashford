@@ -40,9 +40,10 @@ import { landingModel, type LandingInput } from "./game/landingModel.js";
 import { createFootage, openingFootageUrls, type Footage } from "./game/opening/footage.js";
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
+import { createLoadHold } from "./game/opening/loadHold.js";
 import { playSound } from "./game/playSound.js";
 import { AWAY, CARD, awayMark } from "./game/town/away.js";
-import { dropImagesAhead, dropKeptTown, keepsHere } from "./game/town/keptTown.js";
+import { coarsePointer, dropImagesAhead, dropKeptTown, keepsHere } from "./game/town/keptTown.js";
 import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -154,6 +155,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     awayMark("worldAsked");
     if (!h.nextWorld({ tier: "session", worker: () => WORLD_WORKERS.worldWorker(start), key: worldWorkerName(start) })) awayMark("worldAskRefused");
   };
+  /**
+   * The loading screen held past the engine's ready until the cold open's own loading is done, at most `LOAD_HOLD_MAX_MS` more
+   * (`game/opening/loadHold.ts`): its session says so as it starts and goes, and its side says when its loading is done.
+   */
+  const loadHold = createLoadHold();
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
@@ -165,6 +171,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           ...hooks,
           started: () => {
             hooks.started();
+            loadHold.begin();
             playSound.ahead();
             driveModelsQueued = false;
             // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
@@ -177,6 +184,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           // The file being fetched ahead and the music made so far are the drive in's, where that is the session to come, and no one's otherwise.
           stopped: () => {
             hooks.stopped();
+            loadHold.drop();
             if (PORTASHTON_PAGE.game === drive) return modelsAhead.rest();
             modelsAhead.stop();
             driveBed.drop();
@@ -185,6 +193,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           },
         },
         coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic, askDriveWorld,
+        () => loadHold.done(),
       ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
@@ -355,6 +364,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       resources: resources ?? pageResources(),
       pointer: domPointer(document),
       now: () => performance.now(),
+      // Past the engine's ready, the cold open's own loading, where its session is the one this opening covers.
+      hold: () => loadHold.after(),
+      finger: coarsePointer(),
       // Ended by any road: the page lets go of it, and of the media it held.
       ended: () => {
         if (opening !== made) return;

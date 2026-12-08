@@ -169,6 +169,8 @@ function setup(o: {
   stored?: Record<string, string>;
   prepare?: (doc: StandInDocument) => void;
   turn?: FilmTurn;
+  hold?: () => Promise<void> | null;
+  finger?: boolean;
 } = {}): Setup {
   const doc = installStandInDom();
   o.prepare?.(doc);
@@ -191,6 +193,8 @@ function setup(o: {
     now: () => Date.now(),
     doc: doc as unknown as Document,
     ...(o.turn === undefined ? {} : { turn: o.turn }),
+    ...(o.hold === undefined ? {} : { hold: o.hold }),
+    ...(o.finger === undefined ? {} : { finger: o.finger }),
     ended,
   });
   return { doc, opening, storage, ended, listening: () => heard !== null, resources: (entries) => heard?.(entries) };
@@ -735,6 +739,70 @@ describe("the opening and the load's pace", () => {
     }
   });
 
+  /** The drift alone (the street film as it ships), its first frame in and its frames readable, played from Play; each element's frames dropped. */
+  const drifting = (o: { finger?: boolean } = {}) => {
+    const dropped = [{ time: 0, dropped: 0 }, { time: 0, dropped: 0 }];
+    const s = setup({
+      ...o,
+      footage: (doc) => {
+        const f = createFootage({ ...URLS_FOR_PAGE, move: null }, false, doc as unknown as Document, doc.window as unknown as Window);
+        f.drift?.forEach((v, i) => {
+          Object.assign(v, { readyState: 4 });
+          const at = dropped[i]!;
+          Object.assign(v, { currentTime: 0, getVideoPlaybackQuality: () => ({ droppedVideoFrames: at.dropped }) });
+        });
+        return f;
+      },
+    });
+    const drift = (): StandInVideo[] => layerOf(s.doc, "drift").children as StandInVideo[];
+    /** Element `i` at `time`, with `n` frames dropped. */
+    const at = (i: number, time: number, n: number): void => {
+      Object.assign(drift()[i] as object, { currentTime: time });
+      dropped[i]!.dropped = n;
+    };
+    return { s, drift, at };
+  };
+
+  it("lets the load run at full pace once the footage has played through, the footage playing on and what was read of it standing", async () => {
+    const { s, drift, at } = drifting();
+    const launch = fakeHandle();
+    await start(s, fakeFeed(), launch);
+    const probe = probeOf(launch) as FilmFramesProbe;
+    const [a, b] = drift();
+    // Read first at its start: the film's time runs on from there.
+    expect(probe()).toMatchObject({ playing: true, clock: 0, missed: 0 });
+    at(0, 4, 1);
+    expect(probe()).toMatchObject({ playing: true, clock: 4, missed: 1 });
+    at(0, 9, 3);
+    expect(probe()).toMatchObject({ playing: true, clock: 9, missed: 3 });
+    // Its end: the second element plays on from it, and the footage has played through.
+    (a as StandInVideo).dispatch("ended");
+    expect(b?.paused).toBe(false);
+    expect(probe()).toEqual({ playing: false, clock: 9, missed: 3, fed: true });
+    // Frames it misses after that are no business of the pace.
+    at(1, 2, 40);
+    expect(probe()).toEqual({ playing: false, clock: 9, missed: 3, fed: true });
+    s.opening.end();
+  });
+
+  it("keeps the load at the footage's pace where the main pointer is a finger, played through or not", async () => {
+    const { s, drift, at } = drifting({ finger: true });
+    const launch = fakeHandle();
+    await start(s, fakeFeed(), launch);
+    const probe = probeOf(launch) as FilmFramesProbe;
+    const [a] = drift();
+    expect(probe()?.playing).toBe(true);
+    at(0, 9, 0);
+    expect(probe()?.clock).toBe(9);
+    (a as StandInVideo).dispatch("ended");
+    expect(probe()).toMatchObject({ playing: true, clock: 9 });
+    at(1, 1, 2);
+    expect(probe()).toMatchObject({ playing: true });
+    expect(probe()?.clock).toBeGreaterThanOrEqual(9);
+    expect(probe()?.missed).toBeGreaterThanOrEqual(2);
+    s.opening.end();
+  });
+
   it("reads no film while the still stands in for the move, then the move's frames, its time and misses never going back", async () => {
     const at = { time: 0, dropped: 0 };
     const s = setup({
@@ -768,6 +836,46 @@ describe("the opening and the load's pace", () => {
     Object.assign(a as object, { currentTime: 1.5 });
     expect(probe()?.clock).toBeGreaterThanOrEqual(drifting?.clock ?? 0);
     expect(probe()?.missed).toBeGreaterThanOrEqual(drifting?.missed ?? 0);
+  });
+});
+
+describe("the opening held past the engine's ready", () => {
+  it("arrives at the engine's ready where nothing more is waited for, and only once the session's own loading is done where it is", async () => {
+    for (const waits of [false, true]) {
+      let done: () => void = () => undefined;
+      const asked = vi.fn(() => (waits ? new Promise<void>((resolve) => (done = resolve)) : null));
+      const s = setup({ hold: asked });
+      const { handle, ready } = await start(s);
+      vi.advanceTimersByTime(700);
+      expect(asked).not.toHaveBeenCalled();
+      ready();
+      await flush();
+      // Asked at the engine's ready, once.
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(handle.engage).toHaveBeenCalledTimes(waits ? 0 : 1);
+      if (waits) {
+        // The screen stands, its footage and readout with it, for as long as the hold does.
+        vi.advanceTimersByTime(30_000);
+        await flush();
+        expect(handle.engage).not.toHaveBeenCalled();
+        expect(overlay(s.doc)).not.toBeNull();
+        done();
+        await flush();
+        expect(handle.engage).toHaveBeenCalledTimes(1);
+      }
+      vi.advanceTimersByTime(ARRIVAL_MS);
+      expect(overlay(s.doc)).toBeNull();
+    }
+  });
+
+  it("asks nothing of the hold once it has ended", async () => {
+    const asked = vi.fn(() => null);
+    const s = setup({ hold: asked });
+    const { ready } = await start(s);
+    s.opening.end();
+    ready();
+    await flush();
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 

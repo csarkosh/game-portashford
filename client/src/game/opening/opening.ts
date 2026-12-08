@@ -21,7 +21,7 @@
  * game: at the arrival the engine's controls take it (`engage`). Let go meanwhile (Escape, a tab switch), the next
  * click on the page takes it again; the arrival goes on without it all the same.
  */
-import type { FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
+import type { FilmFrames, FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
 import type { GameWorkerLink } from "@csarkosh/engine/game/gameWorkerLink";
 import type { LoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { createDownloadMeter, loadPlan, type DownloadMeter } from "@csarkosh/engine/game/loadPlan";
@@ -194,6 +194,17 @@ export type OpeningDeps = {
   turn?: FilmTurn;
   /** Told once, as the opening ends (by any road), so its holder can let go of it. */
   ended?: () => void;
+  /**
+   * Asked at the engine's ready: what the screen still waits for past it (`loadHold.ts`: the cold open's own loading, bounded), or null where
+   * nothing is. None: the screen goes at the engine's ready.
+   */
+  hold?: () => Promise<void> | null;
+  /**
+   * The page's main pointer is a finger (a phone or a tablet): the hidden load stays paced by the footage for as long as the screen stands, since
+   * drawn at full pace it uses the graphics chip the footage needs (`coveredDraw.ts`). Elsewhere it runs at full pace once the footage has
+   * played through.
+   */
+  finger?: boolean;
 };
 
 /** The handle the shell launches the session with, as the opening holds it. */
@@ -530,14 +541,30 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     launched(h) {
       if (ended) return;
       handle = h;
-      // Always a film to read: with no footage, one that does not play, so the hidden load runs at full pace.
-      const probe: FilmFramesProbe = footage?.probe ?? (() => notPlaying());
+      // Always a film to read: with no footage, one that does not play, so the hidden load runs at full pace. And once the footage has played
+      // through, the same where the main pointer is not a finger: the footage plays on, but the load is no longer held to the pace it affords.
+      // What it reads then stands where the footage was last read, so no frame it misses after counts against the pace.
+      let last: FilmFrames | null = null;
+      const film = footage?.probe ?? null;
+      const probe: FilmFramesProbe = () => {
+        if (film === null) return notPlaying();
+        if (deps.finger !== true && footage?.playedThrough() === true) return notPlaying(last);
+        last = film();
+        return last;
+      };
       release = h.cover(probe);
+      const arrive = (): void => {
+        loaded = true;
+        prune();
+        send("ready");
+      };
       h.ready.then(
         () => {
-          loaded = true;
-          prune();
-          send("ready");
+          if (ended) return;
+          // The session's own loading, where it has one still under way (the cold open's), held under the screen up to its bound.
+          const more = deps.hold?.() ?? null;
+          if (more === null) arrive();
+          else void more.then(arrive);
         },
         () => undefined,
       );

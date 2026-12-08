@@ -1149,6 +1149,64 @@ describe("the scene's sound in its session", () => {
     side.dispose();
   });
 
+  /** A side on a bus that renders its queue, whose renderer says what it still waits for, bakes and has drawn of the forest, telling `loaded`. */
+  const loading = () => {
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost();
+    host.ambient = { ...ambient, coldRoar: () => undefined } as never;
+    const at = { waiting: 1, baking: 1, clip: false };
+    let forestIn: () => void = () => undefined;
+    Object.assign(host.renderer, { waitingItems: () => at.waiting, baking: () => at.baking, forestReady: new Promise<void>((resolve) => (forestIn = resolve)) });
+    const loaded = vi.fn(() => void log.push("loaded"));
+    const scare = { readout: () => ({ ready: at.clip }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
+    const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page, scare: () => scare as never, loaded } as never, () => () => undefined);
+    const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
+    return { side, log, at, loaded, frames, forestIn: () => forestIn() };
+  };
+
+  it("says once that its own loading is done: the renderer's items, the scare's clip, the forest's first fill and its bakes, and its own queue; never waiting for the next session's models", async () => {
+    const t = loading();
+    // A model for the drive in still fetched ahead the whole time: no part of the scene's own loading.
+    modelsAhead.began();
+    t.frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
+    expect(t.loaded).not.toHaveBeenCalled();
+    t.at.waiting = 0;
+    t.frames(FILES_LOOK_FRAMES);
+    t.at.clip = true;
+    t.frames(FILES_LOOK_FRAMES);
+    expect(t.loaded).not.toHaveBeenCalled();
+    t.forestIn();
+    await Promise.resolve();
+    t.frames(FILES_LOOK_FRAMES * 2);
+    // The forest is drawn, but its bakes have not landed.
+    expect(t.loaded).not.toHaveBeenCalled();
+    t.at.baking = 0;
+    t.frames(FILES_LOOK_FRAMES);
+    expect(t.loaded).toHaveBeenCalledTimes(1);
+    expect(AWAY_TIMES.coldLoaded).toBeDefined();
+    t.frames(FILES_LOOK_FRAMES * 3);
+    expect(t.loaded).toHaveBeenCalledTimes(1);
+    modelsAhead.ended("one of the town's", true);
+    t.side.dispose();
+  });
+
+  it("says its loading is done only after the last of its own queue's jobs, however early the rest is in", async () => {
+    const t = loading();
+    t.at.waiting = t.at.baking = 0;
+    t.at.clip = true;
+    t.forestIn();
+    // Frames are the page's own turns: the forest's word is heard between them.
+    for (let i = 0; i < 2 * (COLD_RENDERS.length + FILES_LOOK_FRAMES); i++) {
+      t.frames(1);
+      await Promise.resolve();
+    }
+    const jobs = t.log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
+    expect(jobs.length).toBe(COLD_RENDERS.length);
+    expect(t.loaded).toHaveBeenCalledTimes(1);
+    expect(t.log.indexOf("loaded")).toBeGreaterThan(jobs.at(-1)!);
+    t.side.dispose();
+  });
+
   it("asks for it only after the last of its own queue's jobs, however early the rest is in", () => {
     const { side, log } = asking({ ...scripted().scene, askWorld: () => void log.push("ask") });
     for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);

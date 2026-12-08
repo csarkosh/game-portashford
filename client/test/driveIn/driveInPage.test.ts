@@ -28,6 +28,7 @@ import "../../src/assets.js";
 import { AWAY, AWAY_TIMES, resetAway } from "../../src/game/town/away.js";
 import { dropKeptTown, imagesKeptOrComing } from "../../src/game/town/keptTown.js";
 import { townImageUrls } from "../../src/game/town/townAhead.js";
+import { LOAD_HOLD_MAX_MS } from "../../src/game/opening/loadHold.js";
 import type { NextWorldAsk } from "@csarkosh/engine/game/pageGame";
 import { driveInStart } from "../../src/game/driveIn/driveWorld.js";
 import { worldWorkerName } from "../../src/worldStart.js";
@@ -38,10 +39,10 @@ import { createPortAshtonPage, PORTASHTON_PAGE } from "../../src/page.js";
 import { driveRun } from "../../src/sim/car/driveRun.js";
 import type { Car } from "../../src/sim/car/types.js";
 
-const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, filesIn: null as (() => void) | null, spare: null as (() => boolean) | null, askWorld: null as (() => void) | null }));
+const cold = vi.hoisted(() => ({ hooks: null as ColdOpenHooks | null, filesIn: null as (() => void) | null, spare: null as (() => boolean) | null, askWorld: null as (() => void) | null, loaded: null as (() => void) | null }));
 vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
   const real = await original<typeof import("../../src/game/coldOpen/coldGame.js")>();
-  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), (cold.filesIn = args[4] ?? null), (cold.spare = args[5] ?? null), (cold.askWorld = args[6] ?? null), real.coldOpenGame(...args)) };
+  return { ...real, coldOpenGame: (...args: Parameters<typeof real.coldOpenGame>) => ((cold.hooks = args[0]), (cold.filesIn = args[4] ?? null), (cold.spare = args[5] ?? null), (cold.askWorld = args[6] ?? null), (cold.loaded = args[7] ?? null), real.coldOpenGame(...args)) };
 });
 
 // What the page gives the drive in's game and the hand-off, to call them by hand.
@@ -591,5 +592,80 @@ describe("the town's first files and its images decoded ahead, on the page", () 
       expect(imagesKeptOrComing(), road).toBe(false);
       p.page.turnedAway();
     }
+  });
+});
+
+describe("the loading screen held for the cold open's own loading, on the page", () => {
+  /** The page at Play, its opening launched on a session as the shell does it; whether the cold open's side was made. */
+  function launched(o: { cold?: boolean; loadedFirst?: boolean } = {}) {
+    installStandInDom();
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const page = createPortAshtonPage(host as never);
+    if (o.cold !== false) page.played();
+    const opening = page.openingFor(undefined as never, false)!;
+    if (o.cold !== false) cold.hooks!.started();
+    if (o.loadedFirst === true) cold.loaded!();
+    let ready: () => void = () => undefined;
+    const handle = { ready: new Promise<void>((resolve) => (ready = resolve)), cover: vi.fn(() => () => undefined), engage: vi.fn(() => Promise.resolve(true)) };
+    opening.launched(handle as never);
+    return { page, opening, handle, ready: () => ready() };
+  }
+  const flush = async (): Promise<void> => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  /** Played past the opening's crossfade, then the engine's ready. */
+  const atReady = async (p: ReturnType<typeof launched>): Promise<void> => {
+    vi.advanceTimersByTime(700);
+    p.ready();
+    await flush();
+  };
+
+  it("stands past the engine's ready until the cold open's side says its loading is done", async () => {
+    for (const name of ["loadingHeld", "loadingEnd", "loadingEndItems", "loadingEndBound"]) delete AWAY_TIMES[name];
+    const p = launched();
+    await atReady(p);
+    expect(p.handle.engage).not.toHaveBeenCalled();
+    expect(AWAY_TIMES.loadingHeld).toBeDefined();
+    cold.loaded!();
+    await flush();
+    expect(p.handle.engage).toHaveBeenCalledTimes(1);
+    expect([AWAY_TIMES.loadingEnd !== undefined, AWAY_TIMES.loadingEndItems !== undefined, AWAY_TIMES.loadingEndBound]).toEqual([true, true, undefined]);
+    cold.hooks!.stopped();
+    p.page.turnedAway();
+  });
+
+  it("goes at the engine's ready where the cold open's loading was done before it, or the session is not the cold open's", async () => {
+    for (const o of [{ loadedFirst: true }, { cold: false }]) {
+      const p = launched(o);
+      await atReady(p);
+      expect(p.handle.engage, JSON.stringify(o)).toHaveBeenCalledTimes(1);
+      if (o.cold !== false) cold.hooks!.stopped();
+      p.page.turnedAway();
+    }
+  });
+
+  it("goes at its bound, a minute past the engine's ready, and at once where the cold open's session goes", async () => {
+    const p = launched();
+    await atReady(p);
+    vi.advanceTimersByTime(LOAD_HOLD_MAX_MS - 1);
+    await flush();
+    expect(p.handle.engage).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    await flush();
+    expect(p.handle.engage).toHaveBeenCalledTimes(1);
+    expect(AWAY_TIMES.loadingEndBound).toBeDefined();
+    cold.hooks!.stopped();
+    p.page.turnedAway();
+    const q = launched();
+    await atReady(q);
+    cold.hooks!.stopped();
+    await flush();
+    expect(q.handle.engage).toHaveBeenCalledTimes(1);
+    q.page.turnedAway();
   });
 });
