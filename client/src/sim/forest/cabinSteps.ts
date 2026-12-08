@@ -16,6 +16,9 @@ import { ROOM_KIND_D, ROOM_KIND_SOLID, ROOM_KIND_W, roomPlan, type RoomItem, typ
 import { campPlan } from "./camp.js";
 import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
+import { minePlan } from "./mine.js";
+import { MINE_CELL, mineNear } from "./mineSite.js";
+import { mineSteps } from "./mineSteps.js";
 import { tablePlan } from "./table.js";
 import { tableSteps } from "./tableSteps.js";
 import { towerPlan } from "./tower.js";
@@ -211,9 +214,55 @@ export function towerStepsNear(seed: number, x: number, z: number): Steps | null
   return e.steps;
 }
 
+type MineEntry = { readonly seed: number; readonly mi: number; readonly mj: number; readonly steps: Steps };
+const MINES = new Map<number, MineEntry>();
+/** The mines held, oldest first from `MINE_HEAD`, and how many: at most `MINE_KEPT_MOST`. */
+const MINE_KEPT_MOST = 8;
+const MINE_RING = new Float64Array(MINE_KEPT_MOST);
+const MINE_RING_STATE = new Int32Array(2);
+
+/** Out of line: the entry of the mine in mine cell `(mi, mj)` (the site just made and held), made and kept. */
+function entryForMine(seed: number, mi: number, mj: number, key: number): MineEntry | null {
+  const plan = minePlan(seed, mi, mj);
+  if (plan === null) return null;
+  const made: MineEntry = { seed, mi, mj, steps: mineSteps(plan) };
+  if (MINES.has(key)) {
+    MINES.set(key, made);
+    return made;
+  }
+  let count = MINE_RING_STATE[1] as number;
+  if (count >= MINE_KEPT_MOST) {
+    const head = MINE_RING_STATE[0] as number;
+    MINES.delete(MINE_RING[head] as number);
+    MINE_RING[head] = key;
+    MINE_RING_STATE[0] = (head + 1) % MINE_KEPT_MOST;
+  } else {
+    MINE_RING[((MINE_RING_STATE[0] as number) + count) % MINE_KEPT_MOST] = key;
+    count += 1;
+    MINE_RING_STATE[1] = count;
+  }
+  MINES.set(key, made);
+  return made;
+}
+
+/** The steps of the mine's entrance within 12 m of (x, z), or null: none in the point's mine cell or the point far from it. The mine's own cells and site are `mineSite.ts`; its steps are made on the first ask near it and kept. */
+export function mineStepsNear(seed: number, x: number, z: number): Steps | null {
+  if (!mineNear(seed, x, z)) return null;
+  const mi = floor((x - FOREST_ORIGIN_X) / MINE_CELL);
+  const mj = floor(z / MINE_CELL);
+  const key = mi * 2048 + (mj + 1024);
+  let e = MINES.get(key);
+  if (e === undefined || e.seed !== seed || e.mi !== mi || e.mj !== mj) {
+    const made = entryForMine(seed, mi, mj, key);
+    if (made === null) return null;
+    e = made;
+  }
+  return e.steps;
+}
+
 /** The steps of the cabin whose glade holds (x, z), or null: no glade near, no cabin in it, or the point beyond the cabin's reach. Made on the first ask per cell and kept. */
 export function forestStepsNear(seed: number, x: number, z: number): Steps | null {
-  if (!gladeNear(seed, x, z)) return towerStepsNear(seed, x, z);
+  if (!gladeNear(seed, x, z)) return towerStepsNear(seed, x, z) ?? mineStepsNear(seed, x, z);
   const i = floor((x - FOREST_ORIGIN_X) / FOREST_CELL);
   const j = floor(z / FOREST_CELL);
   // A key a small integer (never boxed): a column is never negative, and two rows 2,048 apart (a million metres) share a key, which the entry's own cell tells apart.
