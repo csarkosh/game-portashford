@@ -51,7 +51,7 @@ describe("a player's place by the rooms on the wire", () => {
   }
 
   it("refuses a phase of none of the four, a room with the phase outside, and no room in a room", () => {
-    expect(() => decodeWalkSnapshot(withInside(1, 7))).toThrow(/phase/);
+    expect(() => decodeWalkSnapshot(withInside(1, 8))).toThrow(/phase/);
     expect(() => decodeWalkSnapshot(withInside(0, 255))).toThrow(/phase/);
     expect(() => decodeWalkSnapshot(withInside(1, OUTSIDE))).toThrow(/room/);
     expect(() => decodeWalkSnapshot(withInside(0, INSIDE))).toThrow(/room/);
