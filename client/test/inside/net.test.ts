@@ -29,22 +29,22 @@ describe("a player's place by the rooms on the wire", () => {
     ];
     const bytes = encodeWalkSnapshot(snapOf(players));
     expect(bytes.byteLength).toBe(HEAD + 4 * MOVER_BYTES + 1);
-    expect(WALK_PROTOCOL).toBe(9);
-    expect(WALK.protocolVersion).toBe(9);
+    expect(WALK_PROTOCOL).toBe(10);
+    expect(WALK.protocolVersion).toBe(10);
     const back = decodeWalkSnapshot(bytes);
     expect(back.players.map((p) => p.inside)).toEqual(players.map((p) => p.inside));
     const v = new DataView(bytes);
-    // The room, the phase, the ticks (two bytes).
+    // The old room byte (left 0), the phase, the ticks (two bytes), and the room's id as a uint32 at the end of the mover.
     const at = HEAD + 1 * MOVER_BYTES + 28;
-    expect([v.getUint8(at), v.getUint8(at + 1), v.getUint16(at + 2, true)]).toEqual([3, GOING_IN, 27]);
-    expect(MOVER_BYTES).toBe(59);
+    expect([v.getUint8(at), v.getUint8(at + 1), v.getUint16(at + 2, true), v.getUint32(HEAD + 1 * MOVER_BYTES + 59, true)]).toEqual([0, GOING_IN, 27, 3]);
+    expect(MOVER_BYTES).toBe(63);
   }, timeLimit(60_000));
 
   /** The snapshot's one mover, with its place by the rooms written over. */
   function withInside(place: number, phase: number, ticks = 0): ArrayBuffer {
     const buf = encodeWalkSnapshot(snapOf([mover(1, newInside())]));
     const v = new DataView(buf);
-    v.setUint8(HEAD + 28, place);
+    v.setUint32(HEAD + 59, place, true);
     v.setUint8(HEAD + 29, phase);
     v.setUint8(HEAD + 30, ticks);
     return buf;

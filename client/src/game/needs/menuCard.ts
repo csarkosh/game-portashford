@@ -30,7 +30,8 @@ export function itemName(look: MenuLook, item: ItemId): string {
 
 /** The place's own name, the one on its sign (the plan's tenant for its unit), or a plain name for the kind of place where the unit has none. */
 export function placeName(seed: number, room: InsideRoom, look: MenuLook): string {
-  const unit = planFor(seed).uses[room.building]?.units.find((u) => u.id === room.unit);
+  // A village room's `building` indexes no unit of the town's plan (`villageRooms.ts`): it has the kind's plain name.
+  const unit = room.site !== undefined ? undefined : planFor(seed).uses[room.building]?.units.find((u) => u.id === room.unit);
   const name = unit?.tenant?.name;
   return name !== undefined && name.length > 0 ? name : FALLBACK_NAME[look];
 }

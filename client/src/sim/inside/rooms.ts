@@ -21,8 +21,10 @@ import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
 import { restaurantDesign } from "./designs/restaurant.js";
+import { VILLAGE_PLACE, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
 export { FRONT_WALL };
+export { VILLAGE_PLACE, isVillagePlace } from "./villageRooms.js";
 
 const { abs, floor } = Math;
 
@@ -61,6 +63,8 @@ export type InsideRoom = {
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
+  /** A village's room: the `B_ID` of its building (`villageRooms.ts`; the id is `VILLAGE_PLACE` more). Absent for a room of the town, whose `building` and `unit` index the town's plan. */
+  readonly site?: number;
   /** The unit's front wall in the world: the ground at the building's left end as the street sees it, the way out of the front (`n`) and along the wall to the right (`t`). A place (s, d) of the room is `o + t * s - n * d`. */
   readonly ox: number;
   readonly oz: number;
@@ -99,6 +103,8 @@ export function insideRooms(seed: number): readonly InsideRoom[] {
 
 /** The room of an id, or undefined. */
 export function roomOf(seed: number, id: number): InsideRoom | undefined {
+  // A village's room (`villageRooms.ts`): undefined is "not now" as well as "none"; `isVillagePlace` says which ids a caller must wait on.
+  if (id >= VILLAGE_PLACE) return villageRoomOf(seed, id);
   const rooms = insideRooms(seed);
   for (let i = 0; i < rooms.length; i++) if ((rooms[i] as InsideRoom).id === id) return rooms[i];
   return undefined;
@@ -184,7 +190,7 @@ function make(seed: number): readonly InsideRoom[] {
 }
 
 /** The blocks of a design that act on a hull standing on its floor, in the building's frame (`s0` is where the room starts in it). */
-function solidsOf(design: Design, s0: number): RoomSolid[] {
+export function solidsOf(design: Design, s0: number): RoomSolid[] {
   const out: RoomSolid[] = [];
   for (const b of design.blocks) if (acts(b, 0)) out.push({ s: b.s + s0, d: b.d, ax: b.ax, ad: b.ad, ha: b.ha, hb: b.hb });
   return out;
@@ -213,7 +219,7 @@ export function streetDoorAt(seed: number, pos: { x: number; y: number; z: numbe
     if (abs(at.s - room.doorS) > room.doorWidth / 2 + DOOR_SIDE) continue;
     return room;
   }
-  return undefined;
+  return villageDoorAt(seed, pos);
 }
 
 /** Whether a hull in a room is at its door. */

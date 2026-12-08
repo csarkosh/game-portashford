@@ -21,17 +21,17 @@ import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { buildingLevels } from "../../sim/town/steps/levels.js";
 import { COMPASS } from "../../sim/town/bearings.js";
 import { coverAll, planUses } from "../../sim/town/port/business/index.js";
-import { frontFrame } from "../../sim/town/port/business/frame.js";
 import { dec, r1 } from "../../sim/town/port/business/ctx.js";
 import { furnish, nameHash, partitionDepth } from "../../sim/town/port/business/interiors.js";
 import { tradeDef } from "../../sim/town/port/business/trades.js";
-import { bayGeo } from "../../sim/town/port/business/units.js";
-import { range, type Rng } from "../../sim/town/rng.js";
-import type { Building, BuildingUse, Lot, Material, TownPlan, Trade, Unit } from "../../sim/town/types.js";
+import { range } from "../../sim/town/rng.js";
+import type { Building, BuildingUse, Lot, TownPlan, Trade, Unit } from "../../sim/town/types.js";
 import {
-  B_ERA, B_HU, B_HV, B_KIND, B_NX, B_NZ, B_ROOF, B_SEED, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE,
-  KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, ROOF_GABLE, SITE_HIGHWAY, villagePlaneAt, type Village,
+  KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
+import {
+  HOUSE_RISE_GABLE, HOUSE_RISE_HIP, buildingOf, houseWallHeight, planIdOf, recordOf, shopOpening, type VillageBuilding,
+} from "../../sim/villages/shopFrame.js";
 import { buildingGeometry } from "./buildingGeometry.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, scaled, type Rgb } from "./meshBuilder.js";
@@ -40,14 +40,10 @@ import { vary, wallColour } from "./palette.js";
 import { GLYPH_H, textPixels, textRuns } from "./signFont.js";
 import type { BuildingExtras, Detail, SignAtlasLike, TownGround } from "./townTypes.js";
 
+export { HOUSE_RISE_GABLE, HOUSE_RISE_HIP, buildingOf, houseWallHeight, planIdOf, recordOf, type VillageBuilding };
+
 export type VillageLevel = "full" | "low" | "far";
 
-/** The ids the simulation's box and the drawn building are named by in the builders' plan: 4 to 253 (the plan's arrays are indexed by id), 1 to 3 held by the phantom neighbours. */
-const ID_FIRST = 4;
-const ID_SPAN = 250;
-
-/** The eras the record's `B_ERA` (0 to 3) draws: the decade the building was built. */
-const ERA_YEAR: readonly number[] = [1900, 1930, 1960, 1990];
 
 /** A building that is not one (a pier, which every neighbour search skips) and its use, at every id of the plan's arrays but the building's and the phantoms'. */
 const NO_BUILDING: Building = { id: -1, lot: -1, centre: { x: 0, z: 0 }, halfAlong: 0, halfAcross: 0, bearing: COMPASS, storeys: 0, height: 0, roof: "flat", kind: "pier", era: 1900, material: "wood", state: "ruin", front: null };
@@ -84,68 +80,6 @@ export function boardWords(kind: number): string | null {
   return null;
 }
 
-/** One building of a village as the record has it. */
-export type VillageBuilding = {
-  readonly index: number;
-  readonly kind: number;
-  readonly x: number;
-  readonly z: number;
-  readonly ux: number;
-  readonly uz: number;
-  readonly nx: number;
-  readonly nz: number;
-  readonly hu: number;
-  readonly hv: number;
-  readonly storeys: number;
-  readonly seed: number;
-  readonly roof: number;
-  readonly era: number;
-};
-
-export function recordOf(v: Village, index: number): VillageBuilding {
-  const o = index * BUILDING_STRIDE;
-  const f = (k: number): number => v.buildings[o + k] as number;
-  return { index, kind: f(B_KIND), x: f(B_X), z: f(B_Z), ux: f(B_UX), uz: f(B_UZ), nx: f(B_NX), nz: f(B_NZ), hu: f(B_HU), hv: f(B_HV), storeys: f(B_STOREYS), seed: f(B_SEED) | 0, roof: f(B_ROOF), era: f(B_ERA) };
-}
-
-/** The id the town's builders know this building by (4 to 253, from the record's seed). */
-export function planIdOf(r: VillageBuilding): number {
-  return ID_FIRST + (((r.seed >>> 8) & 0xffffff) % ID_SPAN);
-}
-
-function materialOf(r: VillageBuilding): Material {
-  const era = ERA_YEAR[r.era] as number;
-  const h = (r.seed >>> 3) & 7;
-  if (r.kind === KIND_HOUSE) return era < 1950 ? "wood" : h < 5 ? "stucco" : "wood";
-  // (A brick block of two storeys and an old date has the town's iron fire escape on a side or back wall, outside the box: a two-storey shop is of wood.)
-  return era < 1950 ? (h < 4 && r.storeys < 2 ? "brick" : "wood") : h < 4 ? "stucco" : "concrete";
-}
-
-/**
- * What the town's `height` of a house holds over its walls: the roof's rise (`sim/town/port/buildings.ts` `heightFor`: `2.8 * storeys + 0.3` plus 2.2 for a gable and 1.9 for a hip). The drawing (`roofHeights`) takes the rise off the height
- * again to find the walls' top, so a house given the walls' height alone is built with walls `rise` lower: a one-storey house's eave stood 0.4 m to 1.1 m over the ground.
- */
-export const HOUSE_RISE_GABLE = 2.2;
-export const HOUSE_RISE_HIP = 1.9;
-
-/** The height of a house's walls over its floor (the town's `2.8 * storeys + 0.3`), which the far level's box is built to. */
-export function houseWallHeight(storeys: number): number {
-  return 2.8 * storeys + 0.3;
-}
-
-/** The town's `Building` for a record, at plan id `id`. */
-export function buildingOf(r: VillageBuilding, id: number): Building {
-  const era = ERA_YEAR[r.era] as number;
-  const kind = r.kind === KIND_HOUSE ? "house" : "storefront";
-  const storeys = r.kind === KIND_HOUSE || r.kind === KIND_BAR ? Math.max(1, Math.min(2, r.storeys)) : 1;
-  const roof = r.kind === KIND_HOUSE ? (r.roof === ROOF_GABLE ? "gable" : "hip") : "flat";
-  const height = r.kind === KIND_HOUSE ? houseWallHeight(storeys) + (roof === "gable" ? HOUSE_RISE_GABLE : HOUSE_RISE_HIP) : 4.2 + 3 * (storeys - 1);
-  return {
-    id, lot: 0, centre: { x: r.x, z: r.z }, halfAlong: r.hu, halfAcross: r.hv, bearing: { a: r.ux, b: r.uz, c: 1, deg: 0 }, storeys, height, roof, kind,
-    era, material: materialOf(r), state: "open", front: { x: r.nx, z: r.nz },
-  } as Building;
-}
-
 /** The lot of the building in its plan: its footprint and a metre round it, 3 m deeper in front (as a station's: no canopy or awning of the town's own is laid over the road). */
 function lotOf(b: Building, r: VillageBuilding, district: string): Lot {
   const corner = (a: number, s: number): { x: number; z: number } => {
@@ -173,11 +107,8 @@ function townUse(b: Building, lot: Lot, district: string, id: number): BuildingU
 
 /** A shop's use (without the bar's wall "machine": a box against the wall that could read as a gaming machine): one unit of a fixed trade, made as a station's store's is (`sim/roadside/stationUse.ts`), with no sign. */
 function shopUse(b: Building, trade: Trade, name: string, seed: number): BuildingUse {
-  const frame = frontFrame(b);
-  if (frame === null) throw new Error("a shop has a front");
-  const rng: Rng = { state: (seed ^ 0x6a09e667) | 0 };
+  const { frame, rng, geo } = shopOpening(b, seed);
   const def = tradeDef(trade);
-  const geo = bayGeo(rng, 0, frame.width, 0, frame.width, b.era, false);
   const openings = coverAll(rng, geo, "open", def);
   const deep = r1(Math.min(frame.depth - 0.3, Math.max(4, Math.min(24, frame.depth - range(rng, 1.5, 4)))));
   const ceiling = r1(Math.min(3.1, b.height - 0.7));

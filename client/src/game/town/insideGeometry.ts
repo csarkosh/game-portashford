@@ -18,7 +18,9 @@ import { buildingLevels } from "./buildingGeometry.js";
 import { pickOf } from "./buildingKit.js";
 import { designMesh, type DrawIn, type RoomArrays } from "./designGeometry.js";
 import { unitHours } from "./hours.js";
+import { villageOfRoom } from "../../sim/inside/villageRooms.js";
 import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
+import { villageGround, villageRecords } from "./villageBuildings.js";
 import { roomGeometry } from "./roomGeometry.js";
 import { glassOffOf, isMasonry } from "./windowGeometry.js";
 import type { Detail, TownGround } from "./townTypes.js";
@@ -78,13 +80,22 @@ function designedGeometry(g: TownGround, room: InsideRoom, detail: Detail, repor
   return designMesh(unitDrawIn(g, room, detail, report, glass));
 }
 
-/** What a unit's designed room is drawn with: its frame in the world, its floor, its hours and the plan's front. Throws for a room with no unit. */
+/**
+ * What a unit's designed room is drawn with: its frame in the world, its floor, its hours and the plan's front. A village's room (`room.site` set) is drawn from the village's own records of the building (`villageRecords`: the shop
+ * the street side draws, on the village's plane), never from the town's plan, whose building of that index is another one. Throws for a room with no unit.
+ */
 export function unitDrawIn(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): DrawIn {
-  const b = g.plan.buildings[room.building];
-  const use = g.plan.uses[room.building];
+  let ground = g;
+  if (room.site !== undefined) {
+    const at = villageOfRoom(g.seed, room);
+    if (at === null) throw new Error(`the village of the room ${room.id} cannot be made`);
+    ground = villageGround(g.seed, at.village, villageRecords(g.seed, at.village, at.index).plan);
+  }
+  const b = ground.plan.buildings[room.building];
+  const use = ground.plan.uses[room.building];
   const u = use?.units.find((x) => x.id === room.unit);
   if (b === undefined || b.id !== room.building || use === undefined || u === undefined) throw new Error(`the town has no unit ${room.unit} of building ${room.building} for the room ${room.id}`);
-  const frame = buildingLevels(g, b).xf;
+  const frame = buildingLevels(ground, b).xf;
   if (frame === null) throw new Error(`building ${room.building} has no front wall frame`);
   // The design's own `s` runs from the unit's left end: the frame is the building's, moved along its wall to there.
   const xf = { ...frame, ox: frame.ox + frame.tx * u.s0, oz: frame.oz + frame.tz * u.s0, width: room.design.width, depth: room.design.depth };

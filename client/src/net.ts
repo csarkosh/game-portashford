@@ -23,7 +23,7 @@ import { ASLEEP, GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, SITTING, WASHI
 import { WALK_RULES, type Order, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 /** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car has a drivetrain, and no speed limit by place), so an end with other rules is refused at the welcome. */
-export const WALK_PROTOCOL = 9;
+export const WALK_PROTOCOL = 10;
 
 export type WalkMover = SnapshotMover & { pitch: number; ride: Ride; inside: Inside; needs: Needs; order: Order; key: boolean };
 export type WalkSnapshot = { tick: number; lastProcessedInput: number; clockShift: number; players: WalkMover[]; cars: Car[] };
@@ -35,9 +35,10 @@ const HEAD_BYTES = 1 + 4 + 4 + 1 + 4;
  * player is by the rooms: the room's id (0 in the street), a phase (28 to 29) and its ticks (30 to 31, uint16: a wash is 300); then the needs: four int32 ticks, each -1 for not
  * started (32 to 47: drank, ate, slept, washed), the drinks (48, 0 to `MAX_DRINKS`) and the tick they are counted from (49 to 52, int32); the spot
  * held while sitting, asleep or washing (53 to 54, uint16, 0 none); the order in progress: the item (55, int8, -1 none to 3) and its ticks (56 to 57, uint16); and
- * whether the player holds the key to their room at the lodging (58, 0 or 1).
+ * whether the player holds the key to their room at the lodging (58, 0 or 1); and the room's id as a uint32 (59 to 62: the town's rooms are 1 to 5, a village's
+ * is `256 + B_ID` of its building, `sim/inside/villageRooms.ts`). Byte 28, where the id was a uint8, is left 0 and not read.
  */
-export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 4 + 16 + 1 + 4 + 2 + 1 + 2 + 1;
+export const MOVER_BYTES = 2 + 12 + 6 + 2 + 1 + 1 + 4 + 4 + 16 + 1 + 4 + 2 + 1 + 2 + 1 + 4;
 /**
  * A car, at the offsets from its start: the id (0), the place (1 to 12), the heading (13 to 16), the speed and the slip
  * (17 to 20), the steer (21 to 22), the throttle (23) and the turn (24), a flags byte (25), four seats (26 to 33), and the
@@ -140,7 +141,7 @@ export function encodeWalkSnapshot(snapshot: WalkSnapshot): ArrayBuffer {
     view.setInt8(o + 25, p.ride.seat);
     view.setUint8(o + 26, p.ride.phase);
     view.setUint8(o + 27, p.ride.ticks);
-    view.setUint8(o + 28, p.inside.place);
+    view.setUint8(o + 28, 0);
     view.setUint8(o + 29, p.inside.phase);
     view.setUint16(o + 30, clamp(p.inside.ticks, 0, 65535), true);
     view.setInt32(o + 32, p.needs.drankAt, true);
@@ -153,6 +154,7 @@ export function encodeWalkSnapshot(snapshot: WalkSnapshot): ArrayBuffer {
     view.setInt8(o + 55, p.order.item);
     view.setUint16(o + 56, clamp(p.order.ticks, 0, 65535), true);
     view.setUint8(o + 58, p.key ? 1 : 0);
+    view.setUint32(o + 59, p.inside.place, true);
     o += MOVER_BYTES;
   }
   view.setUint8(o, snapshot.cars.length);
@@ -202,7 +204,7 @@ export function decodeWalkSnapshot(buffer: ArrayBuffer): WalkSnapshot {
       pitch: dequantizePitch(view.getInt8(o + 22)),
       grounded: view.getUint8(o + 23) === 1,
       ride: readRide(view.getUint8(o + 24), view.getInt8(o + 25), view.getUint8(o + 26), view.getUint8(o + 27), taken),
-      inside: readInside(view.getUint8(o + 28), view.getUint8(o + 29), view.getUint16(o + 30, true), view.getUint16(o + 53, true)),
+      inside: readInside(view.getUint32(o + 59, true), view.getUint8(o + 29), view.getUint16(o + 30, true), view.getUint16(o + 53, true)),
       needs: readNeeds(view.getInt32(o + 32, true), view.getInt32(o + 36, true), view.getInt32(o + 40, true), view.getInt32(o + 44, true), view.getUint8(o + 48), view.getInt32(o + 49, true)),
       order: readOrder(view.getInt8(o + 55), view.getUint16(o + 56, true)),
       key: readKey(view.getUint8(o + 58)),

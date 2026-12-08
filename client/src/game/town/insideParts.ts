@@ -27,7 +27,7 @@
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, isVillagePlace, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
@@ -67,6 +67,14 @@ export function wantedOf(inside: Inside | undefined): number {
 /** Whether the town is hidden: while the player is inside, and not while they are on the way out. */
 export function hidesTown(inside: Inside | undefined): boolean {
   return inside !== undefined && isInRoom(inside);
+}
+
+/**
+ * Whether the screen may show the room the player is where: in no room, or the room is built, or there is no such room to build. A village's room that cannot be resolved yet (its village is not made, or another is being made: `villageRoomOf`
+ * answers undefined for "not now" as for "none") is not "no such room": the screen stays dark until it can be built, and does not unveil on nothing.
+ */
+export function roomShown(here: number, built: number, room: InsideRoom | undefined): boolean {
+  return here === 0 || built === here || (room === undefined && !isVillagePlace(here));
 }
 
 /** What `insideParts` is made with: the renderer's pieces, and the world. */
@@ -318,7 +326,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
         showLeaf(keyed);
       }
       // Drawn: the player is in no room, or the room they are in is built, or there is no such room to build.
-      setRoomDrawn(here === 0 || room === here || roomOf(host.ground.seed, here) === undefined);
+      setRoomDrawn(here === 0 || room === here ? true : roomShown(here, room, roomOf(host.ground.seed, here)));
     },
     serve(served, sip) {
       if (served === null || room === 0) {
@@ -400,6 +408,8 @@ export function createInsideParts(host: InsideHost): InsideParts {
 
 /** The people a design places itself (`Design.people`), in the room's frame placed in the world: the municipal building's and the bar's. */
 function designPeople(g: TownGround, room: InsideRoom): PlacedPerson[] {
+  // A village's room has no people yet, and its `building` indexes no building of the town's plan.
+  if (room.site !== undefined) return [];
   const b = g.plan.buildings[room.building];
   const xf = b === undefined ? null : buildingLevels(g, b).xf;
   if (xf === null) return [];
@@ -431,6 +441,7 @@ function designPeople(g: TownGround, room: InsideRoom): PlacedPerson[] {
 export function insidePeople(g: TownGround): PlacedPerson[] {
   const out: PlacedPerson[] = [];
   for (const room of insideRooms(g.seed)) {
+    if (room.site !== undefined) continue;
     if (room.design.people.length > 0) {
       out.push(...designPeople(g, room));
       continue;

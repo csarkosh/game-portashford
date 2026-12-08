@@ -17,14 +17,14 @@ const snapOf = (players: WalkMover[], clockShift = 0): WalkSnapshot => ({ tick: 
 
 describe("the needs and the clock on the wire", () => {
   it("is protocol 9", () => {
-    expect(WALK_PROTOCOL).toBe(9);
-    expect(WALK.protocolVersion).toBe(9);
+    expect(WALK_PROTOCOL).toBe(10);
+    expect(WALK.protocolVersion).toBe(10);
   });
 
   it("carries the key through encode and decode, and refuses a key byte other than 0 or 1", () => {
     const shot = snapOf([mover({ place: 3, phase: INSIDE, ticks: 0, spot: 0 }, { key: true }), mover(newInside(), { id: 2 })]);
     const bytes = encodeWalkSnapshot(shot);
-    expect(MOVER_BYTES).toBe(59);
+    expect(MOVER_BYTES).toBe(63);
     expect([new DataView(bytes).getUint8(HEAD + 58), new DataView(bytes).getUint8(HEAD + MOVER_BYTES + 58)]).toEqual([1, 0]);
     expect(decodeWalkSnapshot(bytes)).toEqual(shot);
     new DataView(bytes).setUint8(HEAD + 58, 2);
@@ -61,7 +61,7 @@ describe("the needs and the clock on the wire", () => {
     new DataView(item2).setInt8(HEAD + 55, -2);
     expect(() => decodeWalkSnapshot(item2)).toThrow();
     const room = base();
-    new DataView(room).setUint8(HEAD + 28, 0);
+    new DataView(room).setUint32(HEAD + 59, 0, true);
     expect(() => decodeWalkSnapshot(room)).toThrow();
     const spot = base();
     new DataView(spot).setUint16(HEAD + 53, 0, true);
