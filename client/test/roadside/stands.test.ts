@@ -15,7 +15,7 @@ describe("the versions and the level id", () => {
     expect(TOWN_GEN).toBe(44);
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
-    expect(WALK_PROTOCOL).toBe(9);
+    expect(WALK_PROTOCOL).toBe(10);
     expect(ROADSIDE_GEN).toBe(4);
   });
 

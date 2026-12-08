@@ -76,8 +76,8 @@ describe("the car on the wire", () => {
     expect([b.id, b.controls.handbrake, b.lights]).toEqual([3, true, false]);
   }, timeLimit(60_000));
 
-  it("is laid out as designed: the mover is 59 bytes and the car 39, the car's fields at their offsets", () => {
-    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([59, 39, 9]);
+  it("is laid out as designed: the mover is 63 bytes and the car 39, the car's fields at their offsets", () => {
+    expect([MOVER_BYTES, CAR_BYTES, WALK_PROTOCOL]).toEqual([63, 39, 10]);
     const bytes = encodeWalkSnapshot(snap);
     const v = new DataView(bytes);
     const mover1 = 14 + MOVER_BYTES;

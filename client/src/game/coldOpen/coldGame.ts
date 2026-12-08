@@ -101,7 +101,7 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
  * The cold open's game, in `look` (`COLD_LOOK` unless the console's `coldopen` asked for a named one of `COLD_LOOKS`), with the scare
  * `scare` makes as each session's side starts (none: the black alone, as where the clip does not ship).
  */
-export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null, filesIn?: () => void, spare?: () => boolean): typeof EMPTY_GAME {
+export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null, filesIn?: () => void, spare?: () => boolean, askWorld?: () => void): typeof EMPTY_GAME {
   const stage = emptyStage();
   /** Home's wash's knob for the measuring hook, which the town's part draws it from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
@@ -133,6 +133,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
         scare,
         ...(filesIn === undefined ? {} : { filesIn }),
         ...(spare === undefined ? {} : { spare }),
+        ...(askWorld === undefined ? {} : { askWorld }),
       }),
     host: (_level, _seed, clock, o) => createHostSession(COLD_WALK, createColdWorld(o.forest, true), clock, { levelId: o.forest.levelId, hostPeerId: o.hostPeerId }),
     join: (_level, _seed, transport, clock, o) => createClientSession(COLD_WALK, createColdWorld(o.forest, false), transport, clock, { expectedLevelId: o.expectedLevelId }),

@@ -25,6 +25,7 @@ import { nav, navFor } from "../map/mapNav.js";
 import { PORTASHTON_PLACE } from "../../sim/town/place.js";
 import { hoursAt } from "../../sim/needs/needs.js";
 import { insidePut } from "../../sim/inside/rules.js";
+import { isVillagePlace, roomOf } from "../../sim/inside/rooms.js";
 import { FOOT } from "../../sim/car/types.js";
 import { SAVE_EVERY_MS, clearSave, needsFrom, readSave, saveOf, steady, worldStamp, writeSave, type SaveStore, type SavedGame } from "./saveData.js";
 
@@ -76,12 +77,21 @@ export function restoreSave(world: WalkWorld, p: Walker, localId: number, s: Sav
   p.pitch = s.player.pitch;
 }
 
+/** How many frames a save inside a village's room waits for the village to be made (its stops' tables may not be held at the start) before it is let go and the game is a new one. */
+export const VILLAGE_WAIT_FRAMES = 1800;
+
+/** Whether a save is ready to be put back: not one inside a village's room that cannot be made yet (the room is over the street, in a building, and a player put by a room that is not there would fall). */
+export function resumable(seed: number, s: SavedGame): boolean {
+  return !isVillagePlace(s.room.place) || roomOf(seed, s.room.place) !== undefined;
+}
+
 export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveStore = saveStore(), now: () => number = () => Date.now()): Side {
   let hostWorld: WalkWorld | null = null;
   let localId = -1;
   // The save to put back, until the host's own player is in its world; and whether this session's game may be written.
   let pending: SavedGame | null = null;
   let writing = false;
+  let waited = 0;
   let world: { stamp: string; levelId: string; token: string; seed: number } | null = null;
   let lastWrite = 0;
 
@@ -126,6 +136,7 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
       hostWorld = (h as { world: WalkWorld }).world;
       pending = null;
       writing = false;
+      waited = 0;
       world = null;
       const token = addressToken();
       if (token === null || seedFromToken(token) !== host.seed) return;
@@ -147,6 +158,16 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
       base.afterSync(w, state, id, self, cmd);
       if (hostWorld === null || w !== hostWorld || self === undefined) return;
       localId = id;
+      if (pending !== null && !resumable(host.seed, pending)) {
+        // Held (and nothing written over it) while the village the player was in is made; let go after a while.
+        waited++;
+        if (waited < VILLAGE_WAIT_FRAMES) return;
+        clearSave(store, SAVE_PREFIX);
+        pending = null;
+        writing = true;
+        lastWrite = performance.now();
+        return;
+      }
       if (pending !== null) {
         const s = pending;
         pending = null;

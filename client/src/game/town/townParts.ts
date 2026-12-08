@@ -80,6 +80,7 @@ import { after, createLateJoin, nextFrame, type LateJoin } from "./lateJoin.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
+import { createVillageSpares, type VillageSpares } from "./villagePeople.js";
 import { fitsInRoom, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
@@ -453,6 +454,8 @@ export const townPartsWith = (
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
   let inside: InsideParts | null = null;
   let whereNow = 0;
+  /** The few people of a village room, posed for the room the player enters (`villagePeople.ts`). */
+  let villageSpares: VillageSpares | null = null;
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
@@ -744,7 +747,8 @@ export const townPartsWith = (
           if (!filled || disposed) return;
           readied.townReady[0] = 1;
           for (const m of textured) markMaterialUboDirty(m);
-        });
+          // The cold open's decoded images are kept for the session after it, as its town is (`keptTown.ts`).
+        }, opts.keep === true && keepsHere(low));
       } catch (error) {
         // The arrays could not be made (no device to make them on): the town stays flat colour, as it was.
         console.warn("the town's texture arrays could not be made; the town stays flat colour:", error);
@@ -932,6 +936,7 @@ export const townPartsWith = (
           ...outside.map((person) => ({ person, at: outdoorWorld(ground, person), hours: person.hours, outdoor: true, held: heldBy(person.activity, tradeAt(plan, person.building, person.unit)), venue: venueOfReason(person.reason), ...(person.partner < 0 ? {} : { partner: roomers.length + person.partner }) })),
           // The copies of the three rooms' people in the hidden rooms, shown only to a player in that room.
           ...insidePeople(ground),
+          ...(villageSpares = createVillageSpares()).list,
         ];
         // In a room, two near each other are together (`pairUp`): the ones at one table, side by side at the bar.
         const together = pairUp(placedBare.map((p, i) => ({ x: p.at.x, z: p.at.z, group: p.outdoor ? `o${i}` : `${p.room ?? 0}:${Math.round(p.at.y * 4)}:${(p.person as { building?: number }).building ?? -1}:${(p.person as { unit?: number }).unit ?? -1}` })));
@@ -1130,6 +1135,7 @@ export const townPartsWith = (
       inside?.water(washing, waterClock);
       whereNow = whereOf(by);
       townHidden = hidesTown(by);
+      villageSpares?.enter(worldSeed, whereNow, shownHour);
       people?.setInside(whereNow);
       answer(state, localId, dt);
     },
@@ -1354,6 +1360,7 @@ export const townPartsWith = (
         if (rail?.stands(ROAD_REACH) === true) awayMark("rail");
         if (car?.made() === true) awayMark("carMade");
         if (car?.stands() === true) awayMark("car");
+        if (!building) awayMark("meshes");
         if (side.waiting() === 0) awayMark("town");
         if ((textures?.pending() ?? 0) === 0) awayMark("textures");
         if ((vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0) awayMark("models");
