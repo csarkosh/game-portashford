@@ -1,7 +1,7 @@
 /**
  * The cabin as walked ground and walls (`sim/forest/cabinSteps.ts`), walked with the engine's own movement (`tickPlayers` with the game's rules, on a world made as the host makes it), at 12 cabins of seed 20261121 with every
  * state of the door and at one cabin of every facing found: the steps' ask is null away from a glade and in a glade with no cabin; a walker sent at each of the four walls stops outside it; one sent at the doorway goes in
- * over the steps and the floor where the door is ajar or gone, stands at the floor's height, and walks out again, and stops outside where it is shut; one circling the cabin at the wall is never inside it; the same `Steps` come
+ * over the steps and the floor whatever the door's state, stands at the floor's height, and walks out again; one circling the cabin at the wall is never inside it; the same `Steps` come
  * back on a second ask and after the record pool has been used for 40 other cells; and a push at a wall is no more than the field's.
  */
 import "../../src/terrain.js";
@@ -155,10 +155,9 @@ describe("the cabin's steps", () => {
     }
   }, 600_000);
 
-  it("takes a walker in at the doorway over the steps and the floor where the door is ajar or gone, and out again; shut, the doorway is a wall", () => {
+  it("takes a walker in at the doorway over the steps and the floor whatever the door's state (a shut door's doorway is open to a walker too), and out again", () => {
     const world = worldFor(SEED);
     let ins = 0;
-    let shuts = 0;
     for (const c of twelve()) {
       const p = c.plan;
       const hw = p.width / 2;
@@ -171,11 +170,6 @@ describe("the cabin's steps", () => {
         walkTo(world, w, t.x, t.z, 500);
       }
       const l = local(p, w.pos.x, w.pos.z);
-      if (p.door === 0) {
-        shuts++;
-        expect(l.f, `shut door at ${c.i},${c.j}: stopped outside`).toBeGreaterThan(hd + HULL_RADIUS - 0.03);
-        continue;
-      }
       ins++;
       expect(Math.abs(l.s) < hw && Math.abs(l.f) < hd, `door ${p.door} at ${c.i},${c.j}: inside the footprint (s ${l.s.toFixed(2)}, f ${l.f.toFixed(2)})`).toBe(true);
       expect(Math.abs(w.pos.y - PLAYER_HALF.y - p.floor), `feet at the floor`).toBeLessThan(0.05);
@@ -187,8 +181,7 @@ describe("the cabin's steps", () => {
       const back = local(p, w.pos.x, w.pos.z);
       expect(back.f, `out again at ${c.i},${c.j}`).toBeGreaterThan(hd + porch + 4);
     }
-    expect(ins).toBe(8);
-    expect(shuts).toBe(4);
+    expect(ins).toBe(12);
   }, 600_000);
 
   it("holds a walker circling the cabin at the wall outside it, at one cabin of every facing found", () => {

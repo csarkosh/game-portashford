@@ -199,7 +199,7 @@ describe("the forest's path items", () => {
     const host = {
       pose: { x: at.x, y: 0, z: at.z },
       jobs: { begin: (owner: unknown) => begun.push(owner), cancel: () => undefined },
-      uploads: { dropped: () => undefined },
+      uploads: { dropped: () => undefined }, clock: () => 0,
     } as unknown as RenderHost;
     const stream = createForestStream(host, {} as unknown as RailDraw, SEED, false);
     stream.seen([]);
@@ -300,7 +300,7 @@ describe("the forest's tower items", () => {
     const host = {
       pose: { x: t.x, y: 0, z: t.z },
       jobs: { begin: (owner: unknown) => begun.push(owner), cancel: () => undefined },
-      uploads: { dropped: () => undefined },
+      uploads: { dropped: () => undefined }, clock: () => 0,
     } as unknown as RenderHost;
     const stream = createForestStream(host, {} as unknown as RailDraw, t.seed, false);
     for (let k = 0; k < 60; k++) stream.seen([]);
@@ -469,7 +469,7 @@ describe("the forest's light items", () => {
       const host = {
         pose: { x: px, y: 0, z: c.light.z },
         jobs: { begin: (_owner: unknown, _job: unknown, _a: unknown, name: string) => names.push(name), cancel: () => undefined },
-        uploads: { dropped: () => undefined },
+        uploads: { dropped: () => undefined }, clock: () => 0,
       } as unknown as RenderHost;
       const stream = createForestStream(host, {} as unknown as RailDraw, SEED, false);
       stream.seen([]);

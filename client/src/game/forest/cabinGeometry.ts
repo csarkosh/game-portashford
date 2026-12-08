@@ -20,8 +20,10 @@
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import type { CabinPlan } from "../../sim/forest/cabin.js";
+import type { RoomPlan } from "../../sim/forest/cabinRoom.js";
 import { PORCH_DEPTH } from "../../sim/forest/cabin.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
+import { roomOf } from "./cabinRoomGeometry.js";
 import type { LayerName } from "../town/townLayers.js";
 import type { Fx, Surface, UvFrame, WearKind } from "../town/townSurface.js";
 
@@ -109,7 +111,7 @@ export type Look = {
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** The cabin's frame and what it draws into. */
-class Cx {
+export class Cx {
   readonly hw: number;
   readonly hd: number;
   readonly porch: number;
@@ -465,6 +467,64 @@ function walls(c: Cx, roof: Roof): void {
 
 // ---------------------------------------------------------------------------------------------------------------- the door and the window
 
+/**
+ * The leaf of a shut door, which does not stand in the static near form: it is a mesh of its own that swings (`doorParts.ts`), because a shut door opens by itself when the eye comes near (`doorTrip.ts`). Where the leaf stands in the cabin's frame,
+ * and its hinge: the hinge is the jamb side `sgn` (a bit of the cabin's hash) at `s = sgn * HINGE_S`, on the line `f = hd - LEAF_SET` (4 cm in from the front's outer face, inside the wall's thickness), and the leaf runs from it across the doorway
+ * toward `-sgn`, `LEAF_W` wide, from `LEAF_Y0` to `LEAF_Y1` over the floor.
+ */
+export const LEAF_SET = 0.04;
+export const LEAF_W = DOOR_W - 0.02;
+export const HINGE_S = DOOR_W / 2 - 0.01;
+export const LEAF_Y0 = 0.01;
+export const LEAF_Y1 = DOOR_H - 0.03;
+
+/** The hinge of a cabin's door: the side `sgn` it is on and its place in the cabin's frame (`s`, `f`), and the world point of its foot at the floor's height. */
+export function doorHinge(p: CabinPlan): { readonly sgn: 1 | -1; readonly s: number; readonly f: number; readonly x: number; readonly y: number; readonly z: number } {
+  const sgn = (p.hash >>> 17) & 1 ? 1 : -1;
+  const f = p.depth / 2 - LEAF_SET;
+  const w = cabinWorld(p, sgn * HINGE_S, f, p.floor);
+  return { sgn, s: sgn * HINGE_S, f, x: w[0], y: w[1], z: w[2] };
+}
+
+/** The world point of the middle of a cabin's doorway (on the front wall's plane, at the floor): the eye's distance to it, in plan, trips the door. */
+export function doorMiddle(p: CabinPlan): { readonly x: number; readonly y: number; readonly z: number } {
+  const w = cabinWorld(p, 0, p.depth / 2, p.floor);
+  return { x: w[0], y: w[1], z: w[2] };
+}
+
+/**
+ * The shut leaf's pieces: four boards set back in the reveal and two ledges over them (on the outer side). Drawn alone by `leafArrays`; the static near form draws none for a shut door.
+ */
+function shutLeaf(c: Cx): void {
+  const fl = c.hd - LEAF_SET;
+  const wb = LEAF_W / 4;
+  const s0 = -LEAF_W / 2;
+  const y0 = c.floor + LEAF_Y0;
+  const y1 = c.floor + LEAF_Y1;
+  for (let k = 0; k < 4; k++) {
+    c.face([[s0 + wb * k, fl, y0], [s0 + wb * (k + 1), fl, y0], [s0 + wb * (k + 1), fl, y1], [s0 + wb * k, fl, y1]], [0, 1, 0], boards(c, 700 + k, true, 1.0));
+  }
+  for (const y of [y0 + 0.3, y1 - 0.38]) {
+    c.box(0, fl + 0.0125, 1, 0, LEAF_W / 2 - 0.02, 0.0125, y, y + 0.12, [true, true, true, false, true, true], trim(c, 710 + Math.floor(y * 10)));
+  }
+}
+
+/**
+ * The moving leaf's arrays: the shut leaf of a cabin whose door is shut (`door === 0`), with its hinge's foot at the origin in x and z (y is the world's), so that the mesh is placed at `doorHinge(plan)`'s `x`, `z` with height 0 and turned about
+ * the vertical axis there. At rest (no turn) it stands exactly where the static form's shut leaf stood.
+ */
+export function leafArrays(plan: CabinPlan): MeshArrays {
+  const m = new MeshBuilder();
+  shutLeaf(new Cx(m, plan));
+  const a = m.take();
+  const h = doorHinge(plan);
+  for (let i = 0; i < a.positions.length; i += 3) {
+    a.positions[i] = (a.positions[i] as number) - h.x;
+    a.positions[i + 2] = (a.positions[i + 2] as number) - h.z;
+  }
+  return a;
+}
+
 function doorLeaf(c: Cx, hd: number, du: number): void {
   const p = c.p;
   const f0 = c.floor;
@@ -472,19 +532,8 @@ function doorLeaf(c: Cx, hd: number, du: number): void {
   const y0 = f0 + 0.01;
   const y1 = f0 + DOOR_H - 0.03;
   const width = DOOR_W - 0.02;
-  if (p.door === 0) {
-    // Shut: four boards set back in the reveal, two ledges over them.
-    const fl = hd - 0.04;
-    const wb = width / 4;
-    const s0 = -width / 2;
-    for (let k = 0; k < 4; k++) {
-      c.face([[s0 + wb * k, fl, y0], [s0 + wb * (k + 1), fl, y0], [s0 + wb * (k + 1), fl, y1], [s0 + wb * k, fl, y1]], [0, 1, 0], boards(c, 700 + k, true, 1.0));
-    }
-    for (const y of [y0 + 0.3, y1 - 0.38]) {
-      c.box(0, fl + 0.0125, 1, 0, width / 2 - 0.02, 0.0125, y, y + 0.12, [true, true, true, false, true, true], trim(c, 710 + Math.floor(y * 10)));
-    }
-    return;
-  }
+  // Shut: no leaf here. It is a mesh of its own, which swings (`leafArrays`).
+  if (p.door === 0) return;
   if (p.door === 1) {
     // Ajar: hinged at one jamb on the line f = hd - 0.07, swung inward by the (4, 3, 5) triangle: 0.8 across, 0.6 into the room.
     const fh = hd - 0.07;
@@ -1000,7 +1049,7 @@ function far(c: Cx, roof: Roof): void {
 // ---------------------------------------------------------------------------------------------------------------- entry points
 
 /** One cabin's arrays at a level of detail, in slices (the scheduler's discipline: a slice of the work, then a yield). */
-export function* cabinSlices(plan: CabinPlan, lod: CabinLod): Slices<{ solid: MeshArrays | null }> {
+export function* cabinSlices(plan: CabinPlan, lod: CabinLod, room?: RoomPlan | null): Slices<{ solid: MeshArrays | null }> {
   const m = new MeshBuilder();
   const c = new Cx(m, plan);
   const roof = new Roof(c);
@@ -1019,12 +1068,14 @@ export function* cabinSlices(plan: CabinPlan, lod: CabinLod): Slices<{ solid: Me
   woodpile(c);
   chair(c);
   barrel(c);
+  // The room's things last, so that a test finds them after the shell's vertices; the near form only.
+  if (room !== undefined && room !== null) roomOf(c, room);
   return { solid: m.vertices > 0 ? m.take() : null };
 }
 
 /** One cabin's arrays, built at once. */
-export function cabinArrays(plan: CabinPlan, lod: CabinLod): { solid: MeshArrays | null } {
-  const it = cabinSlices(plan, lod);
+export function cabinArrays(plan: CabinPlan, lod: CabinLod, room?: RoomPlan | null): { solid: MeshArrays | null } {
+  const it = cabinSlices(plan, lod, room);
   for (;;) {
     const r = it.next();
     if (r.done === true) return r.value;

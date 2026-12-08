@@ -15,10 +15,14 @@ import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
 import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
+import { roomPlan } from "../../sim/forest/cabinRoom.js";
 import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
 import { lightSlices } from "./lightGeometry.js";
 import { cabinLight, campLight, towerLight, type ForestLight } from "./lights.js";
+import { DOOR_ASK } from "./doorParts.js";
+import { createDoorLeaves } from "./doorLeaves.js";
+import { resetDoors } from "./doorTrip.js";
 import { lightOut, resetLights } from "./lightTrip.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
@@ -412,7 +416,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     distance: distanceToForestItem,
     *build(it, lod) {
-      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod) : yield* campSlices(it.camp as CampPlan, lod);
+      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod, lod === 0 ? roomPlan(it.seed, it.i, it.j, it.cabin as CabinPlan) : null) : yield* campSlices(it.camp as CampPlan, lod);
     },
     full: FOREST_FULL,
     low: FOREST_LOW,
@@ -465,9 +469,12 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: LIGHT_FULL,
     low: LIGHT_LOW,
   }, low);
+  // The shut doors' leaves, which swing by the one trip state (`doorParts.ts`).
+  const doors = createDoorLeaves(host, draw, low, (list) => forestItemsAround(seed, host.pose, DOOR_ASK, list));
   return {
     seen(planes) {
       cabins.seen(planes);
+      doors.seen(planes);
       paths.seen(planes);
       towers.seen(planes);
       // After the towers, whose ask learns the tower cells the lights read.
@@ -478,9 +485,10 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       const b = paths.stats();
       const c = towers.stats();
       const d = lights.stats();
+      const e = doors.stats();
       const sum: PartStats = {
-        items: a.items + b.items + c.items + d.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles,
-        bytes: a.bytes + b.bytes + c.bytes + d.bytes, pending: a.pending + b.pending + c.pending + d.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1]],
+        items: a.items + b.items + c.items + d.items + e.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes + e.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices + e.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles + e.triangles,
+        bytes: a.bytes + b.bytes + c.bytes + d.bytes + e.bytes, pending: a.pending + b.pending + c.pending + d.pending + e.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0] + e.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1] + e.byLod[1]],
       };
       return sum;
     },
@@ -489,7 +497,9 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       paths.dispose();
       towers.dispose();
       lights.dispose();
+      doors.dispose();
       resetLights();
+      resetDoors();
     },
   };
 }

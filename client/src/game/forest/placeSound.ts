@@ -15,7 +15,9 @@ import type { LoopEmitter, SoundGame, SoundHost, VoiceSource } from "@csarkosh/e
 import { UNTIL_DAWN, nightCode, nightTimes, wrapHour } from "../town/hours.js";
 import type { ForestLight } from "./lights.js";
 import { distanceToLight, forestLightsAround, type Eye, type ForestItem } from "./placeParts.js";
-import { lanternVoice, radioVoice, shutterVoice } from "./placeVoices.js";
+import { doorCount, doorList, type DoorRecord } from "./doorParts.js";
+import { doorCreaked } from "./doorTrip.js";
+import { creakOf, lanternVoice, radioVoice, shutterVoice } from "./placeVoices.js";
 
 /** At most this many sound at once. */
 export const HEARD_MOST = 3;
@@ -183,6 +185,63 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
   };
 }
 
+/** The creak's emitter: a one-shot at the door, its level a little under the cabin's radio static at 5 m (the radio's peak 0.5 times its emitter gain of 2, the creak's peak 0.7 times 1), heard to `CREAK_MAX` metres. */
+export const CREAK_GAIN = 6;
+export const CREAK_REF = 6;
+export const CREAK_MAX = 45;
+/** How high over the floor the creak sounds, metres (the leaf's middle). */
+const CREAK_UP = 1;
+
+/** What the door sound plays on. */
+export type DoorAudio = { creak(x: number, y: number, z: number): void };
+
+/**
+ * The creak of a door that has just tripped (`doorTrip.ts`): once a frame, plays the creak of each door of the frame's list (`doorParts.ts`, the one the picture's leaf reads) whose creak is owed, and takes it, so it is played once, as the leaf
+ * begins to move. By day or night. Allocates nothing on a frame that plays none (`doorNoAlloc.test.ts`); the sound's place is the door's, z mirrored into Web Audio's frame.
+ */
+export function createDoorSound(audio: DoorAudio): { step(): void } {
+  return {
+    step() {
+      const n = doorCount();
+      const list = doorList();
+      for (let k = 0; k < n; k++) {
+        const r = list[k] as DoorRecord;
+        if (!r.owed) continue;
+        r.owed = false;
+        doorCreaked(r.key);
+        audio.creak(r.x, r.y + CREAK_UP, -r.z);
+      }
+    },
+  };
+}
+
+/** A creak played once at `(x, y, z)` (Web Audio's frame): the buffer into an equal-power panner with the inverse distance model, into a gain, into the world's bus; let go when it ends. */
+function hostCreak(host: SoundHost, x: number, y: number, z: number): void {
+  const ctx = host.ctx;
+  const src = ctx.createBufferSource();
+  src.buffer = creakOf(ctx);
+  const panner = ctx.createPanner();
+  panner.panningModel = "equalpower";
+  panner.distanceModel = "inverse";
+  panner.refDistance = CREAK_REF;
+  panner.maxDistance = CREAK_MAX;
+  panner.rolloffFactor = 1;
+  panner.positionX.value = x;
+  panner.positionY.value = y;
+  panner.positionZ.value = z;
+  const g = ctx.createGain();
+  g.gain.value = CREAK_GAIN;
+  src.connect(panner);
+  panner.connect(g);
+  g.connect(host.world);
+  src.onended = (): void => {
+    src.disconnect();
+    panner.disconnect();
+    g.disconnect();
+  };
+  src.start();
+}
+
 /** What the bus wears for the places' sounds. */
 export type PlaceSoundApi = {
   /** Once a frame: the world's seed and the hour of day. The place is the listener's own (the camera's, as the lights' going out is), read from the bus. Inert until the browser unlocks audio. */
@@ -240,15 +299,19 @@ export const placeSound: SoundGame<PlaceSoundApi> = () => {
   let sound: PlaceSound | null = null;
   // The listener as the bus last placed it, in Web Audio's frame: one record, written in place.
   let ear: EarFrame | null = null;
+  let door: { step(): void } | null = null;
   return {
     side: {
       unlocked(host) {
         ear = host.ear;
         sound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => hostEmitter(host, build, x, y, z, gain, ref, max) });
+        // The buffer of the creak is made at the first creak, as each voice is at its first start: nothing of a place is made at the unlock.
+        door = createDoorSound({ creak: (x, y, z) => hostCreak(host, x, y, z) });
       },
       disposed() {
         sound?.dispose();
         sound = null;
+        door = null;
         ear = null;
       },
     },
@@ -256,6 +319,7 @@ export const placeSound: SoundGame<PlaceSoundApi> = () => {
       places(seed, hour) {
         if (sound === null || ear === null) return;
         sound.listen(seed, ear, hour);
+        if (door !== null) door.step();
       },
     },
   };
