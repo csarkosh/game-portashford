@@ -136,6 +136,32 @@ describe("the forest's items", () => {
     resetLights();
   });
 
+  it("names a table's light to the light stream from 40 m, and not from 20 m, where it has tripped (the stream's own ask: forestLightsNear and lightStreamDistance)", () => {
+    resetLights();
+    const t = aTable();
+    const item = (() => {
+      const out: ForestItem[] = [];
+      forestItemsNear(SEED, t.x, t.z, 50, out);
+      return out.find((o) => o.i === t.i && o.j === t.j) as ForestItem;
+    })();
+    const l = item.light as ForestLight;
+    const at = (d: number): { x: number; z: number } => ({ x: l.x + d, z: l.z });
+    const named = (d: number): boolean => {
+      const lights: ForestLight[] = [];
+      forestLightsNear(SEED, at(d).x, at(d).z, 1600, [], [], lights);
+      return lights.some((q) => q.key === l.key);
+    };
+    expect(l.kind).toBe(4);
+    expect(named(40)).toBe(true);
+    expect(Number.isFinite(lightStreamDistance(l, at(40).x, at(40).z))).toBe(true);
+    expect(named(20)).toBe(false);
+    expect(lightStreamDistance(l, at(20).x, at(20).z)).toBe(Infinity);
+    // Out once tripped: still out at 40 m, back past 200 m.
+    expect(named(40)).toBe(false);
+    expect(named(210)).toBe(true);
+    resetLights();
+  });
+
   it("does not ask the record pool again for a place asked 1,000 times", () => {
     const c = aCabin();
     const out: ForestItem[] = [];

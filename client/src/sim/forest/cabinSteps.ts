@@ -136,11 +136,11 @@ function entryFor(seed: number, i: number, j: number, key: number): Entry {
   const plan = cabinPlan(seed, i, j);
   let made: Entry;
   if (plan === null) {
-    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), a table (its bar within 2 m of the centre), or nothing.
+    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), a table (its middle within 4.3 m of the glade's centre, its bar within 6 m), or nothing.
     const camp = campPlan(seed, i, j);
     const table = camp === null ? tablePlan(seed, i, j) : null;
     if (camp !== null) made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
-    else if (table !== null) made = { seed, i, j, steps: tableSteps(table), cx: table.x, cz: table.z, r2: (4 + MARGIN + 1) * (4 + MARGIN + 1) };
+    else if (table !== null) made = { seed, i, j, steps: tableSteps(table), cx: table.x, cz: table.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
     else made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
   } else {
     const hw = plan.width / 2;

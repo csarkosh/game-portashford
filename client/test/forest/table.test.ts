@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
 import { GLADE_RADIUS } from "../../src/sim/forest/tunables.js";
-import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, PLANS_MOST, TABLE_HEIGHT, TABLE_REACH, makeTablePlan, tablePlan, tablePlansHeld, tableWorld, type TablePlan } from "../../src/sim/forest/table.js";
+import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, PLANS_MOST, SPREAD_MOST, TABLE_HEIGHT, TABLE_REACH, makeTablePlan, tablePlan, tablePlansHeld, tableWorld, type TablePlan } from "../../src/sim/forest/table.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SEEDS = ALL_SEEDS.slice(0, 6);
@@ -109,6 +109,32 @@ describe("the table's plan", () => {
         expect(whole(it.s) && whole(it.f)).toBe(true);
       }
     }
+  });
+
+  it("stands on level ground: the ground under the four legs and every chair differs by at most 0.25 m, or (where no place within 5 m does) the table is 1.8 m with at most four chairs", () => {
+    let worst = 0;
+    let worstFlat = 0;
+    let short = 0;
+    for (const { plan: p } of FOUND) {
+      const g = [...p.ground, ...p.chairs.map((c) => c.ground)];
+      const spread = Math.max(...g) - Math.min(...g);
+      expect(p.spread).toBeCloseTo(spread, 12);
+      worst = Math.max(worst, spread);
+      if (spread <= SPREAD_MOST) worstFlat = Math.max(worstFlat, spread);
+      else {
+        short++;
+        expect(p.length, "an unlevel table is the short one").toBe(1.8);
+        expect(p.chairs.length).toBeLessThanOrEqual(4);
+      }
+      // Every chair's ground is within 0.25 m of the top's own standing (the highest leg), whatever else.
+      for (const c of p.chairs) if (spread <= SPREAD_MOST) expect(c.ground).toBeGreaterThanOrEqual(p.top - TABLE_HEIGHT - SPREAD_MOST);
+      // The middle is within 5 m of the glade's centre in each of its frame's axes (and so everything is inside the clear radius).
+      expect(Math.abs(p.s)).toBeLessThanOrEqual(5);
+      expect(Math.abs(p.f)).toBeLessThanOrEqual(5);
+    }
+    process.stderr.write(`table ground spread: worst ${worst.toFixed(3)} m (before the rule 0.970 m, 61 of 95 over 0.25 m); worst of the level ones ${worstFlat.toFixed(3)} m; ${short} shortened\n`);
+    expect(worstFlat).toBeLessThanOrEqual(SPREAD_MOST);
+    expect(short).toBeLessThan(FOUND.length / 4);
   });
 
   it("keeps every chair and thing within 4 m of the table's middle, and inside the glade's clear radius", () => {

@@ -191,12 +191,12 @@ describe("a table's mesh", () => {
       expect(Math.abs((x0 + x1) / 2 - light.x)).toBeLessThan(0.05);
       expect(Math.abs((y0 + y1) / 2 - light.y)).toBeLessThan(0.05);
       expect(Math.abs((z0 + z1) / 2 - light.z)).toBeLessThan(0.05);
-      // About 8 cm across and 16 cm tall.
-      expect(y1 - y0).toBeGreaterThan(0.15);
-      expect(y1 - y0).toBeLessThan(0.17);
+      // 12 cm across (corners) and 22 cm tall.
+      expect(y1 - y0).toBeGreaterThan(0.21);
+      expect(y1 - y0).toBeLessThan(0.23);
       expect(Math.max(x1 - x0, z1 - z0)).toBeLessThan(2 * LAMP_GLASS_R + 0.01);
       // And it stands on the top (or the cloth) at the middle of the table.
-      expect(Math.abs(light.y - (p.rest + 0.17))).toBeLessThan(0.001);
+      expect(Math.abs(light.y - (p.rest + 0.2))).toBeLessThan(0.001);
     }
   }, 120_000);
 

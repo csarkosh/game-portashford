@@ -10,7 +10,7 @@
  *   a crumpled piece lies on it. The settings lie on the cloth's own height (`plan.rest`).
  * - **A chair** stands with its lowest leg 2 cm into the ground (the higher legs go further in, out of sight); one on its back is the same boards turned over about the top of its backrest; the broken one has three legs (the
  *   leg lies by it). A table that is old is darker: its wood, its cloth, and leaves on the plates and the cloth.
- * - **The lamp:** a squat iron base and reservoir under a glass chimney 8 cm across and 16 cm tall (`LAMP_GLASS_Y0`..`Y1` over the rest), unlit here.
+ * - **The lamp:** a squat iron base and reservoir under a glass chimney 12 cm across and 22 cm tall (`LAMP_GLASS_Y0`..`Y1` over the rest), unlit here.
  *
  * Budget: at most `TABLE_NEAR_MOST` vertices near and `TABLE_FAR_MOST` far. The far level is the top as a box, the two ends under it as sheets and each chair as an upright sheet.
  */
@@ -29,8 +29,8 @@ export const TABLE_FAR_MOST = 120;
 
 /** The lamp's glass: its height range over what it stands on, and its radius (a hexagon's, to the corners). */
 export const LAMP_GLASS_Y0 = 0.09;
-export const LAMP_GLASS_Y1 = 0.25;
-export const LAMP_GLASS_R = 0.04;
+export const LAMP_GLASS_Y1 = 0.31;
+export const LAMP_GLASS_R = 0.06;
 
 /** The middle of the lamp's glass, world: for what is laid round it (`lightGeometry.ts`). */
 export function lampGlassAt(p: TablePlan): { readonly x: number; readonly y: number; readonly z: number } {
@@ -200,9 +200,9 @@ function foldedOf(f: Fr, p: TablePlan, rgb: Rgb): void {
 
 function lampOf(f: Fr): void {
   const iron = ironLook(f.id);
-  cy(f, 0, 0, 0, 0.03, 0.065, 0.06, RING6, iron, iron);
-  cy(f, 0, 0, 0.03, 0.08, 0.055, 0.055, RING6, iron, iron);
-  cy(f, 0, 0, 0.08, LAMP_GLASS_Y0, 0.04, 0.04, RING6, iron, iron);
+  cy(f, 0, 0, 0, 0.03, 0.08, 0.07, RING6, iron, iron);
+  cy(f, 0, 0, 0.03, 0.08, 0.065, 0.065, RING6, iron, iron);
+  cy(f, 0, 0, 0.08, LAMP_GLASS_Y0, 0.05, 0.05, RING6, iron, iron);
   cy(f, 0, 0, LAMP_GLASS_Y0, LAMP_GLASS_Y1, LAMP_GLASS_R, LAMP_GLASS_R, RING6, GLASS, null);
 }
 

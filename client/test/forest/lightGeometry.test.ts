@@ -207,7 +207,7 @@ describe("a camp's light", () => {
 
 describe("a table's light", () => {
   const tables = first(4, 6);
-  it("is a six-sided lens round the lamp's chimney: well formed, under 120 vertices, within 0.2 m of the lamp, about 9 cm across its flats and 18 cm tall", () => {
+  it("is a six-sided lens round the lamp's chimney: well formed, under 120 vertices, within 0.2 m of the lamp, about 13 cm across its flats and 24 cm tall", () => {
     expect(tables.length).toBe(6);
     for (const { light } of tables) {
       const a = solidOf(light);
@@ -227,21 +227,22 @@ describe("a table's light", () => {
         rmin = Math.min(rmin, Math.hypot(dx, dz));
         rmax = Math.max(rmax, Math.hypot(dx, dz));
       }
-      // The glass is 16 cm tall; the lens 1 cm over each end, and a hexagon of circumradius `LAMP_LENS_R` whose flats are 1.2 cm proud of the chimney's.
-      expect(ymax - ymin).toBeCloseTo(0.18, 3);
-      expect(ymin).toBeLessThan(g.y - 0.08);
-      expect(ymax).toBeGreaterThan(g.y + 0.08);
+      // The glass is 22 cm tall; the lens 1 cm over each end, and a hexagon of circumradius `LAMP_LENS_R` whose flats are 1.2 cm proud of the chimney's.
+      expect(ymax - ymin).toBeCloseTo(0.24, 3);
+      expect(ymin).toBeLessThan(g.y - 0.11);
+      expect(ymax).toBeGreaterThan(g.y + 0.11);
       expect(Math.abs(rmax - LAMP_LENS_R)).toBeLessThan(0.002);
-      expect(rmin * 2).toBeGreaterThan(0.09 - 0.002);
+      expect(rmin * 2).toBeGreaterThan(0.12);
       expect(rmin).toBeGreaterThan(LAMP_GLASS_R * 0.866 + 0.011);
     }
   });
 
-  it("carries the camp lantern's glow and hours, lit at night and out at noon", () => {
+  it("carries the tower's glow and the camp lantern's hours, lit at night and out at noon", () => {
+    expect(TOWER_GLOW).toBeGreaterThanOrEqual(1);
     for (const { light } of tables) {
       const a = solidOf(light);
       for (let k = 0; k < a.positions.length / 3; k++) {
-        expect(a.surface[k * SURFACE_FLOATS + GLOW_AT]).toBeCloseTo(CAMP_GLOW, 6);
+        expect(a.surface[k * SURFACE_FLOATS + GLOW_AT]).toBeCloseTo(TOWER_GLOW, 6);
         expect(a.surface[k * SURFACE_FLOATS + HOURS_AT]).toBe(LIGHT_CODE);
       }
     }

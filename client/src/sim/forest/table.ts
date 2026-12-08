@@ -100,7 +100,13 @@ export type TablePlan = {
   readonly items: readonly TableItem[];
   /** The lamp's place in the table's frame (the same as its item's). */
   readonly lamp: { readonly s: number; readonly f: number };
+  /** The ground under the four legs and every chair, highest less lowest, metres. */
+  readonly spread: number;
 };
+
+/** The most the ground under a table's legs and chairs may differ by, and the places its middle is tried at, in whole metres of its frame (`s`, `f`). */
+export const SPREAD_MOST = 0.25;
+const OFFSETS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [3, 0], [-3, 0], [0, 3], [0, -3], [4, 0], [-4, 0], [0, 4], [0, -4], [3, 3], [-3, 3], [3, -3], [-3, -3]];
 
 /** The places along a side by the table's length in centimetres, and the middle's slots (for the lamp, the pot, the loaf and the rest). */
 const SIDE_SLOTS: Readonly<Record<number, readonly number[]>> = { 180: [-30, 30], 240: [-65, 0, 65], 300: [-90, -30, 30, 90] };
@@ -126,114 +132,134 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
   const cm = (salt: number, m: number): number => Math.floor(u(salt) * (2 * m + 1)) - m;
   const groundAt = (s: number, f: number): number => elevationSampleAt(seed, x - fz * s + fx * f, z + fx * s + fz * f).h;
 
-  const tsc = cm(1, 20);
-  const tfc = cm(2, 20);
-  const lc = LENGTHS[pick(3, 3)] as number;
-  const r = u(4);
-  const state: 0 | 1 | 2 = r < 0.4 ? 0 : r < 0.7 ? 1 : 2;
-  const hw = 45;
-  const hl = lc / 2;
-  const legAt = (a: number, b: number): number => groundAt((tsc + a * (hw - LEG_INSET * 100)) / 100, (tfc + b * (hl - LEG_INSET * 100)) / 100);
-  const ground: [number, number, number, number] = [legAt(-1, -1), legAt(1, -1), legAt(1, 1), legAt(-1, 1)];
-  const top = Math.max(ground[0], ground[1], ground[2], ground[3]) + TABLE_HEIGHT;
-  const c0 = pick(5, 10);
-  const cloth: 0 | 1 | 2 = state === 1 ? 2 : c0 < 4 ? 0 : c0 < 7 ? 1 : 2;
-  const drag = state === 1 ? pick(6, 4) : -1;
-  const rest = top + (CLOTH_LIFT[cloth] as number);
+  /** The table with its middle moved `(ox, oz)` whole metres in its frame (`s`, `f`), shortened to 1.8 m with at most four chairs where `short`. */
+  const attempt = (ox: number, oz: number, short: boolean): TablePlan => {
+    const tsc = cm(1, 20) + ox * 100;
+    const tfc = cm(2, 20) + oz * 100;
+    const lc = short ? 180 : (LENGTHS[pick(3, 3)] as number);
+    const r = u(4);
+    const state: 0 | 1 | 2 = r < 0.4 ? 0 : r < 0.7 ? 1 : 2;
+    const hw = 45;
+    const hl = lc / 2;
+    const legAt = (a: number, b: number): number => groundAt((tsc + a * (hw - LEG_INSET * 100)) / 100, (tfc + b * (hl - LEG_INSET * 100)) / 100);
+    const ground: [number, number, number, number] = [legAt(-1, -1), legAt(1, -1), legAt(1, 1), legAt(-1, 1)];
+    const top = Math.max(ground[0], ground[1], ground[2], ground[3]) + TABLE_HEIGHT;
+    const c0 = pick(5, 10);
+    const cloth: 0 | 1 | 2 = state === 1 ? 2 : c0 < 4 ? 0 : c0 < 7 ? 1 : 2;
+    const drag = state === 1 ? pick(6, 4) : -1;
+    const rest = top + (CLOTH_LIFT[cloth] as number);
 
-  // The places: along the two sides and at the two ends. Each is the plate's centre (cm) and the way out from the table (a unit axis).
-  type Seat = { readonly ps: number; readonly pf: number; readonly os: number; readonly of: number };
-  const seats: Seat[] = [];
-  for (const sgn of [-1, 1]) for (const fc of SIDE_SLOTS[lc] as readonly number[]) seats.push({ ps: tsc + sgn * PLATE_IN, pf: tfc + fc, os: sgn, of: 0 });
-  for (const sgn of [-1, 1]) seats.push({ ps: tsc, pf: tfc + sgn * (hl - EDGE_FROM_PLATE), os: 0, of: sgn });
-  const keys = seats.map((_, k) => u(100 + k));
-  const order = seats.map((_, k) => k).sort((a, b) => (keys[a] as number) - (keys[b] as number) || a - b);
-  const n = Math.min(2 + pick(8, 7), seats.length);
+    // The places: along the two sides and at the two ends. Each is the plate's centre (cm) and the way out from the table (a unit axis).
+    type Seat = { readonly ps: number; readonly pf: number; readonly os: number; readonly of: number };
+    const seats: Seat[] = [];
+    for (const sgn of [-1, 1]) for (const fc of SIDE_SLOTS[lc] as readonly number[]) seats.push({ ps: tsc + sgn * PLATE_IN, pf: tfc + fc, os: sgn, of: 0 });
+    for (const sgn of [-1, 1]) seats.push({ ps: tsc, pf: tfc + sgn * (hl - EDGE_FROM_PLATE), os: 0, of: sgn });
+    const keys = seats.map((_, k) => u(100 + k));
+    const order = seats.map((_, k) => k).sort((a, b) => (keys[a] as number) - (keys[b] as number) || a - b);
+    const n = Math.min(2 + pick(8, 7), seats.length, short ? 4 : 8);
 
-  const lying = state === 1 || u(9) < 1 / 6;
-  const off = u(10) < 1 / 3 && !(state === 2 && n === 2);
-  const chairs: TableChair[] = [];
-  const items: TableItem[] = [];
-  const m = (v: number): number => v / 100;
-  for (let k = 0; k < n; k++) {
-    const seat = seats[order[k] as number] as Seat;
-    const pose: 0 | 1 | 2 = k === 0 && lying ? 1 : k === 1 && off ? 2 : 0;
-    const broken = state === 2 && k === n - 1 && pose === 0;
-    let out: number;
-    let lateral = 0;
-    if (pose === 1) out = 95;
-    else if (pose === 2) {
-      out = 200 + pick(60 + k, seat.os !== 0 ? 101 : 31);
-      lateral = cm(70 + k, 40);
-    } else out = u(30 + k) < 0.65 ? 12 + pick(40 + k, 5) : 24 + pick(50 + k, 25);
-    const cs = seat.ps + seat.os * (EDGE_FROM_PLATE + out) + (seat.os !== 0 ? 0 : lateral);
-    const cf = seat.pf + seat.of * (EDGE_FROM_PLATE + out) + (seat.of !== 0 ? 0 : lateral);
-    let ds = -seat.os;
-    let df = -seat.of;
-    if (pose === 2) {
-      const away = nearest(cs - tsc, cf - tfc);
-      ds = away[0];
-      df = away[1];
+    const lying = state === 1 || u(9) < 1 / 6;
+    const off = u(10) < 1 / 3 && !(state === 2 && n === 2) && !short;
+    const chairs: TableChair[] = [];
+    const items: TableItem[] = [];
+    const m = (v: number): number => v / 100;
+    for (let k = 0; k < n; k++) {
+      const seat = seats[order[k] as number] as Seat;
+      const pose: 0 | 1 | 2 = k === 0 && lying ? 1 : k === 1 && off ? 2 : 0;
+      const broken = state === 2 && k === n - 1 && pose === 0;
+      let out: number;
+      let lateral = 0;
+      if (pose === 1) out = 95;
+      else if (pose === 2) {
+        out = 200 + pick(60 + k, seat.os !== 0 ? 101 : 31);
+        lateral = cm(70 + k, 40);
+      } else out = u(30 + k) < 0.65 ? 12 + pick(40 + k, 5) : 24 + pick(50 + k, 25);
+      const cs = seat.ps + seat.os * (EDGE_FROM_PLATE + out) + (seat.os !== 0 ? 0 : lateral);
+      const cf = seat.pf + seat.of * (EDGE_FROM_PLATE + out) + (seat.of !== 0 ? 0 : lateral);
+      let ds = -seat.os;
+      let df = -seat.of;
+      if (pose === 2) {
+        const away = nearest(cs - tsc, cf - tfc);
+        ds = away[0];
+        df = away[1];
+      }
+      chairs.push({ s: m(cs), f: m(cf), ds, df, pose, broken, seat: k, ground: groundAt(m(cs), m(cf)) });
+      // The setting at the place: a plate, the mug at its right and the spoon at its left (the right of a diner facing the table is `(df, -ds)` in the frame, as the cabin's items'); the chair's turn does not move it.
+      const fs = -seat.os;
+      const ff = -seat.of;
+      const rs = ff;
+      const rf = -fs;
+      items.push({ kind: ITEM_PLATE, s: m(seat.ps), f: m(seat.pf), ds: fs, df: ff, state: 0, seat: k });
+      items.push({ kind: ITEM_MUG, s: m(seat.ps + 19 * rs), f: m(seat.pf + 19 * rf), ds: fs, df: ff, state: state === 1 && k === 0 ? 1 : 0, seat: k });
+      items.push({ kind: ITEM_SPOON, s: m(seat.ps - 17 * rs), f: m(seat.pf - 17 * rf), ds: fs, df: ff, state: 0, seat: k });
     }
-    chairs.push({ s: m(cs), f: m(cf), ds, df, pose, broken, seat: k, ground: groundAt(m(cs), m(cf)) });
-    // The setting at the place: a plate, the mug at its right and the spoon at its left (the right of a diner facing the table is `(df, -ds)` in the frame, as the cabin's items'); the chair's turn does not move it.
-    const fs = -seat.os;
-    const ff = -seat.of;
-    const rs = ff;
-    const rf = -fs;
-    items.push({ kind: ITEM_PLATE, s: m(seat.ps), f: m(seat.pf), ds: fs, df: ff, state: 0, seat: k });
-    items.push({ kind: ITEM_MUG, s: m(seat.ps + 19 * rs), f: m(seat.pf + 19 * rf), ds: fs, df: ff, state: state === 1 && k === 0 ? 1 : 0, seat: k });
-    items.push({ kind: ITEM_SPOON, s: m(seat.ps - 17 * rs), f: m(seat.pf - 17 * rf), ds: fs, df: ff, state: 0, seat: k });
-  }
 
-  // The middle: the lamp near the middle, then, in the order the hash gives the free slots, the pot or bowl, a loaf on a board, a jug and a folded cloth.
-  const slots = (MID_SLOTS[lc] as readonly number[]).map((v, k) => ({ v, k }));
-  const lampSlot = pick(80, 3);
-  const free = slots.filter((q) => q.k !== lampSlot).sort((a, b) => u(110 + a.k) - u(110 + b.k) || a.k - b.k);
-  const axis = (salt: number): readonly [number, number] => {
-    const q = pick(salt, 4);
-    return q === 0 ? [0, 1] : q === 1 ? [1, 0] : q === 2 ? [0, -1] : [-1, 0];
+    // The middle: the lamp near the middle, then, in the order the hash gives the free slots, the pot or bowl, a loaf on a board, a jug and a folded cloth.
+    const slots = (MID_SLOTS[lc] as readonly number[]).map((v, k) => ({ v, k }));
+    const lampSlot = pick(80, 3);
+    const free = slots.filter((q) => q.k !== lampSlot).sort((a, b) => u(110 + a.k) - u(110 + b.k) || a.k - b.k);
+    const axis = (salt: number): readonly [number, number] => {
+      const q = pick(salt, 4);
+      return q === 0 ? [0, 1] : q === 1 ? [1, 0] : q === 2 ? [0, -1] : [-1, 0];
+    };
+    const mid = (kind: number, slotFor: { v: number; k: number }, ds: number, df: number, salt: number): void => {
+      items.push({ kind, s: m(tsc + cm(salt, 3)), f: m(tfc + slotFor.v + cm(salt + 1, 2)), ds, df, state: 0, seat: -1 });
+    };
+    const lampAt = slots[lampSlot] as { v: number; k: number };
+    const lampTurn = axis(85);
+    mid(ITEM_LAMP, lampAt, lampTurn[0], lampTurn[1], 120);
+    const want: number[] = [];
+    if (u(81) < 0.7) want.push(u(82) < 0.5 ? ITEM_POT : ITEM_BOWL);
+    if (u(83) < 0.5) want.push(ITEM_LOAF);
+    if (u(84) < 0.5) want.push(ITEM_JUG);
+    if (u(86) < 0.4 && cloth !== 2) want.push(ITEM_CLOTH);
+    for (let k = 0; k < want.length && k < free.length; k++) {
+      const kind = want[k] as number;
+      // A loaf and a folded cloth lie along the table, the rest in any quarter turn.
+      const turn = kind === ITEM_LOAF || kind === ITEM_CLOTH ? ([pick(130 + k, 2) === 0 ? 1 : -1, 0] as const) : axis(135 + k);
+      mid(kind, free[k] as { v: number; k: number }, turn[0], turn[1], 140 + 2 * k);
+    }
+    const lampItem = items.find((q) => q.kind === ITEM_LAMP) as TableItem;
+    return {
+      seed,
+      x,
+      z,
+      fx,
+      fz,
+      hash,
+      state,
+      s: m(tsc),
+      f: m(tfc),
+      length: lc / 100,
+      width: TABLE_WIDTH,
+      ground,
+      top,
+      cloth,
+      clothColour: pick(7, 4),
+      drag,
+      rest,
+      chairs,
+      items,
+      lamp: { s: lampItem.s, f: lampItem.f },
+      spread: Math.max(...ground, ...chairs.map((c) => c.ground)) - Math.min(...ground, ...chairs.map((c) => c.ground)),
+    };
+
   };
-  const mid = (kind: number, slotFor: { v: number; k: number }, ds: number, df: number, salt: number): void => {
-    items.push({ kind, s: m(tsc + cm(salt, 3)), f: m(tfc + slotFor.v + cm(salt + 1, 2)), ds, df, state: 0, seat: -1 });
-  };
-  const lampAt = slots[lampSlot] as { v: number; k: number };
-  const lampTurn = axis(85);
-  mid(ITEM_LAMP, lampAt, lampTurn[0], lampTurn[1], 120);
-  const want: number[] = [];
-  if (u(81) < 0.7) want.push(u(82) < 0.5 ? ITEM_POT : ITEM_BOWL);
-  if (u(83) < 0.5) want.push(ITEM_LOAF);
-  if (u(84) < 0.5) want.push(ITEM_JUG);
-  if (u(86) < 0.4 && cloth !== 2) want.push(ITEM_CLOTH);
-  for (let k = 0; k < want.length && k < free.length; k++) {
-    const kind = want[k] as number;
-    // A loaf and a folded cloth lie along the table, the rest in any quarter turn.
-    const turn = kind === ITEM_LOAF || kind === ITEM_CLOTH ? ([pick(130 + k, 2) === 0 ? 1 : -1, 0] as const) : axis(135 + k);
-    mid(kind, free[k] as { v: number; k: number }, turn[0], turn[1], 140 + 2 * k);
+  // Level ground: the glade's middle first, then these offsets (whole metres in the frame, a fixed order, none past 5 m); the first where the legs' and every chair's ground differ by at most `SPREAD_MOST`.
+  let best: TablePlan | null = null;
+  for (const [ox, oz] of OFFSETS) {
+    const t = attempt(ox, oz, false);
+    if (t.spread <= SPREAD_MOST) return t;
+    if (best === null || t.spread < best.spread) best = t;
   }
-  const lampItem = items.find((q) => q.kind === ITEM_LAMP) as TableItem;
-  return {
-    seed,
-    x,
-    z,
-    fx,
-    fz,
-    hash,
-    state,
-    s: m(tsc),
-    f: m(tfc),
-    length: lc / 100,
-    width: TABLE_WIDTH,
-    ground,
-    top,
-    cloth,
-    clothColour: pick(7, 4),
-    drag,
-    rest,
-    chairs,
-    items,
-    lamp: { s: lampItem.s, f: lampItem.f },
-  };
+  // None: the flattest place, shortened and with at most four chairs (the flattest of the shortened).
+  best = null;
+  for (const [ox, oz] of OFFSETS) {
+    const t = attempt(ox, oz, true);
+    if (best === null || t.spread < best.spread) best = t;
+    if (t.spread <= SPREAD_MOST) return t;
+  }
+  return best as TablePlan;
 }
 
 type Entry = { readonly seed: number; readonly i: number; readonly j: number; readonly plan: TablePlan | null };

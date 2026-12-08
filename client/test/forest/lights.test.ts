@@ -138,11 +138,11 @@ describe("the forest's lights", () => {
       expect(l.back).toBe(TABLE_BACK);
       expect(TABLE_TRIP).toBe(25);
       expect(TABLE_BACK).toBe(200);
-      // On the table's lamp, within 5 cm, and on the table: its middle is 17 cm over what the lamp stands on, at the lamp's place.
+      // On the table's lamp, within 5 cm, and on the table: its middle is 20 cm over what the lamp stands on, at the lamp's place.
       const g = lampGlassAt(t.plan);
       expect(Math.hypot(l.x - g.x, l.y - g.y, l.z - g.z)).toBeLessThan(0.05);
-      expect(l.y).toBeGreaterThan(t.plan.rest + 0.1);
-      expect(l.y).toBeLessThan(t.plan.rest + 0.25);
+      expect(l.y).toBeGreaterThan(t.plan.rest + 0.15);
+      expect(l.y).toBeLessThan(t.plan.rest + 0.3);
     }
   });
 
