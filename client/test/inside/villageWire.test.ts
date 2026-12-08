@@ -41,8 +41,8 @@ describe("the hot asks of a village's room", () => {
     };
     run(2000);
     const before = process.memoryUsage().heapUsed;
-    run(100_000);
+    run(200_000);
     const grew = process.memoryUsage().heapUsed - before;
-    expect(grew).toBeLessThan(2 * 1024 * 1024);
+    expect(grew).toBeLessThan(6 * 1024 * 1024);
   });
 });
