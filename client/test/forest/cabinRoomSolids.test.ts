@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { ROOM_KIND_SOLID } from "../../src/sim/forest/cabinRoom.js";
 import { roomCells } from "./rooms.js";
 
-const PINNED = { cabins: 0, solids: 0, digest: 0 };
+const PINNED = { cabins: 357, solids: 799, digest: 2340007868 };
 
 describe("the room's solids", () => {
   it("are the ones the plan always had", () => {
