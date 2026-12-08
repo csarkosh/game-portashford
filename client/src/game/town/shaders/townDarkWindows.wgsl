@@ -6,7 +6,6 @@
    Inside the circle a scene keeps whole (`townKeepAt`: its middle x, z, its radius, and the share there) the share is the circle's, falling
    to `townOtherLight.w` over its last __KEEP_TAPER__ m; past it, and with no circle (the title film), `townOtherLight.w`. Off (and not run) in play, where `townWindowLight.w` is 0; and at a share of 0. */
 if(material.townWindowLight.w>0.0&&material.townOtherLight.w>0.0&&tsLayer>=0&&tsWearV.z>__DARK_FROM__&&tsWearV.z<__DARK_TO__){
-let dwc=floor(input.worldPos/vec3<f32>(40.0,1.0e6,40.0))+floor(input.__TINT__.rgb*vec3<f32>(251.0,163.0,97.0));
 let dwh=(tsWearV.z-__DARK_BASE__+0.5)/__DARK_RANKS__;
 let dsh=select(material.townOtherLight.w,mix(material.townKeepAt.w,material.townOtherLight.w,smoothstep(material.townKeepAt.z-__KEEP_TAPER__,material.townKeepAt.z,length(input.worldPos.xz-material.townKeepAt.xy))),material.townKeepAt.z>0.0);
 if(dwh<dsh){townGlowC=material.townWindowLight.xyz*(0.35+0.4*fract(dwh*7.31))*material.townWindowLight.w;}
