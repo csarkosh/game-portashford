@@ -14,7 +14,7 @@ import {
   ATLAS_ASKS, BOARD_BAR, BOARD_CAFE, BOARD_STORE, boardWords, buildingInto, doorOffsetOf, recordOf, villageFar, villageGround, villageRecords,
 } from "../../src/game/town/villageBuildings.js";
 import { LAMP_HEIGHT, PATH_LIFT, SIGN_WIDE, STRIP_LIFT, endSign, endSignSize, groundFlat, groundSolid, lamp, villageArrays } from "../../src/game/town/villageGeometry.js";
-import { SHOULDER_FROM, groundItemOf, rowsOf } from "../../src/game/town/villageHighway.js";
+import { SHOULDER_FROM, TAPER_ROW, groundItemOf, rowsOf, taperRows } from "../../src/game/town/villageHighway.js";
 import { villageLamps, villageLampsNear } from "../../src/game/town/villageLamps.js";
 import { forgetWarmed, warmedOf } from "../../src/game/town/villageWarm.js";
 import { buildingLevels, roofHeights } from "../../src/sim/town/steps/levels.js";
@@ -280,7 +280,7 @@ function laidAt(v: Village, a: MeshArrays, lift: number): number[][] {
   const at = (i: number): [number, number, number] => [a.positions[3 * i] as number, a.positions[3 * i + 1] as number, a.positions[3 * i + 2] as number];
   for (let t = 0; t < a.indices.length; t += 3) {
     const p = [at(a.indices[t] as number), at(a.indices[t + 1] as number), at(a.indices[t + 2] as number)];
-    if (p.every((q) => Math.abs(q[1] - plane(v, q[0], q[2]) - lift) < 0.004)) out.push([p[0]![0], p[0]![2], p[1]![0], p[1]![2], p[2]![0], p[2]![2]]);
+    if (p.every((q) => q[2] >= v.zA - 1e-6 && q[2] <= v.zB + 1e-6 && Math.abs(q[1] - plane(v, q[0], q[2]) - lift) < 0.004)) out.push([p[0]![0], p[0]![2], p[1]![0], p[1]![2], p[2]![0], p[2]![2]]);
   }
   return out;
 }
@@ -297,6 +297,82 @@ function inside(tris: number[][], x: number, z: number): boolean {
   return false;
 }
 
+describe("highway villages: the gravel's tapered ends", () => {
+  /** The flat layer's vertices beyond `zA` (side -1) or `zB` (side 1), with u (metres inland of the centre at the vertex's z), grouped by row z, nearest the end first. */
+  function taperVerts(seed: number, v: Village, side: 1 | -1): { z: number; us: number[]; ys: number[]; xs: number[] }[] {
+    const flat = new MeshBuilder();
+    groundFlat(seed, v, flat);
+    const a = flat.take();
+    const rows = new Map<number, { z: number; us: number[]; ys: number[]; xs: number[] }>();
+    for (let i = 0; i < a.positions.length / 3; i++) {
+      const x = a.positions[3 * i] as number;
+      const y = a.positions[3 * i + 1] as number;
+      const z = a.positions[3 * i + 2] as number;
+      if (side < 0 ? !(z < v.zA - 1e-6) : !(z > v.zB + 1e-6)) continue;
+      // (The paths and signs lie within the village's own length; anything beyond the ends is the taper's.)
+      const key = Math.round(z * 1e4);
+      const r = rows.get(key) ?? { z, us: [], ys: [], xs: [] };
+      r.us.push(x - highwayCentreAt(v, z));
+      r.ys.push(y);
+      r.xs.push(x);
+      rows.set(key, r);
+    }
+    return [...rows.values()].sort((p, q) => (side < 0 ? q.z - p.z : p.z - q.z));
+  }
+
+  it("goes on beyond each end over the end blend (at least 12 m), the rows at most a metre of z apart", () => {
+    for (const { v } of fixtures()) {
+      expect(v.weA).toBeGreaterThanOrEqual(12);
+      expect(v.weB).toBeGreaterThanOrEqual(12);
+      for (const [zEnd, we, dir] of [[v.zA, v.weA, -1], [v.zB, v.weB, 1]] as const) {
+        const rows = taperRows(zEnd, we, dir);
+        expect(rows[0]).toEqual([zEnd, VH_LANE_HI]);
+        expect(Math.abs((rows[rows.length - 1] as [number, number])[0] - (zEnd + dir * we))).toBeLessThan(1e-9);
+        for (let i = 1; i < rows.length; i++) expect(Math.abs((rows[i] as [number, number])[0] - (rows[i - 1] as [number, number])[0])).toBeLessThanOrEqual(TAPER_ROW + 1e-9);
+      }
+    }
+  });
+
+  it("narrows monotonically from the full width to under 0.3 m at the tip, none of it seaward of u 5.5 or past the lane's edge", () => {
+    for (const { seed, v } of fixtures()) {
+      for (const side of [-1, 1] as const) {
+        const rows = taperVerts(seed, v, side);
+        expect(rows.length, `${v.name} side ${side}`).toBeGreaterThan(10);
+        let last = Infinity;
+        for (const r of rows) {
+          const lo = Math.min(...r.us);
+          const hi = Math.max(...r.us);
+          expect(lo, `${v.name} z ${r.z}`).toBeGreaterThanOrEqual(5.5);
+          expect(hi, `${v.name} z ${r.z}`).toBeLessThanOrEqual(VH_LANE_HI + 1e-3);
+          const w = hi - lo;
+          expect(w, `${v.name} z ${r.z} width ${w}`).toBeLessThanOrEqual(last + 1e-3);
+          last = w;
+        }
+        expect(Math.max(...(rows[0] as { us: number[] }).us) - Math.min(...(rows[0] as { us: number[] }).us), `${v.name} first row`).toBeGreaterThan(VH_LANE_HI - SHOULDER_FROM - 1);
+        const tip = rows[rows.length - 1] as { us: number[] };
+        expect(Math.max(...tip.us) - Math.min(...tip.us), `${v.name} tip`).toBeLessThan(0.3);
+      }
+    }
+  });
+
+  it("stands every vertex 3 to 6 cm over the engine's ground at its own point", () => {
+    for (const { seed, v } of fixtures()) {
+      let n = 0;
+      for (const side of [-1, 1] as const) {
+        for (const r of taperVerts(seed, v, side)) {
+          r.xs.forEach((x, i) => {
+            const over = (r.ys[i] as number) - elevationSampleAt(seed, x, r.z).h;
+            expect(over, `${v.name} z ${r.z} x ${x}`).toBeGreaterThanOrEqual(0.03 - 1e-4);
+            expect(over, `${v.name} z ${r.z} x ${x}`).toBeLessThanOrEqual(0.06);
+            n++;
+          });
+        }
+      }
+      expect(n, v.name).toBeGreaterThan(40);
+    }
+  });
+});
+
 describe("highway villages: the frontage lane and shoulder", () => {
   it("lie at the gravel's lift over the grade at each vertex's own z, and the paths at theirs, every vertex of the flat layer", () => {
     for (const { seed, v } of fixtures()) {
@@ -306,6 +382,9 @@ describe("highway villages: the frontage lane and shoulder", () => {
       let gravel = 0;
       let paths = 0;
       for (let i = 0; i < a.positions.length / 3; i++) {
+        // (The tapers beyond the ends stand over the engine's ground, not the plane: their own test.)
+        const vz = a.positions[3 * i + 2] as number;
+        if (vz < v.zA - 1e-6 || vz > v.zB + 1e-6) continue;
         const lift = (a.positions[3 * i + 1] as number) - plane(v, a.positions[3 * i] as number, a.positions[3 * i + 2] as number);
         const isGravel = Math.abs(lift - STRIP_LIFT) < 0.004;
         const isPath = Math.abs(lift - PATH_LIFT) < 0.004;

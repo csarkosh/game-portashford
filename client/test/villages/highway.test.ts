@@ -30,7 +30,7 @@ import { highwayReasons, highwayVillageId, makeHighway, REASONS } from "../../sr
 import { dropVillages, highwayVillageAt, highwayVillageCovers, highwayVillageOf, villageOf, villagesNear } from "../../src/sim/villages/lookup.js";
 import { villageId } from "../../src/sim/villages/record.js";
 import {
-  B_HU, B_HV, B_ID, B_KIND, B_LOT, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_STRIDE, KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, LOT_STRIDE, PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, SITE_VALLEY, highwayCentreAt, highwayPlaneAt,
+  B_HU, B_HV, B_ID, B_KIND, B_LOT, B_NX, B_NZ, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_STRIDE, KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, LOT_STRIDE, PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, SITE_VALLEY, highwayCentreAt, highwayPlaneAt,
   villagePlaneAt, type Village,
 } from "../../src/sim/villages/record.js";
 import { VILLAGE_WORDS, VILLAGE_SUFFIXES, villageNameFor } from "../../src/sim/villages/names.js";
@@ -114,6 +114,25 @@ describe("what was there before is as it was (pins taken before highway villages
 });
 
 describe("a highway village's record", () => {
+  it("builds its store, cafe and bar one storey (the bar's hashed draw is taken and discarded), its houses one or two as hashed", () => {
+    const seen = new Set<number>();
+    let shops = 0;
+    for (const c of census()) {
+      if (c.v === null) continue;
+      for (let i = 0; i < c.v.buildingCount; i++) {
+        const kind = c.v.buildings[i * BUILDING_STRIDE + B_KIND] as number;
+        const storeys = c.v.buildings[i * BUILDING_STRIDE + B_STOREYS] as number;
+        if (kind === KIND_HOUSE) seen.add(storeys);
+        else {
+          expect(storeys, `${c.seed}:${c.w} #${i} kind ${kind}`).toBe(1);
+          shops++;
+        }
+      }
+    }
+    expect(shops).toBeGreaterThan(30);
+    expect([...seen].sort()).toEqual([1, 2]);
+  });
+
   it("is the same on a second making and whatever order the windows are asked in", () => {
     const want = new Map<string, string>();
     for (const c of census()) want.set(`${c.seed}:${c.w}`, c.v === null ? "-" : digestHighway(c.v));

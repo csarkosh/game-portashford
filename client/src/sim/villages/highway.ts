@@ -433,7 +433,9 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
     uf = min(uf, VH_FLAT - VH_BACK_CLEAR - BEND_ALLOW - depth * tl);
     const uc = uf + (depth / 2) * tl;
     const x = cxAt(z) + uc;
-    const storeys = house ? 1 + floor(rnd() * 2) : bar ? 1 + floor(rnd() * 2) : 1;
+    // A highway village's shops (store, cafe and bar) are one storey; the bar's hashed draw is still taken and discarded (a store and a cafe never drew one), so the stream is as it was.
+    const hashedStoreys = house || bar ? 1 + floor(rnd() * 2) : 1;
+    const storeys = house ? hashedStoreys : 1;
     const roof = rnd() < 0.5 ? ROOF_GABLE : ROOF_HIP;
     const era = floor(rnd() * ERAS);
     const seed32 = villageHash(seed, VH_K0 + w, VH_SALT_LAYOUT, 4096 + bi);
