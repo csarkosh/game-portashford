@@ -1,6 +1,6 @@
 /**
- * The adit drawn (`game/forest/mineGeometry.ts`) over the mines of `mines.ts` and both levels: arrays well formed, vertex budgets (near at most 6,000, far at most 260), the closure a group of its own (in the second set, the black
- * backing in the third), the dump's top at the sill and its skirt on the real ground, the mound's ring on the ground, every face wound outward (none lit from behind), no two faces of one look within the depth buffer's reach, the far form
+ * The adit drawn (`game/forest/mineGeometry.ts`) over the mines of `mines.ts` and both levels: arrays well formed, vertex budgets (near at most 7,000, far at most 300), the closure a group of its own (in the second set of six, the black
+ * end wall of the decline behind it, or the black backing in the last set where no decline fits), the dump's top at the sill and its skirt on the real ground, the mound's ring on the ground, every face wound outward (none lit from behind), no two faces of one look within the depth buffer's reach, the far form
  * standing where the near does, the same bytes twice, and the variants unlike one another.
  */
 import "../../src/terrain.js";
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { BACKING_COL, MINE_FAR_MOST, MINE_NEAR_MOST, STAIN_COL, capTop, footY, joinArrays, mineArrays, mineGroups, moundGrid, vertexCount, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
 import { frameCx } from "../../src/game/forest/cabinGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
-import { BACKING_F, CLOSURE_F, LIP_OVER, OPEN_H, POST_R, SKIRT_N, dumpHalf, type MinePlan } from "../../src/sim/forest/mine.js";
+import { BACKING_F, CLOSURE_F, LIP_OVER, OPEN_H, POST_R, SET_F, SKIRT_N, dumpHalf, type MinePlan } from "../../src/sim/forest/mine.js";
 import { deviation } from "../roadside/deviation.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
 import { unsafePatches } from "../townWorld/townFaces.js";
@@ -56,7 +56,7 @@ function* local(a: MeshArrays | null, p: MinePlan): Generator<V> {
 const land = (p: MinePlan, s: number, f: number): number => elevationSampleAt(p.seed, p.x - p.fz * s + p.fx * f, p.z + p.fx * s + p.fz * f).h;
 
 describe("an adit's mesh", () => {
-  it("is well formed at both levels, within the vertex budgets (near at most 6,000, far at most 260)", () => {
+  it("is well formed at both levels, within the vertex budgets (near at most 7,000, far at most 300)", () => {
     let worstNear = 0;
     let worstFar = 0;
     for (const { plan: p } of MINES) {
@@ -88,7 +88,7 @@ describe("an adit's mesh", () => {
       expect(g.body, "the rest").not.toBeNull();
       for (const v of local(g.boards, p)) {
         expect(v.f, `v${p.variant} closure ${p.closure}: in front of the second set's middle`).toBeGreaterThan(CLOSURE_F - 0.05);
-        expect(v.f).toBeLessThan(2.7);
+        expect(v.f).toBeLessThan(CLOSURE_F + 1.6);
         expect(Math.abs(v.s)).toBeLessThanOrEqual(1.1);
         expect(v.y).toBeGreaterThanOrEqual(-0.1);
         expect(v.y).toBeLessThanOrEqual(OPEN_H + 0.1);
@@ -105,14 +105,21 @@ describe("an adit's mesh", () => {
     expect(new Set(MINES.map((m) => m.plan.closure)).size).toBe(2);
   }, 280_000);
 
-  it("has the black backing in the third set, across the opening, and the collar's inner faces dark", () => {
+  it("has the black backing across the opening (in the last set where no decline fits, as the decline's end wall where one does), and the collar's inner faces dark", () => {
     for (const { plan: p } of MINES) {
       const g = mineGroups(p, 0);
       const dark = [...local(g.body, p)].filter((v) => Math.abs(v.r - BACKING_COL[0]) < 1e-4 && Math.abs(v.g - BACKING_COL[1]) < 1e-4 && Math.abs(v.b - BACKING_COL[2]) < 1e-4);
-      const back = dark.filter((v) => Math.abs(v.f - BACKING_F) < 2e-3 && Math.abs(Math.abs(v.s) - 0.7) < 2e-3 && v.y >= -2e-3 && v.y <= OPEN_H + 2e-3);
-      expect(back.length, `v${p.variant}: the backing's corners`).toBe(4);
-      expect(Math.max(...back.map((v) => v.y))).toBeCloseTo(OPEN_H, 3);
-      expect(dark.length, "walls and roof as well").toBeGreaterThanOrEqual(16);
+      if (p.decline === null) {
+        const back = dark.filter((v) => Math.abs(v.f - BACKING_F) < 2e-3 && Math.abs(Math.abs(v.s) - 0.7) < 2e-3 && v.y >= -2e-3 && v.y <= OPEN_H + 2e-3);
+        expect(back.length, `v${p.variant}: the backing's corners`).toBe(4);
+        expect(Math.max(...back.map((v) => v.y))).toBeCloseTo(OPEN_H, 3);
+        expect(dark.length, "walls and roof as well").toBeGreaterThanOrEqual(16);
+      } else {
+        const dc = p.decline;
+        const end = dark.filter((v) => Math.abs(v.f - dc.f1) < 2e-3 && Math.abs(Math.abs(v.s) - 0.7) < 2e-3);
+        for (const sg of [-1, 1]) for (const dy of [0, OPEN_H + 0.03]) expect(end.some((v) => Math.abs(v.s - sg * 0.7) < 2e-3 && Math.abs(v.y - (dc.y1 - p.sill + dy)) < 2e-3), `v${p.variant}: the end wall's corner (${sg}, ${dy})`).toBe(true);
+        expect(dark.length, "the last stretch as well").toBeGreaterThanOrEqual(16);
+      }
     }
   }, 280_000);
 
@@ -157,14 +164,15 @@ describe("an adit's mesh", () => {
     }
   }, 280_000);
 
-  it("has an earth mound of a 7 by 5 grid, a horseshoe from the first set round both sides and over the collar and back into the hill: its outer ring 5 cm over the real ground, its middle over the collar", () => {
+  it("has an earth mound of a 7 by 5 grid, a horseshoe from the first (outermost) set round both sides and over the long collar and back into the hill: its outer ring 5 cm over the real ground, its middle over the collar", () => {
     for (const { plan: p } of MINES.slice(0, 12)) {
       const c = frameCx(new MeshBuilder(), p);
       const g = moundGrid(c, p);
       expect(g.s.length).toBe(7);
       expect(g.f.length).toBe(5);
       for (let j = 0; j < 7; j++) expect((g.f[0] as number[])[j]).toBeCloseTo(-3, 9);
-      expect((g.f[4] as number[])[3], "starts at the first set").toBeCloseTo(2.3, 9);
+      expect((g.f[4] as number[])[3], "starts at the first set").toBeCloseTo((SET_F[0] as number) + 0.1, 9);
+      expect((g.f[4] as number[])[1], "its shoulders run well out along the collar's sides").toBeGreaterThan(3);
       expect((g.f[4] as number[])[0], "wraps both sides").toBeLessThan(1);
       for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) {
         const ring = i === 0 || j === 0 || j === 6 || (i === 4 && (j <= 1 || j >= 5));

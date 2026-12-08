@@ -6,7 +6,7 @@
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { CLOSURE_F, DUMP_HALF0, DUMP_HALF1, DUMP_LEN_MIN, DUMP_LENS, DUMP_SLOPE, GAUGE, OPEN_H, OPEN_W, RAY_MOST, SKIRT_N, TIE_PITCH, dumpHalf, minePlan, mineWorld, type MinePlan } from "../../src/sim/forest/mine.js";
+import { CLOSURE_F, OUTER_F, DUMP_HALF0, DUMP_HALF1, DUMP_LEN_MIN, DUMP_LENS, DUMP_SLOPE, GAUGE, OPEN_H, OPEN_W, RAY_MOST, SKIRT_N, TIE_PITCH, dumpHalf, minePlan, mineWorld, type MinePlan } from "../../src/sim/forest/mine.js";
 import { FACINGS } from "../../src/sim/forest/kinds.js";
 import { MINE_SITE_H, MINE_SITE_X, MINE_SITE_Z, mineSite } from "../../src/sim/forest/mineSite.js";
 import { manyMines } from "./mines.js";
@@ -65,7 +65,7 @@ describe("the adit's plan", () => {
       expect(hiOwn, `${label}: the land on the plan's own grid`).toBeLessThanOrEqual(p.sill - 0.05 + 1e-9);
       expect(hiOff, `${label}: the land half a step off`).toBeLessThanOrEqual(p.sill);
       // The collar's floor (the opening's width, from the old face to the first set) and the track's strip are inside the top.
-      for (let f = 0; f <= 2.4; f += 0.25) for (let s = -0.75; s <= 0.75; s += 0.25) expect(h(p, s, f), `${label}: the collar's floor`).toBeLessThanOrEqual(p.sill);
+      for (let f = 0; f <= OUTER_F + 0.1; f += 0.25) for (let s = -0.75; s <= 0.75; s += 0.25) expect(h(p, s, f), `${label}: the collar's floor`).toBeLessThanOrEqual(p.sill);
     }
   }, 600_000);
 
@@ -120,7 +120,7 @@ describe("the adit's plan", () => {
       });
       if (p.car.mode === 1) {
         expect(p.car.f + 0.55).toBeLessThan(p.len - 0.3);
-        expect(p.car.f - 0.55).toBeGreaterThan(2.4);
+        expect(p.car.f - 0.55).toBeGreaterThan(OUTER_F + 0.1);
       } else {
         expect(Math.abs(p.car.s)).toBeGreaterThan(dumpHalf(p.len, p.car.f));
         expect(p.car.f).toBeGreaterThan(2);
@@ -159,7 +159,7 @@ describe("the adit's plan", () => {
     for (const m of MINES) {
       const p = m.plan;
       for (const t of p.things) {
-        expect(t.f - t.hf, `${m.seed},${m.i},${m.j}: kind ${t.kind}`).toBeGreaterThanOrEqual(0.9);
+        expect(t.f - t.hf, `${m.seed},${m.i},${m.j}: kind ${t.kind}: beyond the collar`).toBeGreaterThanOrEqual(OUTER_F + 0.1);
         expect(t.f + t.hf).toBeLessThanOrEqual(p.len);
         expect(Math.abs(t.s) + t.hs).toBeLessThanOrEqual(dumpHalf(p.len, t.f - t.hf));
         expect(Math.abs(t.s) - t.hs, "clear of the ties").toBeGreaterThan(0.5);

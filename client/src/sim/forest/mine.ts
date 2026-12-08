@@ -1,13 +1,13 @@
 /**
- * A small abandoned adit in the forest, built as such prospects were (Pacific Northwest, 1890 to 1940): a dark opening in a raw cut slope with no building or door-like frame; a short **collar** of three round-pole timber sets standing
- * proud of the hill, with pole lagging over the caps and down the sides; a **closure** set in the second set (a rough timber barricade, or a steel bat gate); a long flat-topped tongue of **waste rock** at the portal's level, its sides at
+ * A small abandoned adit in the forest, built as such prospects were (Pacific Northwest, 1890 to 1940): a dark opening in a raw cut slope with no building or door-like frame; a long **collar** of six round-pole timber sets standing
+ * proud of the hill and out along the dump, with pole lagging over the caps and down the sides; a **closure** set in the second set (a rough timber barricade, or a steel bat gate); a long flat-topped tongue of **waste rock** at the portal's level, its sides at
  * the angle of repose, **rails on ties** leading out along its top to its lip, a rust-orange stain from the portal, and a tipping car at the lip or tipped down the slope. The player cannot go in: the closure is solid and the hill is the
  * land. A later stage may open it: **the closure's centre (the portal's sill point), the facing and the opening's size are in the plan (`portal`)** and the closure is a group of its own in the drawing.
  *
  * A pure function of the world's seed and the mine cell (`mineSite.ts` says where), exact arithmetic only (the facing is a `FACINGS` triple). Allocates; made once per cell by its callers, never per frame or step.
  *
  * **The frame.** `f` is the metres along the facing from P, the old face of the hill (out of the hill, down the slope), `s` the metres along its quarter turn `(x, z) -> (-z, x)` (`Cx.w`: world = P + f * (fx, fz) + s * (-fz, fx)),
- * `y` the height over the world. The sets stand at `f` = 2.2, 1.1 and 0 (`SET_F`), the closure in the middle one, the black backing in the last. **The sill** is the height of the dump's top and of the collar's floor: the highest ground
+ * `y` the height over the world. The sets stand at `f` = 6.5 to 1.0 (`SET_F`), the closure in the second; behind it a decline (`plan.decline`) falls into the earth, or, where none fits, the black backing stands in the last. **The sill** is the height of the dump's top and of the collar's floor: the highest ground
  * under the top (its whole outline, on a 0.25 m grid, the collar's floor with it) plus 5 cm, so that the land never stands over the floor or the top anywhere a player can see: the rock terrain cannot clip into the entrance.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
@@ -18,10 +18,32 @@ import { MINE_SITE_FACING, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } fr
 /** The opening: 1.4 m wide at the floor (between the posts' inner faces), 1.9 m high. */
 export const OPEN_W = 1.4;
 export const OPEN_H = 1.9;
-/** The three sets' places in `f`, outermost first; the closure stands in the second, the black backing in the third (`BACKING_F`, just inside its posts so that nothing of the hill shows in front of it). */
-export const SET_F: readonly number[] = [2.2, 1.1, 0];
-export const CLOSURE_F = 1.1;
+/**
+ * The collar's six sets' places in `f`, outermost first, 1.1 m apart: the outermost stands 6.5 m out from the old face (the dump's least length is 9 m), the closure in the second. Behind the closure the floor descends (`decline`) and the sets
+ * there are dark prisms on it; where no decline fits the black backing stands at the last (`BACKING_F`, just inside its posts so that nothing of the hill shows in front of it).
+ */
+export const SET_F: readonly number[] = [6.5, 5.4, 4.3, 3.2, 2.1, 1.0];
+/** The outermost set's place. */
+export const OUTER_F = 6.5;
+export const CLOSURE_F = 5.4;
 export const BACKING_F = 0.05;
+/**
+ * The decline behind the closure: from `DECLINE_LEAD` m inside it the floor falls 1 in `1 / DECLINE_SLOPE` (1 down in 2.2 along: 24 degrees) toward the hill, the walls and roof going down with it, as far as it can safely (never under `DECLINE_MIN` m of
+ * run, or the mine keeps its plain dark sheet; never over `DECLINE_MOST`). Everything of it stands at least `DECLINE_MARGIN` m over the true land beneath (the drawn hill is a coarser mesh and stands up to a metre over the true land near the back of the collar;
+ * `DECLINE_SAFE` is the slack for the grid it is read on) and inside the dump's mass or the collar. It is `DECLINE_HALF` wide each side of the axis.
+ */
+export const DECLINE_SLOPE = 1 / 2.2;
+export const DECLINE_LEAD = 0.4;
+export const DECLINE_MIN = 2.2;
+export const DECLINE_MOST = 5;
+export const DECLINE_MARGIN = 1.0;
+export const DECLINE_SAFE = 0.04;
+export const DECLINE_HALF = 0.7;
+/** The grid the land is read on to find the decline's run: a step in `f`, and in `s` across its width. */
+export const DECLINE_STEP = 0.05;
+export const DECLINE_S_STEP = 0.175;
+/** Where the collar's lagging may be missing: only from this `f` out (the outer two sets), so that nobody sees into the decline from the side or above. */
+export const LAG_GAP_F = CLOSURE_F - 0.5;
 /** A post's radius, its batter (each leans in this far over its height), the cap log's radius and how far it overhangs a post's outer face. */
 export const POST_R = 0.13;
 export const BATTER = 0.15;
@@ -71,6 +93,12 @@ export const THING_DRUM = 8;
 /** A plank or pole of the barricade: its centre height over the sill, its height, its tilt (the rise over the opening's width, crooked) and whether it has fallen (and lies on the floor in front). */
 export type MineBoard = { readonly y: number; readonly h: number; readonly tilt: number; readonly fallen: boolean };
 
+/** The decline behind the closure: where it starts (`f0`, the floor still at the sill), where it ends (`f1`, the end wall), its run in `f` (`f0 - f1`) and the floor's height at the end. */
+export type MineDecline = { readonly f0: number; readonly f1: number; readonly run: number; readonly y1: number };
+
+/** The floor's height of a decline at `f` (the sill out to `f0`, falling at `DECLINE_SLOPE` a metre behind it). */
+export const declineFloor = (sill: number, d: { readonly f0: number }, f: number): number => sill - DECLINE_SLOPE * Math.max(0, d.f0 - f);
+
 /** One thing about on the dump: its kind (`THING_*`), its middle `(s, f)`, and half sizes in `s` and `f`. */
 export type MineThing = { readonly kind: number; readonly s: number; readonly f: number; readonly hs: number; readonly hf: number };
 
@@ -94,6 +122,8 @@ export type MinePlan = {
   readonly portal: { readonly x: number; readonly y: number; readonly z: number; readonly fx: number; readonly fz: number; readonly w: number; readonly h: number };
   /** The dump's length. */
   readonly len: number;
+  /** The decline behind the closure, or null where less than `DECLINE_MIN` m of it fits (the mine keeps its plain dark sheet). */
+  readonly decline: MineDecline | null;
   /** The skirt's ring (`SKIRT_N` points round the top's outline, back left to back right): each point's `(s, f)` on the top's edge, its outward direction, the distance out to where the side meets the land (0 where the land is at or over the top) and the ground there. */
   readonly skirt: { readonly s: readonly number[]; readonly f: readonly number[]; readonly ns: readonly number[]; readonly nf: readonly number[]; readonly d: readonly number[]; readonly g: readonly number[] };
   /** 0 a rough barricade, 1 a steel bat gate. */
@@ -270,24 +300,55 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   let thingMask = 0;
   for (const bit of [THING_PIPES, THING_PROPS, THING_RAILS, THING_DRUM]) if (draw(h2, 700 + bit) < 0.55) thingMask |= bit;
   const things: MineThing[] = [];
-  // Pipes lie along one side out of the collar and end broken on the dump; props, a pile of rails and a drum beside the track, in their own stretches of `f`, each inside the top's narrowest width.
+  // The things lie on the dump's top beyond the collar (`fa` to `fb`, nothing in the shed), each in its own stretch of `f` and lane of `s`, inside the top's narrowest width: pipes out of the collar along one side, ending broken, and a drum beside them; props and then
+  // a pile of rails on the other side. Where the top beyond the collar is too short for one, it is left out.
+  const fa = OUTER_F + 0.45;
+  const fb = len - 0.5;
   if ((thingMask & THING_PIPES) !== 0) {
-    things.push({ kind: THING_PIPES, s: thingSide * 0.85, f: 1.4 + 0.5 * draw(h2, 701) + 3.5, hs: 0.28, hf: 3.5 });
+    const start = fa + 0.2 * draw(h2, 701);
+    const hf = Math.min(3.5, (fb - start) / 2);
+    if (hf >= 0.5) things.push({ kind: THING_PIPES, s: thingSide * 0.85, f: start + hf, hs: 0.28, hf });
   }
-  if ((thingMask & THING_PROPS) !== 0) things.push({ kind: THING_PROPS, s: -thingSide * 1.2, f: len * 0.35, hs: 0.3, hf: 0.65 });
-  if ((thingMask & THING_RAILS) !== 0) things.push({ kind: THING_RAILS, s: -thingSide * 1.25, f: len * 0.62, hs: 0.2, hf: 1.5 });
-  if ((thingMask & THING_DRUM) !== 0) things.push({ kind: THING_DRUM, s: thingSide * 1.55, f: len * 0.7, hs: 0.4, hf: 0.28 });
-  // A spur is laid only where it crosses none of the things on its side.
-  const spurF = len - 4.5 - draw(h2, 3);
+  let cursor = fa;
+  if ((thingMask & THING_PROPS) !== 0 && cursor + 1.3 <= fb) {
+    things.push({ kind: THING_PROPS, s: -thingSide * 1.2, f: cursor + 0.65, hs: 0.3, hf: 0.65 });
+    cursor += 1.5;
+  }
+  if ((thingMask & THING_RAILS) !== 0) {
+    const hf = Math.min(1.5, (fb - cursor) / 2);
+    if (hf >= 0.45) things.push({ kind: THING_RAILS, s: -thingSide * 1.25, f: cursor + hf, hs: 0.2, hf });
+  }
+  if ((thingMask & THING_DRUM) !== 0) things.push({ kind: THING_DRUM, s: thingSide * 1.55, f: fb - 0.4, hs: 0.4, hf: 0.28 });
+  // A spur is laid only where it crosses none of the things on its side and the top has room beyond the collar.
+  const spurF = Math.max(len - 4.5 - draw(h2, 3), OUTER_F + 0.6);
+  if (spurF + 2.7 > len) spur = 0;
   for (const t of things) if (spur !== 0 && Math.sign(t.s) === spur && t.f + t.hf > spurF - 0.5 && t.f - t.hf < spurF + 2.7) spur = 0;
-  // The car: on the rails near the lip, or on its side on the dump's slope.
+  // The car: on the rails near the lip (clear of the collar), or on its side on the dump's slope.
   const carMode: 1 | 2 = ((hash >>> 8) & 1) === 1 ? 2 : 1;
-  const half = dumpHalf(len, len * 0.62);
-  const car = carMode === 1 ? { mode: 1 as const, s: 0, f: len - 1.5 - 0.6 * draw(h2, 800) } : { mode: 2 as const, s: (((hash >>> 9) & 1) === 1 ? 1 : -1) * (half + 1.0), f: len * 0.62 };
+  const carAt = Math.min(len - 0.8, Math.max(len * 0.62, OUTER_F + 1.2));
+  const half = dumpHalf(len, carAt);
+  const car = carMode === 1 ? { mode: 1 as const, s: 0, f: Math.max(len - 1.5 - 0.6 * draw(h2, 800), OUTER_F + 0.9) } : { mode: 2 as const, s: (((hash >>> 9) & 1) === 1 ? 1 : -1) * (half + 1.0), f: carAt };
+  // The decline: from `DECLINE_LEAD` inside the closure the floor falls at `DECLINE_SLOPE`; its run is the longest, to `DECLINE_MOST`, for which the whole floor's width stays `DECLINE_MARGIN` (and the grid's slack) over the true land.
+  let decline: MineDecline | null = null;
+  const dF0 = CLOSURE_F - DECLINE_LEAD;
+  let steps = 0;
+  const most = Math.floor(DECLINE_MOST / DECLINE_STEP + 1e-6);
+  for (let n = 1; n <= most; n++) {
+    const r = n * DECLINE_STEP;
+    const floorY = sill - DECLINE_SLOPE * r;
+    let clear = true;
+    for (let q = -4; q <= 4 && clear; q++) if (floorY - land(q * DECLINE_S_STEP, dF0 - r) < DECLINE_MARGIN + DECLINE_SAFE) clear = false;
+    if (!clear) break;
+    steps = n;
+  }
+  if (steps * DECLINE_STEP >= DECLINE_MIN - 1e-9) {
+    const run = steps * DECLINE_STEP;
+    decline = { f0: dF0, f1: dF0 - run, run, y1: sill - DECLINE_SLOPE * run };
+  }
   return {
     seed, mi, mj, variant, hash, x, z, fx, fz, sill,
     portal: { x: x + fx * CLOSURE_F, y: sill, z: z + fz * CLOSURE_F, fx, fz, w: OPEN_W, h: OPEN_H },
-    len,
+    len, decline,
     skirt: { s: ss, f: ff, ns, nf, d, g },
     closure,
     boards: boardsOf(h2, 4 + Math.floor(draw(h2, 2) * 3)),

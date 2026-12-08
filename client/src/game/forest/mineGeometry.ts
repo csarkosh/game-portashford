@@ -14,8 +14,8 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
-  BACKING_F, BATTER, CAP_DROP, CAP_OVER, CAP_R, CAR_LEN, CAR_TOP, CAR_WIDE, CLOSURE_F, DUMP_SLOPE, GAUGE, LAG_R, LAG_SIDE, LAG_TOP, LEAN_EXTRA, LIP_OVER, OPEN_H, RAY_MOST, OPEN_W, POST_R, RAIL_H, RAIL_W, SET_F, SKIRT_N, THING_DRUM, THING_PIPES, THING_PROPS,
-  THING_RAILS, TIE_H, TIE_L, TIE_W, dumpHalf, type MinePlan, type MineThing,
+  BACKING_F, BATTER, CAP_DROP, CAP_OVER, CAP_R, CAR_LEN, CAR_TOP, CAR_WIDE, CLOSURE_F, DECLINE_HALF, DUMP_SLOPE, GAUGE, LAG_GAP_F, LAG_R, LAG_SIDE, LAG_TOP, LEAN_EXTRA, LIP_OVER, OPEN_H, RAY_MOST, OPEN_W, POST_R, RAIL_H, RAIL_W, SET_F, SKIRT_N, THING_DRUM, THING_PIPES, THING_PROPS,
+  THING_RAILS, TIE_H, TIE_L, TIE_W, declineFloor, dumpHalf, type MineDecline, type MinePlan, type MineThing,
 } from "../../sim/forest/mine.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb } from "../town/meshBuilder.js";
 import { frameCx, type Cx, type Look } from "./cabinGeometry.js";
@@ -25,8 +25,8 @@ export type MineLod = 0 | 1;
 export type { MeshArrays };
 
 /** The most vertices a mine has near and far. */
-export const MINE_NEAR_MOST = 6000;
-export const MINE_FAR_MOST = 260;
+export const MINE_NEAR_MOST = 7000;
+export const MINE_FAR_MOST = 300;
 
 /** The black backing's colour (and the collar's dark inner faces): flat, nearly black. */
 export const BACKING_COL: Rgb = [0.004, 0.004, 0.005];
@@ -160,6 +160,8 @@ function sets(c: Cx, p: MinePlan): void {
   const floor = OPEN_W / 2 + POST_R;
   const top = p.sill + OPEN_H;
   SET_F.forEach((f, k) => {
+    // Behind the closure of a mine with a decline the sets are the decline's own dark prisms on its descending floor.
+    if (p.decline !== null && f < CLOSURE_F - 0.01) return;
     const leanExtra = (side: number): number => (k === 0 && p.lean === side ? LEAN_EXTRA : 0);
     for (const sg of [-1, 1]) {
       const sTop = floor - BATTER - leanExtra(sg);
@@ -171,34 +173,45 @@ function sets(c: Cx, p: MinePlan): void {
   });
 }
 
-/** The lagging: poles over the caps and down the outsides, some missing, one hanging by an end. */
+/**
+ * The lagging: poles over the caps and down the outsides, the whole length of the collar. Poles are missing, and one hangs by an end, only from `LAG_GAP_F` out (the outer two sets): behind that the lagging is whole (and the mound is over it), so that nobody sees
+ * into the decline from the side or above. A rear stretch is a pole of its own, from where the mound's shoulder hides it.
+ */
 function lagging(c: Cx, p: MinePlan): void {
   const y = p.sill + OPEN_H + 0.1 + CAP_R + LAG_R - 0.01;
+  const out = SET_F[0] as number + 0.15;
+  const rear = LAG_GAP_F - 2;
   for (let k = 0; k < LAG_TOP; k++) {
-    if ((p.lagMissing & (1 << k)) !== 0) continue;
     const s = -0.9 + 0.225 * k;
+    pole(c, [s, rear, y], [s, LAG_GAP_F, y], LAG_R, 5, timber(p.hash + 110 + k, 0.95));
+    if ((p.lagMissing & (1 << k)) !== 0) continue;
     const drop = p.lagHang === k ? 0.4 : 0;
-    pole(c, [s, -0.15, y], [s, SET_F[0] as number + 0.15, y - drop], LAG_R, 6, timber(p.hash + 100 + k, 0.95));
+    pole(c, [s, LAG_GAP_F, y], [s, out, y - drop], LAG_R, 6, timber(p.hash + 100 + k, 0.95));
   }
   for (const sg of [-1, 1]) {
     const base = sg < 0 ? 0 : 1;
     for (let k = 0; k < LAG_SIDE; k++) {
-      if ((p.lagMissing & (1 << (LAG_TOP + base * LAG_SIDE + k))) !== 0) continue;
       const h = 0.15 + 0.3 * k;
       const s = OPEN_W / 2 + 2 * POST_R - (BATTER * h) / OPEN_H + LAG_R;
-      pole(c, [sg * s, -0.15, p.sill + h], [sg * s, SET_F[0] as number + 0.15, p.sill + h], LAG_R, 6, timber(p.hash + 140 + 6 * base + k, 0.95));
+      pole(c, [sg * s, rear, p.sill + h], [sg * s, LAG_GAP_F, p.sill + h], LAG_R, 5, timber(p.hash + 150 + 6 * base + k, 0.95));
+      if ((p.lagMissing & (1 << (LAG_TOP + base * LAG_SIDE + k))) !== 0) continue;
+      pole(c, [sg * s, LAG_GAP_F, p.sill + h], [sg * s, out, p.sill + h], LAG_R, 6, timber(p.hash + 140 + 6 * base + k, 0.95));
     }
   }
   if (p.crib !== 0) {
-    for (let k = 0; k < 3; k++) pole(c, [p.crib * 1.3, 0.3, p.sill + 0.1 + 0.2 * k], [p.crib * 1.3, 1.9, p.sill + 0.1 + 0.2 * k], 0.1, 6, timber(p.hash + 170 + k, 0.9));
+    for (let k = 0; k < 3; k++) pole(c, [p.crib * 1.3, out - 2.0, p.sill + 0.1 + 0.2 * k], [p.crib * 1.3, out - 0.3, p.sill + 0.1 + 0.2 * k], 0.1, 6, timber(p.hash + 170 + k, 0.9));
   }
 }
 
-/** The collar's inside: its floor and walls and roof dark, and the black backing in the third set (the opening's own posts hide its edges). */
+/** The collar's inside: its floor and walls and roof dark, and the black backing in the last set (the opening's own posts hide its edges). Where a decline runs back from the closure, the collar in front of it is lined as the decline's first stretch is (`gateLining`). */
 function inside(c: Cx, p: MinePlan): void {
-  const f0 = BACKING_F;
   const f1 = (SET_F[0] as number) + 0.1;
   const y = p.sill;
+  if (p.decline !== null) {
+    gateLining(c, p, f1);
+    return;
+  }
+  const f0 = BACKING_F;
   c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f1, y], [-0.7, f1, y]], [0, 0, 1], FLOOR_COL);
   c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f0, y + OPEN_H], [-0.7, f0, y + OPEN_H]], [0, 1, 0], BACKING_COL);
   for (const sg of [-1, 1]) c.face([[sg * 0.82, f0, y], [sg * 0.82, f1, y], [sg * (0.82 - BATTER), f1, y + OPEN_H], [sg * (0.82 - BATTER), f0, y + OPEN_H]], [-sg, 0, 0], BACKING_COL);
@@ -224,7 +237,7 @@ function closureOf(c: Cx, p: MinePlan): void {
   p.boards.forEach((b, k) => {
     const look = timber(p.hash + 200 + 7 * k, 0.95 + 0.2 * hash01(p.hash, 260 + k));
     if (b.fallen) {
-      slab(c, [-0.55, 1.7 + 0.3 * hash01(p.hash, 270), p.sill + 0.04], [0.5, 2.0 + 0.3 * hash01(p.hash, 271), p.sill + 0.07], 0.025, b.h / 2 > 0.08 ? 0.07 : b.h / 2, look);
+      slab(c, [-0.55, CLOSURE_F + 0.6 + 0.3 * hash01(p.hash, 270), p.sill + 0.04], [0.5, CLOSURE_F + 0.9 + 0.3 * hash01(p.hash, 271), p.sill + 0.07], 0.025, b.h / 2 > 0.08 ? 0.07 : b.h / 2, look);
       return;
     }
     const h = half(b.y) + 0.12;
@@ -262,6 +275,183 @@ function dark(c: Cx, p: MinePlan): void {
   for (const sg of [-1, 1]) c.face([[sg * jamb, SHEET_F, y], [sg * jamb, PANE_F - 0.01, y], [sg * (jamb - BATTER), PANE_F - 0.01, y + PANE_TOP], [sg * (jamb - BATTER), SHEET_F, y + PANE_TOP]], [-sg, 0, 0], BACKING_COL);
   c.face([[-0.54, SHEET_F, y + PANE_TOP], [-0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, SHEET_F, y + PANE_TOP]], [0, 0, -1], BACKING_COL);
   // Nothing else stands in the recess: a hinted set and a heap of rock were tried and read pale through the bars, so the dark is left plain.
+}
+
+// ---------------------------------------------------------------------------------------------------------------- the decline
+
+/** How dark the decline is at its gate (a little under the collar's timber and the dump's rock: in shade), and the share of its run by which it is the game's near black (`BACKING_COL`) and stays so to the end wall. */
+export const DECLINE_K_GATE = 0.2;
+export const DECLINE_DARK_BY = 0.7;
+/** The height the decline's walls and roof stand to over its floor (the collar's ceiling is 3 cm over the opening). */
+const DECLINE_H = OPEN_H + 0.03;
+/** How far in the gauge narrows toward the end (a share), and the ties' pitch in `f`. */
+const NARROW = 0.25;
+const DECLINE_TIE_PITCH = 0.55;
+
+const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/** How dark the decline is at `f` (0 pale, 1 `BACKING_COL`): `DECLINE_K_GATE` out to its start, falling in a straight line to 1 at `DECLINE_DARK_BY` of its run, and 1 from there on. */
+export function declineDark(d: MineDecline, f: number): number {
+  const t = Math.min(1, Math.max(0, (d.f0 - f) / d.run) / DECLINE_DARK_BY);
+  return DECLINE_K_GATE + (1 - DECLINE_K_GATE) * t;
+}
+
+/**
+ * A look lowered toward the game's near black by `k`: in this renderer the vertex colour and the layer's tint multiply, so a dark colour with a pale tint still renders pale; both are lowered together, and the wear (moss, grime, which carry colours of their own)
+ * with them. At 1 it is `BACKING_COL` for both, with no wear.
+ */
+export function fadeLook(look: Look, k: number): Look {
+  if (k >= 1 - 1e-9) return { layer: look.layer, tint: BACKING_COL, colour: BACKING_COL, turned: look.turned === true, ...(look.shift === undefined ? {} : { shift: look.shift }) };
+  const w = (x: unknown): number | undefined => (typeof x === "number" ? x * (1 - k) : undefined);
+  const wear = w(look.wear);
+  const wear2 = w(look.wear2);
+  return { ...look, colour: mix(look.colour, BACKING_COL, k), tint: mix(look.tint, BACKING_COL, k), ...(wear === undefined ? {} : { wear }), ...(wear2 === undefined ? {} : { wear2 }) };
+}
+
+/** The decline's cuts from its start to its end at about `step` m, with one exactly where it is dark (`DECLINE_DARK_BY` of the run), so that no stretch is part dark and part not. */
+function cuts(d: MineDecline, step: number): number[] {
+  const dark = d.run * DECLINE_DARK_BY;
+  const n1 = Math.max(1, Math.ceil(dark / step));
+  const n2 = Math.max(1, Math.ceil((d.run - dark) / step));
+  const out: number[] = [];
+  for (let i = 0; i < n1; i++) out.push(d.f0 - (dark * i) / n1);
+  for (let i = 0; i <= n2; i++) out.push(d.f0 - dark - ((d.run - dark) * i) / n2);
+  return out;
+}
+
+type Sec = { readonly s0: number; readonly s1: number; readonly y0: number; readonly y1: number };
+
+/**
+ * A prism between two sections of the decline, `a` at `fa` (nearer the gate) and `b` at `fb` (deeper): its heights follow the floor's slope, so a post stands on the floor and a rail lies on it. `faces` is `[+s, -s, top, bottom, the end toward the gate, the end away]`.
+ */
+function prism(c: Cx, fa: number, fb: number, a: Sec, b: Sec, look: Look | Rgb, faces: readonly boolean[]): void {
+  if (faces[0] === true) c.face([[a.s1, fa, a.y0], [b.s1, fb, b.y0], [b.s1, fb, b.y1], [a.s1, fa, a.y1]], [1, 0, 0], look);
+  if (faces[1] === true) c.face([[a.s0, fa, a.y0], [a.s0, fa, a.y1], [b.s0, fb, b.y1], [b.s0, fb, b.y0]], [-1, 0, 0], look);
+  if (faces[2] === true) c.face([[a.s0, fa, a.y1], [a.s1, fa, a.y1], [b.s1, fb, b.y1], [b.s0, fb, b.y1]], [0, 0, 1], look);
+  if (faces[3] === true) c.face([[a.s0, fa, a.y0], [b.s0, fb, b.y0], [b.s1, fb, b.y0], [a.s1, fa, a.y0]], [0, 0, -1], look);
+  if (faces[4] === true) c.face([[a.s0, fa, a.y0], [a.s1, fa, a.y0], [a.s1, fa, a.y1], [a.s0, fa, a.y1]], [0, 1, 0], look);
+  if (faces[5] === true) c.face([[b.s0, fb, b.y0], [b.s0, fb, b.y1], [b.s1, fb, b.y1], [b.s1, fb, b.y0]], [0, -1, 0], look);
+}
+
+/** The first stretch behind the closure (`PANE_F`) out to the first set, flat at the sill and lined as the decline's gate is: the floor in the dump's rock, timber on the walls and roof, a little in shade. */
+function gateLining(c: Cx, p: MinePlan, f1: number): void {
+  const y = p.sill;
+  const W = DECLINE_HALF;
+  const f0 = PANE_F;
+  c.face([[-W, f0, y], [W, f0, y], [W, f1, y], [-W, f1, y]], [0, 0, 1], fadeLook(rockLook(p.hash + 3), DECLINE_K_GATE));
+  for (const sg of [-1, 1]) c.face([[sg * W, f0, y], [sg * W, f1, y], [sg * W, f1, y + DECLINE_H], [sg * W, f0, y + DECLINE_H]], [-sg, 0, 0], fadeLook(timber(p.hash + 330 + sg, 0.9), DECLINE_K_GATE));
+  c.face([[-W, f0, y + DECLINE_H], [-W, f1, y + DECLINE_H], [W, f1, y + DECLINE_H], [W, f0, y + DECLINE_H]], [0, 0, -1], fadeLook(timber(p.hash + 333, 0.85), DECLINE_K_GATE));
+}
+
+/**
+ * The decline seen through the gate: from `PANE_F` (behind the closure's furthest face) the floor stays at the sill to `f0`, 0.4 m inside the closure, and then falls at `DECLINE_SLOPE` (1 in 2.2) to the end wall at `f1`, the walls and roof going down with it, each
+ * further set lower than the one before (posts and caps as prisms on the floor), pole lagging on the roof and walls, the track's ties and two rails (converging as they go down), a pipe along one wall, a few fallen lagging poles and stones near the top. Every face is
+ * the weathered timber or the dump's rock at the gate, falling in a straight line to `BACKING_COL` by `DECLINE_DARK_BY` of the run (`fadeLook`: colour and tint together); the end wall and the last stretch are that colour, so that the eye cannot find the end.
+ * Everything stands at least 1 m over the true land (the plan found the run for that) and within `DECLINE_HALF` of the axis.
+ */
+function decline(c: Cx, p: MinePlan, d: MineDecline): void {
+  const sill = p.sill;
+  const W = DECLINE_HALF;
+  const fl = (f: number): number => declineFloor(sill, d, f);
+  const kAt = (f: number): number => declineDark(d, f);
+  const tAt = (f: number): number => Math.min(1, Math.max(0, (d.f0 - f) / d.run));
+  // The sections: the flat stretch to the descent's start, then equal segments to the end.
+  const edges: number[] = [PANE_F, ...cuts(d, 0.3)];
+  const rock = rockLook(p.hash + 3);
+  const wallL = [timber(p.hash + 329, 0.9), timber(p.hash + 331, 0.9)];
+  const roofL = timber(p.hash + 333, 0.85);
+  for (let i = 0; i + 1 < edges.length; i++) {
+    const fa = edges[i] as number;
+    const fb = edges[i + 1] as number;
+    const k = kAt(fb);
+    const ya = fl(fa);
+    const yb = fl(fb);
+    c.face([[-W, fa, ya], [W, fa, ya], [W, fb, yb], [-W, fb, yb]], [0, 0, 1], fadeLook(rock, k));
+    for (const sg of [-1, 1]) c.face([[sg * W, fa, ya], [sg * W, fb, yb], [sg * W, fb, yb + DECLINE_H], [sg * W, fa, ya + DECLINE_H]], [-sg, 0, 0], fadeLook(wallL[sg < 0 ? 0 : 1] as Look, k));
+    c.face([[-W, fa, ya + DECLINE_H], [-W, fb, yb + DECLINE_H], [W, fb, yb + DECLINE_H], [W, fa, ya + DECLINE_H]], [0, 0, -1], fadeLook(roofL, k));
+  }
+  // The end wall: the game's near black.
+  const yEnd = fl(d.f1);
+  c.face([[-W, d.f1, yEnd], [W, d.f1, yEnd], [W, d.f1, yEnd + DECLINE_H], [-W, d.f1, yEnd + DECLINE_H]], [0, 1, 0], fadeLook(rock, 1));
+  // The sets: two posts and a cap on the floor, each lower than the one before, at the collar's own places that fall in the decline.
+  for (const f of SET_F) {
+    if (f > d.f0 - 0.05 || f < d.f1 + 0.2) continue;
+    const k = kAt(f - 0.14);
+    const fa = f + 0.13;
+    const fb = f - 0.13;
+    const top = fl(f) + DECLINE_H - 0.26;
+    for (const sg of [-1, 1]) {
+      const sa = sg < 0 ? -W : W - 0.2;
+      const look = fadeLook(timber(p.hash + 340 + sg + 7 * f, 1), k);
+      prism(c, fa, fb, { s0: sa, s1: sa + 0.2, y0: fl(fa), y1: top }, { s0: sa, s1: sa + 0.2, y0: fl(fb), y1: top }, look, [sg < 0, sg > 0, false, false, true, false]);
+    }
+    prism(c, f + 0.14, f - 0.14, { s0: -W, s1: W, y0: top, y1: top + 0.3 }, { s0: -W, s1: W, y0: top, y1: top + 0.3 }, fadeLook(timber(p.hash + 350 + 7 * f, 1.05), k), [false, false, false, true, true, false]);
+  }
+  // Lagging poles along the walls and roof, and the pipe, rails and ties, in stretches of about half a metre, while there is light to see them by.
+  const be = cuts(d, 0.5);
+  const nb = be.length - 1;
+  const iron = rust(p.hash + 411, RAIL_TOP);
+  const pipe = rust(p.hash + 600, DARK_RUST);
+  const lag = timber(p.hash + 360, 0.9);
+  const pipeS = p.thingSide * 0.585;
+  for (let i = 0; i < nb; i++) {
+    const fa = be[i] as number;
+    const fb = be[i + 1] as number;
+    const k = kAt(fb);
+    if (k >= 1 - 1e-9) continue;
+    const L = fadeLook(lag, k);
+    for (const sg of [-1, 1]) {
+      for (const h of [0.45, 1.0, 1.55]) {
+        prism(c, fa, fb, { s0: sg < 0 ? -W : W - 0.09, s1: sg < 0 ? -W + 0.09 : W, y0: fl(fa) + h - 0.045, y1: fl(fa) + h + 0.045 }, { s0: sg < 0 ? -W : W - 0.09, s1: sg < 0 ? -W + 0.09 : W, y0: fl(fb) + h - 0.045, y1: fl(fb) + h + 0.045 }, L, [sg < 0, sg > 0, true, true, false, false]);
+      }
+    }
+    for (const sc of [-0.5, -0.17, 0.17, 0.5]) {
+      prism(c, fa, fb, { s0: sc - 0.045, s1: sc + 0.045, y0: fl(fa) + DECLINE_H - 0.09, y1: fl(fa) + DECLINE_H }, { s0: sc - 0.045, s1: sc + 0.045, y0: fl(fb) + DECLINE_H - 0.09, y1: fl(fb) + DECLINE_H }, L, [true, true, false, true, false, false]);
+    }
+    // The pipe, a pole along one wall following the floor.
+    pole(c, [pipeS, fa, fl(fa) + 0.72], [pipeS, fb, fl(fb) + 0.72], 0.05, 5, fadeLook(pipe, k));
+    // The rails, converging as they go down.
+    for (const sg of [-1, 1]) {
+      const sec = (f: number): Sec => {
+        const g = (GAUGE * (1 - NARROW * tAt(f))) / 2;
+        const y0 = fl(f) + TIE_H - 0.02;
+        return { s0: sg * g - RAIL_W / 2, s1: sg * g + RAIL_W / 2, y0, y1: y0 + RAIL_H };
+      };
+      prism(c, fa, fb, sec(fa), sec(fb), fadeLook(iron, k), [true, true, true, false, false, false]);
+    }
+  }
+  // The ties, steps of rhythm down the slope.
+  for (let f = d.f0 - 0.25, n = 0; f > d.f1 + 0.15; f -= DECLINE_TIE_PITCH, n++) {
+    const k = kAt(f - TIE_W / 2);
+    if (k >= 1 - 1e-9) break;
+    const half = (TIE_L / 2) * (1 - 0.2 * tAt(f));
+    const sec = (ff: number): Sec => ({ s0: -half, s1: half, y0: fl(ff), y1: fl(ff) + TIE_H - 0.02 });
+    prism(c, f + TIE_W / 2, f - TIE_W / 2, sec(f + TIE_W / 2), sec(f - TIE_W / 2), fadeLook(timber(p.hash + 370 + n, 0.85), k), [true, true, true, false, true, false]);
+  }
+  // Fallen lagging poles lying across the ties by the wall on one side, and stones between the ties on the other, near the top (kept off the sets' posts, the rails and the ties, so that no two faces of one way lie within the depth buffer's reach).
+  let cursor = d.f0 - 0.4;
+  for (let i = 0; i < 3; i++) {
+    const len = 0.7 + 0.4 * hash01(p.hash + 380, i);
+    const f = cursor - len / 2;
+    cursor -= len + 0.3;
+    if (f - len / 2 < d.f1 + 0.3) continue;
+    const s = p.thingSide * 0.43;
+    const ds = (hash01(p.hash + 383, i) - 0.5) * 0.06;
+    const r = 0.055;
+    const lift = TIE_H - 0.02 + r + 0.035;
+    pole(c, [s - ds / 2, f + len / 2, fl(f + len / 2) + lift], [s + ds / 2, f - len / 2, fl(f - len / 2) + lift], r, 5, fadeLook(timber(p.hash + 390 + i, 0.9), kAt(f - len / 2)));
+  }
+  let stones = 0;
+  for (let n = 0; stones < 4; n++) {
+    const f = d.f0 - 0.25 - DECLINE_TIE_PITCH * (n + 0.5);
+    const r = 0.12 + 0.04 * hash01(p.hash + 400, n);
+    if (f - r < d.f1 + 0.3) break;
+    if (SET_F.some((q) => Math.abs(q - f) < 0.36)) continue;
+    const s = -p.thingSide * (0.62 - r);
+    const sec = (ff: number): Sec => ({ s0: s - r, s1: s + r, y0: fl(ff), y1: fl(ff) + 0.22 + 0.4 * r });
+    prism(c, f + r, f - r, sec(f + r), sec(f - r), fadeLook(stoneLook(p.hash + 410 + n), kAt(f - r)), [true, true, true, false, true, false]);
+    stones++;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the dump
@@ -316,12 +506,15 @@ function dump(c: Cx, p: MinePlan): void {
     const r = 0.15 + 0.2 * hash01(p.hash + 730, k);
     turned(c, s, f, Math.cos(a), Math.sin(a), r, r * 0.7, yy - 0.12, yy + 0.08 + r * 0.5, stoneLook(p.hash + k));
   }
+  const spilled: [number, number][] = [];
   for (let k = 0; k < 5; k++) {
     const sg = hash01(p.hash + 740, k) < 0.5 ? -1 : 1;
     const s = sg * (0.75 + 0.8 * hash01(p.hash + 750, k));
-    const f = 3 + (len - 5) * hash01(p.hash + 760, k);
-    // None where a thing lies.
+    const f = (SET_F[0] as number) + 0.5 + (len - (SET_F[0] as number) - 1.2) * hash01(p.hash + 760, k);
+    // None where a thing lies, nor on another.
     if (p.things.some((t) => Math.abs(s - t.s) < t.hs + 0.4 && Math.abs(f - t.f) < t.hf + 0.4)) continue;
+    if (spilled.some((q) => Math.abs(s - q[0]) < 0.6 && Math.abs(f - q[1]) < 0.6)) continue;
+    spilled.push([s, f]);
     const a = hash01(p.hash + 770, k) * 3.14159;
     const r = 0.08 + 0.1 * hash01(p.hash + 780, k);
     turned(c, s, f, Math.cos(a), Math.sin(a), r, r * 0.7, y - 0.02, y + 0.05 + r * 0.6, stoneLook(p.hash + 90 + k));
@@ -332,7 +525,8 @@ function dump(c: Cx, p: MinePlan): void {
 export function moundGrid(c: Cx, p: MinePlan): { s: number[]; f: number[][]; y: number[][] } {
   const cols = [-3.4, -1.9, -0.95, 0, 0.95, 1.9, 3.4];
   const first = SET_F[0] as number;
-  const front = [0.3, 1.2, first + 0.1, first + 0.1, first + 0.1, 1.2, 0.3];
+  const grow = first - 2.2;
+  const front = [0.3 + 0.13 * grow, 1.2 + 0.5 * grow, first + 0.1, first + 0.1, first + 0.1, 1.2 + 0.5 * grow, 0.3 + 0.13 * grow];
   const top = capTop(p);
   const f: number[][] = [];
   const y: number[][] = [];
@@ -343,7 +537,7 @@ export function moundGrid(c: Cx, p: MinePlan): { s: number[]; f: number[][]; y: 
       const g = c.ground(s, ff) + 0.05;
       const ring = i === 0 || j === 0 || j === 6 || (i === 4 && (j <= 1 || j >= 5));
       if (ring) return g;
-      if (i === 4) return top + 0.1;
+      if (i === 4) return top - 0.25;
       if (j >= 2 && j <= 4) return Math.max(g, top + 0.35);
       return Math.max(g, p.sill + 1.2);
     }));
@@ -385,10 +579,15 @@ function track(c: Cx, p: MinePlan): void {
   const y = p.sill;
   const len = p.len;
   const tie = (s: number, f: number, as: number, af: number, sunk: number, id: number, lift = 0): void => turned(c, s, f, as, af, TIE_L / 2, TIE_W / 2, y - 0.02 - sunk + lift, y + TIE_H - 0.02 - sunk + lift, timber(id, 0.85), TOP5);
+  const dl = p.decline;
   p.ties.forEach((t, k) => {
     const a = t.skew / (TIE_L / 2);
-    // Behind the closure the lit timber would show: black there.
-    if (t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
+    // Behind the decline's start the ties are the decline's own; with no decline, behind the closure the lit timber would show (black there), and behind the dark sheet nothing is seen.
+    if (dl !== null) {
+      if (t.f < dl.f0 - 0.05) return;
+      tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
+    } else if (t.f < SHEET_F - 0.35) return;
+    else if (t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
     else tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
   });
   const iron = rust(p.hash + 410, RAIL_RUST);
@@ -398,11 +597,8 @@ function track(c: Cx, p: MinePlan): void {
     const end = sg < 0 ? len + 0.3 : len + LIP_OVER;
     const s0 = sg * GAUGE / 2 - RAIL_W / 2;
     const s1 = sg * GAUGE / 2 + RAIL_W / 2;
-    let from = 0.2;
-    {
-      bx(c, s0, s1, 0.2, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]);
-      from = PANE_F;
-    }
+    const from = dl === null ? PANE_F : dl.f0;
+    if (dl === null) bx(c, s0, s1, SHEET_F - 0.3, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]);
     c.box((s0 + s1) / 2, (from + end) / 2, 1, 0, (s1 - s0) / 2, (end - from) / 2, top, top + RAIL_H, [true, true, true, true, true, false], ironTop, iron);
   }
   // The left rail's end, bent down over the lip.
@@ -479,7 +675,7 @@ function car(c: Cx, p: MinePlan): void {
 function stain(c: Cx, p: MinePlan): void {
   const sg = p.stainSide;
   const rows: { s: number; f: number; w: number }[] = [];
-  let f = 0.4;
+  let f = CLOSURE_F + 0.2;
   let k = 0;
   while (f < p.len - 0.2) {
     rows.push({ s: sg * (0.62 + 0.12 * Math.sin(k * 1.7 + p.hash)), f, w: 0.02 + 0.22 * hash01(p.hash + 1000, k) * hash01(p.hash + 1010, k) * 2 });
@@ -504,7 +700,7 @@ function things(c: Cx, p: MinePlan): void {
       const iron = rust(p.hash + 600, DARK_RUST);
       const a = t.f - t.hf;
       pole(c, [t.s, a, y + 0.06], [t.s, t.f + t.hf, y + 0.06], 0.06, 6, iron);
-      pole(c, [t.s + p.thingSide * 0.17, a + 0.3, y + 0.06], [t.s + p.thingSide * 0.17, t.f + t.hf - 1.6, y + 0.06], 0.06, 6, iron);
+      if (t.hf * 2 > 2.4) pole(c, [t.s + p.thingSide * 0.17, a + 0.3, y + 0.06], [t.s + p.thingSide * 0.17, t.f + t.hf - 1.6, y + 0.06], 0.06, 6, iron);
     } else if (t.kind === THING_PROPS) {
       const rows: readonly (readonly number[])[] = [[-0.2, 0, 0.2], [-0.1, 0.1], [0]];
       rows.forEach((row, k) => row.forEach((s, q) => pole(c, [t.s + s, t.f - t.hf + 0.04 * q, y + 0.1 + k * 0.18], [t.s + s, t.f + t.hf - 0.05 * q, y + 0.1 + k * 0.18], 0.1, 6, timber(p.hash + 650 + k * 5 + q, 0.9))));
@@ -589,7 +785,8 @@ export function* mineGroupSlices(plan: MinePlan, lod: MineLod): Slices<MineGroup
   car(c, plan);
   things(c, plan);
   stain(c, plan);
-  dark(c, plan);
+  if (plan.decline === null) dark(c, plan);
+  else decline(c, plan, plan.decline);
   const body = m.vertices > 0 ? m.take() : null;
   const mb = new MeshBuilder();
   closureOf(frameCx(mb, plan), plan);
@@ -618,6 +815,14 @@ export function mineArrays(plan: MinePlan, lod: MineLod): { solid: MeshArrays | 
     const r = it.next();
     if (r.done === true) return r.value;
   }
+}
+
+/** The decline alone (null where the mine has none), for tests. */
+export function declineArrays(plan: MinePlan): MeshArrays | null {
+  if (plan.decline === null) return null;
+  const m = new MeshBuilder();
+  decline(frameCx(m, plan), plan, plan.decline);
+  return m.vertices > 0 ? m.take() : null;
 }
 
 /** The vertex count of an arrays value, for tests. */

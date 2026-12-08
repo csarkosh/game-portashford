@@ -117,7 +117,7 @@ describe("the adit's steps", () => {
       const rd = Math.max(p.skirt.d[ri] as number, 0.3);
       const start = at(p, rs, p.len + rd + 1.2);
       const w = stand(world, start.x, start.z);
-      for (const [s, f] of [[rs, p.len - 1.5], [0.8 * side, p.len - 3], [0, 3.6]] as const) {
+      for (const [s, f] of [[rs, p.len - 1.5], [0.8 * side, p.len - 3], [0, CLOSURE_F + 2.6]] as const) {
         const q = at(p, s, f);
         walkTo(world, w, q.x, q.z, 700);
       }
@@ -139,14 +139,14 @@ describe("the adit's steps", () => {
       const p = m.plan;
       const world = worldFor(m.seed);
       for (const s of [-0.5, 0, 0.5]) {
-        const a = at(p, s, 3.0);
+        const a = at(p, s, CLOSURE_F + 0.6);
         const w = stand(world, a.x, a.z);
         walkAlong(world, w, -p.fx, -p.fz, 300);
         const l = local(p, w.pos.x, w.pos.z);
         expect(l.f, `v${p.variant} from s ${s}: the closure holds the hull`).toBeGreaterThan(CLOSURE_F + 0.2);
       }
       for (const side of [-1, 1]) {
-        const a = at(p, side * 1.5, 1.0);
+        const a = at(p, side * 1.5, CLOSURE_F - 3);
         const w = stand(world, a.x, a.z);
         walkAlong(world, w, -side * -p.fz, -side * p.fx, 200);
         const l = local(p, w.pos.x, w.pos.z);
@@ -159,7 +159,7 @@ describe("the adit's steps", () => {
     for (const m of MINES) {
       const p = m.plan;
       const world = worldFor(m.seed);
-      for (const f of [4, p.len / 2, p.len - 2]) {
+      for (const f of [CLOSURE_F + 2.6, p.len / 2, p.len - 2]) {
         for (const s of [-0.9, 0, 0.9]) {
           const q = at(p, s, f);
           for (let k = 0; k < 8; k++) {
@@ -190,7 +190,7 @@ describe("the adit's steps", () => {
     for (const m of MINES) {
       const p = m.plan;
       const world = worldFor(m.seed);
-      for (const f of [3.5, p.len * 0.5, p.len - 1.5]) for (const s of [-1.1, 0, 1.1]) {
+      for (const f of [CLOSURE_F + 2.5, p.len * 0.5, p.len - 1.5]) for (const s of [-1.1, 0, 1.1]) {
         if (p.car.mode === 1 && Math.abs(s) < 0.8 && Math.abs(f - p.car.f) < 1) continue;
         const q = at(p, s, f);
         const w = stand(world, q.x, q.z);
