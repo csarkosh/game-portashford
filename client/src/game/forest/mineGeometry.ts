@@ -17,7 +17,6 @@ import {
   BACKING_F, BATTER, CAP_DROP, CAP_OVER, CAP_R, CAR_LEN, CAR_TOP, CAR_WIDE, CLOSURE_F, DUMP_SLOPE, GAUGE, LAG_R, LAG_SIDE, LAG_TOP, LEAN_EXTRA, LIP_OVER, OPEN_H, RAY_MOST, OPEN_W, POST_R, RAIL_H, RAIL_W, SET_F, SKIRT_N, THING_DRUM, THING_PIPES, THING_PROPS,
   THING_RAILS, TIE_H, TIE_L, TIE_W, dumpHalf, type MinePlan, type MineThing,
 } from "../../sim/forest/mine.js";
-import { GLASS_TINT, OPEN_SEED } from "../town/buildingKit.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb } from "../town/meshBuilder.js";
 import { frameCx, type Cx, type Look } from "./cabinGeometry.js";
 import { TOP5 } from "./cabinRoomGeometry.js";
@@ -236,41 +235,26 @@ function closureOf(c: Cx, p: MinePlan): void {
 // ---------------------------------------------------------------------------------------------------------------- the dark behind the closure
 
 /**
- * Where the pane stands: 5 cm behind the closure's furthest face (the barricade's boards and the gate's bars are within 3 cm of `CLOSURE_F + POST_R + 0.03`), between the second set's posts, so the closure stays sharp in front of it.
- * The backing stands at `BACKING_F` and the land is never over the collar's floor from `f` = 0 out (`mine.test.ts`), so the depth behind the pane is this less `BACKING_F`, 1.13 m, at every mine.
+ * How far in the dark things stand: 5 cm behind the closure's furthest face (the boards and bars are within 3 cm of `CLOSURE_F + POST_R + 0.03`), so that none is in front of the bars.
+ * The backing stands at `BACKING_F` and the land is never over the collar's floor from `f` = 0 out (`mine.test.ts`), so the dark stands this far in, 1.13 m, at every mine. (A shop's blurred open pane was tried here and reads the kept frame, where the opening came out pale grey; it is not used.)
  */
 export const PANE_F = CLOSURE_F + POST_R + 0.03 - 0.03 - 0.05;
-/** The pane's half width at the floor and its fall with height, as the collar's walls (and the second set's posts, which hide its edges), and its top. */
-const PANE_HALF = 0.8;
+/** The top of the dark things, under the caps. */
 export const PANE_TOP = OPEN_H - 0.05;
 /** The painted sheet 3 cm in front of the backing: near black, a little less dark toward the floor (no picture). */
 export const SHEET_F = BACKING_F + 0.03;
 const SHEET_BANDS: readonly (readonly [number, number, Rgb])[] = [[0, 0.5, [0.016, 0.017, 0.024]], [0.5, 1.1, [0.01, 0.011, 0.017]], [1.1, OPEN_H, [0.006, 0.007, 0.012]]];
-/** What is hinted at behind the pane: cold, near black, a little over the walls' own so that the blur has a shape to take. */
+/** What is hinted at behind the closure: cold, near black, a little over the walls' own. */
 const HINT_RAIL: Rgb = [0.014, 0.014, 0.02];
 const HINT_TIMBER: Rgb = [0.01, 0.011, 0.016];
 const HINT_ROCK: Rgb = [0.014, 0.015, 0.021];
 export const HINT_SET_F = 0.62;
 
-/**
- * The open pane of the shops' doorways (`buildingKit.ts` `pane` with `look.open`, seed + `OPEN_SEED`): the room behind it is read from the kept frame out of focus, by how far behind it each place is; it has no film, dirt, reflection or sheen, and nothing at night.
- * It goes in the `through` layer, which the draw has only where the frame is kept (`townParts.ts`).
- */
-export function mineThrough(c: Cx, p: MinePlan): void {
-  const key = Math.round(p.hash % 9973);
-  const seed = hash01(key, 8801);
-  const half = (y: number): number => PANE_HALF - (BATTER * y) / OPEN_H;
-  const y0 = p.sill;
-  c.face([[-half(0), PANE_F, y0], [half(0), PANE_F, y0], [half(PANE_TOP), PANE_F, y0 + PANE_TOP], [-half(PANE_TOP), PANE_F, y0 + PANE_TOP]], [0, 1, 0], GLASS_TINT, {
-    clear: 1, dirt: 0, seed: seed + OPEN_SEED, size: [PANE_TOP, 2 * PANE_HALF], tilt: [0, 0], uvs: [[0, 0], [1, 0], [1, 1], [0, 1]],
-  });
-}
-
-/** What the blur has to take: the painted sheet, the rails run on to it, one more set of dark prisms, a slumped heap of rock on one side. In the standing layer, dark, low in contrast. */
+/** What gives the dark its depth: the painted sheet, the rails run on to it, one more set of dark prisms, a slumped heap of rock on one side. In the standing layer, dark, low in contrast. */
 function dark(c: Cx, p: MinePlan): void {
   const y = p.sill;
   for (const [a, b, col] of SHEET_BANDS) c.face([[-0.7, SHEET_F, y + a], [0.7, SHEET_F, y + a], [0.7, SHEET_F, y + b], [-0.7, SHEET_F, y + b]], [0, 1, 0], col);
-  // Liners: what the blur would read of the lit timber behind the pane's plane (the sets' posts and caps) is hidden by black faces, so that none of it is spread over the opening. A jamb on each side, following the posts' lean, and a ceiling under the caps.
+  // Liners: the lit timber of the sets' posts and caps behind the closure is hidden by black faces. A jamb on each side, following the posts' lean, and a ceiling under the caps.
   const jamb = 0.69;
   for (const sg of [-1, 1]) c.face([[sg * jamb, SHEET_F, y], [sg * jamb, PANE_F - 0.01, y], [sg * (jamb - BATTER), PANE_F - 0.01, y + PANE_TOP], [sg * (jamb - BATTER), SHEET_F, y + PANE_TOP]], [-sg, 0, 0], BACKING_COL);
   c.face([[-0.54, SHEET_F, y + PANE_TOP], [-0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, SHEET_F, y + PANE_TOP]], [0, 0, -1], BACKING_COL);
@@ -399,14 +383,14 @@ function mound(c: Cx, p: MinePlan): void {
 // ---------------------------------------------------------------------------------------------------------------- the track, the car and the stain
 
 /** The ties and the rails along the dump's top from the collar to the lip, over the lip on a stub with a log stop, a rail end bent down; a spur by variant. */
-function track(c: Cx, p: MinePlan, blurred: boolean): void {
+function track(c: Cx, p: MinePlan): void {
   const y = p.sill;
   const len = p.len;
   const tie = (s: number, f: number, as: number, af: number, sunk: number, id: number, lift = 0): void => turned(c, s, f, as, af, TIE_L / 2, TIE_W / 2, y - 0.02 - sunk + lift, y + TIE_H - 0.02 - sunk + lift, timber(id, 0.85), TOP5);
   p.ties.forEach((t, k) => {
     const a = t.skew / (TIE_L / 2);
-    // Behind the pane the blur reads the lit timber and spreads it over the opening: black there.
-    if (blurred && t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
+    // Behind the closure the lit timber would show: black there.
+    if (t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
     else tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
   });
   const iron = rust(p.hash + 410, RAIL_RUST);
@@ -417,7 +401,7 @@ function track(c: Cx, p: MinePlan, blurred: boolean): void {
     const s0 = sg * GAUGE / 2 - RAIL_W / 2;
     const s1 = sg * GAUGE / 2 + RAIL_W / 2;
     let from = 0.2;
-    if (blurred) {
+    {
       bx(c, s0, s1, 0.2, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]);
       from = PANE_F;
     }
@@ -586,10 +570,10 @@ export function joinArrays(a: MeshArrays | null, b: MeshArrays | null): MeshArra
   return { positions: cat(a.positions, b.positions), normals: cat(a.normals, b.normals), colors: cat(a.colors, b.colors), uvs: cat(a.uvs, b.uvs), surface: cat(a.surface, b.surface), indices };
 }
 
-export type MineGroups = { readonly body: MeshArrays | null; readonly boards: MeshArrays | null; /** The marked pane (`blurred` only). */ readonly through?: MeshArrays | null };
+export type MineGroups = { readonly body: MeshArrays | null; readonly boards: MeshArrays | null };
 
 /** One mine's two groups at a level of detail, in slices: the body (everything but the closure) and the closure (called `boards`: the barricade's planks or the gate's bars), each its own mesh arrays (the far level has none: the opening is dark). */
-export function* mineGroupSlices(plan: MinePlan, lod: MineLod, blurred = false): Slices<MineGroups> {
+export function* mineGroupSlices(plan: MinePlan, lod: MineLod): Slices<MineGroups> {
   const m = new MeshBuilder();
   const c = frameCx(m, plan);
   if (lod === 1) {
@@ -603,19 +587,15 @@ export function* mineGroupSlices(plan: MinePlan, lod: MineLod, blurred = false):
   if (sliceDue()) yield;
   dump(c, plan);
   if (sliceDue()) yield;
-  track(c, plan, blurred);
+  track(c, plan);
   car(c, plan);
   things(c, plan);
   stain(c, plan);
-  // Where the frame behind the glass is kept (`blurred`): the dark things behind the closure and the pane that blurs them. Elsewhere the opening is the plain backing.
-  if (blurred) dark(c, plan);
+  dark(c, plan);
   const body = m.vertices > 0 ? m.take() : null;
   const mb = new MeshBuilder();
   closureOf(frameCx(mb, plan), plan);
-  if (!blurred) return { body, boards: mb.vertices > 0 ? mb.take() : null };
-  const tb = new MeshBuilder();
-  mineThrough(frameCx(tb, plan), plan);
-  return { body, boards: mb.vertices > 0 ? mb.take() : null, through: tb.take() };
+  return { body, boards: mb.vertices > 0 ? mb.take() : null };
 }
 
 /** The two groups, built at once. */
@@ -628,9 +608,9 @@ export function mineGroups(plan: MinePlan, lod: MineLod): MineGroups {
 }
 
 /** One mine's arrays at a level of detail, in slices, the groups laid into the standing layer. */
-export function* mineSlices(plan: MinePlan, lod: MineLod, blurred = false): Slices<{ solid: MeshArrays | null; flat: MeshArrays | null; through?: MeshArrays | null }> {
-  const g = yield* mineGroupSlices(plan, lod, blurred);
-  return blurred && g.through !== undefined ? { solid: joinArrays(g.body, g.boards), flat: null, through: g.through } : { solid: joinArrays(g.body, g.boards), flat: null };
+export function* mineSlices(plan: MinePlan, lod: MineLod): Slices<{ solid: MeshArrays | null; flat: MeshArrays | null }> {
+  const g = yield* mineGroupSlices(plan, lod);
+  return { solid: joinArrays(g.body, g.boards), flat: null };
 }
 
 /** One mine's arrays, built at once. */
