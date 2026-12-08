@@ -65,7 +65,7 @@ describe("the doors, in source", () => {
 
   it("the leaves' seen makes nothing and calls only what is listed", () => {
     const body = between(read("doorLeaves.ts"), "seen(planes: readonly ViewFrustumPlane[]) {", "\n    stats() {");
-    clean(body, new Set(["host.clock", "near", "doorsAmong", "doorList", "byKey.get", "begin", "drop", "setMeshVisible", "forget"]), "seen");
+    clean(body, new Set(["performance.now", "near", "doorsAmong", "doorList", "byKey.get", "begin", "drop", "setMeshVisible", "forget"]), "seen");
   });
 
   it("the creak's step makes nothing and calls only the door list, the take and the player", () => {

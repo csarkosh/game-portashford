@@ -109,7 +109,7 @@ export function createDoorLeaves(host: RenderHost, draw: RailDraw, low: boolean,
   return {
     seen(planes: readonly ViewFrustumPlane[]) {
       if (disposed) return;
-      clock.t = host.clock() / 1000;
+      clock.t = performance.now() / 1000;
       near(items);
       const n = doorsAmong(items, host.pose, clock);
       const list = doorList();

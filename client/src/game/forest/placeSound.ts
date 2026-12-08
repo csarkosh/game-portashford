@@ -305,7 +305,7 @@ export const placeSound: SoundGame<PlaceSoundApi> = () => {
       unlocked(host) {
         ear = host.ear;
         sound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => hostEmitter(host, build, x, y, z, gain, ref, max) });
-        creakOf(host.ctx);
+        // The buffer of the creak is made at the first creak, as each voice is at its first start: nothing of a place is made at the unlock.
         door = createDoorSound({ creak: (x, y, z) => hostCreak(host, x, y, z) });
       },
       disposed() {
