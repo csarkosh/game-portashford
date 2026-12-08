@@ -107,6 +107,10 @@ import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import type { DirectorView, Placed, Stage } from "./director.js";
 import { homeFor, measuringRoute } from "./home.js";
+import { COLD_WINDOWS } from "./coldWindows.js";
+import { sceneRedFor } from "./coldWorld.js";
+import { createSceneAir, OPENING_MIST } from "../sceneAir.js";
+import { redWindowLights } from "../town/airWindows.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type ColdHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -334,6 +338,8 @@ export function createColdOpenSide(
   const queue = createRenderQueue(runner);
   /** The creature's shaking, by played time; the visit whose voice has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);
+  /** The scene's fog and the red windows' light in the air, set on the renderer at the first frame with a player and cleared with the scene (`sceneAir.ts`); home's own building left out, as it is washed white. */
+  const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, COLD_WINDOWS, sceneRedFor(host.seed)?.keep ?? null, homeFor(host.seed)?.building) }));
   let twitchOn = 0;
   let twitchCalm: boolean | null = null;
   /** The figure the shake was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
@@ -696,6 +702,7 @@ export function createColdOpenSide(
     afterSync(world, state, localId, self, cmd) {
       base.afterSync(world, state, localId, self, cmd);
       if (!left && !caught.begun && self !== undefined) {
+        air.frame(host.renderer);
         director ??= scene.director();
         if (opening === undefined) {
           opening = scene.opening?.() ?? null;
@@ -851,6 +858,7 @@ export function createColdOpenSide(
       return true;
     },
     dispose() {
+      air.end();
       unhook();
       loading.abort();
       voice.end();

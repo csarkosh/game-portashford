@@ -19,7 +19,7 @@ import { townPartsWith } from "../game/town/townParts.js";
 import type { WindowLight } from "../game/town/townMaterial.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
-import { ENGINE_VERSION, hashOf, merged, TITLE_WIND } from "./titleFilm.js";
+import { ENGINE_VERSION, OPENING_AIR, hashOf, merged, TITLE_WIND, withOpeningAir } from "./titleFilm.js";
 import { TITLE_HOUR, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
 import { TITLE_SEED, TITLE_TOKEN } from "./titlePath.js";
 import { DEFAULT_SHOT, atOf, shotOf, streetPath } from "./streetPath.js";
@@ -54,7 +54,7 @@ export function streetLookDigest(
   stage: StreetStageKey = streetStageOf({ at: atOf(shot, null), light: DEFAULT_LIGHT }), town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION,
 ): string {
   const { at, light, creature, card = CARD, pool = POOL, cars = "out" } = stage;
-  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion, stage: { at, light: { glow: light.glow, tint: light.tint, pool: light.pool }, creature, card, pool, cars } }));
+  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion, stage: { at, light: { glow: light.glow, tint: light.tint, pool: light.pool }, creature, card, pool, cars }, air: OPENING_AIR }));
 }
 
 /** The film of `tune`: the title's frame, length, loop, world and weather, at the tune's hour, down the tune's street. */
@@ -86,7 +86,7 @@ export function gameOf(tune: StreetTune): typeof EMPTY_GAME {
   return {
     ...EMPTY_GAME,
     look,
-    side: (host) => createCapeSide(host, walkSide(host, true)),
+    side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
     renderer: walkRenderer(streetPartsWith(townPartsWith({ windowLight: windows, look }), staging)),
   };
 }

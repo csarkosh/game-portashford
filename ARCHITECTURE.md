@@ -1771,6 +1771,14 @@ settings that make it, and none of them changes play.
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and
   when a visitor is turned away.
 
+## Fog and light in the air
+
+The opening scene (the live cold open, and the recorded title and street films) turns on the engine's ground fog and hangs its red windows' light in the air; normal play gets neither.
+
+- **Who sets it.** `client/src/game/sceneAir.ts` (`createSceneAir`) applies `setMist(OPENING_MIST)` and `setAirLights(lights)` to the host's renderer at a scene's first frame, and again if the host's renderer is a new object. The lights are `redWindowLights` (`client/src/game/town/airWindows.ts`) for exactly the windows the scene draws red. The cold open's side does it in `afterSync` (its keep, home's building left out); the films' sides do it through `withOpeningAir` (`client/src/film/titleFilm.ts`). `TITLE_LOOK.air` gives the air its scatter, fog and lobe.
+- **Who clears it.** The scene's side, first in `dispose()`, through `end()`.
+- **Play has none.** `EMPTY_GAME.look.air` is absent and `client/src/game.ts` names neither call. The film digests fold in `OPENING_AIR`, so a change to the fog or a light's size or strength makes recorded frames stale.
+
 ## The cold open
 
 A device's first Play, alone, starts a scene before the game proper: someone walking home from the bar at dusk in the

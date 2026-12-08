@@ -76,6 +76,8 @@ export const TITLE_LOOK: GameLook = gameLook({
   glow: GLOW,
   water: WATER,
   rain: RAIN,
+  // The ground fog's and the red windows' light in the air (the scene sets them: `game/sceneAir.ts`); the trial's values at this exposure.
+  air: { scatter: 0.025, fog: 1.3, lobe: 1 },
 });
 
 /**
