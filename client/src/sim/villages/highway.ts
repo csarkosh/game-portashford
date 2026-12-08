@@ -27,7 +27,7 @@ import { HULL_RADIUS } from "../town/hull.js";
 import { planFor } from "../town/planFor.js";
 import { polesIn } from "../town/powerLine.js";
 import { readingSite } from "../town/reading.js";
-import { COVE_CLEAR, GAS, SIGN_AHEAD } from "../town/roadsideTuning.js";
+import { COVE_CLEAR, SIGN_AHEAD } from "../town/roadsideTuning.js";
 import type { Bar } from "../town/steps/field.js";
 import {
   VG_ID_BASE, VG_K_BIAS, VG_LAMP_R, VG_PATH_W, VG_SIDE_GAP, VG_SIGN_HU, VG_SIGN_HV, VG_BAR_DL, VG_BAR_DW, VG_BAR_L0, VG_BAR_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0,
@@ -35,14 +35,12 @@ import {
   VH_FLAT, VH_FRONT0, VH_FRONT_D, VH_GRADE, VH_ID_CODE, VH_K0, VH_LAMPS0, VH_LAMP_U, VH_LANE_HI, VH_LANE_LO, VH_LEN0, VH_LEN_D, VH_LOT_DW, VH_LOT_W0, VH_NODE, VH_POLE_LAMP, VH_POLE_SIGN, VH_SALT_LAYOUT, VH_SALT_NAME, VH_SALT_PLACE,
   VH_SALT_SITE, VH_SHARE, VH_SIGN_IN, VH_SIGN_OUT, VH_STEP, VH_STRIP, VH_US, VH_WET, VH_WINDOW, VH_FACE_MARGIN,
 } from "../town/villageTuning.js";
-import { FAR_LENGTH, farKey, farWindowEmpty } from "../roadside/farLattice.js";
-import { farHash } from "../roadside/farWalk.js";
+import { farKey, farWindowEmpty } from "../roadside/farLattice.js";
 import { mouthSpansOfWindow } from "../roadside/mouth.js";
 import { whileReadingWithoutStops } from "../roadside/reading.js";
-import { stationName } from "../roadside/names.js";
 import { homeWindow, windowsOf, type StopWindow } from "../roadside/windows.js";
 import { villageEnter, villageLeave, villageMaking } from "./guard.js";
-import { villageName, villageNameFor } from "./names.js";
+import { highwayVillageName } from "./names.js";
 import {
   B_ERA, B_HU, B_HV, B_ID, B_KIND, B_LOT, B_NX, B_NZ, B_ROOF, B_SEED, B_SIDE, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ERAS, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE,
   LOT_STRIDE, PARK_STRIDE, PATH_STRIDE, RECT_BUILDING, RECT_PARKING, RECT_PATH, RECT_STRIDE, ROOF_GABLE, ROOF_HIP, SITE_HIGHWAY, Village, villageHash,
@@ -278,27 +276,6 @@ type Lot = { a0: number; a1: number; ac: number; w: number; kind: number; buildi
 function stream(seed: number, w: number): () => number {
   let n = 0;
   return () => hash(seed, w, VH_SALT_LAYOUT, n++) / 4294967296;
-}
-
-/** The names a village of window `w` must not take: the two nearest valleys' villages' (a name is a function of the valley alone) and the gas stations' within 5 km (every far window's potential station, and the home table's). */
-function neighbourNames(seed: number, w: number, zc: number): string[] {
-  const out: string[] = [];
-  const k1 = Math.round(zc / 9000);
-  const k2 = zc > k1 * 9000 ? k1 + 1 : k1 - 1;
-  out.push(villageNameFor(seed, k1), villageNameFor(seed, k2));
-  for (let q = w - 1; q <= w + 1; q++) {
-    if (farWindowEmpty(q)) continue;
-    // The gas range of window q (`farLattice.ts`: offsets 2,560 to 5,632 with the wide pass), whether or not a lot passes in it.
-    const lo = q * FAR_LENGTH + 2560;
-    const hi = q * FAR_LENGTH + 5632;
-    if (zc > lo - 5000 && zc < hi + 5000) out.push(stationName(farHash(seed, q, 3)));
-  }
-  const home = homeWindow(seed);
-  if (home !== null) {
-    const t = home.table;
-    for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS && abs((t.z[i] as number) - zc) < 5000) out.push(stationName(t.hash[i] as number));
-  }
-  return out;
 }
 
 /** Fills `v`: its tables, layout, strips, paths, items, name and reach, from the chosen site. */
@@ -704,14 +681,8 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       v.fill = max(0, -site.least);
       v.cutMean = site.mean;
       build(v, widths, seed, w);
-      // The name: the first draw that is neither of the nearest valleys' villages' nor a gas station's within 5 km.
-      const avoid = neighbourNames(seed, w, (site.zA + site.zB) / 2);
-      let name = villageName(seed, VH_K0 + w, 0);
-      for (let n = 0; n < 64; n++) {
-        name = villageName(seed, VH_K0 + w, n);
-        if (!avoid.includes(name)) break;
-      }
-      v.name = name;
+      // The name: a function of (seed, window) alone (`highwayVillageName`).
+      v.name = highwayVillageName(seed, w, VH_K0);
       void VH_SALT_NAME;
       return v;
     });
