@@ -1,3 +1,4 @@
+import "../../src/terrain.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
