@@ -5,10 +5,10 @@
  * reads that list and never makes a record.
  */
 import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
-import { VG_FROM } from "../../sim/town/villageTuning.js";
+import { VG_FROM, VH_WINDOW } from "../../sim/town/villageTuning.js";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { INLAND_FAR } from "../../sim/town/valleyRoad.js";
-import { villageOf } from "../../sim/villages/lookup.js";
+import { highwayVillageOf, villageOf } from "../../sim/villages/lookup.js";
 import { wantsVillage, type Village } from "../../sim/villages/record.js";
 
 /** How far from the camera the warm-up reaches: the villages of the valleys within this much of the camera's z are made. */
@@ -24,7 +24,10 @@ const FOUND: { seed: number; village: Village }[] = [];
 /** Bumped when a village is added: a list made from the found ones is stale when it differs. */
 export const WARM_VERSION = { n: 0 };
 
-const key = (seed: number, k: number): number => seed * 2048 + k + 1024;
+const key = (seed: number, k: number): number => seed * 4194304 + k + 1024;
+
+/** A highway window's place among the valleys' keys: the villages' `VH_K0`, far from any valley's. */
+const HIGHWAY_BASE = 1 << 20;
 
 /** How many times a village that the simulation answered none to is asked again (an answer of none is also what "not now" gives: a site being read): after this it is taken as none. */
 const RETRIES = 2;
@@ -41,6 +44,26 @@ export function valleysWithin(z: number, reach: number, out: number[]): number {
 
 /** The job: asks the villages of the valleys within `WARM_REACH` of (x, z), nearest first, one in each slice. */
 export function* warmSlices(seed: number, x: number, z: number): Slices {
+  // The coast highway's villages of the windows within the reach of the camera's z (whatever its x: the highway is the camera's road), one record in each slice. A window whose stops' table this thread does not hold yet answers none, and is asked again at the next pass.
+  const w0 = Math.floor((z - WARM_REACH) / VH_WINDOW);
+  const w1 = Math.floor((z + WARM_REACH) / VH_WINDOW);
+  for (let w = w0; w <= w1; w++) {
+    const hk = HIGHWAY_BASE + w;
+    let known = KNOWN.get(key(seed, hk));
+    if (known === undefined) {
+      known = { seed, k: hk, village: null, tries: 0 };
+      KNOWN.set(key(seed, hk), known);
+    }
+    if (known.village !== null || known.tries > RETRIES) continue;
+    const v = highwayVillageOf(seed, w);
+    if (v === null) known.tries++;
+    else {
+      known.village = v;
+      FOUND.push({ seed, village: v });
+      WARM_VERSION.n++;
+    }
+    yield;
+  }
   if (x < -WARM_REACH || x > INLAND_FAR + WARM_REACH) return;
   const ks: number[] = [];
   valleysWithin(z, WARM_REACH, ks);

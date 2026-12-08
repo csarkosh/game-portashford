@@ -8,13 +8,15 @@
  * left in `D`, and the helpers take the record alone. Away from a village the whole cost is `heldVillage`'s valley test and a box test.
  */
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
+import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { readingSite } from "../town/reading.js";
 import {
   VG_APRON, VG_BLEND, VG_CLUTTER_RAMP, VG_CLUTTER_SHUT, VG_PARK_TREE_SHUT, VG_PATH_BAND, VG_PATH_PAD, VG_PATH_RAMP, VG_PATH_W, VG_TREE_RAMP, VG_TREE_SHUT,
+  VH_FLAT,
 } from "../town/villageTuning.js";
 import { readingWithoutStops } from "../roadside/reading.js";
 import { ASK, heldVillage } from "./lookup.js";
-import { NODES, RECT_BUILDING, RECT_PARKING, RECT_PATH, RECT_STRIDE, type Village } from "./record.js";
+import { NODES, RECT_BUILDING, RECT_PARKING, RECT_PATH, RECT_STRIDE, SITE_HIGHWAY, type Village } from "./record.js";
 
 const abs = Math.abs;
 const floor = Math.floor;
@@ -67,6 +69,7 @@ export function villageGroundInto(seed: number, x: number, z: number, sh: number
   const v = heldVillage(seed);
   if (v === null) return false;
   if (x < v.xLo || x > v.xHi || z < v.zLo || z > v.zHi) return false;
+  if (v.site === SITE_HIGHWAY) return highwayGroundInto(v, x, z, sh, sdx, sdz);
   NEAR[0] = VG_BLEND;
   NEAR[1] = 0;
   NEAR[2] = 0;
@@ -107,6 +110,71 @@ export function villageGroundInto(seed: number, x: number, z: number, sh: number
   return true;
 }
 
+/** Where `highwayBlend` leaves the blend's share (1 on the terrace, down to 0 at its edge) and its partials in x and z, and `u`, the offset from the highway's centre line, then the distance outside the flat (m) and the back width. */
+const BLEND = new Float64Array(8);
+
+/**
+ * A highway village's ground: the highway's grade plane (level across, the grade at z) from the bed's edge to `VH_FLAT` m inland over the length, easing to the staged ground over the table's width behind it and `weA`, `weB` at the ends, a
+ * cubic ease of the elliptic distance `t = sqrt((du / W)^2 + (dz / We)^2)` outside the flat, `k = 1 - t^2 (3 - 2 t)`, partials exact (`dk = -6 (1 - t) (a da + b db)`). The bed itself (`u` at most the bed's half width) is never touched.
+ * The engine lays the highway's corridor last, `w g + (1 - w) S`: with `S = g` over the terrace the final ground is the grade itself. The frame is the village's own table (a metre of z a node): the engine is asked nothing.
+ */
+function highwayGroundInto(v: Village, x: number, z: number, sh: number, sdx: number, sdz: number): boolean {
+  const s = z - v.hn0;
+  let j = floor(s);
+  if (j < 0) j = 0;
+  else if (j > v.hnCount - 2) j = v.hnCount - 2;
+  const f = s - j;
+  const c0 = v.hx[j] as number;
+  const cxD = (v.hx[j + 1] as number) - c0;
+  const u = x - (c0 + cxD * f);
+  if (u <= ROAD_BED_HALF) return false;
+  const du = u > VH_FLAT ? u - VH_FLAT : 0;
+  const dzz = z < v.zA ? v.zA - z : z > v.zB ? z - v.zB : 0;
+  const w0 = v.hw[j] as number;
+  const wD = (v.hw[j + 1] as number) - w0;
+  const width = w0 + wD * f;
+  const we = z < v.zA ? v.weA : v.weB;
+  const a = du / width;
+  const b = dzz / we;
+  const t2 = a * a + b * b;
+  if (t2 >= 1) return false;
+  const t = sqrt(t2);
+  const k = 1 - t2 * (3 - 2 * t);
+  const g0 = v.hg[j] as number;
+  const gD = (v.hg[j + 1] as number) - g0;
+  const gap = g0 + gD * f - sh;
+  const e = -6 * (1 - t);
+  const ax = du > 0 ? 1 / width : 0;
+  const az = du > 0 ? -cxD / width - (a * wD) / width : 0;
+  const bz = dzz > 0 ? (z < v.zA ? -1 : 1) / we : 0;
+  VILLAGE_GROUND_R[0] = sh + k * gap;
+  VILLAGE_GROUND_R[1] = sdx * (1 - k) + e * a * ax * gap;
+  VILLAGE_GROUND_R[2] = sdz + e * (a * az + b * bz) * gap + k * (gD - sdz);
+  return true;
+}
+
+/** Leaves in `BLEND[0]` the trees' and `BLEND[1]` the ground cover's share at (x, z) of a highway village's cut face and ends (0 inside the blend, opening beyond it), 1 on and beyond. */
+function highwayBlendShares(v: Village, x: number, z: number): void {
+  BLEND[0] = 1;
+  BLEND[1] = 1;
+  const s = z - v.hn0;
+  let j = floor(s);
+  if (j < 0) j = 0;
+  else if (j > v.hnCount - 2) j = v.hnCount - 2;
+  const f = s - j;
+  const c0 = v.hx[j] as number;
+  const u = x - (c0 + ((v.hx[j + 1] as number) - c0) * f);
+  if (u <= ROAD_BED_HALF) return;
+  const du = u > VH_FLAT ? u - VH_FLAT : 0;
+  const dzz = z < v.zA ? v.zA - z : z > v.zB ? z - v.zB : 0;
+  if (du === 0 && dzz === 0) return;
+  const d = sqrt(du * du + dzz * dzz);
+  const w0 = v.hw[j] as number;
+  const width = w0 + ((v.hw[j + 1] as number) - w0) * f;
+  BLEND[0] = ease(d, width, VG_TREE_RAMP);
+  BLEND[1] = ease(d, width, VG_CLUTTER_RAMP);
+}
+
 /** The smooth ease of a band: 0 inside `shut`, 1 from `shut + ramp` out, a smootherstep between. */
 function ease(d: number, shut: number, ramp: number): number {
   const e = (d - shut) / ramp;
@@ -141,6 +209,11 @@ export function villageFeatureMask(seed: number, x: number, z: number, mask: Fea
       if (d < VG_PARK_TREE_SHUT + VG_TREE_RAMP) tree *= ease(d, VG_PARK_TREE_SHUT, VG_TREE_RAMP);
       if (d < VG_CLUTTER_RAMP) clutter *= ease(d, 0, VG_CLUTTER_RAMP);
     } else if (d < (VG_PATH_BAND - VG_PATH_W) / 2 + VG_PATH_RAMP) clutter *= ease(d, (VG_PATH_BAND - VG_PATH_W) / 2, VG_PATH_RAMP);
+  }
+  if (v.site === SITE_HIGHWAY) {
+    highwayBlendShares(v, x, z);
+    tree *= BLEND[0] as number;
+    clutter *= BLEND[1] as number;
   }
   if (tree === 1 && clutter === 1) return mask;
   return { tree: mask.tree * tree, clutter: mask.clutter * clutter, meadow: mask.meadow * clutter, bare: mask.bare, loose: (mask.loose ?? 1) * tree };
