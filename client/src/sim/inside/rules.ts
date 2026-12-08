@@ -18,10 +18,12 @@ import type { SimState, SimWorld } from "@csarkosh/engine/sim/tick";
 import { constrainByCars, type CarState, type Rider } from "../car/rules.js";
 import { INTERACT_BIT } from "../car/tuning.js";
 import { FOOT } from "../car/types.js";
+import { HULL_RADIUS } from "../town/hull.js";
 import { townConstrain } from "../town/solid.js";
+import { constrainVillage } from "../villages/things.js";
 import { groundAt } from "./designWalk.js";
 import {
-  arriveAt, arriveIn, arriveOut, constrainInRoom, DOOR_TICKS, fitsInRoom, GOING_IN, GOING_OUT, inRoom, INSIDE, newInside, OUTSIDE, roomDoorAt, roomOf, spotOf, streetDoorAt, type Inside,
+  arriveAt, arriveIn, arriveOut, constrainInRoom, DOOR_TICKS, fitsInRoom, GOING_IN, GOING_OUT, inRoom, INSIDE, isVillagePlace, newInside, OUTSIDE, roomDoorAt, roomOf, spotOf, streetDoorAt, type Inside,
   type InsideRoom, type Spot3,
 } from "./rooms.js";
 
@@ -99,6 +101,8 @@ export function insideMove(world: InsideWorld, p: Insider, cmd: InputCommand): b
   if (p.inside.phase !== INSIDE) return false;
   const room = roomOf(world.forest.seed, p.inside.place);
   if (room === undefined) {
+    // A village's room that cannot be made now is not no room: the player stands where they are until it can (`villageRooms.ts`).
+    if (isVillagePlace(p.inside.place)) return true;
     p.inside = newInside();
     return false;
   }
@@ -146,7 +150,9 @@ function standOut(world: InsideWorld, room: InsideRoom, p: Insider): void {
   NO_VEL.y = 0;
   NO_VEL.z = 0;
   constrainByCars(world, SPOT, NO_VEL);
-  townConstrain(world, SPOT, NO_VEL);
+  // The street of a village's room is the village's: its buildings hold the hull out (`things.ts`), as the town's solids do in the town.
+  if (room.site !== undefined) constrainVillage(world.forest.seed, SPOT, NO_VEL, HULL_RADIUS);
+  else townConstrain(world, SPOT, NO_VEL);
   const ground = world.ground;
   const y = (ground === null ? room.streetY : ground.heightAt(SPOT.x, SPOT.z)) + PLAYER_HALF.y;
   p.pos = { x: SPOT.x, y, z: SPOT.z };
@@ -165,6 +171,11 @@ export function insideStep(world: InsideWorld, p: Insider): void {
   if (p.inside.ticks > 0) return;
   const room = roomOf(world.forest.seed, p.inside.place);
   if (room === undefined) {
+    // A village's room not yet makeable keeps its hold (one tick left) and is asked again next tick.
+    if (isVillagePlace(p.inside.place)) {
+      p.inside.ticks = 1;
+      return;
+    }
     p.inside = newInside();
     return;
   }
