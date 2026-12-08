@@ -12,7 +12,7 @@ import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
 import { readingSite } from "../town/reading.js";
 import { INLAND_FAR } from "../town/valleyRoad.js";
 import { VG_K_BIAS, VH_WINDOW } from "../town/villageTuning.js";
-import { makeHighway } from "./highway.js";
+import { highwayReady, makeHighway } from "./highway.js";
 import { villageMaking } from "./guard.js";
 import { makeVillage, type Village } from "./record.js";
 
@@ -34,6 +34,11 @@ const HIGHWAY = new Map<number, Village | null>();
 /** Registers of the hot ask by z: [seed, low, high] of the stretch last found clear of any highway village, and [seed, low, high] of the village last found (its reach in z). */
 const HW = new Float64Array(6).fill(NaN);
 let HW_V: Village | null = null;
+/** The window last found not to be makeable now (its stops' table not held): seed, window. Asked again only once its table is held, so that an ask over a window that cannot be made yet costs a scan of the held windows and makes nothing. */
+const PEND = new Float64Array(16).fill(NaN);
+/** The windows held, direct-mapped by `w & 7`: seed and window, and the village (or null): so that an ask over a window already made looks nothing up in a map. */
+const WKEY = new Float64Array(16).fill(NaN);
+const WV: (Village | null)[] = [null, null, null, null, null, null, null, null];
 
 /** How many villages were made (a counter for tests and tools). */
 export const MADE = new Float64Array(1);
@@ -43,6 +48,9 @@ export function dropVillages(): void {
   VILLAGES.clear();
   HIGHWAY.clear();
   HW.fill(NaN);
+  PEND.fill(NaN);
+  WKEY.fill(NaN);
+  for (let i = 0; i < 8; i++) WV[i] = null;
   HW_V = null;
   SLOT_KEY.fill(NaN);
   for (let i = 0; i < 8; i++) SLOT_V[i] = null;
@@ -91,13 +99,28 @@ function highwayLookup(seed: number, w: number): Village | null | undefined {
   return made;
 }
 
-/** Out of line: the highway village whose reach in z holds `z` (or null), leaving the registers set so that the next ask near is two comparisons. Nothing is kept while a making is under way or the village cannot be made now. */
-function highwayHold(seed: number, z: number): Village | null {
+/** Out of line: the highway village whose reach in z holds `ASK` z (or null), leaving the registers set so that the next ask near is two comparisons. Nothing is kept while a making is under way or the village cannot be made now. */
+function highwayHold(seed: number): Village | null {
+  const z = ASK[1] as number;
   if (!(z > -1e9 && z < 1e9)) return null;
   if (villageMaking() || readingSite()) return null;
   const w = Math.floor(z / VH_WINDOW);
-  const v = highwayLookup(seed, w);
-  if (v === undefined) return null;
+  const slot = w & 7;
+  let v: Village | null;
+  if (WKEY[2 * slot] === seed && WKEY[2 * slot + 1] === w) v = WV[slot] as Village | null;
+  else {
+    if (PEND[2 * slot] === seed && PEND[2 * slot + 1] === w && !highwayReady(seed, w)) return null;
+    const made = highwayLookup(seed, w);
+    if (made === undefined) {
+      PEND[2 * slot] = seed;
+      PEND[2 * slot + 1] = w;
+      return null;
+    }
+    WKEY[2 * slot] = seed;
+    WKEY[2 * slot + 1] = w;
+    WV[slot] = made;
+    v = made;
+  }
   const lo = w * VH_WINDOW;
   const hi = lo + VH_WINDOW;
   if (v === null) {
@@ -124,7 +147,7 @@ export function heldHighway(seed: number): Village | null {
   const z = ASK[1] as number;
   if (HW[3] === seed && z >= (HW[4] as number) && z <= (HW[5] as number)) return HW_V;
   if (HW[0] === seed && z > (HW[1] as number) && z < (HW[2] as number)) return null;
-  return highwayHold(seed, z);
+  return highwayHold(seed);
 }
 
 /** The village of the valley whose road is nearest `ASK` z, whatever the x, or null: none, or not now. Makes it on the first ask; allocates nothing once made. */

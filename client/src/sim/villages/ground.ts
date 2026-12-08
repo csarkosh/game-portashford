@@ -171,8 +171,11 @@ function highwayBlendShares(v: Village, x: number, z: number): void {
   const d = sqrt(du * du + dzz * dzz);
   const w0 = v.hw[j] as number;
   const width = w0 + ((v.hw[j + 1] as number) - w0) * f;
-  BLEND[0] = ease(d, width, VG_TREE_RAMP);
-  BLEND[1] = ease(d, width, VG_CLUTTER_RAMP);
+  // The ease written out (a call that is handed a fraction made at the call makes a number on the heap).
+  const et = (d - width) / VG_TREE_RAMP;
+  const ec = (d - width) / VG_CLUTTER_RAMP;
+  BLEND[0] = et <= 0 ? 0 : et >= 1 ? 1 : et * et * et * (et * (et * 6 - 15) + 10);
+  BLEND[1] = ec <= 0 ? 0 : ec >= 1 ? 1 : ec * ec * ec * (ec * (ec * 6 - 15) + 10);
 }
 
 /** The smooth ease of a band: 0 inside `shut`, 1 from `shut + ramp` out, a smootherstep between. */

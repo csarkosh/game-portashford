@@ -496,7 +496,8 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
     const tl = sqrt(1 + s * s);
     const pux = s / tl;
     const puz = 1 / tl;
-    const hu = stripLen / 2 + 0.1;
+    // `stripLen` is the strip's length in z: along the tangent it is longer by the tangent's z share; a quarter metre more closes the wedge a bend opens between two strips.
+    const hu = stripLen / 2 / puz + 0.25;
     const hv = (VH_LANE_HI - VH_LANE_LO) / 2 / tl;
     const px = cxAt(z) + (VH_LANE_LO + VH_LANE_HI) / 2;
     const ko = v.parkingCount * PARK_STRIDE;
@@ -582,10 +583,20 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
     zLo = min(zLo, (v.items[i * ITEM_STRIDE + 3] as number) - 3);
     zHi = max(zHi, (v.items[i * ITEM_STRIDE + 3] as number) + 3);
   }
+  for (let i = 0; i < v.itemCount; i++) {
+    xLo = min(xLo, (v.items[i * ITEM_STRIDE + 2] as number) - 3);
+    xHi = max(xHi, (v.items[i * ITEM_STRIDE + 2] as number) + 3);
+  }
   v.xLo = xLo;
   v.xHi = xHi;
   v.zLo = zLo;
   v.zHi = zHi;
+}
+
+/** Whether this thread holds the stops' tables a making in window `w` reads (so that it is not `undefined` for want of them). Allocates nothing. */
+export function highwayReady(seed: number, w: number): boolean {
+  if (stopsWindowOf(seed, w) === null) return false;
+  return !((farWindowEmpty(w - 1) || farWindowEmpty(w) || farWindowEmpty(w + 1)) && homeWindow(seed) === null);
 }
 
 /**
@@ -596,9 +607,8 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
 export function makeHighway(seed: number, w: number): Village | null | undefined {
   if (villageMaking() || readingSite()) return undefined;
   if (!wantsHighway(seed, w)) return null;
-  const win = stopsWindowOf(seed, w);
-  if (win === null) return undefined;
-  if ((farWindowEmpty(w - 1) || farWindowEmpty(w) || farWindowEmpty(w + 1)) && homeWindow(seed) === null) return undefined;
+  if (!highwayReady(seed, w)) return undefined;
+  const win = stopsWindowOf(seed, w) as StopWindow;
   const why = new Float64Array(REASONS);
   SAMPLES[0] = 0;
   villageEnter();

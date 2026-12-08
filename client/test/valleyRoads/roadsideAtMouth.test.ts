@@ -97,7 +97,7 @@ describe("the highway's roadside where a valley's road leaves it", () => {
       }
     });
   }
-  it("raises the furniture's version to 3", () => {
-    expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(3);
+  it("raises the furniture's version to 4 (a highway village's length leaves the land side open)", () => {
+    expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(4);
   });
 });
