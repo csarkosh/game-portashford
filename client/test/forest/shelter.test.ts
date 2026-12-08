@@ -4,7 +4,7 @@
  * (or at the ring). A plan is a pure function of the record: made twice it is the same (a pinned digest).
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { BENCH_DEPTH, BENCH_HEIGHT, DEPTHS, EAVE_BACK, EAVE_FRONT, FLOOR_LIFT, RING_OUT, RING_RADIUS, SHELTER_REACH, THING_BEDROLL, THING_BOOTS, THING_BROOM, THING_MUG, THING_NEEDLES, THING_PACK, THING_WOOD, WALL, WIDTHS, shelterPlan, shelterWorld, type ShelterPlan } from "../../src/sim/forest/shelter.js";
 import { trailWorlds } from "./trails.js";

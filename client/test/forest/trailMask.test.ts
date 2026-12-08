@@ -5,7 +5,7 @@
  */
 import "../../src/terrain.js";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { padAt } from "../../src/sim/roadside/lookup.js";
 import { gladeNear } from "../../src/sim/forest/cells.js";

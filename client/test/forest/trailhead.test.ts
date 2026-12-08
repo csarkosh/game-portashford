@@ -6,7 +6,7 @@
  */
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { centreOf } from "../../src/sim/roadside/frame.js";

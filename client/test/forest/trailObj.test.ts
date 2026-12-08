@@ -3,7 +3,7 @@
  * `shelter-far-<state>.obj`, and `post.obj`, each moved so the site (or the post's foot) is the origin in x and z, with `v x y z r g b` (the flat colour), normals and faces. Where the folder cannot be made (the disk is not mounted) it only checks the writer on the meshes in memory.
  */
 import "../../src/terrain.js";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "./labFs.js";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { shelterArrays, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";

@@ -5,7 +5,7 @@
  */
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { SHELTER_FAR_MOST, SHELTER_NEAR_MOST, rampOf, shelterArrays, shelterRoofTop, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";
 import { POST_MOST, POST_STAKES_MOST, STAKE_FLAT, STAKE_LEAN_MOST, STAKE_VERTICES, postArrays, postWithStakesArrays, stakeCount } from "../../src/game/forest/trailPostGeometry.js";

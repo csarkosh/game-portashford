@@ -3,7 +3,7 @@
  * lab, never asserted: the machine is not quiet), the items of each kind found from the HELD windows only (nothing where none is held), within the reach asked, once made and kept; a window let go and held again; and the parts' place in the forest stream.
  */
 import "../../src/terrain.js";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { createForestStream } from "../../src/game/forest/placeParts.js";
