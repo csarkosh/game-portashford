@@ -34,7 +34,7 @@ function bodyOf(source: string, name: string): string {
 }
 
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign|delete)\(|\b(Map|Set|Object|Array|JSON)\b/];
-const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor", "towerStepsNear", "mineStepsNear"]);
+const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor", "towerStepsNear", "mineStepsNear", "shelterStepsNear"]);
 const TOWER_CALLABLE = new Set(["towerNear", "floor", "TOWERS.get", "entryForTower"]);
 
 describe("the cabin steps' ask, in source", () => {

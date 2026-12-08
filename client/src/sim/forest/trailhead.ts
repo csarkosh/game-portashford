@@ -26,6 +26,8 @@ import { GRID_BACK, GRID_REACH, WATER_MIN, backX, makingBegin, makingEnd, gridFi
 import { TRAIL_GRID } from "./tunables.js";
 
 const { floor, abs, min, max, sqrt } = Math;
+/** A local copy of the slot's length: the hot ask reads no imported binding for it. */
+const SLOT_M = SLOT;
 
 export { trailEligible, trailMaking, trailWork };
 export type { TrailJob };
@@ -393,11 +395,26 @@ type Held = {
   readonly made: Uint8Array;
   readonly recs: (Trailhead | null)[];
   readonly grid: Float64Array;
+  /** The x range every eligible stop's grid covers, grown by a node: a point outside it is in no trailhead's reach (a quick reject). */
+  readonly xLo: number;
+  readonly xHi: number;
+  /** Per slot of the table's index: 1 where an eligible stop stands within two slots (the slots `trailNear` looks at), else 0: a z away from every eligible stop is rejected by one read. */
+  readonly near: Uint8Array;
 };
+
+/** The last window `trailNear` was answered from, with its seed and held records (the window stays the first that holds its z range until it is dropped, which forgets it here): a sample in it asks no registry. */
+let lastSeed = NaN;
+let lastWindow: StopWindow | null = null;
+let lastHeld: Held | null = null;
 
 const HELD: Held[] = [];
 
 onDrop((w) => {
+  if (lastWindow === w) {
+    lastSeed = NaN;
+    lastWindow = null;
+    lastHeld = null;
+  }
   for (let k = 0; k < HELD.length; k++) {
     if ((HELD[k] as Held).window === w) {
       HELD.splice(k, 1);
@@ -409,6 +426,9 @@ onDrop((w) => {
 /** Forgets every record this thread has made (for a test that makes them again). */
 export function trailheadsForget(): void {
   HELD.length = 0;
+  lastSeed = NaN;
+  lastWindow = null;
+  lastHeld = null;
 }
 
 function heldOf(w: StopWindow): Held {
@@ -416,6 +436,8 @@ function heldOf(w: StopWindow): Held {
   const t = w.table;
   const ok = new Uint8Array(t.n);
   const grid = new Float64Array(t.n * 4);
+  let xLo = Infinity;
+  let xHi = -Infinity;
   for (let i = 0; i < t.n; i++) {
     if (!trailEligible(t, i)) continue;
     const z0 = t.z[i] as number;
@@ -426,8 +448,16 @@ function heldOf(w: StopWindow): Held {
     grid[i * 4 + 1] = gridFirstZ(z0) * TRAIL_GRID;
     grid[i * 4 + 2] = gridLastX(xB) * TRAIL_GRID;
     grid[i * 4 + 3] = gridLastZ(z0) * TRAIL_GRID;
+    xLo = min(xLo, grid[i * 4] as number);
+    xHi = max(xHi, grid[i * 4 + 2] as number);
   }
-  const h: Held = { window: w, ok, made: new Uint8Array(t.n), recs: new Array<Trailhead | null>(t.n).fill(null), grid };
+  const near = new Uint8Array(t.index.length);
+  for (let k = 0; k < t.index.length; k++) {
+    const i = t.index[k] as number;
+    if (i < 0 || ok[i] !== 1) continue;
+    for (let q = max(0, k - 2); q <= min(t.index.length - 1, k + 2); q++) near[q] = 1;
+  }
+  const h: Held = { window: w, near, ok, made: new Uint8Array(t.n), recs: new Array<Trailhead | null>(t.n).fill(null), grid, xLo: xLo - TRAIL_GRID, xHi: xHi + TRAIL_GRID };
   HELD.push(h);
   return h;
 }
@@ -466,19 +496,38 @@ function inGrid(g: Float64Array, i: number, x: number, z: number): boolean {
   return x >= (g[i * 4] as number) - TRAIL_GRID && x <= (g[i * 4 + 2] as number) + TRAIL_GRID && z >= (g[i * 4 + 1] as number) - TRAIL_GRID && z <= (g[i * 4 + 3] as number) + TRAIL_GRID;
 }
 
+/** Out of line: the held records of the window of `seed` that holds `z`, remembered as the last asked (`windowFor` with the z in `ASK[0]`; where there is none, the empty one, which no point is in). */
+const NONE_HELD: Held = { window: null as unknown as StopWindow, ok: new Uint8Array(0), made: new Uint8Array(0), recs: [], grid: new Float64Array(0), xLo: Infinity, xHi: -Infinity, near: new Uint8Array(0) };
+function taken(seed: number, z: number): Held {
+  ASK[0] = z;
+  const w = windowFor(seed);
+  if (w === null) return NONE_HELD;
+  const h = heldOf(w);
+  lastSeed = seed;
+  lastWindow = w;
+  lastHeld = h;
+  return h;
+}
+
 /**
- * The trailhead whose box holds `(x, z)`, or null; where several do, the one of the lowest slot and then index. The window holding `z` is the one asked (`windowFor`; null where this thread holds none: nothing is made of a table), and its stops standing
+ * The trailhead whose box holds `(x, z)`, or null; where several do, the one whose route (from `exit` on) or site is nearest the point (the lowest slot and then index on a tie). The window holding `z` is the one asked (`windowFor`; null where this thread holds none: nothing is made of a table), and its stops standing
  * within two slots of `z` are looked at. A record not yet made is made now (slow: a search; the scheduler should have made it first), except while another is being made, when the answer is null. Leaves `TRAIL_D`: the least distance to the route's
  * segments from `exit` on (1e9 where it has none), and the distance to the site. Allocates nothing once the window's records are made.
  */
 export function trailNear(seed: number, x: number, z: number): Trailhead | null {
-  if (trailMaking()) return null;
-  ASK[0] = z;
-  const w = windowFor(seed);
-  if (w === null) return null;
-  const h = heldOf(w);
+  // The quick rejects come first (a sample far from every pull-off answers null after a few comparisons and one read); the making flag is looked at only where an answer could be given.
+  let h: Held;
+  if (lastWindow !== null && seed === lastSeed && z >= lastWindow.zLo && z < lastWindow.zHi) h = lastHeld as Held;
+  else if (trailMaking()) return null;
+  else h = taken(seed, z);
+  if (x < h.xLo || x > h.xHi) return null;
+  const w = h.window;
   const t = w.table;
-  const s0 = floor(z / SLOT) - (t.firstSlot - 1);
+  const s0 = floor(z / SLOT_M) - (t.firstSlot - 1);
+  if (s0 < 0 || s0 >= h.near.length || h.near[s0] !== 1 || trailMaking()) return null;
+  let best: Trailhead | null = null;
+  let bestD = 1e18;
+  let last: Trailhead | null = null;
   for (let k = s0 - 2; k <= s0 + 2; k++) {
     if (k < 0 || k >= t.index.length) continue;
     const i = t.index[k] as number;
@@ -488,9 +537,16 @@ export function trailNear(seed: number, x: number, z: number): Trailhead | null 
     const b = rec.box;
     if (x < (b[0] as number) || x > (b[2] as number) || z < (b[1] as number) || z > (b[3] as number)) continue;
     measure(rec, x, z);
-    return rec;
+    last = rec;
+    // Where two boxes hold the point, the record whose route or site is nearer the point is the one answered.
+    const d = min(TRAIL_D[0] as number, TRAIL_D[1] as number);
+    if (best === null || d < bestD) {
+      best = rec;
+      bestD = d;
+    }
   }
-  return null;
+  if (best !== null && best !== last) measure(best, x, z);
+  return best;
 }
 
 /** Leaves `TRAIL_D` for the point and the record: a box per `CHUNK` segments is looked at only where it could hold something nearer than what has been found. */
