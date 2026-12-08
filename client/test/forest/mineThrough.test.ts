@@ -7,7 +7,7 @@ import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { OPEN_SEED } from "../../src/game/town/buildingKit.js";
-import { PANE_F, PANE_TOP, SHEET_F, mineGroups, mineGroupSlices, mineSlices, vertexCount, MINE_NEAR_MOST, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
+import { PANE_F, PANE_TOP, mineGroups, mineGroupSlices, mineSlices, vertexCount, MINE_NEAR_MOST, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
 import { BACKING_F, CLOSURE_F, OPEN_H, POST_R, type MinePlan } from "../../src/sim/forest/mine.js";
 import { manyMines } from "./mines.js";
 
@@ -31,6 +31,20 @@ const verts = (a: MeshArrays | null | undefined, p: MinePlan): V[] => {
   return out;
 };
 const land = (p: MinePlan, s: number, f: number): number => elevationSampleAt(p.seed, p.x - p.fz * s + p.fx * f, p.z + p.fx * s + p.fz * f).h;
+/** The vertices of `a` (with their colours) that `b` does not have: what the blur's dark things added (the track's own split into a dark and a lit stretch gives some, and the lit stretch's cut). */
+const added = (a: MeshArrays, b: MeshArrays): { f: number; s: number; y: number; r: number; bl: number }[] => {
+  const key = (m: MeshArrays, i: number): string => `${[0, 1, 2].map((k) => (m.positions[i * 3 + k] as number).toFixed(4)).join(",")}|${[0, 2].map((k) => (m.colors[i * 4 + k] as number).toFixed(4)).join(",")}`;
+  const have = new Map<string, number>();
+  for (let i = 0; i < b.positions.length / 3; i++) have.set(key(b, i), (have.get(key(b, i)) ?? 0) + 1);
+  const out: { f: number; s: number; y: number; r: number; bl: number }[] = [];
+  for (let i = 0; i < a.positions.length / 3; i++) {
+    const k = key(a, i);
+    const n = have.get(k) ?? 0;
+    if (n > 0) have.set(k, n - 1);
+    else out.push({ s: 0, f: 0, y: i, r: a.colors[i * 4] as number, bl: a.colors[i * 4 + 2] as number });
+  }
+  return out;
+};
 const bytes = (a: MeshArrays | null | undefined): string => (a === null || a === undefined ? "none" : `${Buffer.from(a.positions.buffer, a.positions.byteOffset, a.positions.byteLength).toString("base64")}${Buffer.from(a.surface.buffer, a.surface.byteOffset, a.surface.byteLength).toString("base64")}`);
 
 describe("the open pane and the dark behind a mine's closure", () => {
@@ -73,17 +87,19 @@ describe("the open pane and the dark behind a mine's closure", () => {
       const plain = run(p, false);
       const g = run(p, true);
       expect(g.boards, "the closure is the same group").toEqual(plain.boards);
-      const a = verts(plain.body, p).length;
-      const added = verts(g.body, p).slice(a);
-      expect(added.length).toBeGreaterThan(40);
-      for (const v of added) {
+      const idx = added(g.body as MeshArrays, plain.body as MeshArrays).map((v) => v.y);
+      const all = verts(g.body, p);
+      // The lit stretch of the rails is the same iron cut at the pane; only the dark things are held to lie behind it.
+      const add = idx.filter((i) => (all[i] as V).f < PANE_F - 1e-3).map((i) => all[i] as V);
+      expect(add.length).toBeGreaterThan(40);
+      for (const v of add) {
         expect(v.f, "behind the pane").toBeLessThanOrEqual(PANE_F);
         expect(v.f, "in front of the backing").toBeGreaterThan(BACKING_F);
         expect(Math.abs(v.s)).toBeLessThanOrEqual(0.8 + 1e-3);
-        expect(v.y).toBeGreaterThanOrEqual(-1e-3);
+        expect(v.y).toBeGreaterThanOrEqual(-0.2);
         expect(v.y).toBeLessThanOrEqual(OPEN_H + 0.03);
       }
-      expect(Math.min(...added.map((v) => v.f))).toBeGreaterThanOrEqual(SHEET_F - 1e-3);
+      expect(Math.min(...add.map((v) => v.f))).toBeGreaterThan(BACKING_F);
       // The stream's near level: the added vertices keep it inside the budget.
       expect(vertexCount(g.body) + vertexCount(g.boards)).toBeLessThanOrEqual(MINE_NEAR_MOST);
     }
@@ -93,11 +109,12 @@ describe("the open pane and the dark behind a mine's closure", () => {
     for (const { plan: p } of MINES.slice(0, 6)) {
       const plain = run(p, false).body as MeshArrays;
       const g = run(p, true).body as MeshArrays;
-      for (let i = plain.positions.length / 3; i < g.positions.length / 3; i++) {
-        const r = g.colors[i * 4] as number;
-        const b = g.colors[i * 4 + 2] as number;
-        expect(Math.max(r, b)).toBeLessThan(0.05);
-        expect(b).toBeGreaterThanOrEqual(r);
+      const all = verts(g, p);
+      for (const v of added(g, plain)) {
+        // The track's lit stretch, cut at the pane, is the same iron in a new length: only what stands behind the pane is held to be dark.
+        if ((all[v.y] as V).f > PANE_F - 1e-3) continue;
+        expect(Math.max(v.r, v.bl)).toBeLessThan(0.05);
+        expect(v.bl).toBeGreaterThanOrEqual(v.r);
       }
     }
   });

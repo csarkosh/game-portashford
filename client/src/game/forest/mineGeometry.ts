@@ -40,9 +40,10 @@ const MOSS_TINT: Rgb = [0.9, 1.1, 0.7];
 const SOIL: Rgb = [0.24, 0.18, 0.12];
 const STONE: Rgb = [0.42, 0.41, 0.38];
 /** Rust: the rails and ties' iron an orange-brown, the car, the gate and the drum a dark red-brown, the stain's overlay an orange. */
-export const RAIL_RUST: Rgb = [0.34, 0.19, 0.1];
-export const DARK_RUST: Rgb = [0.2, 0.09, 0.06];
-export const STAIN_COL: Rgb = [0.55, 0.28, 0.1];
+export const RAIL_RUST: Rgb = [0.075, 0.042, 0.025];
+export const RAIL_TOP: Rgb = [0.13, 0.07, 0.035];
+export const DARK_RUST: Rgb = [0.05, 0.03, 0.02];
+export const STAIN_COL: Rgb = [0.3, 0.2, 0.1];
 const FAR_ROCK: Rgb = [0.52, 0.5, 0.46];
 const FAR_WOOD: Rgb = [0.3, 0.27, 0.23];
 const FAR_EARTH: Rgb = [0.24, 0.18, 0.12];
@@ -60,9 +61,12 @@ function timber(id: number, k = 1): Look {
   const colour: Rgb = grey ? [0.41 * v, 0.4 * v, 0.38 * v] : [0.36 * v, 0.29 * v, 0.22 * v];
   return { layer: "planks_weathered", tint, colour, wear: 0.3, kind: "grime", wear2: 0.55, kind2: "moss", turned: false, shift: 2 * hash01(id, 13) };
 }
-/** Rust: the town's `metal_aged` layer in the colour given, its tint five times it, as the camp's steel. */
+/**
+ * Rust: the town's `metal_aged` layer, its tint twice the colour it is to be seen as (the layer's picture is about half bright; at five times, as the camp's steel, a dark red-brown was a salmon pink), and its wear dark
+ * grime and not orange rust, so that the iron is a dark brown with darker patches.
+ */
 function rust(id: number, rgb: Rgb): Look {
-  return { layer: "metal_aged", tint: [rgb[0] * 5, rgb[1] * 5, rgb[2] * 5], colour: rgb, wear: 0.4, kind: "rust", shift: 2 * hash01(id, 8) };
+  return { layer: "metal_aged", tint: [rgb[0] * 2, rgb[1] * 2, rgb[2] * 2], colour: rgb, wear: 0.45, kind: "grime", shift: 2 * hash01(id, 8) };
 }
 const rockLook = (id: number): Look => ({ layer: "gravel", tint: ROCK_TINT, colour: ROCK_COL, wear: 0.1, kind: "grime", shift: 2 * hash01(id, 9) });
 const stoneLook = (id: number): Look => {
@@ -213,7 +217,7 @@ function closureOf(c: Cx, p: MinePlan): void {
     for (let k = 0; k < 13; k++) {
       const y = 0.08 + 0.15 * k;
       const h = half(y) + 0.05;
-      bx(c, -h, h, f - 0.015, f + 0.015, p.sill + y - 0.015, p.sill + y + 0.015, iron, [false, false, true, false, true, true]);
+      bx(c, -h, h, f - 0.0125, f + 0.0125, p.sill + y - 0.0125, p.sill + y + 0.0125, iron, [false, false, true, false, true, true]);
     }
     for (const sg of [-1, 1]) slab(c, [sg * (half(0) + 0.03), f + 0.02, p.sill], [sg * (half(OPEN_H) + 0.03), f + 0.02, p.sill + OPEN_H], 0.025, 0.03, iron);
     return;
@@ -238,14 +242,14 @@ function closureOf(c: Cx, p: MinePlan): void {
 export const PANE_F = CLOSURE_F + POST_R + 0.03 - 0.03 - 0.05;
 /** The pane's half width at the floor and its fall with height, as the collar's walls (and the second set's posts, which hide its edges), and its top. */
 const PANE_HALF = 0.8;
-export const PANE_TOP = OPEN_H + 0.02;
+export const PANE_TOP = OPEN_H - 0.05;
 /** The painted sheet 3 cm in front of the backing: near black, a little less dark toward the floor (no picture). */
 export const SHEET_F = BACKING_F + 0.03;
 const SHEET_BANDS: readonly (readonly [number, number, Rgb])[] = [[0, 0.5, [0.016, 0.017, 0.024]], [0.5, 1.1, [0.01, 0.011, 0.017]], [1.1, OPEN_H, [0.006, 0.007, 0.012]]];
 /** What is hinted at behind the pane: cold, near black, a little over the walls' own so that the blur has a shape to take. */
-const HINT_RAIL: Rgb = [0.03, 0.03, 0.04];
-const HINT_TIMBER: Rgb = [0.02, 0.021, 0.03];
-const HINT_ROCK: Rgb = [0.026, 0.028, 0.038];
+const HINT_RAIL: Rgb = [0.014, 0.014, 0.02];
+const HINT_TIMBER: Rgb = [0.01, 0.011, 0.016];
+const HINT_ROCK: Rgb = [0.014, 0.015, 0.021];
 export const HINT_SET_F = 0.62;
 
 /**
@@ -266,8 +270,10 @@ export function mineThrough(c: Cx, p: MinePlan): void {
 function dark(c: Cx, p: MinePlan): void {
   const y = p.sill;
   for (const [a, b, col] of SHEET_BANDS) c.face([[-0.7, SHEET_F, y + a], [0.7, SHEET_F, y + a], [0.7, SHEET_F, y + b], [-0.7, SHEET_F, y + b]], [0, 1, 0], col);
-  const top = y + TIE_H - 0.02 + RAIL_H;
-  for (const sg of [-1, 1]) bx(c, sg * GAUGE / 2 - RAIL_W / 2, sg * GAUGE / 2 + RAIL_W / 2, SHEET_F + 0.05, 0.2, y + TIE_H - 0.02, top, HINT_RAIL, [true, true, true, true, true, false]);
+  // Liners: what the blur would read of the lit timber behind the pane's plane (the sets' posts and caps) is hidden by black faces, so that none of it is spread over the opening. A jamb on each side, following the posts' lean, and a ceiling under the caps.
+  const jamb = 0.69;
+  for (const sg of [-1, 1]) c.face([[sg * jamb, SHEET_F, y], [sg * jamb, PANE_F - 0.01, y], [sg * (jamb - BATTER), PANE_F - 0.01, y + PANE_TOP], [sg * (jamb - BATTER), SHEET_F, y + PANE_TOP]], [-sg, 0, 0], BACKING_COL);
+  c.face([[-0.54, SHEET_F, y + PANE_TOP], [-0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, PANE_F - 0.01, y + PANE_TOP], [0.54, SHEET_F, y + PANE_TOP]], [0, 0, -1], BACKING_COL);
   const h = OPEN_H - 0.2;
   for (const sg of [-1, 1]) bx(c, sg * 0.6 - 0.07, sg * 0.6 + 0.07, HINT_SET_F - 0.07, HINT_SET_F + 0.07, y, y + h, HINT_TIMBER, [true, true, true, true, false, false]);
   bx(c, -0.72, 0.72, HINT_SET_F - 0.08, HINT_SET_F + 0.08, y + h, y + h + 0.16, HINT_TIMBER, [true, true, true, true, true, false]);
@@ -393,19 +399,29 @@ function mound(c: Cx, p: MinePlan): void {
 // ---------------------------------------------------------------------------------------------------------------- the track, the car and the stain
 
 /** The ties and the rails along the dump's top from the collar to the lip, over the lip on a stub with a log stop, a rail end bent down; a spur by variant. */
-function track(c: Cx, p: MinePlan): void {
+function track(c: Cx, p: MinePlan, blurred: boolean): void {
   const y = p.sill;
   const len = p.len;
   const tie = (s: number, f: number, as: number, af: number, sunk: number, id: number, lift = 0): void => turned(c, s, f, as, af, TIE_L / 2, TIE_W / 2, y - 0.02 - sunk + lift, y + TIE_H - 0.02 - sunk + lift, timber(id, 0.85), TOP5);
   p.ties.forEach((t, k) => {
     const a = t.skew / (TIE_L / 2);
-    tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
+    // Behind the pane the blur reads the lit timber and spreads it over the opening: black there.
+    if (blurred && t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
+    else tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
   });
   const iron = rust(p.hash + 410, RAIL_RUST);
+  const ironTop = rust(p.hash + 411, RAIL_TOP);
   const top = y + TIE_H - 0.02;
   for (const sg of [-1, 1]) {
     const end = sg < 0 ? len + 0.3 : len + LIP_OVER;
-    bx(c, sg * GAUGE / 2 - RAIL_W / 2, sg * GAUGE / 2 + RAIL_W / 2, 0.2, end, top, top + RAIL_H, iron, [true, true, true, true, true, false]);
+    const s0 = sg * GAUGE / 2 - RAIL_W / 2;
+    const s1 = sg * GAUGE / 2 + RAIL_W / 2;
+    let from = 0.2;
+    if (blurred) {
+      bx(c, s0, s1, 0.2, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]);
+      from = PANE_F;
+    }
+    c.box((s0 + s1) / 2, (from + end) / 2, 1, 0, (s1 - s0) / 2, (end - from) / 2, top, top + RAIL_H, [true, true, true, true, true, false], ironTop, iron);
   }
   // The left rail's end, bent down over the lip.
   slab(c, [-GAUGE / 2, len + 0.3, top + RAIL_H / 2], [-GAUGE / 2, len + 0.6, top - 0.2], 0.02, RAIL_H / 2, iron);
@@ -464,7 +480,7 @@ function carBin(c: Cx, to: (a: number, b: number, h: number) => P3, dir: (a: num
 function car(c: Cx, p: MinePlan): void {
   const k = p.car;
   const body = rust(p.hash + 500, DARK_RUST);
-  const inner: Look = { ...body, tint: [0.3, 0.12, 0.08], colour: [0.05, 0.03, 0.02] };
+  const inner: Look = { ...body, tint: [0.04, 0.02, 0.014], colour: [0.02, 0.012, 0.008] };
   if (k.mode === 1) {
     const base = p.sill + TIE_H - 0.02 + RAIL_H;
     carBin(c, (a, b, h) => [a, k.f + b, base + h], (a, b, h) => [a, b, h], body, inner);
@@ -484,11 +500,11 @@ function stain(c: Cx, p: MinePlan): void {
   let f = 0.4;
   let k = 0;
   while (f < p.len - 0.2) {
-    rows.push({ s: sg * (0.62 + 0.12 * Math.sin(k * 1.7 + p.hash)), f, w: 0.05 + 0.45 * hash01(p.hash + 1000, k) * hash01(p.hash + 1010, k) * 2 });
+    rows.push({ s: sg * (0.62 + 0.12 * Math.sin(k * 1.7 + p.hash)), f, w: 0.02 + 0.22 * hash01(p.hash + 1000, k) * hash01(p.hash + 1010, k) * 2 });
     f += 0.9;
     k++;
   }
-  for (let i = 0; i < 4; i++) rows.push({ s: sg * (0.6 + 0.2 * i), f: p.len - 0.2 + 1.2 * i, w: 0.5 + 0.5 * i });
+  for (let i = 0; i < 4; i++) rows.push({ s: sg * (0.6 + 0.2 * i) + 0.08 * Math.sin(p.hash + i * 2.3), f: p.len - 0.2 + 1.2 * i, w: 0.2 + 0.25 * i });
   const lift = 0.015;
   for (let i = 0; i + 1 < rows.length; i++) {
     const a = rows[i] as { s: number; f: number; w: number };
@@ -587,7 +603,7 @@ export function* mineGroupSlices(plan: MinePlan, lod: MineLod, blurred = false):
   if (sliceDue()) yield;
   dump(c, plan);
   if (sliceDue()) yield;
-  track(c, plan);
+  track(c, plan, blurred);
   car(c, plan);
   things(c, plan);
   stain(c, plan);
