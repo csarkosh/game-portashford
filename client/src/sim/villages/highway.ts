@@ -31,7 +31,7 @@ import { COVE_CLEAR, GAS, SIGN_AHEAD } from "../town/roadsideTuning.js";
 import type { Bar } from "../town/steps/field.js";
 import {
   VG_ID_BASE, VG_K_BIAS, VG_LAMP_R, VG_PATH_W, VG_SIDE_GAP, VG_SIGN_HU, VG_SIGN_HV, VG_BAR_DL, VG_BAR_DW, VG_BAR_L0, VG_BAR_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0,
-  VH_APART, VH_BACK_CLEAR, VH_BLEND_K, VH_BLEND_MAX, VH_BLEND_MIN, VH_BLEND_STEP, VH_BUILDINGS0, VH_BUILDINGS_D, VH_CANDIDATES, VH_CLEAR_BRIDGE, VH_CLEAR_JOIN, VH_CLEAR_STOP, VH_CLEAR_TOWN, VH_CURVE, VH_CUT, VH_EDGE, VH_END, VH_FILL,
+  VH_BACK_CLEAR, VH_BLEND_K, VH_BLEND_MAX, VH_BLEND_MIN, VH_BLEND_STEP, VH_BUILDINGS0, VH_BUILDINGS_D, VH_CANDIDATES, VH_CLEAR_BRIDGE, VH_CLEAR_JOIN, VH_CLEAR_STOP, VH_CLEAR_TOWN, VH_CURVE, VH_CUT, VH_EDGE, VH_END, VH_FILL,
   VH_FLAT, VH_FRONT0, VH_FRONT_D, VH_GRADE, VH_ID_CODE, VH_K0, VH_LAMPS0, VH_LAMP_U, VH_LANE_HI, VH_LANE_LO, VH_LEN0, VH_LEN_D, VH_LOT_DW, VH_LOT_W0, VH_NODE, VH_POLE_LAMP, VH_POLE_SIGN, VH_SALT_LAYOUT, VH_SALT_NAME, VH_SALT_PLACE,
   VH_SALT_SITE, VH_SHARE, VH_SIGN_IN, VH_SIGN_OUT, VH_STEP, VH_STRIP, VH_US, VH_WET, VH_WINDOW, VH_FACE_MARGIN,
 } from "../town/villageTuning.js";
@@ -121,12 +121,6 @@ function clearZones(seed: number, lo: number, hi: number): number[] {
     else out.push(b.zA - VH_CLEAR_JOIN, b.zB + VH_CLEAR_JOIN);
   }
   return out;
-}
-
-/** Whether the stretch [z0, z1] widened by `margin` meets any interval of `zones`. */
-function meets(zones: number[], z0: number, z1: number, margin: number): boolean {
-  for (let i = 0; i < zones.length; i += 2) if (z1 + margin > (zones[i] as number) && z0 - margin < (zones[i + 1] as number)) return true;
-  return false;
 }
 
 /** A land-side sign ahead keeps this far (less `VH_CLEAR_STOP` taken off, plus its own) from the village's ends: only its post, not the stop's lot. */

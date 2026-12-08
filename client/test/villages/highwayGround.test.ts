@@ -13,7 +13,7 @@ import { VILLAGE_GROUND_R, villageFeatureMask, villageGroundInto } from "../../s
 import { villageKeepD } from "../../src/sim/villages/keep.js";
 import { B_HU, B_HV, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, PARK_STRIDE, PATH_STRIDE, highwayCentreAt, type Village } from "../../src/sim/villages/record.js";
 import { fixtures } from "./highwayCensus.js";
-import { pointGap, type Rect } from "./geom.js";
+import type { Rect } from "./geom.js";
 
 const rectOf = (v: Village, i: number): Rect => {
   const o = i * BUILDING_STRIDE;
