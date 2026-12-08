@@ -21,10 +21,11 @@ import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import type { MeshArrays } from "./meshBuilder.js";
 import { speedUnit } from "../units.js";
-import { BUILDING_STRIDE, B_HU, B_HV, B_X, B_Z, type Village } from "../../sim/villages/record.js";
+import { BUILDING_STRIDE, B_HU, B_HV, B_X, B_Z, SITE_HIGHWAY, type Village } from "../../sim/villages/record.js";
 import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "./streamedPart.js";
 import type { RailDraw } from "./railParts.js";
 import { type DistanceUnit, villageBuildingSlices, villageGroundSlices, villageJunctionSlices } from "./villageGeometry.js";
+import { groundItemOf } from "./villageHighway.js";
 import { WARM_STEP, WARM_VERSION, warmedJunctionNear, warmedNear, warmSlices } from "./villageWarm.js";
 
 /** The detail part's reaches, metres: built within 700, let go past 760, the full level within 250 of the item. The low tier's are 450, 510 and 160. */
@@ -68,7 +69,9 @@ export function itemsOf(v: Village): { detail: VillageItem[]; far: VillageItem[]
       detail.push(it);
       far.push({ ...it });
     }
-    detail.push({ kind: "ground", village: v, index: -1, x: v.cx, z: v.cz[Math.floor(v.cz.length / 2)] as number, r: GROUND_RADIUS });
+    // A highway village's ground lies in its reach box (the row is up to 260 m long and may bend), a valley's within `GROUND_RADIUS` of its centre.
+    if (v.site === SITE_HIGHWAY) detail.push({ kind: "ground", village: v, index: -1, ...groundItemOf(v) });
+    else detail.push({ kind: "ground", village: v, index: -1, x: v.cx, z: v.cz[Math.floor(v.cz.length / 2)] as number, r: GROUND_RADIUS });
     if (v.junction) detail.push({ kind: "junction", village: v, index: -2, x: v.junctionX, z: v.junctionZ, r: 4 });
     made = { detail, far };
     ITEMS.set(v, made);

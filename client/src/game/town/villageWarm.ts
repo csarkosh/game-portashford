@@ -91,6 +91,34 @@ export function* warmSlices(seed: number, x: number, z: number): Slices {
  * teleport) is there before the job's first slice: the lamp list (`villageLamps.ts`), which a frame fills only when the eye or the hour has moved (`townParts.ts`), was filled once with no village in it and never again. Answers whether it added one. Allocates nothing unless it adds.
  */
 export function adoptNearest(seed: number, x: number, z: number): boolean {
+  const h = adoptHighway(seed, x, z);
+  return adoptValley(seed, x, z) || h;
+}
+
+/** The highway village of the window the eye's z is in, taken into the warmed list when the eye is within `ADOPT_REACH` of its box (a lookup of what a terrain sample over the highway has made, or makes it by the same route). Allocates nothing unless it adds. */
+function adoptHighway(seed: number, x: number, z: number): boolean {
+  const w = Math.floor(z / VH_WINDOW);
+  const hk = HIGHWAY_BASE + w;
+  const kept = KNOWN.get(key(seed, hk));
+  if (kept !== undefined && kept.village !== null) return false;
+  const v = highwayVillageOf(seed, w);
+  if (v === null) return false;
+  if (x < v.xLo - ADOPT_REACH || x > v.xHi + ADOPT_REACH || z < v.zLo - ADOPT_REACH || z > v.zHi + ADOPT_REACH) return false;
+  let known = kept;
+  if (known === undefined) {
+    known = { seed, k: hk, village: null, tries: 0 };
+    KNOWN.set(key(seed, hk), known);
+  }
+  known.village = v;
+  FOUND.push({ seed, village: v });
+  WARM_VERSION.n++;
+  return true;
+}
+
+/** How far from a highway village's box an eye is taken to stand in it (the lamp list's reach and a margin), metres. */
+const ADOPT_REACH = 300;
+
+function adoptValley(seed: number, x: number, z: number): boolean {
   if (x < VG_FROM - ADOPT_MARGIN || x > INLAND_FAR) return false;
   const k = Math.round(z / VALLEY_SPACING);
   if (k === 0 || !wantsVillage(seed, k)) return false;
