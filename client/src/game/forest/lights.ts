@@ -5,6 +5,7 @@
  */
 import type { CabinPlan } from "../../sim/forest/cabin.js";
 import type { CampPlan } from "../../sim/forest/camp.js";
+import type { MinePlan } from "../../sim/forest/mine.js";
 import { cellHash } from "../../sim/forest/cells.js";
 import type { TablePlan } from "../../sim/forest/table.js";
 import type { TowerPlan } from "../../sim/forest/tower.js";
@@ -17,8 +18,8 @@ import { cabCentre } from "./towerGeometry.js";
 export type ForestLight = {
   /** Unique among all forest lights of one world: the place's cell and kind (a whole number under 2^30, so a small integer to a map). */
   readonly key: number;
-  /** 1 cabin, 2 camp, 3 tower, 4 table. */
-  readonly kind: 1 | 2 | 3 | 4;
+  /** 1 cabin, 2 camp, 3 tower, 4 table; 5 a mine's breath and drip (`mineVoice`: not a light, never drawn by the light stream, only heard). */
+  readonly kind: 1 | 2 | 3 | 4 | 5;
   /** The light's own place (the window's, the lantern's or the cab's middle), world. */
   readonly x: number;
   readonly y: number;
@@ -75,4 +76,15 @@ export function towerLight(plan: TowerPlan, _seed: number, ti: number, tj: numbe
 export function tableLight(plan: TablePlan, _seed: number, i: number, j: number): ForestLight {
   const g = lampGlassAt(plan);
   return { key: keyOf(4, i, j), kind: 4, x: g.x, y: g.y, z: g.z, trip: TABLE_TRIP, back: TABLE_BACK, cabin: null, camp: null, tower: null, table: plan };
+}
+
+/** How high over the sill the mine's voice sounds, metres: the opening's middle. */
+export const MINE_VOICE_UP = 1;
+
+/**
+ * The mine's voice: not a light (the light stream is never given it, and nothing is drawn for it), a record the places' sounds hear as they hear a light so that it is chosen among the nearest three and fades at its edge. Its key is
+ * negative (a light's is not, and -1 is a free slot's), unique to the cell: `-2 - (mi * 8192 + mj + 4096)`. It never goes out, so it has no trip.
+ */
+export function mineVoice(plan: MinePlan, mi: number, mj: number): ForestLight {
+  return { key: -2 - (mi * 8192 + (mj + 4096)), kind: 5, x: plan.x, y: plan.sill + MINE_VOICE_UP, z: plan.z, trip: 0, back: 0, cabin: null, camp: null, tower: null, table: null };
 }

@@ -12,6 +12,8 @@ import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
 import { campPlan, type CampPlan } from "../../sim/forest/camp.js";
 import { KIND_CABIN, KIND_CAMP, KIND_TABLE } from "../../sim/forest/kinds.js";
 import { tablePlan, type TablePlan } from "../../sim/forest/table.js";
+import { minePlan, type MinePlan } from "../../sim/forest/mine.js";
+import { MINE_CELL } from "../../sim/forest/mineSite.js";
 import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
 import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
@@ -21,12 +23,13 @@ import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
 import { tableSlices } from "./tableGeometry.js";
 import { lightSlices } from "./lightGeometry.js";
-import { cabinLight, campLight, tableLight, towerLight, type ForestLight } from "./lights.js";
+import { cabinLight, campLight, mineVoice, tableLight, towerLight, type ForestLight } from "./lights.js";
 import { DOOR_ASK } from "./doorParts.js";
 import { createDoorLeaves } from "./doorLeaves.js";
 import { resetDoors } from "./doorTrip.js";
 import { lightOut, resetLights, lightOutFrom } from "./lightTrip.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
+import { mineSlices } from "./mineGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
 import type { RailDraw } from "../town/railParts.js";
@@ -413,6 +416,126 @@ export function forestLightsAround(seed: number, at: Eye, reach: number, items: 
   }
 }
 
+/**
+ * The mines' entrances: a fifth kind of item, one to a mine cell of 1,024 m (the towers' grid, `mineSite.ts`), streamed by the cabins' reaches (`FOREST_FULL`, `FOREST_LOW`: a mine is a few hundred vertices far and up to about 2,500 near).
+ * The cells are learned at most `MINE_LEARN` a call (a site tries up to 40 candidates and reads the engine's ground, density and trees, a few milliseconds, so the first ask over many cells must not make them all in a frame),
+ * nearest column first; a cell not yet learned is not named until a later call has learned it. The memo is of at most `MINE_MEMO_MOST` cells, the oldest dropped (a cell with no mine is kept as none).
+ */
+export const MINE_LEARN = 3;
+export const MINE_MEMO_MOST = 256;
+
+/** An item of the mine stream: the entrance of one mine cell, and its voice (`lights.ts`, `mineVoice`: not a light). */
+export type MineItem = {
+  readonly key: number;
+  readonly seed: number;
+  readonly i: number;
+  readonly j: number;
+  readonly x: number;
+  readonly z: number;
+  readonly plan: MinePlan;
+  readonly voice: ForestLight;
+};
+
+/** The distance from (x, z) to the mine's sill, metres. */
+export function distanceToMineItem(item: MineItem, x: number, z: number): number {
+  const dx = x - item.x;
+  const dz = z - item.z;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+type MineMemo = { readonly seed: number; readonly i: number; readonly j: number; readonly item: MineItem | null };
+const MINE_MEMO = new Map<number, MineMemo>();
+const MINE_RING: number[] = [];
+let mineHead = 0;
+
+/** The cell's memo if it is held. */
+function mineHeld(seed: number, i: number, j: number): MineMemo | undefined {
+  const kept = MINE_MEMO.get(keyOf(i, j));
+  return kept !== undefined && kept.seed === seed && kept.i === i && kept.j === j ? kept : undefined;
+}
+
+/** Learns a cell: its mine, or none, made once and kept. */
+function mineLearn(seed: number, i: number, j: number): MineMemo {
+  const key = keyOf(i, j);
+  const plan = minePlan(seed, i, j);
+  const memo: MineMemo = { seed, i, j, item: plan === null ? null : { key, seed, i, j, x: plan.x, z: plan.z, plan, voice: mineVoice(plan, i, j) } };
+  if (!MINE_MEMO.has(key)) {
+    if (MINE_RING.length < MINE_MEMO_MOST) MINE_RING.push(key);
+    else {
+      MINE_MEMO.delete(MINE_RING[mineHead] as number);
+      MINE_RING[mineHead] = key;
+      mineHead = (mineHead + 1) % MINE_MEMO_MOST;
+    }
+  }
+  MINE_MEMO.set(key, memo);
+  return memo;
+}
+
+/** The mines within `reach` of (x, z), in a fixed order (columns, then rows, upward), written into `out`. A call learns at most `MINE_LEARN` cells it has not seen, nearest column first; the rest wait for a later call. */
+export function forestMineItemsNear(seed: number, x: number, z: number, reach: number, out: MineItem[]): void {
+  out.length = 0;
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / MINE_CELL));
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / MINE_CELL);
+  const j0 = Math.floor((z - reach) / MINE_CELL);
+  const j1 = Math.floor((z + reach) / MINE_CELL);
+  const ic = Math.min(i1, Math.max(i0, Math.floor((x - FOREST_ORIGIN_X) / MINE_CELL)));
+  let learned = 0;
+  for (let d = 0; learned < MINE_LEARN && (ic - d >= i0 || ic + d <= i1); d++) {
+    for (let side = 0; side < (d === 0 ? 1 : 2); side++) {
+      const i = side === 0 ? ic - d : ic + d;
+      if (i < i0 || i > i1) continue;
+      for (let j = j0; j <= j1 && learned < MINE_LEARN; j++) {
+        if (mineHeld(seed, i, j) === undefined) {
+          mineLearn(seed, i, j);
+          learned++;
+        }
+      }
+    }
+  }
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const m = mineHeld(seed, i, j);
+      if (m !== undefined && m.item !== null && distanceToMineItem(m.item, x, z) <= reach) out.push(m.item);
+    }
+  }
+}
+
+/**
+ * Adds to `out` (it does not empty it) the voices of the mines within `reach` of the eye that the mine memo already holds: it only reads the memo (the mine part's own ask learns), so it names no cell the part has not. Allocates
+ * nothing; the eye is a record. A mine's voice is not a light: it is never out and the light stream never sees it.
+ */
+export function forestMineVoicesAround(seed: number, at: Eye, reach: number, out: ForestLight[]): void {
+  const x = at.x;
+  const z = at.z;
+  const i0 = Math.max(0, Math.floor((x - reach - FOREST_ORIGIN_X) / MINE_CELL));
+  const i1 = Math.floor((x + reach - FOREST_ORIGIN_X) / MINE_CELL);
+  const j0 = Math.floor((z - reach) / MINE_CELL);
+  const j1 = Math.floor((z + reach) / MINE_CELL);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      const m = mineHeld(seed, i, j);
+      if (m === undefined || m.item === null) continue;
+      const dx = x - m.item.x;
+      const dz = z - m.item.z;
+      if (dx * dx + dz * dz <= reach * reach) out.push(m.item.voice);
+    }
+  }
+}
+
+/** How many cells the mine memo holds now, for a test. */
+export function forestMineMemoSize(): number {
+  return MINE_MEMO.size;
+}
+
+/**
+ * What the places' sounds hear, nearest first by their own ask: the lit lights (`forestLightsAround`) where `lit`, and the mines' voices at any hour, written into `out`. `items` and `towers` are the caller's scratch arrays, reused.
+ */
+export function forestVoicesAround(seed: number, at: Eye, reach: number, lit: boolean, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
+  if (lit) forestLightsAround(seed, at, reach, items, towers, out);
+  else clear(out);
+  forestMineVoicesAround(seed, at, reach, out);
+}
+
 /** The forest's streams, the cabins', the paths', the towers' and the lights', driven as one. */
 export type ForestStream = StreamedPart;
 
@@ -464,6 +587,21 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: TOWER_FULL,
     low: TOWER_LOW,
   }, low);
+  const mineNear: MineItem[] = [];
+  const mines = createStreamedPart<MineItem>(host, draw, {
+    name: "forest_mine",
+    items: [],
+    near: (x, z, reach) => {
+      forestMineItemsNear(seed, x, z, reach, mineNear);
+      return mineNear;
+    },
+    distance: distanceToMineItem,
+    *build(it, lod) {
+      return yield* mineSlices(it.plan, lod);
+    },
+    full: FOREST_FULL,
+    low: FOREST_LOW,
+  }, low);
   const lightItems: ForestItem[] = [];
   const lightTowers: ForestLight[] = [];
   const lightNear: ForestLight[] = [];
@@ -490,6 +628,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       doors.seen(planes);
       paths.seen(planes);
       towers.seen(planes);
+      mines.seen(planes);
       // After the towers, whose ask learns the tower cells the lights read.
       lights.seen(planes);
     },
@@ -499,9 +638,10 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       const c = towers.stats();
       const d = lights.stats();
       const e = doors.stats();
+      const g = mines.stats();
       const sum: PartStats = {
-        items: a.items + b.items + c.items + d.items + e.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes + e.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices + e.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles + e.triangles,
-        bytes: a.bytes + b.bytes + c.bytes + d.bytes + e.bytes, pending: a.pending + b.pending + c.pending + d.pending + e.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0] + e.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1] + e.byLod[1]],
+        items: a.items + b.items + c.items + d.items + e.items + g.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes + e.meshes + g.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices + e.vertices + g.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles + e.triangles + g.triangles,
+        bytes: a.bytes + b.bytes + c.bytes + d.bytes + e.bytes + g.bytes, pending: a.pending + b.pending + c.pending + d.pending + e.pending + g.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0] + e.byLod[0] + g.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1] + e.byLod[1] + g.byLod[1]],
       };
       return sum;
     },
@@ -509,6 +649,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       cabins.dispose();
       paths.dispose();
       towers.dispose();
+      mines.dispose();
       lights.dispose();
       doors.dispose();
       resetLights();
