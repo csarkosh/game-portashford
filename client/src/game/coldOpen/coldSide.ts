@@ -174,7 +174,7 @@ export type ColdScene = {
   filesIn?: () => void;
   /**
    * The scene's own loading is done: nothing it needs is still loading or baking (the renderer's items, the town's build and textures among
-   * them, none waiting; the forest's first fill drawn and its bakes landed; the scare's clip decoded; its own render queue done). Told once,
+   * them, none waiting; the forest's first fill drawn and its bakes landed; the scare's clip decoded, or failed; its own render queue done). Told once,
    * looked at with the files (`FILES_LOOK_FRAMES`): the loading screen waits for it (`opening/loadHold.ts`).
    */
   loaded?: () => void;
@@ -707,7 +707,10 @@ export function createColdOpenSide(
         // forest's first fill and its bakes, and the render queue.
         // The forest is watched from the first look (its promise heard from then), and its bakes read only where the rest is in.
         const forest = !loadedTold && scene.loaded !== undefined && forestDrawn();
-        if (!loadedTold && scene.loaded !== undefined && items && clip && queue.done() && forest && host.renderer.baking() === 0) {
+        // A clip whose file failed will decode no more: for the scene's own loading it is in, since nothing more of it is coming.
+        const clipSettled = clip || scare?.readout().failed === true;
+        if (clipSettled && !clip) awayMark("coldScareFailed");
+        if (!loadedTold && scene.loaded !== undefined && items && clipSettled && queue.done() && forest && host.renderer.baking() === 0) {
           loadedTold = true;
           awayMark("coldLoaded");
           scene.loaded();

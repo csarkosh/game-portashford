@@ -1154,11 +1154,11 @@ describe("the scene's sound in its session", () => {
     const { ambient, page, log } = soundBus();
     const { host } = fakeHost();
     host.ambient = { ...ambient, coldRoar: () => undefined } as never;
-    const at = { waiting: 1, baking: 1, clip: false };
+    const at = { waiting: 1, baking: 1, clip: false, failed: false };
     let forestIn: () => void = () => undefined;
     Object.assign(host.renderer, { waitingItems: () => at.waiting, baking: () => at.baking, forestReady: new Promise<void>((resolve) => (forestIn = resolve)) });
     const loaded = vi.fn(() => void log.push("loaded"));
-    const scare = { readout: () => ({ ready: at.clip }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
+    const scare = { readout: () => ({ ready: at.clip, ...(at.failed ? { failed: true } : {}) }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page, scare: () => scare as never, loaded } as never, () => () => undefined);
     const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
     return { side, log, at, loaded, frames, forestIn: () => forestIn() };
@@ -1187,6 +1187,23 @@ describe("the scene's sound in its session", () => {
     t.frames(FILES_LOOK_FRAMES * 3);
     expect(t.loaded).toHaveBeenCalledTimes(1);
     modelsAhead.ended("one of the town's", true);
+    t.side.dispose();
+  });
+
+  it("counts a scare's clip whose file failed as in for its loading: nothing more of it is coming", async () => {
+    const t = loading();
+    t.at.waiting = t.at.baking = 0;
+    t.forestIn();
+    for (let i = 0; i < 2 * (COLD_RENDERS.length + FILES_LOOK_FRAMES); i++) {
+      t.frames(1);
+      await Promise.resolve();
+    }
+    // Everything in but the clip, which is still coming: no word.
+    expect(t.loaded).not.toHaveBeenCalled();
+    t.at.failed = true;
+    t.frames(FILES_LOOK_FRAMES);
+    expect(t.loaded).toHaveBeenCalledTimes(1);
+    expect(AWAY_TIMES.coldScareFailed).toBeDefined();
     t.side.dispose();
   });
 

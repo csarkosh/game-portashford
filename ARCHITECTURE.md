@@ -2548,7 +2548,8 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   did not finish it, into the drive in behind the black after the card. So the opening, at the engine's ready, also waits for
   the cold open's side to say that nothing it needs is still loading or baking: the renderer's items none waiting (the town's
   build and its textures among them), the forest's first fill drawn and its bakes landed (`baking()`), the scare's clip
-  decoded and its own render queue done; not the drive in's models fetched ahead. Looked at with the files
+  decoded (or failed: nothing more of it is coming, marked `coldScareFailed`) and its own render queue done; not the drive
+  in's models fetched ahead. Looked at with the files
   (`FILES_LOOK_FRAMES`), told once (`coldLoaded`). The wait is bounded at `LOAD_HOLD_MAX_MS` (60 s) past the engine's ready,
   when the screen goes as it did before, and let go at once where the cold open's session goes. Any other session (the
   detective's, a follower's, the drive in's under its card) goes at the engine's ready. Marked at `__portAshtonAway()`:
