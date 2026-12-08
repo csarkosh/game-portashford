@@ -23,7 +23,7 @@ import { cabinLight, campLight, towerLight, type ForestLight } from "./lights.js
 import { DOOR_ASK } from "./doorParts.js";
 import { createDoorLeaves } from "./doorLeaves.js";
 import { resetDoors } from "./doorTrip.js";
-import { lightOut, resetLights } from "./lightTrip.js";
+import { lightOut, resetLights, lightOutFrom } from "./lightTrip.js";
 import { pathChunks, pathSlices } from "./pathGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
@@ -127,7 +127,11 @@ export function forestItemsAround(seed: number, at: Eye, reach: number, out: For
   for (let i = i0; i <= i1; i++) {
     for (let j = j0; j <= j1; j++) {
       const item = memoFor(seed, i, j);
-      if (item !== null && distanceToForestItem(item, x, z) <= reach) out.push(item);
+      if (item === null) continue;
+      // The distance worked out here, not handed back by a call: a fraction a function returns is boxed wherever the engine does not inline it.
+      const dx = x - item.x;
+      const dz = z - item.z;
+      if (dx * dx + dz * dz <= reach * reach) out.push(item);
     }
   }
 }
@@ -343,7 +347,10 @@ export function forestTowerLightsAround(seed: number, at: Eye, reach: number, ou
   for (let i = i0; i <= i1; i++) {
     for (let j = j0; j <= j1; j++) {
       const m = towerHeld(seed, i, j);
-      if (m !== undefined && m.item !== null && m.item.light !== null && distanceToTowerItem(m.item, x, z) <= reach) out.push(m.item.light);
+      if (m === undefined || m.item === null || m.item.light === null) continue;
+      const dx = x - m.item.x;
+      const dz = z - m.item.z;
+      if (dx * dx + dz * dz <= reach * reach) out.push(m.item.light);
     }
   }
 }
@@ -388,17 +395,15 @@ export function forestLightsNear(seed: number, x: number, z: number, reach: numb
 /** `forestLightsNear` with the eye as a record, read in place (the places' sounds ask it every frame, from the audio bus's ear). */
 export function forestLightsAround(seed: number, at: Eye, reach: number, items: ForestItem[], towers: ForestLight[], out: ForestLight[]): void {
   clear(out);
-  const x = at.x;
-  const z = at.z;
   forestItemsAround(seed, at, Math.min(reach, LIGHT_NEAR_MOST), items);
   for (let k = 0; k < items.length; k++) {
     const light = (items[k] as ForestItem).light;
-    if (light !== null && !lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);
+    if (light !== null && !lightOutFrom(light, at)) out.push(light);
   }
   forestTowerLightsAround(seed, at, reach, towers);
   for (let k = 0; k < towers.length; k++) {
     const light = towers[k] as ForestLight;
-    if (!lightOut(light.key, distanceToLight(light, x, z), light.trip, light.back)) out.push(light);
+    if (!lightOutFrom(light, at)) out.push(light);
   }
 }
 
