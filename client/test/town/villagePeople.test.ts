@@ -1,6 +1,7 @@
 /** Who is in a village's bar or cafe: one server and 0, 1 or 2 patrons by the room and the hour, on the design's own seats, nobody when shut. */
 import { describe, expect, it } from "vitest";
-import { createVillageSpares, villageVisit, VILLAGE_PATRONS_MAX } from "../../src/game/town/villagePeople.js";
+import { createVillageSpares, villageHoursOf, villageVisit, VILLAGE_PATRONS_MAX } from "../../src/game/town/villagePeople.js";
+import { isOpen } from "../../src/game/town/hours.js";
 import { roomOf } from "../../src/sim/inside/rooms.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { shops } from "../inside/villageRoomsHelp.js";
@@ -84,7 +85,13 @@ describe("createVillageSpares", () => {
     for (let h = 0; h < 24; h++) {
       sp.enter(SEED, room.id, h);
       const on = sp.list.filter((p) => p.room === room.id);
-      expect(on.length).toBeGreaterThan(0);
+      const hours = villageHoursOf(SEED, room);
+      const open = hours !== "shut" && (hours === null || isOpen(hours, h));
+      expect(on.length > 0, `hour ${h}`).toBe(open);
+      if (!open) {
+        sp.enter(SEED, 0, h);
+        continue;
+      }
       expect(on.length).toBeLessThanOrEqual(1 + VILLAGE_PATRONS_MAX);
       expect(on.filter((p) => p.person.role === "staff").length).toBe(1);
       for (const p of on) expect(Number.isFinite(p.at.x + p.at.y + p.at.z + p.at.yaw)).toBe(true);
@@ -92,8 +99,27 @@ describe("createVillageSpares", () => {
       sp.enter(SEED, 0, h);
       expect(sp.list.every((p) => p.room === -1)).toBe(true);
     }
-    expect(shown).toBeGreaterThan(24);
+    expect(shown).toBeGreaterThan(10);
     expect(sp.list).toEqual(list);
     list.forEach((p, i) => expect(sp.list[i]).toBe(p));
+  });
+});
+
+describe("the shop's real hours", () => {
+  const cafe = roomOf(SEED, 33587459)!;
+  const bar = roomOf(SEED, 33587457)!;
+  it("follows the drawn room's own hours: the cooper valley cafe is shut at 23, its bar has its server", () => {
+    expect(cafe).toBeDefined();
+    expect(bar).toBeDefined();
+    expect(villageVisit(cafe.id, 23, cafe.design.people, villageHoursOf(SEED, cafe))).toEqual({ server: -1, patrons: [] });
+    expect(villageVisit(bar.id, 23, bar.design.people, villageHoursOf(SEED, bar)).server).toBeGreaterThanOrEqual(0);
+  });
+  it("poses nobody for the cafe at 23 and the server for the bar", () => {
+    const sp = createVillageSpares();
+    sp.enter(SEED, cafe.id, 23);
+    expect(sp.list.filter((p) => p.room === cafe.id)).toHaveLength(0);
+    sp.enter(SEED, 0, 23);
+    sp.enter(SEED, bar.id, 23);
+    expect(sp.list.filter((p) => p.room === bar.id && p.person.role === "staff")).toHaveLength(1);
   });
 });

@@ -8,15 +8,17 @@
  *   `enter` poses them (their place, clip, seat and room, in place) for the room the player is in and hides them again in the street. The set of a room is read by the part at its next step, as the set of any room is.
  *   The pool is two models of server and four of patron, so that two bars do not show one face; on the low tier the seated are not drawn at all, so a patron is not there (as in the town's rooms).
  *   Nothing is loaded or allocated per frame: `enter` runs when the room the player is in changes.
- * - **Hours.** A village's shop has no hours of its own (its room is drawn lit by day and night: `insideGeometry.ts`, `hours: null`), so the server is there at every hour; `villageVisit` takes the hours for a shop that has them.
+ * - **Hours.** The shop's own, from the same source as its drawn room and front: `unitHours` of the village record's building and unit (`unitDrawIn` of `insideGeometry.ts` takes them so for a village room). `villageHoursOf` makes them;
+ *   a shop the plan has shut for good ("shut") has nobody at any hour, and a shut hour has nobody.
  */
 import { fromRoom, roomOf, type InsideRoom } from "../../sim/inside/rooms.js";
-import { isVillagePlace } from "../../sim/inside/villageRooms.js";
+import { isVillagePlace, villageOfRoom } from "../../sim/inside/villageRooms.js";
 import type { DesignPerson } from "../../sim/inside/design.js";
 import { hashN } from "./groundNoise.js";
-import { isOpen, type Hours } from "./hours.js";
+import { isOpen, unitHours, type Hours } from "./hours.js";
 import { PERSON_MODELS, type Activity, type PersonModel } from "./people.js";
 import type { Body, PlacedPerson } from "./peopleParts.js";
+import { villageRecords } from "./villageBuildings.js";
 
 /** The most patrons in a village's room. */
 export const VILLAGE_PATRONS_MAX = 2;
@@ -32,9 +34,20 @@ export const SPARES = STAFF_MODELS.length + PATRON_MODELS.length;
 /** Who is in a room: the index in the design's people of the server (-1: none) and of each patron. */
 export type Visit = { readonly server: number; readonly patrons: readonly number[] };
 
+/** The hours of a village room's shop, as its drawn room and front have them (`unitHours` of the record's building and unit): null where it keeps none (always), "shut" for a unit the plan has shut or cannot be found. */
+export function villageHoursOf(seed: number, room: InsideRoom): Hours | "shut" | null {
+  const at = villageOfRoom(seed, room);
+  if (at === null) return "shut";
+  const plan = villageRecords(seed, at.village, at.index).plan;
+  const b = plan.buildings[room.building];
+  const u = plan.uses[room.building]?.units.find((x) => x.id === room.unit);
+  if (b === undefined || u === undefined) return "shut";
+  return unitHours(b, u) ?? "shut";
+}
+
 /** Who is in the room of `place` at `hour` of the day, out of the design's `people`: pure. Nobody where the shop's `hours` have it shut. */
-export function villageVisit(place: number, hour: number, people: readonly DesignPerson[], hours: Hours | null): Visit {
-  if (hours !== null && !isOpen(hours, hour)) return { server: -1, patrons: [] };
+export function villageVisit(place: number, hour: number, people: readonly DesignPerson[], hours: Hours | "shut" | null): Visit {
+  if (hours === "shut" || (hours !== null && !isOpen(hours, hour))) return { server: -1, patrons: [] };
   const h = Math.floor(hour);
   const server = people.findIndex((p) => p.role === "staff");
   const roll = hashN(place, h, 9101);
@@ -96,7 +109,6 @@ export function createVillageSpares(): VillageSpares {
   return {
     list: spares,
     enter(seed, place, hour) {
-      const h = Math.floor(hour);
       // Posed on entering, and kept for the visit: the hour moving on while the player sits there does not change who is in the room under them.
       if (place === lastPlace) return;
       lastPlace = place;
@@ -108,7 +120,7 @@ export function createVillageSpares(): VillageSpares {
         lastPlace = 0;
         return;
       }
-      const v = villageVisit(place, h, room.design.people, null);
+      const v = villageVisit(place, hour, room.design.people, villageHoursOf(seed, room));
       if (v.server >= 0) pose(staff[Math.floor(hashN(place, 9300) * staff.length)] as Spare, room, room.design.people[v.server] as DesignPerson, v.server);
       const first = Math.floor(hashN(place, 9301) * sitters.length);
       v.patrons.forEach((i, k) => pose(sitters[(first + k) % sitters.length] as Spare, room, room.design.people[i] as DesignPerson, i));
