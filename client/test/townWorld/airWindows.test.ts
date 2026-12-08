@@ -1,0 +1,85 @@
+import "../../src/terrain.js";
+import { describe, expect, it } from "vitest";
+import { TITLE_SEED } from "../../src/film/titlePath.js";
+import { TITLE_WINDOWS } from "../../src/titleLook.js";
+import { COLD_WINDOWS } from "../../src/game/coldOpen/coldWindows.js";
+import { redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
+import { homeFor } from "../../src/game/coldOpen/home.js";
+import { AIR_WINDOW_OUT, AIR_WINDOW_RADIUS, redWindowLights, townOpenings } from "../../src/game/town/airWindows.js";
+import { FORCED_GLOW, keptSteps, type SceneKeep } from "../../src/game/town/townMaterial.js";
+import { darkGlow, darkShareAt, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
+
+/** A cold-open town: the first seed near the title's that has a bar. */
+function barSeed(): number {
+  for (let s = TITLE_SEED; s < TITLE_SEED + 40; s++) if (sceneRedFor(s) !== null) return s;
+  throw new Error("no seed with a bar");
+}
+
+describe("a scene's red windows as lights", () => {
+  it("lights the title's red windows: lit ones red in the scene and the never-lit ones the share lights", () => {
+    const open = townOpenings(TITLE_SEED);
+    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+    const share = TITLE_WINDOWS.darkWindows ?? 0;
+    const lit = open.filter((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS)).length;
+    const dark = open.filter((w) => w.dark === true && darkGlow(w.code, share) > 0).length;
+    expect(lit).toBeGreaterThan(0);
+    expect(dark).toBeGreaterThan(0);
+    expect(lights.length).toBe(lit + dark);
+    for (const l of lights) for (const v of [l.x, l.y, l.z, l.nx, l.ny, l.nz, l.radius, l.r, l.g, l.b, l.strength]) expect(Number.isFinite(v)).toBe(true);
+    for (const l of lights) expect(l.radius).toBe(AIR_WINDOW_RADIUS);
+    // the colour's largest part is 1
+    for (const l of lights) expect(Math.max(l.r, l.g, l.b)).toBeCloseTo(1, 9);
+  });
+
+  it("stands each light out of its wall along its facing, a unit vector", () => {
+    const open = townOpenings(TITLE_SEED).filter((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS));
+    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+    const lit = lights.filter((l) => l.strength === 1);
+    expect(lit.length).toBe(open.length);
+    lit.forEach((l, i) => {
+      const w = open[i]!;
+      expect(Math.hypot(l.nx, l.ny, l.nz)).toBeCloseTo(1, 6);
+      expect(l.ny).toBe(0);
+      expect(l.x - w.x).toBeCloseTo(l.nx * AIR_WINDOW_OUT, 9);
+      expect(l.z - w.z).toBeCloseTo(l.nz * AIR_WINDOW_OUT, 9);
+      expect(l.y).toBe(w.y);
+    });
+  });
+
+  it("under the cold open's keep keeps the lit windows redWindows keeps, and none of home's", () => {
+    const seed = barSeed();
+    const keep = sceneRedFor(seed)!.keep;
+    const home = homeFor(seed)?.building;
+    const all = redWindowLights(seed, COLD_WINDOWS, keep);
+    const lit = townOpenings(seed).filter((w) => w.dark !== true && redInScene(w.code, { ...COLD_WINDOWS, litSteps: undefined }) && onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps));
+    const without = redWindowLights(seed, COLD_WINDOWS, keep, home);
+    const homes = townOpenings(seed).filter((w) => w.building === home && w.dark !== true && redInScene(w.code, { ...COLD_WINDOWS, litSteps: undefined }) && onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps));
+    const homeDark = townOpenings(seed).filter((w) => w.building === home && w.dark === true && darkGlow(w.code, darkShareAt(w.x, w.z, keep.darkOutside, keep)) > 0);
+    expect(all.filter((l) => l.strength === 1).length).toBe(lit.length);
+    expect(all.length - without.length).toBe(homes.length + homeDark.length);
+    // every street window redWindows reports red has a light at it
+    const at = (x: number, z: number) => all.some((l) => Math.hypot(l.x - x, l.z - z) < 1e-6);
+    const reported = redWindows(seed, { x: keep.x, y: 0, z: keep.z }, { blocked: () => false, groundAt: () => 0 });
+    expect(reported.length).toBeGreaterThan(0);
+    for (const p of reported) expect(all.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 1) || at(p.x, p.z)).toBe(true);
+    expect(all.filter((l) => l.strength === FORCED_GLOW).length).toBe(keep.forced.length);
+  });
+
+  it("gives a forced place that coincides with a never-lit window one light, the forced one", () => {
+    const dark = townOpenings(TITLE_SEED).find((w) => w.dark === true && darkGlow(w.code, 0.99) > 0)!;
+    const box = { ox: dark.x, oz: dark.z, tx: -dark.nz, tz: dark.nx, nx: dark.nx, nz: dark.nz, s0: -0.5, s1: 0.5, y0: dark.y - 0.5, y1: dark.y + 0.5, depth: 1, room: false };
+    const keep: SceneKeep = { x: dark.x, z: dark.z, radius: 100, litSteps: 30, darkInside: 0.99, darkOutside: 0.99, forced: [box] };
+    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, keep);
+    const here = lights.filter((l) => Math.hypot(l.x - dark.x, l.z - dark.z) < AIR_WINDOW_OUT + 0.05 && Math.abs(l.y - dark.y) < 0.01);
+    expect(here.length).toBe(1);
+    expect(here[0]!.strength).toBe(FORCED_GLOW);
+  });
+
+  it("returns lights with no bar's keep, and the same array for the same arguments", () => {
+    const a = redWindowLights(TITLE_SEED, COLD_WINDOWS, null);
+    expect(a.length).toBeGreaterThan(0);
+    expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null)).toBe(a);
+    expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null, 3)).not.toBe(a);
+    expect(townOpenings(TITLE_SEED)).toBe(townOpenings(TITLE_SEED));
+  });
+});

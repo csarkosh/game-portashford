@@ -25,7 +25,7 @@ import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { onStepOf, redInScene } from "../town/windowNight.js";
-import { townGround, townLitWindows } from "../town/townGeometry.js";
+import { townOpenings } from "../town/airWindows.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
 import { townStart } from "../../sim/town/start.js";
@@ -174,7 +174,7 @@ function litWindows(seed: number): readonly LitWindow[] {
   const home = homeFor(seed)?.building ?? -1;
   const lit = { ...COLD_WINDOWS, litSteps: undefined };
   const out: LitWindow[] = [];
-  for (const w of townLitWindows(townGround(seed))) {
+  for (const w of townOpenings(seed)) {
     if (w.dark === true || w.building === home || !redInScene(w.code, lit)) continue;
     out.push({ x: w.x + w.nx * RED_OUT, y: w.y, z: w.z + w.nz * RED_OUT, wx: w.x, wz: w.z, code: w.code, street: w.street });
   }
