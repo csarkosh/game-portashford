@@ -1,5 +1,5 @@
 /**
- * The forest's places drawn in the running game (the cabins of `sim/forest/cabin.ts`, built by `cabinGeometry.ts`, and the camps of `sim/forest/camp.ts`, built by `campGeometry.ts`), streamed by the camera's place as the highway's pull-offs are (`game/town/padParts.ts`, `streamedPart.ts`): the
+ * The forest's places drawn in the running game (the cabins of `sim/forest/cabin.ts`, built by `cabinGeometry.ts`, the camps of `sim/forest/camp.ts`, built by `campGeometry.ts`, and the tables of `sim/forest/table.ts`, built by `tableGeometry.ts`), streamed by the camera's place as the highway's pull-offs are (`game/town/padParts.ts`, `streamedPart.ts`): the
  * items are the cabins of the cells round the camera, each built as a job of the engine's scheduler when the camera comes within `build` of it and let go past `release`, the near level within `near` of it and the far one beyond.
  *
  * The items are found from the cell grid (`forestItemsNear`), once a frame it is asked: the cells the reach covers, in a fixed order, each cell's cabin made once and kept in a memo of at most `MEMO_MOST` cells (the oldest
@@ -10,7 +10,8 @@
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { cabinPlan, type CabinPlan } from "../../sim/forest/cabin.js";
 import { campPlan, type CampPlan } from "../../sim/forest/camp.js";
-import { KIND_CABIN, KIND_CAMP } from "../../sim/forest/kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_TABLE } from "../../sim/forest/kinds.js";
+import { tablePlan, type TablePlan } from "../../sim/forest/table.js";
 import { towerPlan, type TowerPlan } from "../../sim/forest/tower.js";
 import { TOWER_CELL } from "../../sim/forest/towerSite.js";
 import { LINK_EAST, LINK_NORTH, linkIn } from "../../sim/forest/path.js";
@@ -18,8 +19,9 @@ import { FOREST_CELL, FOREST_ORIGIN_X } from "../../sim/forest/tunables.js";
 import { roomPlan } from "../../sim/forest/cabinRoom.js";
 import { cabinSlices } from "./cabinGeometry.js";
 import { campSlices } from "./campGeometry.js";
+import { tableSlices } from "./tableGeometry.js";
 import { lightSlices } from "./lightGeometry.js";
-import { cabinLight, campLight, towerLight, type ForestLight } from "./lights.js";
+import { cabinLight, campLight, tableLight, towerLight, type ForestLight } from "./lights.js";
 import { DOOR_ASK } from "./doorParts.js";
 import { createDoorLeaves } from "./doorLeaves.js";
 import { resetDoors } from "./doorTrip.js";
@@ -37,7 +39,7 @@ import { createStreamedPart, type PartReach, type PartStats, type StreamedPart }
 export const FOREST_FULL: PartReach = { build: 700, release: 820, near: 160 };
 export const FOREST_LOW: PartReach = { build: 450, release: 570, near: 110 };
 
-/** An item of the stream: the place of one cell, a cabin or a camp (a cell holds one, so its key is the cell's and a cabin's and a camp's never meet); the plan of the other kind is null. */
+/** An item of the stream: the place of one cell, a cabin, a camp or a table (a cell holds one, so its key is the cell's and no two kinds' meet); the plans of the other kinds are null. */
 export type ForestItem = {
   readonly key: number;
   readonly seed: number;
@@ -45,9 +47,10 @@ export type ForestItem = {
   readonly j: number;
   readonly x: number;
   readonly z: number;
-  readonly kind: typeof KIND_CABIN | typeof KIND_CAMP;
+  readonly kind: typeof KIND_CABIN | typeof KIND_CAMP | typeof KIND_TABLE;
   readonly cabin: CabinPlan | null;
   readonly camp: CampPlan | null;
+  readonly table: TablePlan | null;
   /** The place's night light, made once with it (`lights.ts`), or null. */
   readonly light: ForestLight | null;
 };
@@ -75,15 +78,18 @@ function memoFor(seed: number, i: number, j: number): ForestItem | null {
   const key = keyOf(i, j);
   const kept = MEMO.get(key);
   if (kept !== undefined && kept.seed === seed && kept.i === i && kept.j === j) return kept.item;
-  // A cabin, else a camp, else (a lookout, nothing) none, which the memo keeps as it keeps the rest.
+  // A cabin, else a camp, else a table, else (a lookout, nothing) none, which the memo keeps as it keeps the rest.
   const cabin = cabinPlan(seed, i, j);
   const camp = cabin === null ? campPlan(seed, i, j) : null;
+  const table = cabin === null && camp === null ? tablePlan(seed, i, j) : null;
   const item: ForestItem | null =
     cabin !== null
-      ? { key, seed, i, j, x: cabin.x, z: cabin.z, kind: KIND_CABIN, cabin, camp: null, light: cabinLight(cabin, seed, i, j) }
+      ? { key, seed, i, j, x: cabin.x, z: cabin.z, kind: KIND_CABIN, cabin, camp: null, table: null, light: cabinLight(cabin, seed, i, j) }
       : camp !== null
-        ? { key, seed, i, j, x: camp.x, z: camp.z, kind: KIND_CAMP, cabin: null, camp, light: campLight(camp, seed, i, j) }
-        : null;
+        ? { key, seed, i, j, x: camp.x, z: camp.z, kind: KIND_CAMP, cabin: null, camp, table: null, light: campLight(camp, seed, i, j) }
+        : table !== null
+          ? { key, seed, i, j, x: table.x, z: table.z, kind: KIND_TABLE, cabin: null, camp: null, table, light: tableLight(table, seed, i, j) }
+          : null;
   if (kept === undefined) {
     if (RING.length < MEMO_MOST) RING.push(key);
     else {
@@ -108,7 +114,7 @@ function clear(out: unknown[]): void {
   while (out.length > 0) out.pop();
 }
 
-/** The places (cabins and camps) of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
+/** The places (cabins, camps and tables) of every cell whose glade may lie within `reach` of (x, z) and that are within it, in a fixed order (columns, then rows, upward), written into `out`. */
 export function forestItemsNear(seed: number, x: number, z: number, reach: number, out: ForestItem[]): void {
   AT.x = x;
   AT.z = z;
@@ -421,7 +427,9 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     distance: distanceToForestItem,
     *build(it, lod) {
-      return it.kind === KIND_CABIN ? yield* cabinSlices(it.cabin as CabinPlan, lod, lod === 0 ? roomPlan(it.seed, it.i, it.j, it.cabin as CabinPlan) : null) : yield* campSlices(it.camp as CampPlan, lod);
+      if (it.kind === KIND_CABIN) return yield* cabinSlices(it.cabin as CabinPlan, lod, lod === 0 ? roomPlan(it.seed, it.i, it.j, it.cabin as CabinPlan) : null);
+      if (it.kind === KIND_TABLE) return yield* tableSlices(it.table as TablePlan, lod);
+      return yield* campSlices(it.camp as CampPlan, lod);
     },
     full: FOREST_FULL,
     low: FOREST_LOW,

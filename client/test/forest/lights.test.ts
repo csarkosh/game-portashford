@@ -1,22 +1,24 @@
 /**
  * Which forest places show a night light, and where (`game/forest/lights.ts`): a cabin whose door is shut and whose window is whole and not boarded (half of them), a camp with a lantern standing on its pole (two in three), a tower of
- * the first variant (all of them); each light's point is on the window's glass, the lantern's glass body or the cab's window band, as the geometry puts it.
+ * the first variant (all of them), a table's lamp (every table); each light's point is on the window's glass, the lantern's glass body or the cab's window band, as the geometry puts it.
  */
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { cabinPlan, type CabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan, type CampPlan } from "../../src/sim/forest/camp.js";
+import { tablePlan, type TablePlan } from "../../src/sim/forest/table.js";
 import { towerPlan, type TowerPlan } from "../../src/sim/forest/tower.js";
 import { cabinWindow } from "../../src/game/forest/cabinGeometry.js";
 import { lanternGlassAt } from "../../src/game/forest/campGeometry.js";
+import { lampGlassAt } from "../../src/game/forest/tableGeometry.js";
 import { cabCentre } from "../../src/game/forest/towerGeometry.js";
-import { CABIN_BACK, CABIN_TRIP, CAMP_BACK, CAMP_TRIP, TOWER_BACK, TOWER_TRIP, cabinLight, campLight, towerLight, type ForestLight } from "../../src/game/forest/lights.js";
+import { CABIN_BACK, CABIN_TRIP, CAMP_BACK, CAMP_TRIP, TABLE_BACK, TABLE_TRIP, TOWER_BACK, TOWER_TRIP, cabinLight, campLight, tableLight, towerLight, type ForestLight } from "../../src/game/forest/lights.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SEEDS = ALL_SEEDS.slice(0, 6);
 
 type Found<P> = { seed: number; i: number; j: number; plan: P };
-let cache: { cabins: Found<CabinPlan>[]; camps: Found<CampPlan>[]; towers: Found<TowerPlan>[] } | null = null;
+let cache: { cabins: Found<CabinPlan>[]; camps: Found<CampPlan>[]; towers: Found<TowerPlan>[]; tables: Found<TablePlan>[] } | null = null;
 
 /** The cabins and camps of cells i 0..15, j -16..15 and the towers of tower cells i 0..11, j -6..5, of the first six worlds. */
 function places(): NonNullable<typeof cache> {
@@ -24,6 +26,7 @@ function places(): NonNullable<typeof cache> {
   const cabins: Found<CabinPlan>[] = [];
   const camps: Found<CampPlan>[] = [];
   const towers: Found<TowerPlan>[] = [];
+  const tables: Found<TablePlan>[] = [];
   for (const seed of SEEDS) {
     for (let i = 0; i < 16; i++) {
       for (let j = -16; j < 16; j++) {
@@ -32,6 +35,8 @@ function places(): NonNullable<typeof cache> {
         else {
           const camp = campPlan(seed, i, j);
           if (camp !== null) camps.push({ seed, i, j, plan: camp });
+          const table = tablePlan(seed, i, j);
+          if (table !== null) tables.push({ seed, i, j, plan: table });
         }
       }
     }
@@ -42,7 +47,7 @@ function places(): NonNullable<typeof cache> {
       }
     }
   }
-  cache = { cabins, camps, towers };
+  cache = { cabins, camps, towers, tables };
   return cache;
 }
 
@@ -119,8 +124,30 @@ describe("the forest's lights", () => {
     expect(lit).toBe(first);
   });
 
+  it("lights every table, once, with the lamp's glass as its point and its own trip and back distances", () => {
+    const { tables } = places();
+    expect(tables.length).toBeGreaterThan(60);
+    for (const t of tables) {
+      const l = tableLight(t.plan, t.seed, t.i, t.j);
+      expect(l.kind).toBe(4);
+      expect(l.table).toBe(t.plan);
+      expect(l.cabin).toBeNull();
+      expect(l.camp).toBeNull();
+      expect(l.tower).toBeNull();
+      expect(l.trip).toBe(TABLE_TRIP);
+      expect(l.back).toBe(TABLE_BACK);
+      expect(TABLE_TRIP).toBe(25);
+      expect(TABLE_BACK).toBe(200);
+      // On the table's lamp, within 5 cm, and on the table: its middle is 17 cm over what the lamp stands on, at the lamp's place.
+      const g = lampGlassAt(t.plan);
+      expect(Math.hypot(l.x - g.x, l.y - g.y, l.z - g.z)).toBeLessThan(0.05);
+      expect(l.y).toBeGreaterThan(t.plan.rest + 0.1);
+      expect(l.y).toBeLessThan(t.plan.rest + 0.25);
+    }
+  });
+
   it("has keys that are whole numbers under 2^30 and unique over all kinds and cells", () => {
-    const { cabins, camps, towers } = places();
+    const { cabins, camps, towers, tables } = places();
     const all: ForestLight[] = [];
     for (const c of cabins) {
       const l = cabinLight(c.plan, c.seed, c.i, c.j);
@@ -134,6 +161,7 @@ describe("the forest's lights", () => {
       const l = towerLight(t.plan, t.seed, t.i, t.j);
       if (l !== null) all.push(l);
     }
+    for (const t of tables) all.push(tableLight(t.plan, t.seed, t.i, t.j));
     expect(all.length).toBeGreaterThan(10);
     // Within one world the key is unique; across worlds the same cell names a different place, so the check is per world.
     for (const l of all) {
@@ -144,7 +172,7 @@ describe("the forest's lights", () => {
     for (const seed of SEEDS) {
       const keys = new Set<number>();
       for (const l of all) {
-        const plan = l.cabin ?? l.camp ?? l.tower;
+        const plan = l.cabin ?? l.camp ?? l.tower ?? l.table;
         if ((plan as { seed: number }).seed !== seed) continue;
         expect(keys.has(l.key), `key ${l.key} twice in one world`).toBe(false);
         keys.add(l.key);

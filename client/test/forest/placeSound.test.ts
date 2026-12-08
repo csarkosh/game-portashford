@@ -18,8 +18,8 @@ vi.mock("../../src/game/forest/placeParts.js", () => ({
 import { EDGE_SHARE, EDGE_STEPS, EMITTER_GAIN, EMITTER_MAX, EMITTER_REF, HEARD_MOST, HEARD_RANGE, createPlaceSound, heardLights, lightsLit } from "../../src/game/forest/placeSound.js";
 
 let nextKey = 1;
-function light(kind: 1 | 2 | 3, x: number, z = 0): ForestLight {
-  return { key: nextKey++, kind, x, y: 5, z, trip: 30, back: 200, cabin: null, camp: null, tower: null };
+function light(kind: 1 | 2 | 3 | 4, x: number, z = 0): ForestLight {
+  return { key: nextKey++, kind, x, y: 5, z, trip: 30, back: 200, cabin: null, camp: null, tower: null, table: null };
 }
 
 type Made = { build: unknown; x: number; y: number; z: number; gain: number; ref: number; max: number; gains: number[]; stopped: number; moved: number };
@@ -76,6 +76,16 @@ describe("which lights are heard", () => {
     expect(HEARD_RANGE[3]).toBe(220);
   });
 
+  it("never takes a table's lamp, at any distance, with the eye on it, in the nearest three or alone", () => {
+    expect(HEARD_RANGE[4]).toBe(0);
+    expect(EMITTER_GAIN[4]).toBe(0);
+    for (const d of [0, 0.5, 5, 30, 100, 300]) expect(heardLights([light(4, d)], 1, 0, 0, true, out), `at ${d} m`).toBe(0);
+    // Among the others it takes none of its own and leaves their order and number.
+    const all = [light(4, 1), light(1, 90), light(4, 2), light(2, 20), light(3, 40)];
+    expect(heardLights(all, all.length, 0, 0, true, out)).toBe(3);
+    expect(out.map((l) => (l as ForestLight).kind)).toEqual([2, 3, 1]);
+  });
+
   it("takes the nearest three, nearest first", () => {
     const all = [light(3, 150), light(1, 90), light(2, 20), light(1, 60), light(3, 40), light(1, 105)];
     expect(heardLights(all, all.length, 0, 0, true, out)).toBe(HEARD_MOST);
@@ -93,6 +103,22 @@ describe("which lights are heard", () => {
 });
 
 describe("the emitters", () => {
+  it("starts no emitter for a table's lamp, lit at night with the eye anywhere about it, and asks the bus for nothing", () => {
+    const audio = fakeAudio();
+    const s = createPlaceSound(audio as never);
+    LIT.lights = [light(4, 0), light(4, 3), light(4, 60, 20), light(4, 150)];
+    for (const x of [0, 10, 70, 200]) s.hear(1, x, 0, 0, NIGHT);
+    s.hear(1, 5, 0, 0, 2);
+    expect(audio.made.length).toBe(0);
+    expect(audio.asked.n).toBe(0);
+    // With a camp's light beside them, only the camp's sounds.
+    LIT.lights = [light(4, 10), light(2, 20), light(4, 15)];
+    s.hear(1, 0, 0, 0, NIGHT);
+    expect(audio.made.length).toBe(1);
+    expect(audio.made[0]?.x).toBe(20);
+    s.dispose();
+  });
+
   it("starts one at each heard light's place (z mirrored) with its kind's levels", () => {
     const audio = fakeAudio();
     const s = createPlaceSound(audio as never);

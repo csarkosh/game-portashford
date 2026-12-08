@@ -6,7 +6,9 @@ import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
-import { KIND_CABIN, KIND_CAMP } from "../../src/sim/forest/kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_TABLE } from "../../src/sim/forest/kinds.js";
+import { tablePlan } from "../../src/sim/forest/table.js";
+import { tableLight } from "../../src/game/forest/lights.js";
 import { placesMade } from "../../src/sim/forest/record.js";
 import { distanceToForestItem, FOREST_FULL, FOREST_LOW, forestItemsNear, forestMemoSize, MEMO_MOST, type ForestItem } from "../../src/game/forest/placeParts.js";
 import { TOWER_FULL, TOWER_LEARN, TOWER_LOW, TOWER_MEMO_MOST, distanceToTowerItem, forestTowerItemsNear, forestTowerMemoSize, type TowerItem } from "../../src/game/forest/placeParts.js";
@@ -37,6 +39,17 @@ function aCamp(): { i: number; j: number; x: number; z: number } {
     }
   }
   throw new Error("no camp");
+}
+
+/** The first table found in cells i 0..39, j -40..39. */
+function aTable(): { i: number; j: number; x: number; z: number } {
+  for (let i = 0; i < 40; i++) {
+    for (let j = -40; j < 40; j++) {
+      const p = tablePlan(SEED, i, j);
+      if (p !== null) return { i, j, x: p.x, z: p.z };
+    }
+  }
+  throw new Error("no table");
 }
 
 /** The first cabin found in cells i 0..39, j -40..39. */
@@ -92,7 +105,35 @@ describe("the forest's items", () => {
     expect(new Set(wide.map((o) => o.key)).size).toBe(wide.length);
     expect(wide.some((o) => o.kind === KIND_CABIN)).toBe(true);
     expect(wide.some((o) => o.kind === KIND_CAMP)).toBe(true);
-    for (const o of wide) expect(o.kind === KIND_CABIN ? o.cabin !== null && o.camp === null : o.camp !== null && o.cabin === null).toBe(true);
+    expect(wide.some((o) => o.kind === KIND_TABLE)).toBe(true);
+    for (const o of wide) {
+      const plans = [o.cabin, o.camp, o.table].filter((q) => q !== null).length;
+      expect(plans, `cell ${o.i},${o.j} holds exactly one plan`).toBe(1);
+      expect(o.kind === KIND_CABIN ? o.cabin !== null : o.kind === KIND_CAMP ? o.camp !== null : o.table !== null).toBe(true);
+    }
+  });
+
+  it("names a known table with kind table, its plan (the same object the plan cache holds) and its lamp's light, and a table's light is in the lights' lists", () => {
+    const t = aTable();
+    const out: ForestItem[] = [];
+    forestItemsNear(SEED, t.x + 20, t.z, 100, out);
+    const item = out.find((o) => o.i === t.i && o.j === t.j) as ForestItem;
+    expect(item).toBeDefined();
+    expect(item.kind).toBe(KIND_TABLE);
+    expect(item.table).toBe(tablePlan(SEED, t.i, t.j));
+    expect(item.cabin).toBeNull();
+    expect(item.camp).toBeNull();
+    expect(item.key).toBe(t.i * 8192 + (t.j + 4096));
+    expect(item.light).toEqual(tableLight(item.table as NonNullable<typeof item.table>, SEED, t.i, t.j));
+    expect(item.light?.kind).toBe(4);
+    const lights: ForestLight[] = [];
+    forestLightsNear(SEED, t.x + 60, t.z, 400, [], [], lights);
+    expect(lights.some((l) => l.key === item.light?.key)).toBe(true);
+    // Within its trip distance it is out of the list, and beyond its back distance it is lit again.
+    const inside: ForestLight[] = [];
+    forestLightsNear(SEED, (item.light as ForestLight).x + 10, (item.light as ForestLight).z, 400, [], [], inside);
+    expect(inside.some((l) => l.key === item.light?.key)).toBe(false);
+    resetLights();
   });
 
   it("does not ask the record pool again for a place asked 1,000 times", () => {
@@ -272,7 +313,7 @@ describe("the forest's tower items", () => {
     const items: ForestItem[] = [];
     forestItemsNear(SEED, c.x, c.z, 1500, items);
     expect(items.length).toBeGreaterThan(3);
-    for (const o of items) expect(o.kind === KIND_CABIN || o.kind === KIND_CAMP).toBe(true);
+    for (const o of items) expect(o.kind === KIND_CABIN || o.kind === KIND_CAMP || o.kind === KIND_TABLE).toBe(true);
   });
 
   it("holds the memo to 256 cells over a walk of 400 cells", () => {

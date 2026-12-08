@@ -45,9 +45,9 @@ export function frameOf(c: Cx, it: RoomItem, index: number, onTop: boolean): Fr 
   return { c, os: it.s, of: it.f, ds: d[0], df: d[1], rs: d[1], rf: -d[0], y: c.floor + (onTop ? it.state / 100 : 0), id: index * 131 + it.kind };
 }
 
-const TOP5: readonly boolean[] = [true, true, true, true, true, false];
-const SIDES: readonly boolean[] = [true, true, true, true, false, false];
-const ALL: readonly boolean[] = [true, true, true, true, true, true];
+export const TOP5: readonly boolean[] = [true, true, true, true, true, false];
+export const SIDES: readonly boolean[] = [true, true, true, true, false, false];
+export const ALL: readonly boolean[] = [true, true, true, true, true, true];
 
 /** A box in the item's frame from `x0..x1`, `z0..z1`, `y0..y1` over its base. */
 export function bx(f: Fr, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, look: Look | Rgb, faces: readonly boolean[] = TOP5): void {
@@ -79,8 +79,8 @@ export function cy(f: Fr, x: number, z: number, y0: number, y1: number, r0: numb
 // ---------------------------------------------------------------------------------------------------------------- the things
 
 /** A part of a chair: `[x0, x1, z0, z1, y0, y1, top]` in the chair's own frame. The standing chair, and the same parts laid on its side. */
-type Part = readonly [number, number, number, number, number, number, boolean];
-const CHAIR_PARTS: readonly Part[] = [
+export type Part = readonly [number, number, number, number, number, number, boolean];
+export const CHAIR_PARTS: readonly Part[] = [
   [-0.192, -0.148, 0.148, 0.192, 0, 0.45, false],
   [0.148, 0.192, 0.148, 0.192, 0, 0.45, false],
   [-0.192, -0.148, -0.192, -0.148, 0, 0.85, true],
@@ -91,7 +91,7 @@ const CHAIR_PARTS: readonly Part[] = [
   [0.06, 0.1, -0.19, -0.17, 0.52, 0.8, true],
 ];
 
-function chairOf(f: Fr, lying: boolean, broken: boolean): void {
+export function chairOf(f: Fr, lying: boolean, broken: boolean): void {
   const look = woodLook(f.id);
   for (let k = 0; k < CHAIR_PARTS.length; k++) {
     const p = CHAIR_PARTS[k] as Part;

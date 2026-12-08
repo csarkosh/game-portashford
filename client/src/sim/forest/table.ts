@@ -24,8 +24,8 @@ export const TABLE_HEIGHT = 0.76;
 export const TABLE_THICK = 0.04;
 export const LEG_HALF = 0.025;
 export const LEG_INSET = 0.06;
-/** How far a cloth lifts what stands on it: none, a runner, a cloth over the whole top. */
-export const CLOTH_LIFT: readonly number[] = [0, 0.006, 0.012];
+/** How far a cloth lifts what stands on it: none, a runner, a cloth over the whole top (2.5 cm: the depth buffer tells faces that look one way apart from 2 cm). */
+export const CLOTH_LIFT: readonly number[] = [0, 0.025, 0.025];
 /** The farthest any chair or thing lies from the table's middle in plan, metres. */
 export const TABLE_REACH = 4;
 
@@ -264,6 +264,14 @@ export function tablePlan(seed: number, i: number, j: number): TablePlan | null 
 /** How many plans are held, for a test. */
 export function tablePlansHeld(): number {
   return PLANS.size;
+}
+
+/** Half the width of a runner. */
+export const RUNNER_HALF = 0.14;
+
+/** The height a thing stands at: the cloth's surface where the thing is on the cloth (all of a full cloth, the middle strip of a runner), else the bare top. */
+export function restOf(p: TablePlan, it: TableItem): number {
+  return p.cloth === 2 || (p.cloth === 1 && Math.abs(it.s - p.s) <= 0.09) ? p.rest : p.top;
 }
 
 /** The world point of the table's point `(s, f)`. */

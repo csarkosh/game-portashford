@@ -6,6 +6,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
+import { tablePlan } from "../../src/sim/forest/table.js";
 import { towerPlan } from "../../src/sim/forest/tower.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { SURFACE_FLOATS } from "../../src/game/town/meshBuilder.js";
@@ -14,8 +15,9 @@ import { PORCH_GLOW } from "../../src/game/town/windowNight.js";
 import { cabinArrays, cabinWindow } from "../../src/game/forest/cabinGeometry.js";
 import { lanternGlassAt } from "../../src/game/forest/campGeometry.js";
 import { cabCentre, towerArrays } from "../../src/game/forest/towerGeometry.js";
-import { CABIN_GLOW, CAMP_GLOW, LIGHT_CODE, TOWER_GLOW, lightArrays, lightSlices } from "../../src/game/forest/lightGeometry.js";
-import { cabinLight, campLight, towerLight, type ForestLight } from "../../src/game/forest/lights.js";
+import { LAMP_GLASS_R, lampGlassAt } from "../../src/game/forest/tableGeometry.js";
+import { CABIN_GLOW, CAMP_GLOW, LAMP_LENS_R, LIGHT_CODE, TOWER_GLOW, lightArrays, lightSlices } from "../../src/game/forest/lightGeometry.js";
+import { cabinLight, campLight, tableLight, towerLight, type ForestLight } from "../../src/game/forest/lights.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SEEDS = ALL_SEEDS.slice(0, 6);
@@ -23,9 +25,19 @@ const GLOW_AT = 3;
 const HOURS_AT = 10;
 
 type Lit = { light: ForestLight };
-function first(kind: 1 | 2 | 3, n: number): Lit[] {
+function first(kind: 1 | 2 | 3 | 4, n: number): Lit[] {
   const out: Lit[] = [];
   for (const seed of SEEDS) {
+    if (kind === 4) {
+      for (let i = 0; i < 40 && out.length < n; i++) {
+        for (let j = -40; j < 40 && out.length < n; j++) {
+          const p = tablePlan(seed, i, j);
+          if (p !== null) out.push({ light: tableLight(p, seed, i, j) });
+        }
+      }
+      if (out.length >= n) break;
+      continue;
+    }
     if (kind === 3) {
       for (let i = 0; i < 12 && out.length < n; i++) {
         for (let j = -6; j < 6 && out.length < n; j++) {
@@ -190,6 +202,51 @@ describe("a camp's light", () => {
       expect(ymax).toBeGreaterThan(g.y + 0.08);
       expect(rmin).toBeGreaterThan(0.07);
     }
+  });
+});
+
+describe("a table's light", () => {
+  const tables = first(4, 6);
+  it("is a six-sided lens round the lamp's chimney: well formed, under 120 vertices, within 0.2 m of the lamp, about 9 cm across its flats and 18 cm tall", () => {
+    expect(tables.length).toBe(6);
+    for (const { light } of tables) {
+      const a = solidOf(light);
+      wellFormed(a);
+      const g = lampGlassAt(light.table as NonNullable<ForestLight["table"]>);
+      let ymin = Infinity;
+      let ymax = -Infinity;
+      let rmin = Infinity;
+      let rmax = 0;
+      for (let k = 0; k < a.positions.length / 3; k++) {
+        const dx = (a.positions[3 * k] as number) - g.x;
+        const dz = (a.positions[3 * k + 2] as number) - g.z;
+        expect(Math.hypot(dx, (a.positions[3 * k + 1] as number) - g.y, dz)).toBeLessThan(0.2);
+        const y = a.positions[3 * k + 1] as number;
+        ymin = Math.min(ymin, y);
+        ymax = Math.max(ymax, y);
+        rmin = Math.min(rmin, Math.hypot(dx, dz));
+        rmax = Math.max(rmax, Math.hypot(dx, dz));
+      }
+      // The glass is 16 cm tall; the lens 1 cm over each end, and a hexagon of circumradius `LAMP_LENS_R` whose flats are 1.2 cm proud of the chimney's.
+      expect(ymax - ymin).toBeCloseTo(0.18, 3);
+      expect(ymin).toBeLessThan(g.y - 0.08);
+      expect(ymax).toBeGreaterThan(g.y + 0.08);
+      expect(Math.abs(rmax - LAMP_LENS_R)).toBeLessThan(0.002);
+      expect(rmin * 2).toBeGreaterThan(0.09 - 0.002);
+      expect(rmin).toBeGreaterThan(LAMP_GLASS_R * 0.866 + 0.011);
+    }
+  });
+
+  it("carries the camp lantern's glow and hours, lit at night and out at noon", () => {
+    for (const { light } of tables) {
+      const a = solidOf(light);
+      for (let k = 0; k < a.positions.length / 3; k++) {
+        expect(a.surface[k * SURFACE_FLOATS + GLOW_AT]).toBeCloseTo(CAMP_GLOW, 6);
+        expect(a.surface[k * SURFACE_FLOATS + HOURS_AT]).toBe(LIGHT_CODE);
+      }
+    }
+    expect(nightShare(LIGHT_CODE, 23)).toBe(1);
+    expect(nightShare(LIGHT_CODE, 12)).toBe(0);
   });
 });
 

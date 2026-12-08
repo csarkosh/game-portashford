@@ -5,6 +5,7 @@
  * - **A cabin's window:** one pane the size of the glass inside the frame, 6 cm out from the wall's face, which is 3 cm proud of the far form's dark quad (3 cm out) and 11 cm in front of the near form's glass, clear of the frame
  *   and the mullions. A pane is a lens (a glow of 1 or more, `CABIN_GLOW`) of a saturated warm orange (`PANE_COLOUR`): the shader shows it as dull grey glass by day and adds the colour times the glow at night.
  * - **A camp's lantern:** a six-sided lens round the glass body, 1.5 cm proud of it at the flats, with the glow of a porch light (`PORCH_GLOW`, a lens: 1 or more): the shader shows a lens as dull grey glass by day, lit at night.
+ * - **A table's lamp:** a six-sided lens round the lamp's glass chimney (about 9 cm across the flats and 16 cm tall), 1.2 cm proud of it, with the camp lantern's glow and hours.
  * - **A tower's cab:** a pane over each window bay that is not behind a closed shutter, 6 cm out from the cab's wall (3 cm proud of the far form's band), glow `TOWER_GLOW` (1.2, a lens too).
  *
  * No word, symbol or figure on any of them, no silhouette: plain panes. All in the standing layer, with the night code `nightCode(0, UNTIL_DAWN)` (the earliest on-step, off at dawn).
@@ -18,6 +19,7 @@ import { PORCH, PORCH_GLOW } from "../town/windowNight.js";
 import type { PartArrays } from "../town/streamedPart.js";
 import { cabinWindow } from "./cabinGeometry.js";
 import { LANTERN_GLASS_Y0, LANTERN_GLASS_Y1 } from "./campGeometry.js";
+import { LAMP_GLASS_R, LAMP_GLASS_Y0, LAMP_GLASS_Y1 } from "./tableGeometry.js";
 import type { ForestLight } from "./lights.js";
 import { BAND_HI, BAND_LO, BAND_OUT, cabBays, cabSidePoint, towerWorld } from "./towerGeometry.js";
 
@@ -36,6 +38,8 @@ export const PANE_PROUD = 0.03;
 /** A lens's circumradius round the lantern's glass body (its corners are 7.1 cm from the middle; a hexagon of 8.5 has its flats at 7.4). */
 export const LENS_R = 0.085;
 export const LENS_SIDES = 6;
+/** The table lamp's lens: a hexagon whose flats are 1.2 cm over the chimney's own (a hexagon of circumradius `LAMP_GLASS_R` has flats at 0.866 of it), so about 9 cm across the flats. */
+export const LAMP_LENS_R = (LAMP_GLASS_R * 0.866 + 0.012) / 0.866;
 
 /** A pane: four corners, hint out. */
 function pane(m: MeshBuilder, mx: number, mz: number, ax: number, az: number, nx: number, nz: number, half: number, y0: number, y1: number, out: number): void {
@@ -62,6 +66,24 @@ function campLens(m: MeshBuilder, light: ForestLight): void {
         for (let k = 0; k < LENS_SIDES; k++) {
           const a = (k / LENS_SIDES) * Math.PI * 2;
           ring.push([light.x + Math.cos(a) * LENS_R, y0, light.z + Math.sin(a) * LENS_R]);
+        }
+        m.poly(ring, [0, -1, 0], PORCH.colour);
+      }),
+    ),
+  );
+}
+
+function tableLens(m: MeshBuilder, light: ForestLight): void {
+  const y0 = light.y - (LAMP_GLASS_Y1 - LAMP_GLASS_Y0) / 2 - 0.01;
+  const h = LAMP_GLASS_Y1 - LAMP_GLASS_Y0 + 0.02;
+  withMat("painted", () =>
+    m.withHours(LIGHT_CODE, () =>
+      m.withGlow(CAMP_GLOW, () => {
+        m.cylinder(light.x, light.z, y0, LAMP_LENS_R, h, LENS_SIDES, PORCH.colour, PORCH.colour);
+        const ring: Vec3[] = [];
+        for (let k = 0; k < LENS_SIDES; k++) {
+          const a = (k / LENS_SIDES) * Math.PI * 2;
+          ring.push([light.x + Math.cos(a) * LAMP_LENS_R, y0, light.z + Math.sin(a) * LAMP_LENS_R]);
         }
         m.poly(ring, [0, -1, 0], PORCH.colour);
       }),
@@ -103,6 +125,7 @@ export function lightArrays(light: ForestLight): PartArrays {
   const m = new MeshBuilder();
   if (light.kind === 1) cabinPane(m, light);
   else if (light.kind === 2) campLens(m, light);
+  else if (light.kind === 4) tableLens(m, light);
   else towerPanes(m, light);
   return { solid: m.vertices > 0 ? m.take() : null, flat: null };
 }

@@ -21,19 +21,20 @@ import { creakOf, lanternVoice, radioVoice, shutterVoice } from "./placeVoices.j
 
 /** At most this many sound at once. */
 export const HEARD_MOST = 3;
-/** How far a kind is heard, metres in plan (index: the light's kind, 1 cabin, 2 camp, 3 tower; 0 unused). */
-export const HEARD_RANGE: readonly number[] = [0, 110, 55, 220];
+/** How far a kind is heard, metres in plan (index: the light's kind, 1 cabin, 2 camp, 3 tower, 4 table; 0 unused). A table's is 0: its lamp is never heard. */
+export const HEARD_RANGE: readonly number[] = [0, 110, 55, 220, 0];
 /** Each kind's emitter: gain, reference distance (inside it the sound is at full gain) and the distance past which the engine's panner stops falling off. Inverse falloff: the gain at d metres is `ref / d` of it. */
-export const EMITTER_GAIN: readonly number[] = [0, 2, 1, 2];
-export const EMITTER_REF: readonly number[] = [0, 12, 6, 25];
-export const EMITTER_MAX: readonly number[] = [0, 110, 55, 220];
+export const EMITTER_GAIN: readonly number[] = [0, 2, 1, 2, 0];
+export const EMITTER_REF: readonly number[] = [0, 12, 6, 25, 0];
+export const EMITTER_MAX: readonly number[] = [0, 110, 55, 220, 0];
 /** The edge of hearing fades in: the gain is the kind's times `edge`, 0 at the range rising linearly to 1 at `EDGE_SHARE` of the range, in `EDGE_STEPS` steps (the gain is set only when the step changes). */
 export const EDGE_SHARE = 0.7;
 export const EDGE_STEPS = 16;
 /** The widest of the ranges, which is how far lights are asked for. */
 const REACH = 220;
 
-const VOICES: readonly ((ctx: BaseAudioContext) => VoiceSource)[] = [radioVoice, radioVoice, lanternVoice, shutterVoice];
+/** The table's slot is filled with the radio's voice so that every kind has one; its range is 0, so it is never begun. */
+const VOICES: readonly ((ctx: BaseAudioContext) => VoiceSource)[] = [radioVoice, radioVoice, lanternVoice, shutterVoice, radioVoice];
 
 /** The night the lights keep: hours from noon (12 to 36). */
 const NIGHT = nightTimes(nightCode(0, UNTIL_DAWN));
@@ -72,7 +73,8 @@ export function heardAround(lights: readonly ForestLight[], n: number, at: Eye, 
     const dx = x - light.x;
     const dz = z - light.z;
     const d = Math.sqrt(dx * dx + dz * dz);
-    if (d > (HEARD_RANGE[light.kind] as number)) continue;
+    const range = HEARD_RANGE[light.kind] as number;
+    if (range <= 0 || d > range) continue;
     if (count === HEARD_MOST && d >= (DIST[HEARD_MOST - 1] as number)) continue;
     let slot = count < HEARD_MOST ? count : HEARD_MOST - 1;
     while (slot > 0 && (DIST[slot - 1] as number) > d) {
