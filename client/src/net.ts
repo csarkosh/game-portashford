@@ -19,7 +19,7 @@ import { needsPressed } from "./sim/needs/rules.js";
 import { seatPlace } from "./sim/car/seats.js";
 import { OWED_MAX, SHIFT_TICKS } from "./sim/car/tuning.js";
 import { ENTERING, FOOT, LEAVING, SEATED, type Car, type Ride } from "./sim/car/types.js";
-import { ASLEEP, GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, SITTING, WASHING, type Inside } from "./sim/inside/rooms.js";
+import { ASLEEP, GOING_IN, GOING_OUT, INSIDE, isPlaceId, newInside, OUTSIDE, SITTING, WASHING, type Inside } from "./sim/inside/rooms.js";
 import { WALK_RULES, type Order, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 /** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car has a drivetrain, and no speed limit by place), so an end with other rules is refused at the welcome. */
@@ -83,6 +83,7 @@ function readRide(car: number, seat: number, phase: number, ticks: number, taken
  */
 function readInside(place: number, phase: number, ticks: number, spot: number): Inside {
   if (phase !== OUTSIDE && phase !== GOING_IN && phase !== INSIDE && phase !== GOING_OUT && phase !== SITTING && phase !== ASLEEP && phase !== WASHING) throw new Error("a snapshot of the game with a player of no phase in a room");
+  if (!isPlaceId(place)) throw new Error("a snapshot of the game with a player in a room no world has");
   if ((place === 0) !== (phase === OUTSIDE)) throw new Error("a snapshot of the game with a player whose room does not fit where they are");
   if ((spot !== 0) !== (phase === SITTING || phase === ASLEEP || phase === WASHING)) throw new Error("a snapshot of the game with a player whose spot does not fit where they are");
   return phase === OUTSIDE ? newInside() : { place, phase, ticks, spot };

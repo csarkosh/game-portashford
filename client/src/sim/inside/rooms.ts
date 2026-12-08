@@ -21,10 +21,11 @@ import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
 import { restaurantDesign } from "./designs/restaurant.js";
-import { VILLAGE_PLACE, villageDoorAt, villageRoomOf } from "./villageRooms.js";
+import { VILLAGE_PLACE, isVillagePlaceId, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
 export { FRONT_WALL };
 export { VILLAGE_PLACE, isVillagePlace } from "./villageRooms.js";
+export { PLACE_MAKES_MAX, PLACE_WINDOW_MAX, isVillagePlaceId, villageRoomCount } from "./villageRooms.js";
 
 const { abs, floor } = Math;
 
@@ -104,6 +105,14 @@ export function insideRooms(seed: number): readonly InsideRoom[] {
     ROOMS.set(seed, rooms);
   }
   return rooms;
+}
+
+/** How many rooms the town has: its ids are 1 to this (`insideRooms`). */
+export const TOWN_ROOMS = 5;
+
+/** Whether a number can be a room id: 0 (the street), a town room's, or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
+export function isPlaceId(place: number): boolean {
+  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place);
 }
 
 /** The room of an id, or undefined. */

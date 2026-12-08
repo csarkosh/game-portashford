@@ -188,6 +188,21 @@ export function villageOf(seed: number, k: number): Village | null {
   return v === undefined ? null : v;
 }
 
+/** Whether valley `k`'s village (or its having none) is already made: asks nothing of the world, makes nothing. */
+export function villageHeld(seed: number, k: number): boolean {
+  return VILLAGES.has(seed * 2048 + k + VG_K_BIAS);
+}
+
+/** Whether window `w`'s highway village (or its having none) is already made: makes nothing. */
+export function highwayHeld(seed: number, w: number): boolean {
+  return HIGHWAY.has(seed * 65536 + w + 32768);
+}
+
+/** How many villages (and records of none) are held in all: a tool's and a test's count, which a flood of asks must not grow past what the world has. */
+export function heldCount(): number {
+  return VILLAGES.size + HIGHWAY.size;
+}
+
 /** Whether a village of valley `k` covers turnout cell `c` (so that its turnout is not made). */
 export function villageCovers(seed: number, k: number, c: number): boolean {
   const v = lookup(seed, k);
