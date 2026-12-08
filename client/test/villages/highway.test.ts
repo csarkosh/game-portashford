@@ -14,7 +14,6 @@ import { townReachOf } from "../../src/sim/town/clearing.js";
 import { ROADSIDE_FURNITURE_TUNABLES } from "../../src/sim/town/furnitureTuning.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { polesIn } from "../../src/sim/town/powerLine.js";
-import { FOREST_GEN } from "../../src/sim/town/forestTuning.js";
 import { ROADSIDE_FAR_GEN, ROADSIDE_GEN, ROADSIDE_GROUND, SIGN_AHEAD } from "../../src/sim/town/roadsideTuning.js";
 import { VALLEY_STOP_GEN } from "../../src/sim/town/valleyStopTuning.js";
 import { VERGE_GEN } from "../../src/sim/town/verge.js";
@@ -62,7 +61,6 @@ describe("the versions", () => {
     expect(WALK_PROTOCOL).toBe(9);
     expect(TOWN_GEN).toBe(44);
     expect(VERGE_GEN).toBe(5);
-    expect(FOREST_GEN).toBe(5);
   });
 });
 
