@@ -2504,7 +2504,14 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   `filesIn` waits for and which can come in a minute later or not before the catch, nor for the models fetched ahead, which
   are the network's and follow one another for most of the scene. At the latest it asks on the catch's first frame (marked
   `worldAskedLate`); never in a party, nor once the scene has ended for one. The page fetches the drive in's models at the
-  ask too (`fetchDriveModels`, above), so the car's file is in before the drive in starts. The page asks the shell, where the session to come is the drive
+  ask too (`fetchDriveModels`, above), so the car's file is in before the drive in starts.
+- **What the cold open bakes, kept by the engine for the drive in** (`page.ts`, the cold open's `started`; the engine's
+  `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
+  trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: not where
+  the main pointer is a finger; the engine itself keeps nothing on the low tier) and never in a party. It is let go
+  (`keepForNext(false)`) where the game lets its kept town go or withdraws the world asked ahead: a failed hand-off, the
+  drive in's town failing (the detective's session starts in the town), and the title page or a visitor turned away; the
+  engine also lets it go once the drive in is ready. The page asks the shell, where the session to come is the drive
   in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
   made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
   the page's own `worldWorker` reads the game launched now, which is the cold open's), and named by that start (`key`, the

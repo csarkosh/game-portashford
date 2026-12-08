@@ -42,7 +42,7 @@ import { createOpening, domPointer, pageResources, startLoadCheck, type LoadChec
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
 import { AWAY, CARD, awayMark } from "./game/town/away.js";
-import { dropKeptTown } from "./game/town/keptTown.js";
+import { dropKeptTown, keepsHere } from "./game/town/keptTown.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
 import { CAR_MODEL } from "./game/car/carParts.js";
@@ -166,6 +166,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             hooks.started();
             playSound.ahead();
             driveModelsQueued = false;
+            // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
+            // game keeps its own town for it (`keepsHere`: not where the main pointer is a finger; the engine keeps nothing on the low tier itself), never in a party.
+            if (h.lobby === null && keepsHere(false)) h.keepForNext(true);
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);
@@ -211,9 +214,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         timeUp: () => {
           CARD.up = true;
         },
-        // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn first.
+        // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn
+        // first, and what the engine kept for the drive in with it.
         townFailed: () => {
           h.nextWorld(null);
+          h.keepForNext(false);
           return cold.ordinary();
         },
       });
@@ -221,8 +226,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       handOff.failed = () => {
         beginDrive = noDrive;
         driveBed.drop();
-        // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`).
+        // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`), and so was what the engine kept.
         dropKeptTown();
+        h.keepForNext(false);
         failed();
       };
       return handOff;
@@ -236,8 +242,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   cold.left = () => {
     left();
     driveBed.drop();
-    // And the town the cold open kept for that session (`game/town/keptTown.ts`).
+    // And the town the cold open kept for that session (`game/town/keptTown.ts`), and what the engine kept.
     dropKeptTown();
+    h.keepForNext(false);
   };
   coldOpen = cold;
   answerColdOpen((look) => cold.replay(look));

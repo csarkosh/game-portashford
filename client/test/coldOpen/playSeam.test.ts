@@ -40,7 +40,7 @@ function page(stored: Record<string, string> = {}, lobby: unknown = null, turnin
   vi.stubGlobal("requestAnimationFrame", () => 0);
   const map = new Map(Object.entries(stored));
   vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
-  const host = { telemetry: { event: () => undefined }, nextWorld: () => true, lobby, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+  const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
   const side = createPortAshtonPage(host as never);
   const title = () => side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
   return { doc, side, host, map, title, contexts, running: () => contexts.filter((c) => c.state === "running").length };
