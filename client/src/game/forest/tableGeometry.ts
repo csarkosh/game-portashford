@@ -1,6 +1,6 @@
 /**
  * A dining table drawn (`sim/forest/table.ts` is where it stands and what is laid on it): one cell's table at two levels of detail, a pure function of its plan, in the one standing layer, in the camp's style and the cabin room's
- * own builders (the chair, the mug, the plate, the boxes and frusta of `cabinRoomGeometry.ts`, drawn in the table's frame by `frameCx`). Nothing registers it but the stream (`placeParts.ts`).
+ * own builders (the mug, the plate, the boxes and frusta of `cabinRoomGeometry.ts`, drawn in the table's frame by `frameCx`). Nothing registers it but the stream (`placeParts.ts`).
  *
  * A meal about to be eaten, or that was. Never a bottle, a glass with a stem, a knife or a fork, a bone, meat, a letter, a mark or a figure; the plates are bare, the mugs plain, the lamp an unlit object (its light is
  * `lightGeometry.ts`'s, laid over the glass at night).
@@ -8,17 +8,17 @@
  * - **The top** is a plank slab 4 cm thick on four legs at its corners, each leg from 3 cm into its own ground to the slab's underside, so on any ground the top is level and nothing floats or is buried.
  * - **A cloth** is a quad over the top with skirts hanging 28 cm (a runner, a strip along the length with a skirt at each end); where a cloth is dragged off a corner (an interrupted table's) its two skirts there run to the ground and
  *   a crumpled piece lies on it. The settings lie on the cloth's own height (`plan.rest`).
- * - **A chair** stands with its lowest leg 2 cm into the ground (the higher legs go further in, out of sight); one on its back is the same boards turned over about the top of its backrest; the broken one has three legs (the
- *   leg lies by it). A table that is old is darker: its wood, its cloth, and leaves on the plates and the cloth.
+ * - **A bench** is a plank seat 28 cm deep at 45 cm on trestle boards, each from 3 cm into its own ground, and a stretcher; one on its side is the same boards turned about the plank's edge; one collapsed at an end has its plank as a
+ *   real slope from the trestle still standing to the ground, the other trestle and the stretcher lying by it. A short bench or a log round may stand off. A table that is old is darker: its wood, its cloth, and leaves on the plates and the cloth.
  * - **The lamp:** a squat iron base and reservoir under a glass chimney 12 cm across and 22 cm tall (`LAMP_GLASS_Y0`..`Y1` over the rest), unlit here.
  *
- * Budget: at most `TABLE_NEAR_MOST` vertices near and `TABLE_FAR_MOST` far. The far level is the top as a box, the two ends under it as sheets and each chair as an upright sheet.
+ * Budget: at most `TABLE_NEAR_MOST` vertices near and `TABLE_FAR_MOST` far. The far level is the top as a box, the two ends under it as sheets and each bench as a box.
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
-import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, LEG_HALF, LEG_INSET, RUNNER_HALF, TABLE_THICK, restOf, tableWorld, type TableChair, type TableItem, type TablePlan } from "../../sim/forest/table.js";
+import { BENCH_DEPTH, BENCH_HEIGHT, ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, LEG_HALF, LEG_INSET, LOG_HEIGHT, LOG_RADIUS, RUNNER_HALF, TABLE_THICK, benchFeet, restOf, tableWorld, type TableBench, type TableItem, type TablePlan } from "../../sim/forest/table.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
 import { frameCx, type Cx } from "./cabinGeometry.js";
-import { ALL, BLANKETS, CHAIR_PARTS, DARKER, RING6, RING8, SIDES, TOP5, bx, chairOf, clothLook, cy, enamelLook, ironLook, litterLook, mugOf, plateOf, woodLook, type Fr } from "./cabinRoomGeometry.js";
+import { ALL, BLANKETS, DARKER, RING6, RING8, SIDES, TOP5, bx, clothLook, cy, enamelLook, fc, ironLook, litterLook, mugOf, plateOf, woodLook, type Fr } from "./cabinRoomGeometry.js";
 
 export type TableLod = 0 | 1;
 export type { MeshArrays };
@@ -238,21 +238,106 @@ function items(c: Cx, p: TablePlan): void {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the chairs
+// ---------------------------------------------------------------------------------------------------------------- the benches
 
-/** A chair fallen on its back: the chair's boards turned about the top of its backrest, so that its back lies on the ground and its legs point the way it faced (to 67 cm). */
-function chairOnBack(f: Fr): void {
-  const look = woodLook(f.id);
-  for (const q of CHAIR_PARTS) bx(f, q[0], q[1], 0.67 - q[5], 0.67 - q[4], Math.max(0, q[2] + 0.19), q[3] + 0.19, look, ALL);
+/** A bench's frame faces the table, so its length lies along its `x`; this gives the ground under the point `x` along it. */
+const groundAlong = (c: Cx, f: Fr, x: number, z = 0): number => c.ground(sOf(f, x, z), fOf(f, x, z));
+
+/** A bench's parts in its own frame standing on a floor at 0: `[x0, x1, z0, z1, y0, y1]` (the plank, a board a trestle, the stretcher). */
+function benchParts(length: number): readonly (readonly [number, number, number, number, number, number])[] {
+  const parts: [number, number, number, number, number, number][] = [[-length / 2, length / 2, -BENCH_DEPTH / 2, BENCH_DEPTH / 2, BENCH_HEIGHT - 0.04, BENCH_HEIGHT]];
+  for (const x of benchFeet(length)) parts.push([x - 0.02, x + 0.02, -0.12, 0.12, 0, BENCH_HEIGHT - 0.04]);
+  parts.push([-length / 2 + 0.2, length / 2 - 0.2, -0.02, 0.02, 0.18, 0.22]);
+  return parts;
 }
 
-function chair(c: Cx, ch: TableChair, k: number, p: TablePlan): void {
-  const f0 = frame(c, ch.s, ch.f, ch.ds, ch.df, 0, p.hash + 37 * (k + 1));
-  const at = (x: number, z: number): number => c.ground(sOf(f0, x, z), fOf(f0, x, z));
-  const low = ch.pose === 1 ? Math.min(at(-0.2, -0.2), at(0.2, -0.2), at(-0.2, 0.67), at(0.2, 0.67)) : Math.min(at(-0.17, -0.17), at(0.17, -0.17), at(-0.17, 0.17), at(0.17, 0.17));
-  const f = { ...f0, y: low - 0.02 };
-  if (ch.pose === 1) chairOnBack(f);
-  else chairOf(f, false, ch.broken);
+/** A bench standing: its plank level at 45 cm over the highest of its trestles' feet, each trestle a board from 3 cm into its own ground to the plank, a stretcher between them. */
+function benchStanding(c: Cx, f: Fr, length: number, look: ReturnType<typeof woodLook>): void {
+  const feet = benchFeet(length);
+  let high = -Infinity;
+  for (const x of feet) high = Math.max(high, groundAlong(c, f, x));
+  const top = high + BENCH_HEIGHT;
+  bx(f, -length / 2, length / 2, -BENCH_DEPTH / 2, BENCH_DEPTH / 2, top - 0.04, top, look, ALL);
+  for (const x of feet) bx(f, x - 0.02, x + 0.02, -0.12, 0.12, groundAlong(c, f, x) - SINK, top - 0.04, look, SIDES);
+  bx(f, -length / 2 + 0.2, length / 2 - 0.2, -0.02, 0.02, top - 0.27, top - 0.23, look, ALL);
+}
+
+/** A bench on its side: the same boards turned about its plank's near edge, the plank on edge and the trestles lying toward the table, all on the ground. */
+function benchLying(c: Cx, f: Fr, length: number, look: ReturnType<typeof woodLook>): void {
+  const g = Math.min(groundAlong(c, f, 0), groundAlong(c, f, -length / 2), groundAlong(c, f, length / 2)) - 0.01;
+  for (const q of benchParts(length)) bx(f, q[0], q[1], BENCH_HEIGHT - q[5], BENCH_HEIGHT - q[4], g + 0.14 - q[3], g + 0.14 - q[2], look, ALL);
+}
+
+/** A bench collapsed at one end (`drop`: the sign of the end along its length that has lost its trestle): the plank a real slope from the trestle still standing, over its top, down to the ground at the other end; the fallen trestle and the stretcher lie by it. */
+function benchCollapsed(c: Cx, f: Fr, length: number, drop: number, look: ReturnType<typeof woodLook>): void {
+  const feet = benchFeet(length);
+  const e = length / 2 - 0.25;
+  const xs = -drop * e;
+  const topS = groundAlong(c, f, xs) + BENCH_HEIGHT;
+  const reach = length - 0.25;
+  let xLo = xs + drop * reach * 0.9;
+  let run = reach * 0.9;
+  for (let k = 0; k < 3; k++) {
+    const dy = Math.max(0.05, Math.min(reach - 0.01, topS - (groundAlong(c, f, xLo) + 0.04)));
+    run = Math.sqrt(reach * reach - dy * dy);
+    xLo = xs + drop * run;
+  }
+  const yLo = groundAlong(c, f, xLo) + 0.04;
+  const yAt = (x: number): number => topS + ((yLo - topS) * (x - xs)) / (xLo - xs);
+  const xHi = xs - (drop * 0.25 * run) / reach;
+  const yHi = yAt(xHi);
+  const h = BENCH_DEPTH / 2;
+  const thick = 0.04;
+  // The plank: a slab of two sloping faces 4 cm apart, its sides and its two ends.
+  const p = (x: number, z: number, y: number): [number, number, number] => [x, z, y];
+  fc(f, [p(xHi, -h, yHi), p(xLo, -h, yLo), p(xLo, h, yLo), p(xHi, h, yHi)], [0, 0, 1], look);
+  fc(f, [p(xHi, -h, yHi - thick), p(xHi, h, yHi - thick), p(xLo, h, yLo - thick), p(xLo, -h, yLo - thick)], [0, 0, -1], look);
+  fc(f, [p(xHi, -h, yHi), p(xHi, -h, yHi - thick), p(xLo, -h, yLo - thick), p(xLo, -h, yLo)], [0, -1, 0], look);
+  fc(f, [p(xHi, h, yHi), p(xLo, h, yLo), p(xLo, h, yLo - thick), p(xHi, h, yHi - thick)], [0, 1, 0], look);
+  fc(f, [p(xLo, -h, yLo), p(xLo, h, yLo), p(xLo, h, yLo - thick), p(xLo, -h, yLo - thick)], [drop, 0, 0], look);
+  fc(f, [p(xHi, -h, yHi), p(xHi, -h, yHi - thick), p(xHi, h, yHi - thick), p(xHi, h, yHi)], [-drop, 0, 0], look);
+  // The trestle still standing, the other trestles lying beside the plank, and the stretcher on the other side.
+  bx(f, xs - 0.02, xs + 0.02, -0.12, 0.12, groundAlong(c, f, xs) - SINK, topS - thick, look, SIDES);
+  let side = 1;
+  for (const x of feet) {
+    if (Math.abs(x - xs) < 1e-9) continue;
+    const xc = x + drop * 0.1;
+    const z0 = side * 0.3 - 0.12;
+    const z1 = side * 0.3 + 0.12;
+    const g = groundAlong(c, f, xc, side * 0.3) - 0.01;
+    bx(f, xc - 0.205, xc + 0.205, Math.min(z0, z1), Math.max(z0, z1), g, g + 0.04, look, ALL);
+    side = -side;
+  }
+  const gs = groundAlong(c, f, 0, -side * 0.34) - 0.01;
+  bx(f, -length / 2 + 0.2, length / 2 - 0.2, -side * 0.34 - 0.02, -side * 0.34 + 0.02, gs, gs + 0.04, look, ALL);
+}
+
+function bench(c: Cx, b: TableBench, k: number, p: TablePlan): void {
+  const f = frame(c, b.s, b.f, b.ds, b.df, 0, p.hash + 53 * (k + 1));
+  const look = woodLook(f.id, p.state === 2 ? 0.75 : 1);
+  if (b.pose === 2) benchLying(c, f, b.length, look);
+  else if (b.pose === 3) benchCollapsed(c, f, b.length, b.drop, look);
+  else benchStanding(c, f, b.length, look);
+}
+
+/** What stands off: a short bench facing the trees, or a log round (a frustum 40 cm high from 3 cm into the lowest ground to the highest ground round it). */
+function loose(c: Cx, p: TablePlan): void {
+  const l = p.loose;
+  if (l === null) return;
+  const f = frame(c, l.s, l.f, l.ds, l.df, 0, p.hash + 811);
+  if (l.kind === 0) {
+    benchStanding(c, f, l.length, woodLook(f.id, p.state === 2 ? 0.75 : 1));
+    return;
+  }
+  let low = Infinity;
+  let high = -Infinity;
+  for (const [x, z] of [[0, 0], [LOG_RADIUS, 0], [-LOG_RADIUS, 0], [0, LOG_RADIUS], [0, -LOG_RADIUS]] as const) {
+    const g = groundAlong(c, f, x, z);
+    low = Math.min(low, g);
+    high = Math.max(high, g);
+  }
+  const bark = woodLook(f.id, 0.7);
+  cy(f, 0, 0, low - SINK, high + LOG_HEIGHT, LOG_RADIUS + 0.01, LOG_RADIUS, RING8, bark, [0.5, 0.42, 0.3]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the far form
@@ -271,13 +356,20 @@ function far(c: Cx, p: TablePlan): void {
     const half = hw - LEG_INSET;
     c.face([[p.s - half, fz, ga], [p.s + half, fz, gb], [p.s + half, fz, p.top - 0.05], [p.s - half, fz, p.top - 0.05]], [0, sgn, 0], FAR_WOOD, { both: true });
   }
-  p.chairs.forEach((ch) => {
-    const rs = ch.df;
-    const rf = -ch.ds;
-    const g = c.ground(ch.s, ch.f) - 0.02;
-    const h = ch.pose === 1 ? 0.25 : 0.85;
-    c.face([[ch.s - rs * 0.2, ch.f - rf * 0.2, g], [ch.s + rs * 0.2, ch.f + rf * 0.2, g], [ch.s + rs * 0.2, ch.f + rf * 0.2, g + h], [ch.s - rs * 0.2, ch.f - rf * 0.2, g + h]], [ch.ds, ch.df, 0], FAR_WOOD, { both: true });
-  });
+  // Each bench and what stands off, a box from its feet to its seat (a fallen or collapsed bench, a low one).
+  const solid = (f: Fr, length: number, half: number, low: boolean): void => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const x of low ? [0] : benchFeet(length)) {
+      const g = c.ground(sOf(f, x, 0), fOf(f, x, 0));
+      lo = Math.min(lo, g);
+      hi = Math.max(hi, g);
+    }
+    bx(f, -length / 2, length / 2, -half, half, lo - SINK, low ? lo + 0.3 : hi + BENCH_HEIGHT, FAR_WOOD, TOP5);
+  };
+  p.benches.forEach((b, k) => solid(frame(c, b.s, b.f, b.ds, b.df, 0, p.hash + 53 * (k + 1)), b.length, BENCH_DEPTH / 2, b.pose >= 2));
+  const l = p.loose;
+  if (l !== null) solid(frame(c, l.s, l.f, l.ds, l.df, 0, p.hash + 811), l.kind === 0 ? l.length : 2 * LOG_RADIUS, l.kind === 0 ? BENCH_DEPTH / 2 : LOG_RADIUS, l.kind === 1);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- entry points
@@ -295,7 +387,8 @@ export function* tableSlices(plan: TablePlan, lod: TableLod): Slices<{ solid: Me
   if (sliceDue()) yield;
   items(c, plan);
   if (sliceDue()) yield;
-  plan.chairs.forEach((ch, k) => chair(c, ch, k, plan));
+  plan.benches.forEach((b, k) => bench(c, b, k, plan));
+  loose(c, plan);
   return { solid: m.vertices > 0 ? m.take() : null, flat: null };
 }
 

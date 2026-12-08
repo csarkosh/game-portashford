@@ -207,8 +207,8 @@ export class Cx {
 }
 
 /**
- * A `Cx` for a frame that is not a cabin's: a table's (`tableGeometry.ts`) is the record's facing at its glade's centre, as a cabin's is, so the builders that draw in a cabin's local frame (`cabinRoomGeometry.ts`: `chairOf`,
- * `mugOf`, `plateOf`, the boxes and frusta) can draw there. They read only `w`, `d` and what is built on them, so the cabin's own measures are zero and heights are the world's.
+ * A `Cx` for a frame that is not a cabin's: a table's (`tableGeometry.ts`) is the record's facing at its glade's centre, as a cabin's is, so the builders that draw in a cabin's local frame (`cabinRoomGeometry.ts`: `mugOf`,
+ * `plateOf`, the boxes and frusta) can draw there. They read only `w`, `d` and what is built on them, so the cabin's own measures are zero and heights are the world's.
  */
 export function frameCx(m: MeshBuilder, f: { readonly seed: number; readonly x: number; readonly z: number; readonly fx: number; readonly fz: number }): Cx {
   return new Cx(m, { seed: f.seed, x: f.x, z: f.z, fx: f.fx, fz: f.fz, width: 0, depth: 0, porch: false, floor: 0, eave: 0, ridge: 0 } as unknown as CabinPlan);

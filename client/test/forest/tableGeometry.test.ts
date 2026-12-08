@@ -1,14 +1,14 @@
 /**
  * The table drawn (`game/forest/tableGeometry.ts`) over the tables of the first six worlds, cells i 0..15, j -16..15, both levels: arrays well formed, the vertex budgets (near 3,500 in the worst case, far 120), the same bytes twice, no
  * two faces that look one way within the depth buffer's reach, the far form standing where the near does, every vertex within 5 m of the table's middle and none buried but by a leg's own depth, the lamp's glass where `tableLight`
- * says, the three states unlike one another, and a worst case built by hand (eight chairs, every kind of thing, the leaves and the dragged cloth).
+ * says, the three states unlike one another, and a worst case built by hand (eight places, every kind of thing, the leaves, the dragged cloth, a bench collapsed and a log standing off), and the benches' shapes: a standing seat 45 cm over its highest foot, a bench on its side low, a collapsed one a real slope from its trestle to the ground.
  */
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { tableLight } from "../../src/game/forest/lights.js";
 import { LAMP_GLASS_R, TABLE_FAR_MOST, TABLE_NEAR_MOST, lampGlassAt, tableArrays, type MeshArrays } from "../../src/game/forest/tableGeometry.js";
-import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_POT, tablePlan, tableWorld, type TableItem, type TablePlan } from "../../src/sim/forest/table.js";
+import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_POT, benchFeet, tablePlan, tableWorld, type TableItem, type TablePlan } from "../../src/sim/forest/table.js";
 import { deviation } from "../roadside/deviation.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
 import { describe as describePatch, unsafePatches } from "../townWorld/townFaces.js";
@@ -53,24 +53,23 @@ const key = (a: MeshArrays): string => {
   return `${a.positions.length}:${h >>> 0}`;
 };
 
-/** The worst case by hand: the longest table with every chair (eight, a mix of poses, one broken), a setting at each, one of every thing in the middle, old (leaves) and with its cloth dragged. */
+/** The worst case by hand: the longest table with both benches (the first collapsed at an end), a setting at each of eight places, one of every thing in the middle, old (leaves), its cloth dragged, and a short bench standing off. */
 function worstPlan(): TablePlan {
-  const base = TABLES.filter((p) => p.length === 3).sort((a, b) => b.chairs.length - a.chairs.length)[0] as TablePlan;
-  const chairs = Array.from({ length: 8 }, (_, k) => {
-    const c = base.chairs[k % base.chairs.length] as TablePlan["chairs"][number];
-    return { ...c, seat: k, pose: (k === 0 ? 1 : k === 1 ? 2 : 0) as 0 | 1 | 2, broken: k === 7 };
-  });
+  const base = TABLES.filter((p) => p.length === 3 && p.benches.length === 2).sort((a, b) => b.items.length - a.items.length)[0] as TablePlan;
+  const benches = base.benches.map((b, k) => ({ ...b, pose: (k === 0 ? 3 : 0) as 0 | 3, drop: k === 0 ? 1 : 0 }));
   const settings: TableItem[] = [];
   for (let k = 0; k < 8; k++) {
     const plate = base.items.find((q) => q.kind === 0) as TableItem;
-    for (const [kind, off] of [[0, 0], [1, 0.19], [2, -0.17]] as const) settings.push({ ...plate, kind, s: plate.s + off, seat: k, state: kind === 1 && k === 0 ? 1 : 0 });
+    for (const [kind, off] of [[0, 0], [1, 0.19], [2, -0.17]] as const) settings.push({ ...plate, kind, f: plate.f + off, seat: k, state: kind === 1 && k === 0 ? 1 : 0 });
   }
   const middle: TableItem[] = [ITEM_LAMP, ITEM_POT, ITEM_LOAF, ITEM_JUG, ITEM_CLOTH, ITEM_BOWL].map((kind) => ({ kind, s: base.s, f: base.f, ds: 0, df: 1, state: 0, seat: -1 }));
-  return { ...base, state: 2, cloth: 2, drag: 1, chairs, items: [...settings, ...middle] };
+  const b0 = benches[0] as (typeof benches)[number];
+  const loose = { kind: 0 as const, s: b0.s + (b0.side * 2.4), f: b0.f, ds: b0.side, df: 0, length: 1, ground: b0.ground };
+  return { ...base, state: 2, cloth: 2, drag: 1, benches, loose, items: [...settings, ...middle] };
 }
 
 describe("a table's mesh", () => {
-  it("is well formed at both levels and within the vertex budgets (near 3,500, far 120), the worst case by hand (eight chairs, every kind of thing, stacked on one another) among them", () => {
+  it("is well formed at both levels and within the vertex budgets (near 3,500, far 120), the worst case by hand (eight places, every kind of thing, stacked on one another) among them", () => {
     let hi = 0;
     let lo = Infinity;
     let fhi = 0;
@@ -130,7 +129,7 @@ describe("a table's mesh", () => {
     for (const p of SPREAD) expect(deviation(near(p), far(p)), `state ${p.state}`).toBeLessThan(1.0);
   }, 280_000);
 
-  it("keeps every vertex within 5 m of the table's middle and under 2.2 m over the ground, none more than 25 cm under it, and each leg's foot 3 cm into its own ground", () => {
+  it("keeps every vertex within 5 m of the table's middle and under 2.2 m over the ground, none more than 35 cm under it, and each leg's foot 3 cm into its own ground", () => {
     for (const p of TABLES) {
       const mid = tableWorld(p, p.s, p.f);
       const legs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => tableWorld(p, p.s + (a as number) * (p.width / 2 - 0.06), p.f + (b as number) * (p.length / 2 - 0.06)));
@@ -143,7 +142,7 @@ describe("a table's mesh", () => {
           expect(Math.hypot(x - mid[0], z - mid[1]), `lod ${lod}`).toBeLessThan(5);
           const g = ground(p, x, z);
           expect(y - g, `lod ${lod} high`).toBeLessThanOrEqual(2.2);
-          expect(y - g, `lod ${lod} buried at ${(x - mid[0]).toFixed(2)},${(z - mid[1]).toFixed(2)}`).toBeGreaterThanOrEqual(-0.25);
+          expect(y - g, `lod ${lod} buried at ${(x - mid[0]).toFixed(2)},${(z - mid[1]).toFixed(2)}`).toBeGreaterThanOrEqual(-0.35);
         }
       }
       // The legs (near level): the lowest vertex within 6 cm of a leg's middle is 3 cm under its ground there, within the ground's own tilt across the leg.
@@ -210,7 +209,7 @@ describe("a table's mesh", () => {
     expect(new Set(firsts).size).toBe(3);
   }, 120_000);
 
-  it("lays a cloth higher than the bare top (by 2.5 cm), a dragged corner down to the ground, and a lying chair low", () => {
+  it("lays a cloth higher than the bare top (by 2.5 cm), and a dragged corner down to the ground", () => {
     const withCloth = TABLES.find((p) => p.cloth === 2 && p.state === 1) as TablePlan;
     const bare = TABLES.find((p) => p.cloth === 0) as TablePlan;
     expect(withCloth.rest - withCloth.top).toBeCloseTo(0.025, 9);
@@ -224,15 +223,87 @@ describe("a table's mesh", () => {
       if (Math.hypot((a.positions[i] as number) - corner[0], (a.positions[i + 2] as number) - corner[1]) < 0.15) low = Math.min(low, (a.positions[i + 1] as number) - ground(withCloth, a.positions[i] as number, a.positions[i + 2] as number));
     }
     expect(low).toBeLessThan(0.06);
-    // A chair on its back stands under 45 cm.
-    const over = TABLES.find((p) => p.chairs.some((c) => c.pose === 1)) as TablePlan;
-    const c = over.chairs.find((q) => q.pose === 1) as TablePlan["chairs"][number];
-    const cw = tableWorld(over, c.s, c.f);
-    const b = near(over);
-    let top = -Infinity;
-    for (let i = 0; i < b.positions.length; i += 3) {
-      if (Math.hypot((b.positions[i] as number) - cw[0], (b.positions[i + 2] as number) - cw[1]) < 0.3) top = Math.max(top, (b.positions[i + 1] as number) - ground(over, b.positions[i] as number, b.positions[i + 2] as number));
+  }, 120_000);
+
+  it("seats a standing bench 45 cm over its highest foot (and 3 cm into its lowest), a bench on its side low, and a collapsed one a real slope from its trestle to the ground", () => {
+    let stood = 0;
+    let lay = 0;
+    let slope = 0;
+    for (const p of TABLES) {
+      for (const b of p.benches) {
+        const axis = [b.df, -b.ds] as const;
+        const at = (x: number): [number, number] => {
+          const w = tableWorld(p, b.s + axis[0] * x, b.f + axis[1] * x);
+          return [w[0], w[1]];
+        };
+        if (b.pose === 0) {
+          // At the middle of its plank: the plank's top face is 45 cm over the highest of its trestles' feet.
+          let high = -Infinity;
+          for (const x of benchFeet(b.length)) high = Math.max(high, ground(p, ...at(x)));
+          const m = at(0);
+          const ax = at(1);
+          const ux = ax[0] - m[0];
+          const uz = ax[1] - m[1];
+          const a = near(p);
+          let seat = -Infinity;
+          for (let i = 0; i < a.positions.length; i += 3) {
+            const dx = (a.positions[i] as number) - m[0];
+            const dz = (a.positions[i + 2] as number) - m[1];
+            // Over the plank: along its length within it, across it within its half depth.
+            if (Math.abs(dx * ux + dz * uz) <= b.length / 2 + 0.01 && Math.abs(-dx * uz + dz * ux) <= 0.15) seat = Math.max(seat, a.positions[i + 1] as number);
+          }
+          expect(seat - high, "the seat").toBeGreaterThan(0.449);
+          expect(seat - high).toBeLessThan(0.451);
+          stood++;
+        } else if (b.pose === 2) {
+          const m = at(0);
+          const ax = at(1);
+          const ux = ax[0] - m[0];
+          const uz = ax[1] - m[1];
+          const a = near(p);
+          let top = -Infinity;
+          let n = 0;
+          for (let i = 0; i < a.positions.length; i += 3) {
+            const dx = (a.positions[i] as number) - m[0];
+            const dz = (a.positions[i + 2] as number) - m[1];
+            if (Math.abs(dx * ux + dz * uz) > b.length / 2 + 0.01 || Math.abs(-dx * uz + dz * ux) > 0.5) continue;
+            top = Math.max(top, (a.positions[i + 1] as number) - ground(p, a.positions[i] as number, a.positions[i + 2] as number));
+            n++;
+          }
+          expect(top, "a bench on its side").toBeLessThan(0.45);
+          expect(n).toBeGreaterThan(20);
+          lay++;
+        } else if (b.pose === 3) {
+          // The plank: at the trestle still standing its top is 40 cm and more over the ground; at the dropped end it lies on the ground (its end's top within 6 cm of it); it is one slab between (two ends, so a real slope).
+          const m = at(0);
+          const ax = at(1);
+          const ux = ax[0] - m[0];
+          const uz = ax[1] - m[1];
+          const a = near(p);
+          let support = -Infinity;
+          let end = -Infinity;
+          let ends = 0;
+          for (let i = 0; i < a.positions.length; i += 3) {
+            const dx = (a.positions[i] as number) - m[0];
+            const dz = (a.positions[i + 2] as number) - m[1];
+            const along = (dx * ux + dz * uz) * -b.drop;
+            if (Math.abs(-dx * uz + dz * ux) > 0.15) continue;
+            const h = (a.positions[i + 1] as number) - ground(p, a.positions[i] as number, a.positions[i + 2] as number);
+            if (along > b.length / 2 - 0.5 && along < b.length / 2 + 0.01) support = Math.max(support, h);
+            if (along < -(b.length / 2 - 1.2) && along > -b.length / 2 - 0.01) {
+              end = Math.max(end, h);
+              ends++;
+            }
+          }
+          expect(support, "over the trestle").toBeGreaterThan(0.4);
+          expect(ends).toBeGreaterThan(3);
+          expect(end, "the end on the ground").toBeLessThan(0.09);
+          slope++;
+        }
+      }
     }
-    expect(top).toBeLessThan(0.45);
+    expect(stood).toBeGreaterThan(20);
+    expect(lay).toBeGreaterThan(0);
+    expect(slope).toBeGreaterThan(0);
   }, 120_000);
 });

@@ -79,8 +79,8 @@ export function cy(f: Fr, x: number, z: number, y0: number, y1: number, r0: numb
 // ---------------------------------------------------------------------------------------------------------------- the things
 
 /** A part of a chair: `[x0, x1, z0, z1, y0, y1, top]` in the chair's own frame. The standing chair, and the same parts laid on its side. */
-export type Part = readonly [number, number, number, number, number, number, boolean];
-export const CHAIR_PARTS: readonly Part[] = [
+type Part = readonly [number, number, number, number, number, number, boolean];
+const CHAIR_PARTS: readonly Part[] = [
   [-0.192, -0.148, 0.148, 0.192, 0, 0.45, false],
   [0.148, 0.192, 0.148, 0.192, 0, 0.45, false],
   [-0.192, -0.148, -0.192, -0.148, 0, 0.85, true],
@@ -91,7 +91,7 @@ export const CHAIR_PARTS: readonly Part[] = [
   [0.06, 0.1, -0.19, -0.17, 0.52, 0.8, true],
 ];
 
-export function chairOf(f: Fr, lying: boolean, broken: boolean): void {
+function chairOf(f: Fr, lying: boolean, broken: boolean): void {
   const look = woodLook(f.id);
   for (let k = 0; k < CHAIR_PARTS.length; k++) {
     const p = CHAIR_PARTS[k] as Part;

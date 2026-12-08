@@ -1,7 +1,7 @@
 /**
  * The table as walked ground (`sim/forest/tableSteps.ts`), walked with the engine's own movement (`tickPlayers` with the game's rules, on a world made as the host makes it), at tables of seed 20261121 of all three lengths: the
  * forest's door gives a table's glade the one bar and no stand, and the same object twice; a walker sent at the top from 5 m out, across and along, stops outside the footprint less the hull's radius and never crosses to the far side;
- * a walker at 0.6 m from its edge goes all the way round it; a chair that stands off is walked over; and a cabin's steps are as they were.
+ * a walker at 0.6 m from its edge goes all the way round it; a bench that stands (square or pushed back) and the log or short bench standing off hold a walker off while a bench lying on its side is walked over; and a cabin's steps are as they were.
  */
 import "../../src/terrain.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
@@ -17,10 +17,11 @@ import { groundOf, worldFor } from "../townWorld/world.js";
 
 const SEED = 20261121;
 
-/** Two tables of each length, spread over the scan, and one with a chair standing off. */
-function scan(): { tables: TablePlan[]; off: TablePlan | null } {
+/** Two tables of each length, spread over the scan, and ones with a bench over, a bench standing and a thing standing off. */
+function scan(): { tables: TablePlan[]; lying: TablePlan | null; loose: TablePlan | null } {
   const byLength = new Map<number, TablePlan[]>();
-  let off: TablePlan | null = null;
+  let lying: TablePlan | null = null;
+  let loose: TablePlan | null = null;
   for (let i = 0; i < 40; i++) {
     for (let j = -40; j < 40; j++) {
       const t = tablePlan(SEED, i, j);
@@ -28,7 +29,8 @@ function scan(): { tables: TablePlan[]; off: TablePlan | null } {
       const list = byLength.get(t.length) ?? [];
       list.push(t);
       byLength.set(t.length, list);
-      if (off === null && t.chairs.some((c) => c.pose === 2)) off = t;
+      if (lying === null && t.benches.some((b) => b.pose === 2)) lying = t;
+      if (loose === null && t.loose !== null) loose = t;
     }
   }
   const tables: TablePlan[] = [];
@@ -36,7 +38,7 @@ function scan(): { tables: TablePlan[]; off: TablePlan | null } {
     const list = byLength.get(len) as TablePlan[];
     for (let k = 0; k < 2; k++) tables.push(list[Math.floor((k * list.length) / 2)] as TablePlan);
   }
-  return { tables, off };
+  return { tables, lying, loose };
 }
 
 const FOUND = scan();
@@ -83,14 +85,14 @@ function outside(p: TablePlan, w: Walker): number {
 }
 
 describe("the table's steps", () => {
-  it("covers all three lengths, and gives a table's glade steps that are the table's: one bar of its size, no stand, the same object twice, none past its reach", () => {
+  it("covers all three lengths, and gives a table's glade steps that are the table's: its top's bar (of its size) first, a bar for each standing bench and what stands off, no stand, the same object twice, none past its reach", () => {
     expect(FOUND.tables.length).toBe(6);
     expect(new Set(FOUND.tables.map((t) => t.length)).size).toBe(3);
     for (const p of FOUND.tables) {
       const steps = forestStepsNear(SEED, p.x, p.z);
       expect(steps, `a table of ${p.length} m`).not.toBeNull();
       expect(steps?.stands.length).toBe(0);
-      expect(steps?.bars.length).toBe(1);
+      expect(steps?.bars.length).toBe(1 + p.benches.filter((b) => b.pose <= 1).length + (p.loose === null ? 0 : 1));
       expect(steps?.bars.length).toBeLessThanOrEqual(4);
       const bar = steps?.bars[0] as NonNullable<typeof steps>["bars"][number];
       expect(bar.hu).toBe(p.length / 2);
@@ -161,25 +163,53 @@ describe("the table's steps", () => {
     }
   }, 600_000);
 
-  it("walks over a chair that stands off (a chair is not solid)", () => {
-    const p = FOUND.off as TablePlan;
-    expect(p).not.toBeNull();
+  it("holds a walker off a bench that stands (at its length's middle, from 4 m out on the side away from the table) and off a log or short bench standing off, and walks over a bench lying on its side", () => {
     const world = worldFor(SEED);
-    const c = p.chairs.find((q) => q.pose === 2) as TablePlan["chairs"][number];
-    const cw = tableWorld(p, c.s, c.f);
-    const mid = tableWorld(p, p.s, p.f);
-    // From 3 m beyond the chair, on the line out from the table's middle.
-    const dx = cw[0] - mid[0];
-    const dz = cw[1] - mid[1];
-    const d = Math.hypot(dx, dz);
-    const from = { x: cw[0] + (dx / d) * 3, z: cw[1] + (dz / d) * 3 };
-    const walker = stand(world, from.x, from.z);
+    const outward = (p: TablePlan, s: number, f: number, dx: number, dz: number, away: number): [number, number] => {
+      const w = tableWorld(p, s, f);
+      return [w[0] + dx * away, w[1] + dz * away];
+    };
+    let held = 0;
+    for (const p of FOUND.tables) {
+      for (const b of p.benches.filter((q) => q.pose === 0)) {
+        // Out along the table's `s` axis, away from the table.
+        const dx = -p.fz * b.side;
+        const dz = p.fx * b.side;
+        const c = tableWorld(p, b.s, b.f);
+        const walker = stand(world, ...outward(p, b.s, b.f, dx, dz, 4));
+        let nearest = Infinity;
+        walkTo(world, walker, c[0], c[1], 600, () => {
+          nearest = Math.min(nearest, Math.hypot(walker.pos.x - c[0], walker.pos.z - c[1]));
+        });
+        expect(nearest, `a bench of a ${p.length} m table`).toBeGreaterThan(0.14 + HULL_RADIUS - 0.04);
+        expect(nearest).toBeLessThan(0.14 + HULL_RADIUS + 0.3);
+        held++;
+      }
+    }
+    expect(held).toBeGreaterThan(4);
+    const t = FOUND.loose as TablePlan;
+    const l = t.loose as NonNullable<TablePlan["loose"]>;
+    const lc = tableWorld(t, l.s, l.f);
+    const mid = tableWorld(t, t.s, t.f);
+    const d = Math.hypot(lc[0] - mid[0], lc[1] - mid[1]);
+    const w1 = stand(world, lc[0] + ((lc[0] - mid[0]) / d) * 4, lc[1] + ((lc[1] - mid[1]) / d) * 4);
     let nearest = Infinity;
-    walkTo(world, walker, cw[0], cw[1], 500, () => {
-      nearest = Math.min(nearest, Math.hypot(walker.pos.x - cw[0], walker.pos.z - cw[1]));
+    walkTo(world, w1, lc[0], lc[1], 600, () => {
+      nearest = Math.min(nearest, Math.hypot(w1.pos.x - lc[0], w1.pos.z - lc[1]));
     });
-    expect(nearest).toBeLessThan(0.5);
-  }, 120_000);
+    expect(nearest, "what stands off holds a walker off").toBeGreaterThan(0.17 - 0.04 + HULL_RADIUS - 0.2);
+    expect(nearest).toBeLessThan(1.0);
+    // A bench lying on its side is not solid: the walker goes over its middle.
+    const p = FOUND.lying as TablePlan;
+    const b = p.benches.find((q) => q.pose === 2) as TablePlan["benches"][number];
+    const bc = tableWorld(p, b.s, b.f);
+    const w2 = stand(world, ...outward(p, b.s, b.f, -p.fz * b.side, p.fx * b.side, 4));
+    let over = Infinity;
+    walkTo(world, w2, bc[0], bc[1], 600, () => {
+      over = Math.min(over, Math.hypot(w2.pos.x - bc[0], w2.pos.z - bc[1]));
+    });
+    expect(over).toBeLessThan(0.5);
+  }, 240_000);
 
   it("has no stand: a walker anywhere in the glade stands at the land's height", () => {
     const world = worldFor(SEED);

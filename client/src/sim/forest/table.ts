@@ -1,16 +1,17 @@
 /**
- * A dining table set for a meal, standing alone in a forest glade, far from any cabin: what the cell's record says is a table (of the cells that would be camps, about one in four) turned into the table, its chairs and what is laid
+ * A dining table set for a meal, standing alone in a forest glade, far from any cabin: what the cell's record says is a table (of the cells that would be camps, about one in four) turned into the table, its benches and what is laid
  * on it. It should make a player wonder who was about to eat here. A pure function of the world's seed and the cell, exact arithmetic only (the table's frame is the record's facing, `s` along `(-fz, fx)` across the table and `f`
  * along `(fx, fz)` down its length, as a camp's; every direction in it is a quarter turn or a Pythagorean triple of `FACINGS`, composed with the facing by `+ - * /`; every place is a whole number of centimetres over 100).
  *
  * - **The table:** 1.8, 2.4 or 3.0 m by 0.9 m, its top 0.76 m over the highest of its four legs' ground, level, each leg as long as its ground needs. Nothing about the ground rejects it: a glade is gentle already.
- * - **The chairs:** 2 to 8, each at a place (the four-place, six-place and eight-place tables have the places along the sides and at the two ends, a hash picking which are used). Most are tucked in or drawn back a little;
- *   by hash one lies on its back behind its place and one stands two or three metres off, turned away, facing the trees.
- * - **The settings:** a plate, a mug and a spoon at each chair's place, whether or not the chair is there. By hash a serving pot or a bowl in the middle, a loaf on a board, a jug, a folded cloth, and a runner or a cloth over the
- *   whole top; one oil lamp near the middle (always).
- * - **The state, by hash:** 0 laid (clean, everything in place), 1 interrupted (one chair over, one mug on its side, the cloth dragged at one corner), 2 old (leaves on the plates and the cloth, everything dull, one chair's leg broken).
+ * - **The benches:** along each long side stands one plain backless timber bench (a plank seat 28 cm deep at 45 cm on two or three trestles with a stretcher), as long as the table less 20 cm; by hash a table has both (four in
+ *   five) or one only; none at the ends. Laid, each stands square to the table, 10 to 20 cm from its edge. By hash a single short bench or a log round (a cut section of trunk, 40 cm) stands two or three metres off, facing the trees.
+ * - **The settings:** a plate, a mug and a spoon at each of 2 to 8 places along the benches' sides (by the table's length and a hash, opposite pairs first). By hash in the middle a serving pot or a bowl, a loaf on a board, a jug, a
+ *   folded cloth, and a runner or a cloth over the whole top; one oil lamp near the middle (always).
+ * - **The state, by hash:** 0 laid (clean, everything in place), 1 interrupted (one bench pushed back at an angle or lying on its side behind its place, one mug on its side, the cloth dragged at one corner), 2 old (leaves on the plates and
+ *   the cloth, everything dull, one bench collapsed at one end: a trestle gone, the plank's end on the ground).
  *
- * Solid: the top as one bar (`tableSteps.ts`); the chairs and what stands on the table are not. Allocates; made once per cell and kept (`tablePlan`).
+ * Solid: the top as one bar, and so a standing bench, the loose one standing off (`tableSteps.ts`); a fallen or collapsed one and what stands on the table are not. Allocates; made once per cell and kept (`tablePlan`).
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { nearest, unit01 } from "./camp.js";
@@ -40,22 +41,44 @@ export const ITEM_JUG = 6;
 export const ITEM_CLOTH = 7;
 export const ITEM_LAMP = 8;
 
-export type TableChair = {
-  /** Its centre in the table's frame. */
+export type TableBench = {
+  /** Its middle in the table's frame. */
   readonly s: number;
   readonly f: number;
-  /** The way it faces (a unit direction in the table's frame, as the cabin's items turn): toward the table for a chair at its place or lying behind it, away from it for one standing off. */
+  /** The way it faces (a unit direction in the table's frame): toward the table, or turned by the triple (5, 12, 13) where it is pushed back. Its length lies along `(df, -ds)`. */
   readonly ds: number;
   readonly df: number;
-  /** 0 at its place (tucked in or drawn back), 1 lying on its back behind its place, 2 standing off, turned away. */
-  readonly pose: 0 | 1 | 2;
-  /** One leg broken (old tables only, a chair at its place). */
-  readonly broken: boolean;
-  /** The place (an index into the table's places, 0 to `seats - 1`) it belongs to, whose setting is laid. */
-  readonly seat: number;
-  /** The ground under its centre. */
+  /** 0 standing square to the table, tucked in; 1 pushed back at an angle; 2 lying on its side behind its place; 3 collapsed at one end. */
+  readonly pose: 0 | 1 | 2 | 3;
+  /** Which long side of the table (-1 or +1 along `s`). */
+  readonly side: number;
+  readonly length: number;
+  /** For a collapsed bench: which end (the sign along its length) has lost its trestle and lies with its plank's end on the ground; else 0. */
+  readonly drop: number;
+  /** The ground under its middle. */
   readonly ground: number;
 };
+
+/** A thing standing two or three metres off, facing the trees: 0 a short bench (1 m), 1 a log round (a cut section of trunk, 40 cm high). */
+export type TableLoose = {
+  readonly kind: 0 | 1;
+  readonly s: number;
+  readonly f: number;
+  readonly ds: number;
+  readonly df: number;
+  readonly length: number;
+  readonly ground: number;
+};
+
+/** A bench's plank: depth and the height of its top; a trestle's positions along its length (two, or three on the longest), the log round's radius and height. */
+export const BENCH_DEPTH = 0.28;
+export const BENCH_HEIGHT = 0.45;
+export const LOG_RADIUS = 0.17;
+export const LOG_HEIGHT = 0.4;
+export function benchFeet(length: number): readonly number[] {
+  const e = length / 2 - 0.25;
+  return length > 2.4 ? [-e, 0, e] : [-e, e];
+}
 
 export type TableItem = {
   /** `ITEM_*`. */
@@ -96,7 +119,9 @@ export type TablePlan = {
   readonly drag: number;
   /** The height things stand at: the top's surface plus the cloth's lift. */
   readonly rest: number;
-  readonly chairs: readonly TableChair[];
+  readonly benches: readonly TableBench[];
+  /** A short bench or a log round standing off, or null. */
+  readonly loose: TableLoose | null;
   readonly items: readonly TableItem[];
   /** The lamp's place in the table's frame (the same as its item's). */
   readonly lamp: { readonly s: number; readonly f: number };
@@ -112,9 +137,8 @@ const OFFSETS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0]
 const SIDE_SLOTS: Readonly<Record<number, readonly number[]>> = { 180: [-30, 30], 240: [-65, 0, 65], 300: [-90, -30, 30, 90] };
 const MID_SLOTS: Readonly<Record<number, readonly number[]>> = { 180: [0, 34, -34], 240: [0, 40, -40, 70, -70], 300: [0, 45, -45, 85, -85] };
 const LENGTHS: readonly number[] = [180, 240, 300];
-/** A plate's centre from the table's middle line, and a chair's centre from its plate to the table's edge, centimetres. */
+/** A plate's centre from the table's middle line, centimetres. */
 const PLATE_IN = 25;
-const EDGE_FROM_PLATE = 20;
 
 /** Out of line: the plan of cell `(i, j)`, or null where its place is not a table. */
 export function makeTablePlan(seed: number, i: number, j: number): TablePlan | null {
@@ -132,7 +156,7 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
   const cm = (salt: number, m: number): number => Math.floor(u(salt) * (2 * m + 1)) - m;
   const groundAt = (s: number, f: number): number => elevationSampleAt(seed, x - fz * s + fx * f, z + fx * s + fz * f).h;
 
-  /** The table with its middle moved `(ox, oz)` whole metres in its frame (`s`, `f`), shortened to 1.8 m with at most four chairs where `short`. */
+  /** The table with its middle moved `(ox, oz)` whole metres in its frame (`s`, `f`), shortened to 1.8 m with at most four places and nothing standing off where `short`. */
   const attempt = (ox: number, oz: number, short: boolean): TablePlan => {
     const tsc = cm(1, 20) + ox * 100;
     const tfc = cm(2, 20) + oz * 100;
@@ -149,49 +173,65 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
     const drag = state === 1 ? pick(6, 4) : -1;
     const rest = top + (CLOTH_LIFT[cloth] as number);
 
-    // The places: along the two sides and at the two ends. Each is the plate's centre (cm) and the way out from the table (a unit axis).
-    type Seat = { readonly ps: number; readonly pf: number; readonly os: number; readonly of: number };
+    // The benches: one along each long side (both, four tables in five) or one, as long as the table less 20 cm, no seat at the ends. Each place is a plate's centre (cm) on a side, and the way out from the table.
+    const sides: number[] = u(7) < 0.8 ? [-1, 1] : [u(8) < 0.5 ? -1 : 1];
+    const blc = lc - 20;
+    type Seat = { readonly ps: number; readonly pf: number; readonly os: number };
     const seats: Seat[] = [];
-    for (const sgn of [-1, 1]) for (const fc of SIDE_SLOTS[lc] as readonly number[]) seats.push({ ps: tsc + sgn * PLATE_IN, pf: tfc + fc, os: sgn, of: 0 });
-    for (const sgn of [-1, 1]) seats.push({ ps: tsc, pf: tfc + sgn * (hl - EDGE_FROM_PLATE), os: 0, of: sgn });
-    const keys = seats.map((_, k) => u(100 + k));
-    const order = seats.map((_, k) => k).sort((a, b) => (keys[a] as number) - (keys[b] as number) || a - b);
+    const slotsCm = SIDE_SLOTS[lc] as readonly number[];
+    // Opposite pairs first: the slots in the hash's order, each laid on both benches (or the one) before the next.
+    const slotOrder = slotsCm.map((_, k) => k).sort((a, b) => u(100 + a) - u(100 + b) || a - b);
+    for (const k of slotOrder) for (const sgn of sides) seats.push({ ps: tsc + sgn * PLATE_IN, pf: tfc + (slotsCm[k] as number), os: sgn });
     const n = Math.min(2 + pick(8, 7), seats.length, short ? 4 : 8);
-
-    const lying = state === 1 || u(9) < 1 / 6;
-    const off = u(10) < 1 / 3 && !(state === 2 && n === 2) && !short;
-    const chairs: TableChair[] = [];
-    const items: TableItem[] = [];
     const m = (v: number): number => v / 100;
+    const items: TableItem[] = [];
     for (let k = 0; k < n; k++) {
-      const seat = seats[order[k] as number] as Seat;
-      const pose: 0 | 1 | 2 = k === 0 && lying ? 1 : k === 1 && off ? 2 : 0;
-      const broken = state === 2 && k === n - 1 && pose === 0;
-      let out: number;
-      let lateral = 0;
-      if (pose === 1) out = 95;
-      else if (pose === 2) {
-        out = 200 + pick(60 + k, seat.os !== 0 ? 101 : 31);
-        lateral = cm(70 + k, 40);
-      } else out = u(30 + k) < 0.65 ? 12 + pick(40 + k, 5) : 24 + pick(50 + k, 25);
-      const cs = seat.ps + seat.os * (EDGE_FROM_PLATE + out) + (seat.os !== 0 ? 0 : lateral);
-      const cf = seat.pf + seat.of * (EDGE_FROM_PLATE + out) + (seat.of !== 0 ? 0 : lateral);
-      let ds = -seat.os;
-      let df = -seat.of;
-      if (pose === 2) {
-        const away = nearest(cs - tsc, cf - tfc);
-        ds = away[0];
-        df = away[1];
-      }
-      chairs.push({ s: m(cs), f: m(cf), ds, df, pose, broken, seat: k, ground: groundAt(m(cs), m(cf)) });
-      // The setting at the place: a plate, the mug at its right and the spoon at its left (the right of a diner facing the table is `(df, -ds)` in the frame, as the cabin's items'); the chair's turn does not move it.
+      const seat = seats[k] as Seat;
+      // The setting at the place: a plate, the mug at its right and the spoon at its left (the right of a diner facing the table is `(df, -ds)` in the frame, as the cabin's items').
       const fs = -seat.os;
-      const ff = -seat.of;
-      const rs = ff;
       const rf = -fs;
-      items.push({ kind: ITEM_PLATE, s: m(seat.ps), f: m(seat.pf), ds: fs, df: ff, state: 0, seat: k });
-      items.push({ kind: ITEM_MUG, s: m(seat.ps + 19 * rs), f: m(seat.pf + 19 * rf), ds: fs, df: ff, state: state === 1 && k === 0 ? 1 : 0, seat: k });
-      items.push({ kind: ITEM_SPOON, s: m(seat.ps - 17 * rs), f: m(seat.pf - 17 * rf), ds: fs, df: ff, state: 0, seat: k });
+      items.push({ kind: ITEM_PLATE, s: m(seat.ps), f: m(seat.pf), ds: fs, df: 0, state: 0, seat: k });
+      items.push({ kind: ITEM_MUG, s: m(seat.ps), f: m(seat.pf + 19 * rf), ds: fs, df: 0, state: state === 1 && k === 0 ? 1 : 0, seat: k });
+      items.push({ kind: ITEM_SPOON, s: m(seat.ps), f: m(seat.pf - 17 * rf), ds: fs, df: 0, state: 0, seat: k });
+    }
+    const benches: TableBench[] = [];
+    sides.forEach((sgn, k) => {
+      // A bench's frame faces the table (`ds, df`), so its length lies along `(df, -ds)`.
+      let pose: 0 | 1 | 2 | 3 = 0;
+      if (k === 0 && state === 1) pose = u(9) < 0.5 ? 1 : 2;
+      else if (k === 0 && state === 2) pose = 3;
+      let ds = -sgn;
+      let df = 0;
+      let cs: number;
+      if (pose === 1) {
+        // Pushed back and turned by the triple (5, 12, 13) (about 23 degrees), clear of the top's edge by 10 cm at its nearest corner.
+        df = u(11) < 0.5 ? 5 / 13 : -5 / 13;
+        ds = (-sgn * 12) / 13;
+        cs = tsc + sgn * Math.ceil(45 + 10 + (blc / 2) * (5 / 13) + 14 * (12 / 13));
+      } else if (pose === 2) cs = tsc + sgn * 110;
+      else cs = tsc + sgn * (45 + 10 + pick(40 + k, 11) + 14);
+      const cf = tfc;
+      const drop = pose === 3 ? (u(12) < 0.5 ? 1 : -1) : 0;
+      benches.push({ s: m(cs), f: m(cf), ds, df, pose, side: sgn, length: m(blc), drop, ground: groundAt(m(cs), m(cf)) });
+    });
+    // A single short bench or a log round, by hash, two or three metres off, facing the trees.
+    let loose: TableLoose | null = null;
+    if (!short && u(10) < 1 / 3) {
+      const sg = u(13) < 0.5 ? -1 : 1;
+      const cs = tsc + sg * (45 + 200 + pick(60, 101));
+      const cf = tfc + cm(70, 40);
+      const away = nearest(cs - tsc, cf - tfc);
+      loose = { kind: u(14) < 0.5 ? 0 : 1, s: m(cs), f: m(cf), ds: away[0], df: away[1], length: 1, ground: groundAt(m(cs), m(cf)) };
+    }
+    /** The ground under what stands: each standing bench's trestles' feet, a fallen one's middle, the loose one's. */
+    const stands: number[] = [];
+    for (const b of benches) {
+      if (b.pose === 2) stands.push(b.ground);
+      else for (const x of benchFeet(b.length)) if (!(b.pose === 3 && Math.sign(x) === b.drop)) stands.push(groundAt(b.s + b.df * x, b.f - b.ds * x));
+    }
+    if (loose !== null) {
+      if (loose.kind === 1) stands.push(loose.ground);
+      else for (const x of benchFeet(loose.length)) stands.push(groundAt(loose.s + loose.df * x, loose.f - loose.ds * x));
     }
 
     // The middle: the lamp near the middle, then, in the order the hash gives the free slots, the pot or bowl, a loaf on a board, a jug and a folded cloth.
@@ -238,10 +278,11 @@ export function makeTablePlan(seed: number, i: number, j: number): TablePlan | n
       clothColour: pick(7, 4),
       drag,
       rest,
-      chairs,
+      benches,
+      loose,
       items,
       lamp: { s: lampItem.s, f: lampItem.f },
-      spread: Math.max(...ground, ...chairs.map((c) => c.ground)) - Math.min(...ground, ...chairs.map((c) => c.ground)),
+      spread: Math.max(...ground, ...stands) - Math.min(...ground, ...stands),
     };
 
   };

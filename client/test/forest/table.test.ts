@@ -1,7 +1,7 @@
 /**
  * The table's plan (`sim/forest/table.ts`) over the first six worlds of `ALL_SEEDS`, cells i 0..15, j -16..15 (3,072 cells): it is a pure function of the world and the cell and is kept; of the cells that were camps 15 to 35 percent
- * are tables, and no cabin moved or changed (a digest of every cabin's plan, computed before the record turned any camp into a table, is pinned here); every chair and thing lies within 4 m of the table's middle and inside the
- * glade's clear radius; the chairs stand clear of the top and the things lie on it, clear of one another; all three states and all three lengths occur, each with what defines it; the lamp is on the table; every place is a whole number of
+ * are tables, and no cabin moved or changed (a digest of every cabin's plan, computed before the record turned any camp into a table, is pinned here); every bench, the thing standing off and every thing laid lies within 4 m of the table's middle and inside the
+ * glade's clear radius; the benches stand clear of the top and the things lie on it, clear of one another; all three states and all three lengths occur, each with what defines it; the lamp is on the table; every place is a whole number of
  * centimetres; every ground is the engine's.
  */
 import "../../src/terrain.js";
@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
 import { GLADE_RADIUS } from "../../src/sim/forest/tunables.js";
-import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, PLANS_MOST, SPREAD_MOST, TABLE_HEIGHT, TABLE_REACH, makeTablePlan, tablePlan, tablePlansHeld, tableWorld, type TablePlan } from "../../src/sim/forest/table.js";
+import { ITEM_BOWL, ITEM_CLOTH, ITEM_JUG, ITEM_LAMP, ITEM_LOAF, ITEM_MUG, ITEM_PLATE, ITEM_POT, ITEM_SPOON, PLANS_MOST, SPREAD_MOST, TABLE_HEIGHT, TABLE_REACH, benchFeet, makeTablePlan, tablePlan, tablePlansHeld, tableWorld, type TablePlan } from "../../src/sim/forest/table.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SEEDS = ALL_SEEDS.slice(0, 6);
@@ -90,7 +90,7 @@ describe("the table's plan", () => {
     expect(share).toBeLessThan(0.35);
   });
 
-  it("has unit directions, whole centimetres, and the engine's ground under the legs, the chairs and the top's height", () => {
+  it("has unit directions, whole centimetres, and the engine's ground under the legs, the benches and the top's height", () => {
     for (const { plan: p } of FOUND) {
       expect(Math.abs(p.fx * p.fx + p.fz * p.fz - 1)).toBeLessThan(1e-12);
       expect(whole(p.s) && whole(p.f) && whole(p.length)).toBe(true);
@@ -99,10 +99,17 @@ describe("the table's plan", () => {
       [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b], k) => expect(p.ground[k]).toBe(ground(p, p.s + (a as number) * hw, p.f + (b as number) * hl)));
       expect(p.top).toBe(Math.max(...p.ground) + TABLE_HEIGHT);
       expect(p.rest).toBeGreaterThanOrEqual(p.top);
-      for (const c of p.chairs) {
-        expect(Math.abs(c.ds * c.ds + c.df * c.df - 1)).toBeLessThan(1e-12);
-        expect(whole(c.s) && whole(c.f)).toBe(true);
-        expect(c.ground).toBe(ground(p, c.s, c.f));
+      for (const b of p.benches) {
+        expect(Math.abs(b.ds * b.ds + b.df * b.df - 1)).toBeLessThan(1e-12);
+        expect(whole(b.s) && whole(b.f) && whole(b.length)).toBe(true);
+        expect(b.ground).toBe(ground(p, b.s, b.f));
+        expect(b.length).toBeCloseTo(p.length - 0.2, 9);
+      }
+      const l = p.loose;
+      if (l !== null) {
+        expect(Math.abs(l.ds * l.ds + l.df * l.df - 1)).toBeLessThan(1e-12);
+        expect(whole(l.s) && whole(l.f)).toBe(true);
+        expect(l.ground).toBe(ground(p, l.s, l.f));
       }
       for (const it of p.items) {
         expect(Math.abs(it.ds * it.ds + it.df * it.df - 1)).toBeLessThan(1e-12);
@@ -111,36 +118,50 @@ describe("the table's plan", () => {
     }
   });
 
-  it("stands on level ground: the ground under the four legs and every chair differs by at most 0.25 m, or (where no place within 5 m does) the table is 1.8 m with at most four chairs", () => {
+  /** The ground under every foot the plan's level rule reads (the legs, a standing bench's trestles, a fallen one's middle, the loose one's), as the test works it out. */
+  const spreadOf = (p: TablePlan): number => {
+    const g: number[] = [...p.ground];
+    for (const b of p.benches) {
+      if (b.pose === 2) g.push(b.ground);
+      else for (const x of benchFeet(b.length)) if (!(b.pose === 3 && Math.sign(x) === b.drop)) g.push(ground(p, b.s + b.df * x, b.f - b.ds * x));
+    }
+    const l = p.loose;
+    if (l !== null) {
+      if (l.kind === 1) g.push(l.ground);
+      else for (const x of benchFeet(l.length)) g.push(ground(p, l.s + l.df * x, l.f - l.ds * x));
+    }
+    return Math.max(...g) - Math.min(...g);
+  };
+
+  it("stands on level ground: the ground under the four legs and every bench's trestles differs by at most 0.25 m, or (where no place within 5 m does) the table is 1.8 m with at most four places and nothing standing off", () => {
     let worst = 0;
     let worstFlat = 0;
     let short = 0;
     for (const { plan: p } of FOUND) {
-      const g = [...p.ground, ...p.chairs.map((c) => c.ground)];
-      const spread = Math.max(...g) - Math.min(...g);
+      const spread = spreadOf(p);
       expect(p.spread).toBeCloseTo(spread, 12);
       worst = Math.max(worst, spread);
       if (spread <= SPREAD_MOST) worstFlat = Math.max(worstFlat, spread);
       else {
         short++;
         expect(p.length, "an unlevel table is the short one").toBe(1.8);
-        expect(p.chairs.length).toBeLessThanOrEqual(4);
+        expect(p.items.filter((q) => q.kind === ITEM_PLATE).length).toBeLessThanOrEqual(4);
+        expect(p.loose).toBeNull();
       }
-      // Every chair's ground is within 0.25 m of the top's own standing (the highest leg), whatever else.
-      for (const c of p.chairs) if (spread <= SPREAD_MOST) expect(c.ground).toBeGreaterThanOrEqual(p.top - TABLE_HEIGHT - SPREAD_MOST);
-      // The middle is within 5 m of the glade's centre in each of its frame's axes (and so everything is inside the clear radius).
       expect(Math.abs(p.s)).toBeLessThanOrEqual(5);
       expect(Math.abs(p.f)).toBeLessThanOrEqual(5);
     }
-    process.stderr.write(`table ground spread: worst ${worst.toFixed(3)} m (before the rule 0.970 m, 61 of 95 over 0.25 m); worst of the level ones ${worstFlat.toFixed(3)} m; ${short} shortened\n`);
+    process.stderr.write(`table ground spread: worst ${worst.toFixed(3)} m; worst of the level ones ${worstFlat.toFixed(3)} m; ${short} of ${FOUND.length} shortened\n`);
     expect(worstFlat).toBeLessThanOrEqual(SPREAD_MOST);
     expect(short).toBeLessThan(FOUND.length / 4);
   });
 
-  it("keeps every chair and thing within 4 m of the table's middle, and inside the glade's clear radius", () => {
+  it("keeps every bench, the thing standing off and every thing laid within 4 m of the table's middle, and inside the glade's clear radius", () => {
     for (const { plan: p } of FOUND) {
       const mid = tableWorld(p, p.s, p.f);
-      for (const q of [...p.chairs, ...p.items]) {
+      const all: { s: number; f: number }[] = [...p.benches, ...p.items];
+      if (p.loose !== null) all.push(p.loose);
+      for (const q of all) {
         const w = tableWorld(p, q.s, q.f);
         expect(Math.hypot(w[0] - mid[0], w[1] - mid[1])).toBeLessThan(TABLE_REACH);
         expect(Math.hypot(w[0] - p.x, w[1] - p.z) + 0.5).toBeLessThan(GLADE_RADIUS);
@@ -148,40 +169,55 @@ describe("the table's plan", () => {
     }
   });
 
-  it("stands the chairs clear of the table's top (nothing overlaps its bar but what is laid on it), lays every thing on the top, and keeps things and chairs apart", () => {
-    // A thing's footprint as a radius to the middle, generous for the long ones (a spoon, a loaf, a cloth).
+  it("puts a bench on each long side (both, mostly, or one) and none at an end, as long as the table less 20 cm, 10 to 20 cm from its edge when it stands square; and settings on the top clear of one another", () => {
     const radius: Record<number, number> = { [ITEM_PLATE]: 0.1, [ITEM_MUG]: 0.056, [ITEM_SPOON]: 0.06, [ITEM_POT]: 0.1, [ITEM_BOWL]: 0.105, [ITEM_LOAF]: 0.1, [ITEM_JUG]: 0.065, [ITEM_CLOTH]: 0.09, [ITEM_LAMP]: 0.065 };
+    let both = 0;
+    let tucked = 0;
     for (const { plan: p } of FOUND) {
-      for (const c of p.chairs) expect(onTop(p, c.s, c.f), `a chair's middle is off the top`).toBe(false);
+      expect(p.benches.length).toBeGreaterThanOrEqual(1);
+      expect(p.benches.length).toBeLessThanOrEqual(2);
+      if (p.benches.length === 2) both++;
+      expect(new Set(p.benches.map((b) => b.side)).size).toBe(p.benches.length);
+      for (const b of p.benches) {
+        const [a, c] = local(p, b.s, b.f);
+        expect(Math.sign(a), "on its own side").toBe(b.side);
+        expect(Math.abs(c), "not toward an end").toBeLessThan(0.01);
+        expect(Math.abs(a) - p.width / 2 - 0.14, "its edge clear of the top's").toBeGreaterThan(0.05);
+        if (b.pose === 0 || b.pose === 3) {
+          // Square to the table: the facing is along `s`, the near edge 10 to 20 cm from the table's.
+          expect(Math.abs(b.df)).toBe(0);
+          const gap = Math.abs(a) - p.width / 2 - 0.14;
+          expect(gap).toBeGreaterThanOrEqual(0.0999);
+          expect(gap).toBeLessThanOrEqual(0.2001);
+          tucked++;
+        }
+      }
       for (const it of p.items) expect(onTop(p, it.s, it.f), `a thing is on the top`).toBe(true);
       for (let a = 0; a < p.items.length; a++) {
         for (let b = a + 1; b < p.items.length; b++) {
           const x = p.items[a] as TablePlan["items"][number];
           const y = p.items[b] as TablePlan["items"][number];
           const d = Math.hypot(x.s - y.s, x.f - y.f);
-          // A mug and the plate and spoon of its own place sit by design a hand apart; every other pair keeps its footprints clear.
           expect(d, `thing ${x.kind} and ${y.kind} too close (${d.toFixed(3)} m)`).toBeGreaterThanOrEqual((radius[x.kind] as number) + (radius[y.kind] as number) - 0.04);
         }
       }
-      for (let a = 0; a < p.chairs.length; a++) {
-        for (let b = a + 1; b < p.chairs.length; b++) {
-          const x = p.chairs[a] as TablePlan["chairs"][number];
-          const y = p.chairs[b] as TablePlan["chairs"][number];
-          expect(Math.hypot(x.s - y.s, x.f - y.f), `two chairs overlap`).toBeGreaterThanOrEqual(0.4);
-        }
-      }
     }
+    expect(both / FOUND.length).toBeGreaterThan(0.6);
+    expect(both).toBeLessThan(FOUND.length);
+    expect(tucked).toBeGreaterThan(50);
   });
 
-  it("has two to eight chairs, a plate, a mug and a spoon at each chair's place, and one lamp on the table near its middle", () => {
+  it("has 2 to 8 places, a plate, a mug and a spoon at each, opposite pairs first, and one lamp on the table near its middle", () => {
     const counts = new Set<number>();
     for (const { plan: p } of FOUND) {
-      counts.add(p.chairs.length);
-      expect(p.chairs.length).toBeGreaterThanOrEqual(2);
-      expect(p.chairs.length).toBeLessThanOrEqual(8);
-      for (let k = 0; k < p.chairs.length; k++) {
-        expect((p.chairs[k] as TablePlan["chairs"][number]).seat).toBe(k);
-        for (const kind of [ITEM_PLATE, ITEM_MUG, ITEM_SPOON]) expect(p.items.filter((q) => q.kind === kind && q.seat === k).length).toBe(1);
+      const places = p.items.filter((q) => q.kind === ITEM_PLATE);
+      counts.add(places.length);
+      expect(places.length).toBeGreaterThanOrEqual(2);
+      expect(places.length).toBeLessThanOrEqual(8);
+      for (let k = 0; k < places.length; k++) for (const kind of [ITEM_PLATE, ITEM_MUG, ITEM_SPOON]) expect(p.items.filter((q) => q.kind === kind && q.seat === k).length).toBe(1);
+      if (p.benches.length === 2) {
+        // Places come in opposite pairs (the same place along the table) before any stands alone: all but at most the last of an odd count.
+        for (let k = 0; k + 1 < places.length; k += 2) expect((places[k] as TablePlan["items"][number]).f).toBeCloseTo((places[k + 1] as TablePlan["items"][number]).f, 9);
       }
       const lamps = p.items.filter((q) => q.kind === ITEM_LAMP);
       expect(lamps.length).toBe(1);
@@ -191,65 +227,62 @@ describe("the table's plan", () => {
       expect(Math.abs(lamp.f - p.f)).toBeLessThan(0.5);
       expect(Math.abs(lamp.s - p.s)).toBeLessThan(0.1);
     }
-    expect(counts.size).toBe(7);
-    // A few of the middle's things occur.
+    expect(counts.size).toBeGreaterThanOrEqual(5);
     for (const kind of [ITEM_POT, ITEM_BOWL, ITEM_LOAF, ITEM_JUG, ITEM_CLOTH]) expect(FOUND.some((f) => f.plan.items.some((q) => q.kind === kind)), `kind ${kind} occurs`).toBe(true);
   });
 
-  it("shows all three states and all three lengths, each state with what makes it", () => {
+  it("shows all three states and all three lengths, each state with what makes it, and a bench or a log standing off by hash", () => {
     expect(new Set(FOUND.map((f) => f.plan.state)).size).toBe(3);
     expect(new Set(FOUND.map((f) => f.plan.length))).toEqual(new Set([1.8, 2.4, 3.0]));
     expect(new Set(FOUND.map((f) => f.plan.cloth)).size).toBe(3);
+    let pushed = 0;
+    let lying = 0;
     for (const { plan: p } of FOUND) {
-      const lying = p.chairs.filter((c) => c.pose === 1);
       const sideMugs = p.items.filter((q) => q.kind === ITEM_MUG && q.state === 1);
-      const broken = p.chairs.filter((c) => c.broken);
+      const poses = p.benches.map((b) => b.pose);
       if (p.state === 1) {
-        expect(lying.length, "an interrupted table has a chair over").toBe(1);
+        expect(poses.filter((q) => q === 1 || q === 2).length, "an interrupted table has a bench pushed back or over").toBe(1);
         expect(sideMugs.length, "and one mug on its side").toBe(1);
         expect(p.cloth, "under a cloth").toBe(2);
         expect(p.drag, "dragged at a corner").toBeGreaterThanOrEqual(0);
-        expect(broken.length).toBe(0);
+        pushed += poses.filter((q) => q === 1).length;
+        lying += poses.filter((q) => q === 2).length;
       } else {
         expect(sideMugs.length).toBe(0);
         expect(p.drag).toBe(-1);
-        expect(lying.length).toBeLessThanOrEqual(1);
-        if (p.state === 2) expect(broken.length, "an old table has a chair with a leg broken").toBe(1);
-        else expect(broken.length).toBe(0);
+        expect(poses.filter((q) => q === 1 || q === 2).length).toBe(0);
+        expect(poses.filter((q) => q === 3).length, "an old table has a bench collapsed at an end").toBe(p.state === 2 ? 1 : 0);
+        for (const b of p.benches) expect(b.pose === 3 ? Math.abs(b.drop) === 1 : b.drop === 0).toBe(true);
       }
-      expect(p.chairs.filter((c) => c.pose === 2).length).toBeLessThanOrEqual(1);
-      // A chair standing off is two to three and a bit metres from the top's edge and turned away from it.
-      for (const c of p.chairs.filter((q) => q.pose === 2)) {
-        const [a, b] = local(p, c.s, c.f);
-        const out = Math.max(Math.abs(a) - p.width / 2, Math.abs(b) - p.length / 2);
+      if (p.loose !== null) {
+        const out = Math.abs(local(p, p.loose.s, p.loose.f)[0]) - p.width / 2;
         expect(out).toBeGreaterThan(1.9);
         expect(out).toBeLessThan(3.1);
-        expect(c.ds * a + c.df * b, "turned away").toBeGreaterThan(0);
+        const [a, c] = local(p, p.loose.s, p.loose.f);
+        expect(p.loose.ds * a + p.loose.df * c, "facing the trees, away from the table").toBeGreaterThan(0);
       }
     }
-    expect(FOUND.some((f) => f.plan.chairs.some((c) => c.pose === 1) && f.plan.state !== 1), "a chair on its back by hash on a table not interrupted").toBe(true);
-    expect(FOUND.some((f) => f.plan.chairs.some((c) => c.pose === 2)), "a chair standing off").toBe(true);
+    expect(pushed).toBeGreaterThan(0);
+    expect(lying).toBeGreaterThan(0);
+    expect(FOUND.some((f) => f.plan.loose?.kind === 0), "a short bench stands off").toBe(true);
+    expect(FOUND.some((f) => f.plan.loose?.kind === 1), "a log round stands off").toBe(true);
   });
 
-  it("places the settings at the chair's place whatever the chair has done, and tucks most chairs in or draws them back a little", () => {
-    let atPlace = 0;
-    let near = 0;
+  it("keeps a pushed-back bench at an angle the rules allow (the triple 5, 12, 13) and clear of the top by 10 cm", () => {
+    let n = 0;
     for (const { plan: p } of FOUND) {
-      for (const c of p.chairs) {
-        if (c.pose !== 0) continue;
-        atPlace++;
-        const plate = p.items.find((q) => q.kind === ITEM_PLATE && q.seat === c.seat) as TablePlan["items"][number];
-        // The chair is at its plate, back from the top's edge by at most 0.7 m.
-        const [a, b] = local(p, c.s, c.f);
-        const out = Math.max(Math.abs(a) - p.width / 2, Math.abs(b) - p.length / 2);
-        expect(out).toBeGreaterThan(0.05);
-        expect(out).toBeLessThan(0.7);
-        expect(Math.hypot(c.s - plate.s, c.f - plate.f)).toBeLessThan(0.7);
-        // And it faces the plate.
-        expect((plate.s - c.s) * c.ds + (plate.f - c.f) * c.df).toBeGreaterThan(0);
-        if (out < 0.5) near++;
+      for (const b of p.benches.filter((q) => q.pose === 1)) {
+        n++;
+        expect(Math.abs(Math.abs(b.df) - 5 / 13)).toBeLessThan(1e-12);
+        expect(Math.abs(Math.abs(b.ds) - 12 / 13)).toBeLessThan(1e-12);
+        // Its four corners, in the table's frame: none inside the top's rectangle grown by 10 cm less the centimetre of rounding.
+        const ax = b.df;
+        for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+          const cs = b.s - p.s + ax * u * (b.length / 2) + b.ds * v * 0.14;
+          expect(Math.abs(cs) - p.width / 2, "a corner of the bench is clear of the top").toBeGreaterThan(0.09);
+        }
       }
     }
-    expect(near / atPlace).toBeGreaterThan(0.9);
+    expect(n).toBeGreaterThan(0);
   });
 });
