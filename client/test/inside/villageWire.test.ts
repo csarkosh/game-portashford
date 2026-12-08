@@ -15,10 +15,10 @@ const snap = (players: WalkMover[]): WalkSnapshot => ({ tick: 5, lastProcessedIn
 describe("a player's room on the wire", () => {
   it("carries a town room's id and a village's, up to the largest highway window, in a uint32", () => {
     expect(MOVER_BYTES).toBe(63);
-    expect(WALK_PROTOCOL).toBe(10);
+    expect(WALK_PROTOCOL).toBe(11);
     const big = VILLAGE_PLACE + (2 ** 20 + 40000 + 1024) * 32 + 31;
     expect(big).toBeLessThan(2 ** 32);
-    const places = [5, VILLAGE_PLACE, 33587265, big];
+    const places = [5, VILLAGE_PLACE + 1025 * 32, 33587265, big];
     const back = decodeWalkSnapshot(encodeWalkSnapshot(snap(places.map((place, i) => mover(i + 1, { place, phase: i % 2 === 0 ? INSIDE : GOING_IN, ticks: i % 2 === 0 ? 0 : 20, spot: 0 })))));
     expect(back.players.map((p) => p.inside.place)).toEqual(places);
     expect(back.players.map((p) => whereIs(p.inside))).toEqual([5, 0, 33587265, 0]);
