@@ -61,6 +61,9 @@ export const VALLEY_KEEP = 1000;
 export const TRAIL_CUT_MOST = 6;
 export const TRAIL_GRID = 4;
 export const TRAIL_CLIMB = 0.7;
+/** A shelter's site stands this near to this far from the highway's centre line: a belt of its own, which places (250 m and more from the road) can never enter. */
+export const TRAIL_BELT_NEAR = 110;
+export const TRAIL_BELT_FAR = 205;
 
 export const FOREST_TUNABLES = {
   FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,

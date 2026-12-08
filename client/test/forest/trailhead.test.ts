@@ -13,9 +13,12 @@ import { centreOf } from "../../src/sim/roadside/frame.js";
 import { heldWindows, padAt } from "../../src/sim/roadside/lookup.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { GLADE_R, cellI, cellJ, gladeInto, inValleyAt } from "../../src/sim/forest/cells.js";
-import { GLADE_RADIUS, GLADE_RAMP } from "../../src/sim/forest/tunables.js";
+import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR } from "../../src/sim/forest/tunables.js";
 import { SITE_HIGH, SITE_NEAR, SITE_FAR, SITE_SPAN, WATER_MIN, backX } from "../../src/sim/forest/trailSearch.js";
 import { TRAIL_D, trailEligibleCount, trailNear, trailheadOf, trailheadsForget, trailheadsOfWindow, type Trailhead } from "../../src/sim/forest/trailhead.js";
+import { MINE_CELL, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } from "../../src/sim/forest/mineSite.js";
+import { SITE_OK as TOWER_OK, SITE_X as TOWER_X, SITE_Z as TOWER_Z, TOWER_CELL, towerSite } from "../../src/sim/forest/towerSite.js";
+import { FOREST_ORIGIN_X } from "../../src/sim/forest/tunables.js";
 import { walked } from "../roadside/worlds.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
@@ -163,7 +166,9 @@ describe("trailhead records", () => {
         expect(d).toBeGreaterThanOrEqual(SITE_NEAR);
         expect(d).toBeLessThanOrEqual(SITE_FAR);
         expect(r.x).toBeGreaterThanOrEqual(xB + 60);
-        expect(r.x - centreOf(t, r.z)).toBeGreaterThanOrEqual(150);
+        const belt = r.x - centreOf(t, r.z);
+        expect(belt).toBeGreaterThanOrEqual(TRAIL_BELT_NEAR);
+        expect(belt).toBeLessThanOrEqual(TRAIL_BELT_FAR);
         expect(padAt(x.seed, r.x, r.z)).toBe(-1);
         expect(r.h).toBe(ground(x.seed, r.x, r.z));
         expect(r.h).toBeGreaterThanOrEqual(SITE_HIGH);
@@ -187,6 +192,27 @@ describe("trailhead records", () => {
         for (const o of x.recs) if (o !== r) expect(o.x !== r.x || o.z !== r.z).toBe(true);
       }
     }
+  });
+
+  it("no shelter site is within 40 m of any tower's or mine's site (their cells about it); the least distance is written to the lab", () => {
+    let least = Infinity;
+    for (const x of WORLDS) {
+      for (const r of x.recs) {
+        const ti = Math.floor((r.x - FOREST_ORIGIN_X) / TOWER_CELL);
+        const tj = Math.floor(r.z / TOWER_CELL);
+        for (let a = Math.max(0, ti - 1); a <= ti + 1; a++) {
+          for (let b = tj - 1; b <= tj + 1; b++) {
+            const s = towerSite(x.seed, a, b);
+            if (TOWER_OK[s] === 1) least = Math.min(least, Math.hypot(r.x - (TOWER_X[s] as number), r.z - (TOWER_Z[s] as number)));
+            const m = mineSite(x.seed, a, b);
+            if (MINE_SITE_OK[m] === 1) least = Math.min(least, Math.hypot(r.x - (MINE_SITE_X[m] as number), r.z - (MINE_SITE_Z[m] as number)));
+          }
+        }
+      }
+    }
+    void MINE_CELL;
+    writeFileSync(LAB + "task1-keep.txt", `least distance between any shelter site and any tower or mine site: ${least.toFixed(1)} m\n`);
+    expect(least).toBeGreaterThan(40);
   });
 
   it("a record made twice in a fresh cache, and with the stops asked in the other order, is the same: pinned digest", () => {
@@ -239,4 +265,4 @@ describe("trailhead records", () => {
 });
 
 /** The digest of every record of the four worlds (FNV-1a, to the millimetre). */
-const PINNED = "f18b7df5";
+const PINNED = "170889f2";

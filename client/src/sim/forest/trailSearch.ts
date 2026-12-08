@@ -11,13 +11,13 @@
  * the same on every thread and machine (costs are sums of `+ - *` and one `sqrt` of 2, all exactly specified), and of no ask order. The search **ends at the first site candidate popped** (a site is judged when its node pops: the same node's judgement
  * is a pure function of the land, so judging late is the same as having judged all in advance).
  *
- * **A site** is a node on the 12 m lattice (every third node, world-aligned) that is `SITE_NEAR` to `SITE_FAR` from the pad's back-edge middle, at least `SITE_BEYOND` farther from the road than the pad's back edge and `SITE_INLAND` from the highway's centre line,
+ * **A site** is a node on the 12 m lattice (every third node, world-aligned) that is `SITE_NEAR` to `SITE_FAR` from the pad's back-edge middle, at least `SITE_BEYOND` farther from the road than the pad's back edge, in the belt,
  * out of every stop's reach, at least `SITE_HIGH` over the sea, with the centre and eight points round it (the compass and the diagonals, 6 m out) within `SITE_SPAN` of height, beyond the town, outside a valley's keep, nearer to this stop than to any other eligible stop of
- * the table (ties to the lower index: so two stops never claim the same site), clear of every glade of the nine cells about it, and `SITE_KEEP` from every tower's and mine's site that could be that near.
+ * the table (ties to the lower index: so two stops never claim the same site), and clear of every glade centre of the nine cells about it. Towers' and mines' sites are never asked (they read the feature mask, which reads trailheads): the belt keeps clear of them by being nearer the road than they may stand.
  *
  * The job is resumable: `trailWork(job, budget)` does at most `budget` pops and answers whether the search finished.
  *
- * Never inside a terrain sample (it reads the ground and makes the towers' and mines' sites). Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
+ * Never inside a terrain sample (it reads the ground). Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { beyondTown } from "../town/clearing.js";
@@ -27,20 +27,17 @@ import { PULLOFF, SLOT } from "../roadside/tunables.js";
 import type { StopTable } from "../roadside/stops.js";
 import type { StopWindow } from "../roadside/windows.js";
 import { GLADE_R, cellI, cellJ, gladeInto, inValleyAt } from "./cells.js";
-import { MINE_CELL, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } from "./mineSite.js";
-import { SITE_OK as TOWER_SITE_OK, SITE_X as TOWER_SITE_X, SITE_Z as TOWER_SITE_Z, TOWER_CELL, towerSite } from "./towerSite.js";
-import { FOREST_ORIGIN_X, GLADE_RADIUS, GLADE_RAMP, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_GRID } from "./tunables.js";
+import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_GRID } from "./tunables.js";
 
 const { floor, abs, min, max, sqrt } = Math;
 
 /** The grid's box about the back edge: this far toward the road and this far inland, and this far to either side along z. */
 export const GRID_BACK = 8;
 export const GRID_REACH = 332;
-/** A site is this near to this far from the back edge's middle; this much farther out than it; this far from the highway's centre line. */
-export const SITE_NEAR = 150;
+/** A site is this near to this far from the back edge's middle, and this much farther out than it; and it stands in the roadside belt (`TRAIL_BELT_NEAR` to `TRAIL_BELT_FAR` from the highway's centre line), which no glade place, tower or mine can enter (they keep 250 m from the road). */
+export const SITE_NEAR = 120;
 export const SITE_FAR = 300;
 export const SITE_BEYOND = 60;
-export const SITE_INLAND = 150;
 /** The lowest a site, and any node the trail passes, stands over the sea. */
 export const SITE_HIGH = 3;
 export const WATER_MIN = 1.0;
@@ -48,9 +45,8 @@ export const WATER_MIN = 1.0;
 export const SITE_SPAN = 1.2;
 export const SITE_OUT = 6;
 export const SITE_DIAG = 4.25;
-/** A site keeps this far from a glade's clear radius and ramp, and from a tower's or a mine's site. */
+/** A site keeps this far from a glade's clear radius and ramp. */
 export const SITE_GLADE = 30;
-export const SITE_KEEP = 60;
 /** Other stops whose sites could be nearer than this are weighed against this stop's (their table rows within this many slots). */
 const RIVAL_SLOTS = 3;
 
@@ -351,7 +347,7 @@ function seed(job: TrailJob): void {
 
 // ---- the site's rules ----
 
-/** Whether the lattice node `n` is the shelter's site. Judged once; the rules run cheapest first, the towers' and mines' sites (which cost ground reads when first made) last. */
+/** Whether the lattice node `n` is the shelter's site. Judged once; the rules run cheapest first, the ground reads last. */
 function isSite(job: TrailJob, n: number): boolean {
   const s = job.site[n] as number;
   if (s !== 0) return s === 1;
@@ -372,7 +368,8 @@ function siteRules(job: TrailJob, n: number): boolean {
   if (d2 < SITE_NEAR * SITE_NEAR || d2 > SITE_FAR * SITE_FAR) return false;
   if (x < job.xB + SITE_BEYOND) return false;
   const t = job.window.table;
-  if (x - centreOf(t, z) < SITE_INLAND) return false;
+  const belt = x - centreOf(t, z);
+  if (belt < TRAIL_BELT_NEAR || belt > TRAIL_BELT_FAR) return false;
   if (padAt(job.seed, x, z) !== -1) return false;
   const h = heightOf(job, n);
   if (h < SITE_HIGH) return false;
@@ -404,35 +401,6 @@ function siteRules(job: TrailJob, n: number): boolean {
       const ex = x - (GLADE_R[0] as number);
       const ez = z - (GLADE_R[1] as number);
       if (ex * ex + ez * ez < gKeep * gKeep) return false;
-    }
-  }
-  // Towers' and mines' sites in the cells the keep's square meets (the cells are the same size).
-  const ti0 = floor((x - SITE_KEEP - FOREST_ORIGIN_X) / TOWER_CELL);
-  const ti1 = floor((x + SITE_KEEP - FOREST_ORIGIN_X) / TOWER_CELL);
-  const tj0 = floor((z - SITE_KEEP) / TOWER_CELL);
-  const tj1 = floor((z + SITE_KEEP) / TOWER_CELL);
-  for (let ti = max(0, ti0); ti <= ti1; ti++) {
-    for (let tj = tj0; tj <= tj1; tj++) {
-      const s = towerSite(job.seed, ti, tj);
-      if (TOWER_SITE_OK[s] === 1) {
-        const ex = x - (TOWER_SITE_X[s] as number);
-        const ez = z - (TOWER_SITE_Z[s] as number);
-        if (ex * ex + ez * ez < SITE_KEEP * SITE_KEEP) return false;
-      }
-    }
-  }
-  const mi0 = floor((x - SITE_KEEP - FOREST_ORIGIN_X) / MINE_CELL);
-  const mi1 = floor((x + SITE_KEEP - FOREST_ORIGIN_X) / MINE_CELL);
-  const mj0 = floor((z - SITE_KEEP) / MINE_CELL);
-  const mj1 = floor((z + SITE_KEEP) / MINE_CELL);
-  for (let mi = max(0, mi0); mi <= mi1; mi++) {
-    for (let mj = mj0; mj <= mj1; mj++) {
-      const s = mineSite(job.seed, mi, mj);
-      if (MINE_SITE_OK[s] === 1) {
-        const ex = x - (MINE_SITE_X[s] as number);
-        const ez = z - (MINE_SITE_Z[s] as number);
-        if (ex * ex + ez * ez < SITE_KEEP * SITE_KEEP) return false;
-      }
     }
   }
   return true;

@@ -67,6 +67,16 @@ describe("the trailheads' sources", () => {
   const files = readdirSync(dir).filter((f) => /^trail.*\.ts$/.test(f));
   const code = (f: string): string => readFileSync(new URL(f, dir), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
+  it("never import a tower's or mine's site, the places' records, or the engine's vegetation, features or clutter (all read the feature mask, which reads trailheads)", () => {
+    for (const f of files) {
+      for (const m of code(f).matchAll(/from\s+"([^"]+)"/g)) {
+        const spec = m[1]!;
+        expect(spec, `${f} imports ${spec}`).not.toMatch(/mineSite|towerSite|\/record\.js|sim\/vegetation|sim\/features|sim\/clutter|gladeMask|pathMask|placeMask/);
+      }
+      expect(code(f), `${f}: forestDensity`).not.toMatch(/forestDensity|towerSite|mineSite|treeInCell|clutterInCell/);
+    }
+  });
+
   it("read the roadside table only through held calls", () => {
     expect(files).toContain("trailhead.ts");
     expect(files).toContain("trailSearch.ts");
