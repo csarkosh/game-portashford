@@ -2523,7 +2523,8 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   until the last has joined after the hold, so nothing that joins in the drive makes its own at once. Neither arm is asked for before the models are
   free (`modelsFree`, `townParts.ts`), wanted or ahead; the 20 s of `AHEAD_AFTER` are counted from there. The driven car's model is no part of the hold:
   it is waited for with the road, and it comes first: the people's and the vehicles' loads are begun only once the car is made (or its model
-  has failed), so its file and its parse are not queued behind theirs.
+  has failed), or once the wait for it is over by another road (the bound, the card's own time up, the models held or let go), so its
+  file and its parse are not queued behind theirs and a car that never comes never leaves the session without them.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
   (`filesIn`, in `coldSide.ts`), or as it asks for the drive in's world (below), whichever is first, the car's model and the

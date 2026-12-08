@@ -333,6 +333,35 @@ describe("the people's and the parked vehicles' models", () => {
     t.side.release();
   }, timeLimit(120_000));
 
+  /** Frames, a turn of the page each, with the car's file never answering. */
+  const frames = async (t: ReturnType<typeof made>, n: number): Promise<void> => {
+    for (let i = 0; i < n; i++) { t.run("town", "highway", "rail"); t.frame(); await told(undefined); }
+  };
+
+  it("are begun once the card's own time is up, though the car's file never answers", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    await frames(t, 10);
+    expect([others().length, seen.models.length]).toEqual([0, 1]);
+    CARD.up = true;
+    await frames(t, 5);
+    expect([others().some((m) => m.kind === "vehicle"), others().filter((m) => m.kind === "person").length]).toEqual([true, 6]);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("are held at the bound and begun once the scene lets them go, though the car's file never answers", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    await frames(t, 10);
+    AWAY.bound = true;
+    await frames(t, 5);
+    expect([others().length, AWAY.models]).toEqual([0, "held"]);
+    AWAY.models = "free";
+    await frames(t, 5);
+    expect(others().filter((m) => m.kind === "person").length).toBe(6);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
   it("are not begun by a renderer made while they are held, nor waited for by it", async () => {
     AWAY.models = "held";
     const t = made(townPartsWith({ from: () => start }), "medium");

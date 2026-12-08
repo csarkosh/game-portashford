@@ -1079,8 +1079,8 @@ export const townPartsWith = (
       if (opts.from !== undefined) {
         AWAY.renderers++;
         AWAY.stands = false;
-        // The car first: the people's and the vehicles' models are begun once it is made (`seen`), so its file and its parse are not queued
-        // behind theirs.
+        // The car first: the people's and the vehicles' models are begun once it is made (`seen`), or the wait for it is over, so its file
+        // and its parse are not queued behind theirs.
         car.begin();
       }
 
@@ -1322,8 +1322,9 @@ export const townPartsWith = (
       forestPlaces?.seen(planes);
       if (opts.from !== undefined) {
         waitModels();
-        // Once the car is made (or has failed): before it, nothing of the models is begun.
-        if (car?.made() !== false) loadModels();
+        // Once the car is made (or has failed), or once the wait for it is over by any other road (the bound, the card's own time up, the models
+        // held or let go): before that, nothing of the models is begun, so a car that never comes never leaves the session without them.
+        if (car?.made() !== false || AWAY.bound || CARD.up || AWAY.models !== "load") loadModels();
       }
       if (modelsFree()) vehicles?.seen(planes);
       car?.seen(planes);
