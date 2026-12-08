@@ -234,6 +234,18 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   data layers' pixels, 46 MiB at 512, a quarter of it at 256), are kept beside it (`keepImages`), had once at the same size
   (`claimImages`) and let go with it. The session that has them uploads them at once and fetches and decodes none of the 44
   images: the decode, four images at a time, was the last thing the black waited for once the town's arrays were kept.
+- **The images decoded ahead, from Play** (`townAhead.ts`). The page definition names the session's first files
+  (`filesAhead`: the engine's forest files, the town's 44 images where none are kept or on their way, and the driven car's
+  model), which the shell fetches as each session starts and hands to the readers that ask (`fetchedOrAhead`). Once the tier is known
+  (the opening's `tierDecided`), for the cold open played alone and where the town is kept (`keepsHere`), the 44 images are
+  decoded at the tier's size by the engine's ground decoder into the kept images (`decodeImagesAhead`), in the seconds after
+  Play when the page waits on the shell's start. The cold open's renderer claims them as it makes its arrays and keeps them
+  again for the drive in; one that claims while the decode is still under way waits for it (its images count as loading
+  meanwhile) and never decodes beside it, and one let go while it waited leaves them in the keep for the next. They are let
+  go with the kept town (`dropKeptTown`: the title page, a visitor turned away, a failed start or hand-off) and on their own
+  (`dropImagesAhead`) when the cold open's session goes with no drive in to come (a party, `coldopen`). Marked at
+  `__portAshtonAway()`: `filesAheadAsked`, `imagesAheadBegun`, `imagesAheadFirst`, `imagesAheadIn` (or `imagesAheadFailed`)
+  and `imagesAheadClaimed`.
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing

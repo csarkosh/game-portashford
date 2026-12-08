@@ -26,6 +26,8 @@ import { CAR_MODEL } from "../../src/game/car/carParts.js";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import "../../src/assets.js";
 import { AWAY, AWAY_TIMES, resetAway } from "../../src/game/town/away.js";
+import { dropKeptTown, imagesKeptOrComing } from "../../src/game/town/keptTown.js";
+import { townImageUrls } from "../../src/game/town/townAhead.js";
 import type { NextWorldAsk } from "@csarkosh/engine/game/pageGame";
 import { driveInStart } from "../../src/game/driveIn/driveWorld.js";
 import { worldWorkerName } from "../../src/worldStart.js";
@@ -530,4 +532,64 @@ describe("the music made ready in the cold open's spare frames", () => {
     expect(music.end).toHaveBeenCalledWith(0, 0.3);
     p.bus.dispose();
   }, timeLimit(120_000));
+});
+
+describe("the town's first files and its images decoded ahead, on the page", () => {
+  /** The page at Play, its opening handed to the cold open's session and told the tier, under a party or a finger. */
+  function atTier(o: { tier?: "low" | "medium" | "high"; lobby?: unknown; coarse?: boolean; skip?: boolean } = {}) {
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: o.coarse === true && q === "(pointer: coarse)" }));
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    // Every image's file fails here: the decode under way is what is watched, not what it decodes.
+    vi.stubGlobal("fetch", () => new Promise(() => undefined));
+    vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: (o.lobby ?? null) as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const page = createPortAshtonPage(host as never);
+    // A follower's or a seen device's Play is the detective's; the first Play alone is the cold open's.
+    if (o.skip !== true) page.played();
+    const opening = page.openingFor(undefined as never, false)!;
+    opening.tierDecided?.(o.tier ?? "high");
+    return { page, opening, doc };
+  }
+  afterEach(() => dropKeptTown());
+
+  it("are named in the page definition: the town's images among them while none are kept", () => {
+    dropKeptTown();
+    expect(PORTASHTON_PAGE.filesAhead?.()).toEqual(expect.arrayContaining([townImageUrls()[0], modelUrl(`models/${CAR_MODEL}.glb`)]));
+  });
+
+  it("are decoded once the tier is known, for the cold open alone, where the town is kept: not on the low tier, in a party, under a finger, nor for the detective's", () => {
+    const cases: [Parameters<typeof atTier>[0], boolean][] = [
+      [{}, true],
+      [{ tier: "low" }, false],
+      [{ lobby: { state: { role: "host", members: [1] } } }, false],
+      [{ coarse: true }, false],
+      [{ skip: true }, false],
+    ];
+    for (const [o, decoded] of cases) {
+      dropKeptTown();
+      const { page } = atTier(o);
+      expect(imagesKeptOrComing(), JSON.stringify(o)).toBe(decoded);
+      page.turnedAway();
+    }
+  });
+
+  it("are let go by every road away but the drive in: a failed start, a party's or a replay's end of the session, the title page, the visitor turned away", () => {
+    const roads: [string, (p: ReturnType<typeof atTier>) => void][] = [
+      ["a failed start", (p) => p.opening.failed()],
+      ["the session gone with no drive in to come", () => (cold.hooks!.started(), cold.hooks!.stopped())],
+      ["the title page", (p) => p.page.showLanding(asHtml(p.doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never)],
+      ["turned away", (p) => p.page.turnedAway()],
+    ];
+    for (const [road, go] of roads) {
+      dropKeptTown();
+      const p = atTier();
+      expect(imagesKeptOrComing(), road).toBe(true);
+      go(p);
+      expect(imagesKeptOrComing(), road).toBe(false);
+      p.page.turnedAway();
+    }
+  });
 });

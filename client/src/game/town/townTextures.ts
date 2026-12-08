@@ -17,7 +17,7 @@ import { createTexture2DArray, updateTexture2DArrayFromPixels, type EngineContex
 import { textureUrl } from "@csarkosh/engine/game/assetUrls";
 import { decodeGroundLayer } from "@csarkosh/engine/game/groundLayers";
 import { awayMark } from "./away.js";
-import { claimImages, keepImages } from "./keptTown.js";
+import { claimImages, imagesComing, keepImages } from "./keptTown.js";
 import { LAYER_SIZE, TOWN_LAYERS } from "./townLayers.js";
 import type { TownTextureSet } from "./townMaterial.js";
 
@@ -60,7 +60,7 @@ export type LayerFiles = {
 };
 
 /** The town's set, at the size of a tier. */
-function townFiles(low: boolean): LayerFiles {
+export function townFiles(low: boolean): LayerFiles {
   const size = townTextureSize(low);
   return { what: "the town's textures did not load; the town stays flat colour:", layers: TOWN_LAYERS, colorSize: size, dataSize: size };
 }
@@ -74,8 +74,20 @@ export function createTownTextures(engine: EngineContext, low: boolean, signal: 
   // The images a session before this one decoded at this size (`keptTown.ts`: the cold open's, for the session after it), else fetched and decoded here.
   // A renderer already let go has no use for them: it leaves them for the next.
   const had = signal.aborted ? null : claimImages(size);
+  // Or the same images still being decoded ahead of this renderer (`townAhead.ts`): claimed once they are in, unless this renderer has gone by then.
+  const coming = had === null && !signal.aborted ? imagesComing(size) : null;
   return createLayerTextures(engine, townFiles(low), signal, landed, {
     had: had === null ? null : { color: had.color, data: had.data },
+    ...(coming === null
+      ? {}
+      : {
+          later: coming.then(() => {
+            if (signal.aborted) return null;
+            const got = claimImages(size);
+            if (got !== null) awayMark("imagesAheadClaimed");
+            return got === null ? null : { color: got.color, data: got.data };
+          }),
+        }),
     keep: keep
       ? (color, data) => {
           keepImages({ size, color, data });
@@ -89,9 +101,42 @@ export function createTownTextures(engine: EngineContext, low: boolean, signal: 
 export type LayerKeep = {
   /** Every layer's pixels already decoded, in the arrays' own order: uploaded at once, nothing fetched. */
   had?: { color: Uint8Array; data: Uint8Array } | null;
+  /** Pixels being decoded ahead, not in yet: waited for, and uploaded where they come; the set decodes its own where they come to nothing. */
+  later?: Promise<{ color: Uint8Array; data: Uint8Array } | null>;
   /** Told the decoded pixels once every image is in. */
   keep?: (color: Uint8Array, data: Uint8Array) => void;
 };
+
+/**
+ * Every image of `files` decoded at its array's side (four at a time, by the engine's decoder, which fetches through the engine's own retries,
+ * reads a file asked for ahead from its copy and decodes in its worker where there is one), laid in the arrays' order. `each` is told as each image is in.
+ */
+export async function decodeLayers(files: LayerFiles, signal: AbortSignal, each: () => void = () => undefined): Promise<{ color: Uint8Array; data: Uint8Array }> {
+  const { colorSize, dataSize } = files;
+  const layers = files.layers.length;
+  const colorPer = colorSize * colorSize * 4;
+  const dataPer = dataSize * dataSize * 4;
+  const color = new Uint8Array(colorPer * layers);
+  const data = new Uint8Array(dataPer * layers);
+  const jobs: (() => Promise<void>)[] = [];
+  for (const layer of files.layers) {
+    jobs.push(async () => {
+      color.set(await decodeGroundLayer(townImageUrl(layer.color), colorSize, signal), layer.index * colorPer);
+      each();
+    });
+    jobs.push(async () => {
+      data.set(await decodeGroundLayer(townImageUrl(layer.data), dataSize, signal), layer.index * dataPer);
+      each();
+    });
+  }
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < jobs.length) await (jobs[next++] as () => Promise<void>)();
+  };
+  await Promise.all(Array.from({ length: IN_FLIGHT }, worker));
+  signal.throwIfAborted();
+  return { color, data };
+}
 
 /**
  * The same for any set of layers (`townFiles`; the rooms' set is `interiorTextures.ts`'s): two arrays, a layer each, filled in place by one upload
@@ -110,7 +155,12 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
   const dataPer = dataSize * dataSize * 4;
 
   async function load(): Promise<boolean> {
-    const had = kept.had;
+    let had = kept.had;
+    // Pixels still being decoded ahead (`keptTown.ts`, `decodeImagesAhead`): waited for, never decoded a second time beside them.
+    if (had == null && kept.later !== undefined) {
+      had = await kept.later;
+      signal.throwIfAborted();
+    }
     if (had != null && had.color.byteLength === colorPer * layers && had.data.byteLength === dataPer * layers) {
       left = 0;
       awayMark("imagesHad");
@@ -120,24 +170,7 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
       kept.keep?.(had.color, had.data);
       return true;
     }
-    const colorBytes = new Uint8Array(colorPer * layers);
-    const dataBytes = new Uint8Array(dataPer * layers);
-    const jobs: (() => Promise<void>)[] = [];
-    for (const layer of files.layers) {
-      jobs.push(async () => {
-        colorBytes.set(await decodeGroundLayer(townImageUrl(layer.color), colorSize, signal), layer.index * colorPer);
-        left--;
-      });
-      jobs.push(async () => {
-        dataBytes.set(await decodeGroundLayer(townImageUrl(layer.data), dataSize, signal), layer.index * dataPer);
-        left--;
-      });
-    }
-    let next = 0;
-    const worker = async (): Promise<void> => {
-      while (next < jobs.length) await (jobs[next++] as () => Promise<void>)();
-    };
-    await Promise.all(Array.from({ length: IN_FLIGHT }, worker));
+    const { color: colorBytes, data: dataBytes } = await decodeLayers(files, signal, () => left--);
     signal.throwIfAborted();
     updateTexture2DArrayFromPixels(engine, color, colorBytes);
     updateTexture2DArrayFromPixels(engine, data, dataBytes);

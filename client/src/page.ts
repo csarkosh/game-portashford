@@ -42,7 +42,8 @@ import { createOpening, domPointer, pageResources, startLoadCheck, type LoadChec
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
 import { AWAY, CARD, awayMark } from "./game/town/away.js";
-import { dropKeptTown, keepsHere } from "./game/town/keptTown.js";
+import { dropImagesAhead, dropKeptTown, keepsHere } from "./game/town/keptTown.js";
+import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
 import { CAR_MODEL } from "./game/car/carParts.js";
@@ -179,6 +180,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             if (PORTASHTON_PAGE.game === drive) return modelsAhead.rest();
             modelsAhead.stop();
             driveBed.drop();
+            // The images decoded ahead were for the drive in: a party, a replay or a road back lets them go (`game/town/townAhead.ts`).
+            dropImagesAhead();
           },
         },
         coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic, askDriveWorld,
@@ -362,10 +365,19 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The footage is the opening's now: the next title page makes its own.
     footage = null;
     // A start that fails leaves no session to take Play's sound.
+    // Nor one to claim the town's images decoded ahead.
     const failed = made.failed;
     made.failed = () => {
       playSound.drop();
+      dropKeptTown();
       failed();
+    };
+    // Once the tier is known, the town's images are decoded ahead for the cold open, played alone, where the town is kept for the session after it
+    // (`game/town/townAhead.ts`): its renderer claims them, and keeps them again for the drive in.
+    const decided = made.tierDecided?.bind(made);
+    made.tierDecided = (tier) => {
+      decided?.(tier);
+      townAheadWhere(tier === "low", h.lobby === null && cold.coldNext());
     };
     return made;
   }
@@ -510,6 +522,8 @@ export const PORTASHTON_PAGE: PageGame<WalkWorld, WalkState, Walker, WalkRendere
   ...WORLD_WORKERS,
   /** Told where the session starts, where that is not the town. */
   worldWorker: () => WORLD_WORKERS.worldWorker(startAway()),
+  /** The session's first files, fetched as it starts (`game/town/townAhead.ts`): the forest's, the town's images where none are kept, the car's model. */
+  filesAhead: () => townFilesAhead(),
   /** No scene is staged yet: a scene's address draws nothing. */
   scene: () => ({ dispose: () => undefined }),
   /** What the tier check draws as it measures the renderer: the yard with nobody in it. */
