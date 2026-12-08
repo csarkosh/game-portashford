@@ -19,7 +19,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { centreOf, padX } from "../roadside/frame.js";
 import { padAt } from "../roadside/lookup.js";
 import { SLOT } from "../roadside/tunables.js";
-import { ASK, onDrop, stopNumber, windowFor, type StopWindow } from "../roadside/windows.js";
+import { ASK, onDrop, stopNumber, windowFor, windowsOf, type StopWindow } from "../roadside/windows.js";
 import type { TrailJob } from "./trailSearch.js";
 import { beyondTown } from "../town/clearing.js";
 import { GRID_BACK, GRID_REACH, WATER_MIN, backX, makingBegin, makingEnd, gridFirstX, gridFirstZ, gridLastX, gridLastZ, trailChain, trailEligible, trailJob, trailMaking, trailNodeInto, trailWork } from "./trailSearch.js";
@@ -470,6 +470,39 @@ export function trailheadOf(w: StopWindow, i: number): Trailhead | null {
   const rec = trailheadFor(w, i);
   h.recs[i] = rec;
   h.made[i] = 1;
+  return rec;
+}
+
+/**
+ * The record of stop `i` if it has been made (a record, or null where the stop has none), and `undefined` where it has not: asks nothing of the land and makes nothing (the drawing's per-frame look at what the scheduler has made). Makes
+ * the window's small tables the first time it is asked of a window.
+ */
+export function trailheadHeld(w: StopWindow, i: number): Trailhead | null | undefined {
+  const h = heldOf(w);
+  if (h.ok[i] !== 1) return null;
+  return h.made[i] === 1 ? (h.recs[i] as Trailhead | null) : undefined;
+}
+
+/** Whether the window is still one this thread holds (a window let go is not kept in the records' registry). */
+function holds(w: StopWindow): boolean {
+  const list = windowsOf(w.seed);
+  for (let k = 0; k < list.length; k++) if (list[k] === w) return true;
+  return false;
+}
+
+/**
+ * Finishes a job that `trailWork` has run to its end (in slices, by the scheduler) and keeps the record as `trailheadOf` would have: `trailheadOf` then answers it without searching again. The record is the same to the bit as the one `trailheadFor` makes
+ * at once (the search's order is total and does not depend on how its pops were divided between calls). Where the record is already made (something asked for it meanwhile) the one held is returned; where the window has been let go meanwhile the record is
+ * returned and kept nowhere.
+ */
+export function trailheadComplete(job: TrailJob): Trailhead | null {
+  const w = job.window;
+  if (!holds(w)) return trailFinish(job);
+  const h = heldOf(w);
+  if (h.made[job.stop] === 1) return h.recs[job.stop] as Trailhead | null;
+  const rec = trailFinish(job);
+  h.recs[job.stop] = rec;
+  h.made[job.stop] = 1;
   return rec;
 }
 

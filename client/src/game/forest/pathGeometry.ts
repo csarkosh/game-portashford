@@ -53,8 +53,8 @@ function stationHash(piece: PathPiece, k: number, salt: number): number {
   return hash01(Math.round((piece.xs[k] as number) * 64) + Math.imul(Math.round((piece.zs[k] as number) * 64), 7919), salt);
 }
 
-/** The strip of a piece between stations `from` and `to` (inclusive), in slices of the scheduler. */
-export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+/** The strip of a piece between stations `from` and `to` (inclusive), in slices of the scheduler; tape only on the stations from `markFrom` on (a trail's tape begins past the graded reach). */
+export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number, markFrom = 0): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const n = piece.xs.length;
   if (n < 2 || to <= from) return { flat: null, solid: null };
   const s = alongOf(piece);
@@ -103,7 +103,7 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
   // The survey tape on the trees beside the path: the markers whose station lies in [from, to), so that neighbouring chunks never draw one twice.
   const tape = new MeshBuilder();
   for (const m of markersOf(seed, piece)) {
-    if (m.station < from || m.station >= to) continue;
+    if (m.station < from || m.station >= to || m.station < markFrom) continue;
     markerInto(tape, m);
     if (sliceDue()) yield;
   }
