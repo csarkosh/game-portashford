@@ -13,7 +13,7 @@ if(hwo<__WASH_FADE__&&input.worldPos.y>material.townWashB.z&&input.worldPos.y<ma
 let hwIn=hwo<=0.0;
 let hww=1.0-smoothstep(0.0,__WASH_FADE__,hwo);
 let hwy=clamp((input.worldPos.y-material.townWashB.z)/max(material.townWashB.w-material.townWashB.z,0.001),0.0,1.0);
-if(hwIn&&(abs(tsWearV.z-__NEVER_CODE__)<0.5||(tsWearV.z>__NIGHT_FROM__&&tsSurf.w>0.001&&tsSurf.w<=__WINDOW_GLOW_MAX__))){townGlowC=material.townWashC.xyz*material.townWashD.x;}
+if(hwIn&&(abs(tsWearV.z-__NEVER_CODE__)<0.5||(tsWearV.z>__DARK_FROM__&&tsWearV.z<__DARK_TO__)||(tsWearV.z>__NIGHT_FROM__&&tsSurf.w>0.001&&tsSurf.w<=__WINDOW_GLOW_MAX__))){townGlowC=material.townWashC.xyz*material.townWashD.x;}
 else if(hwIn||(N.y>0.9&&input.worldPos.y<material.townWashB.z+__WASH_GROUND__)){townGlowC=townGlowC+(__WASH_FLOOR__+__WASH_REST__*tsBase0)*material.townWashC.xyz*material.townWashC.w*hww*mix(1.0,__WASH_TOP__,hwy);}
 }
 }
