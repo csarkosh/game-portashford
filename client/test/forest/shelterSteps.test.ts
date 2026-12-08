@@ -172,4 +172,4 @@ describe("the shelters' solids", () => {
   });
 });
 
-const PINNED = "b2675cc";
+const PINNED = "1ecbbfda";

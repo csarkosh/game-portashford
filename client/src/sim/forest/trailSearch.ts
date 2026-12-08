@@ -5,10 +5,10 @@
  * is the engine's ground (`elevationSampleAt`), read the first time the search needs it. A node is **closed** if its height is under `WATER_MIN`, if it lies between the road and the pad's near edge, if it lies outside the window the stop's
  * table belongs to (the answer must not depend on which neighbouring window a thread holds), if it is in the town's reach, or if the roadside lookup says another stop's reach holds it (`padAt`: the stop's own reach is open).
  *
- * **The search** is Dijkstra over the eight neighbours, a step costing `run + 2 |dh|` and allowed where `|dh| / run <= TRAIL_CLIMB`. The sources are the nodes on the pad's flat within one grid step of its back edge or either end, at cost 0.
+ * **The search** is Dijkstra over the eight neighbours, a step costing `run * (1 + TRAIL_STEEP * g * g)` with `g = |dh| / run` (so a steep step costs far more than a level one, and routes traverse and switch back) and allowed where `|dh| / run <= TRAIL_CLIMB`. The sources are the nodes on the pad's flat within one grid step of its back edge or either end, at cost 0.
  * The frontier is a binary heap with a position table (decrease-key) in typed arrays. **The order is total**: the heap's key is the pair (cost, node number) compared as a pair, so two nodes of the same cost pop in the order of their numbers
  * (row-major from the grid's low-z, low-x corner); and a node's parent is the first neighbour, in the order of `STEP_X`, `STEP_Z`, to give it its least cost, a later one of equal cost not replacing it. So the answer is a function of the land and the row,
- * the same on every thread and machine (costs are sums of `+ - *` and one `sqrt` of 2, all exactly specified), and of no ask order. The search **ends at the first site candidate popped** (a site is judged when its node pops: the same node's judgement
+ * the same on every thread and machine (costs are sums of `+ - * /` and one `sqrt` of 2, all exactly specified: a step's cost is `run * (1 + TRAIL_STEEP * g * g)` with `g = dh / run`), and of no ask order. The search **ends at the first site candidate popped** (a site is judged when its node pops: the same node's judgement
  * is a pure function of the land, so judging late is the same as having judged all in advance).
  *
  * **A site** is a node on the 12 m lattice (every third node, world-aligned) that is `SITE_NEAR` to `SITE_FAR` from the pad's back-edge middle, at least `SITE_BEYOND` farther from the road than the pad's back edge, in the belt,
@@ -27,7 +27,7 @@ import { PULLOFF, SLOT } from "../roadside/tunables.js";
 import type { StopTable } from "../roadside/stops.js";
 import type { StopWindow } from "../roadside/windows.js";
 import { GLADE_R, cellI, cellJ, gladeInto, inValleyAt } from "./cells.js";
-import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_GRID } from "./tunables.js";
+import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_STEEP } from "./tunables.js";
 
 const { floor, abs, min, max, sqrt } = Math;
 
@@ -447,7 +447,8 @@ export function trailWork(job: TrailJob, budget: number): boolean {
         const half = run / 2;
         const gm = ground(job.seed, (nodeX(job, n) + nodeX(job, m)) / 2, (nodeZ(job, n) + nodeZ(job, m)) / 2);
         if (abs(gm - hn) / half > MID_CLIMB || abs(gm - heightOf(job, m)) / half > MID_CLIMB) continue;
-        const nd = dn + run + 2 * dh;
+        const g = dh / run;
+        const nd = dn + run * (1 + TRAIL_STEEP * g * g);
         if (nd < (job.dist[m] as number)) {
           job.dist[m] = nd;
           job.prev[m] = n;

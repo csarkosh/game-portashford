@@ -61,6 +61,8 @@ export const VALLEY_KEEP = 1000;
 export const TRAIL_CUT_MOST = 6;
 export const TRAIL_GRID = 4;
 export const TRAIL_CLIMB = 0.7;
+/** A step's cost is its run times `1 + TRAIL_STEEP g g`, g being rise over run: a steep step costs far more than a long level one, so routes traverse and switch back. */
+export const TRAIL_STEEP = 14;
 export const TRAIL_BELT_NEAR = 110;
 export const TRAIL_BELT_FAR = 205;
 /** No tree stands within this of a shelter's site (the floor, its fire ring and the cleared ground about them), and the trees are back to full this much further out. */
@@ -72,5 +74,5 @@ export const SHELTER_COVER = 6;
 export const FOREST_TUNABLES = {
   FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,
   PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP, VALLEY_KEEP,
-  TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_CLIMB, TRAIL_BELT_NEAR, TRAIL_BELT_FAR, SHELTER_CLEAR, SHELTER_RAMP, SHELTER_COVER,
+  TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_CLIMB, TRAIL_STEEP, TRAIL_BELT_NEAR, TRAIL_BELT_FAR, SHELTER_CLEAR, SHELTER_RAMP, SHELTER_COVER,
 } as const;

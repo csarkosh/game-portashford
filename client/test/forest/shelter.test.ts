@@ -123,4 +123,4 @@ describe("the shelter's plan", () => {
 });
 
 /** FNV-1a over every plan of the four worlds, to the millimetre. */
-const PINNED = "594f3bc9";
+const PINNED = "1e33f4be";
