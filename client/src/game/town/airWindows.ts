@@ -5,6 +5,8 @@
  * a keep names lit red (`townForcedRed.wgsl`). Pure: no engine but the light's type.
  */
 import type { AirLight } from "@csarkosh/engine/game/airLights";
+import { hoursShare } from "./hours.js";
+import { flankPoolSites, poolSites } from "./poolLight.js";
 import { townGround, townLitWindows } from "./townGeometry.js";
 import { inForced, FORCED_GLOW, keptSteps, type ForcedBox, type SceneKeep, type WindowLight } from "./townMaterial.js";
 import type { LitOpening } from "./windowGeometry.js";
@@ -64,6 +66,19 @@ function build(seed: number, windows: WindowLight, keep: SceneKeep | null, skip:
     }
     const red = keep === null ? redInScene(w.code, windows) : redInScene(w.code, unthinned) && onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps);
     if (red) out.push(make(w.x, w.y, w.z, w.nx, w.nz, AIR_WINDOW_STRENGTH));
+  }
+  // A storefront's room seen through its front glass takes the film's red where the room shader does: `townRoomLight.wgsl:5` (`rooms` > 0) on the room's glow, which
+  // `hoursCodeFor` (`townMaterial.ts`, the room branch) keeps by the unit's hours share at the lights hour (`hoursShareCode`: `hh` is `townOtherLight.y`, the lights hour, with the
+  // film's window light on) times `townKeep.x` (`shops`). The share is `hoursShare(code, hour)` of `hours.ts`; the room is lit when it is half or more. `shops` 0 keeps no storefront lit. A corner unit's return window looks onto the same room (`flankGeometry.ts`), so `flankPoolSites` is listed too.
+  const shops = windows.shops ?? 1;
+  const rooms = windows.rooms ?? 0;
+  if (rooms > 0 && shops !== 0 && windows.lightsHour !== undefined) {
+    const ground = townGround(seed);
+    for (const p of [...poolSites(ground), ...flankPoolSites(ground)]) {
+      if (p.building === skip) continue;
+      if (hoursShare(p.code, windows.lightsHour) * shops < 0.5) continue;
+      out.push(make(p.x, p.floorY + p.windowHeight, p.z, p.nx, p.nz, rooms * shops));
+    }
   }
   for (const f of forced) {
     const s = (f.s0 + f.s1) / 2;

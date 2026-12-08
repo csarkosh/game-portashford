@@ -5,6 +5,9 @@ import { TITLE_WINDOWS } from "../../src/titleLook.js";
 import { COLD_WINDOWS } from "../../src/game/coldOpen/coldWindows.js";
 import { redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
+import { townGround } from "../../src/game/town/townGeometry.js";
+import { flankPoolSites, poolSites } from "../../src/game/town/poolLight.js";
+import { hoursShare } from "../../src/game/town/hours.js";
 import { AIR_WINDOW_OUT, AIR_WINDOW_RADIUS, redWindowLights, townOpenings } from "../../src/game/town/airWindows.js";
 import { FORCED_GLOW, keptSteps, type SceneKeep } from "../../src/game/town/townMaterial.js";
 import { darkGlow, darkShareAt, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
@@ -15,10 +18,16 @@ function barSeed(): number {
   throw new Error("no seed with a bar");
 }
 
+/** The title's window light with no room light: the lit and never-lit windows alone, before the storefronts (`rooms`) add theirs. */
+const TITLE_WINDOWS_ONLY = { ...TITLE_WINDOWS, rooms: 0 };
+const PIN_TITLE = 1935;
+const PIN_TITLE_WINDOWS_ONLY = 1867;
+const PIN_COLD = 643;
+
 describe("a scene's red windows as lights", () => {
   it("lights the title's red windows: lit ones red in the scene and the never-lit ones the share lights", () => {
     const open = townOpenings(TITLE_SEED);
-    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS_ONLY, null);
     const share = TITLE_WINDOWS.darkWindows ?? 0;
     const lit = open.filter((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS)).length;
     const dark = open.filter((w) => w.dark === true && darkGlow(w.code, share) > 0).length;
@@ -33,7 +42,7 @@ describe("a scene's red windows as lights", () => {
 
   it("stands each light out of its wall along its facing, a unit vector", () => {
     const open = townOpenings(TITLE_SEED).filter((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS));
-    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+    const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS_ONLY, null);
     const lit = lights.filter((l) => l.strength === 1);
     expect(lit.length).toBe(open.length);
     lit.forEach((l, i) => {
@@ -101,5 +110,46 @@ describe("a scene's red windows as lights", () => {
     expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null)).toBe(a);
     expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null, 3)).not.toBe(a);
     expect(townOpenings(TITLE_SEED)).toBe(townOpenings(TITLE_SEED));
+  });
+
+  describe("open storefronts", () => {
+    const hour = TITLE_WINDOWS.lightsHour as number;
+    const sites = () => [...poolSites(townGround(TITLE_SEED)), ...flankPoolSites(townGround(TITLE_SEED))];
+    const front = (l: { strength: number }) => l.strength === (TITLE_WINDOWS.rooms ?? 0) * (TITLE_WINDOWS.shops ?? 1);
+    // The storefront lights are the ones standing at a pool site's glass; lit windows are strength 1 and dark ones darkGlow's, so tell them by place.
+    const at = <L extends { x: number; y: number; z: number }>(lights: L[], p: { x: number; z: number; nx: number; nz: number; floorY: number; windowHeight: number }) =>
+      lights.filter((l) => Math.abs(l.x - (p.x + p.nx * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.z - (p.z + p.nz * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.y - (p.floorY + p.windowHeight)) < 1e-9);
+
+    it("gives a film seed one light per unit open at the lights hour, at its front glass", () => {
+      const open = sites().filter((p) => hoursShare(p.code, hour) >= 0.5);
+      expect(open.length).toBeGreaterThan(0);
+      const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+      for (const p of open) {
+        const here = at(lights, p);
+        expect(here.length).toBeGreaterThanOrEqual(1);
+        expect(here.some(front)).toBe(true);
+      }
+      const without = redWindowLights(TITLE_SEED, { ...TITLE_WINDOWS, rooms: 0 }, null);
+      expect(lights.length - without.length).toBe(open.length);
+    });
+
+    it("gives a unit closed at the hour none", () => {
+      const shut = sites().filter((p) => hoursShare(p.code, hour) < 0.5);
+      expect(shut.length).toBeGreaterThan(0);
+      const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+      for (const p of shut) expect(at(lights, p).filter(front).length).toBe(0);
+    });
+
+    it("gives the cold open's windows none, and the same count as without rooms", () => {
+      expect(COLD_WINDOWS.shops).toBe(0);
+      expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null).length).toBe(redWindowLights(TITLE_SEED, { ...COLD_WINDOWS, rooms: 0 }, null).length);
+    });
+
+    it("pins the light count of the title's windows at the title seed", () => {
+      // TITLE_SEED is -1611845083 here (not 20261121): the film's own seed, which both films use.
+      expect(redWindowLights(TITLE_SEED, TITLE_WINDOWS_ONLY, null).length).toBe(PIN_TITLE_WINDOWS_ONLY);
+      expect(redWindowLights(TITLE_SEED, TITLE_WINDOWS, null).length).toBe(PIN_TITLE);
+      expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null).length).toBe(PIN_COLD);
+    });
   });
 });
