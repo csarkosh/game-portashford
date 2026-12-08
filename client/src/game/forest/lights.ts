@@ -82,9 +82,9 @@ export function tableLight(plan: TablePlan, _seed: number, i: number, j: number)
 export const MINE_VOICE_UP = 1;
 
 /**
- * The mine's voice: not a light (the light stream is never given it, and nothing is drawn for it), a record the places' sounds hear as they hear a light so that it is chosen among the nearest three and fades at its edge. Its key is
+ * The mine's voice: not a light (the light stream is never given it, and nothing is drawn for it), a record the places' sounds hear as they hear a light so that it is chosen among the nearest three and fades at its edge. Its place is the closure's (the portal's sill point). Its key is
  * negative (a light's is not, and -1 is a free slot's), unique to the cell: `-2 - (mi * 8192 + mj + 4096)`. It never goes out, so it has no trip.
  */
 export function mineVoice(plan: MinePlan, mi: number, mj: number): ForestLight {
-  return { key: -2 - (mi * 8192 + (mj + 4096)), kind: 5, x: plan.x, y: plan.sill + MINE_VOICE_UP, z: plan.z, trip: 0, back: 0, cabin: null, camp: null, tower: null, table: null };
+  return { key: -2 - (mi * 8192 + (mj + 4096)), kind: 5, x: plan.portal.x, y: plan.sill + MINE_VOICE_UP, z: plan.portal.z, trip: 0, back: 0, cabin: null, camp: null, tower: null, table: null };
 }

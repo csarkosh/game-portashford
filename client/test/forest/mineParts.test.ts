@@ -93,7 +93,7 @@ describe("a mine's voice", () => {
       expect(v.kind).toBe(5);
       expect(v.key).toBeLessThan(-1);
       keys.add(v.key);
-      expect([v.x, v.z]).toEqual([f.plan.x, f.plan.z]);
+      expect([v.x, v.z]).toEqual([f.plan.portal.x, f.plan.portal.z]);
       expect(v.y).toBeCloseTo(f.plan.sill + 1, 9);
       expect([v.cabin, v.camp, v.tower, v.table]).toEqual([null, null, null, null]);
     }
@@ -107,7 +107,7 @@ describe("a mine's voice", () => {
     forestMineItemsNear(seed, eye.x, eye.z, 800, items);
     forestMineVoicesAround(seed, eye, 50, out);
     expect(out.length).toBe(1);
-    expect(out[0]?.x).toBe(m.plan.x);
+    expect(out[0]?.x).toBe(m.plan.portal.x);
     const mark = { key: 7 } as ForestLight;
     const list: ForestLight[] = [mark];
     forestMineVoicesAround(seed, eye, 50, list);

@@ -1,112 +1,81 @@
 /**
- * A mine's entrance in the forest: a timber portal set into a steep wooded hillside, boarded across, with a level timber apron in front carrying a short run of narrow rail and a small tipping cart. The player cannot go in:
- * the boards are shut and the hill is solid. Cold air and a slow drip are heard through them (`game/forest/placeVoices.ts`). A later stage may open it: **the sill point, the facing and the opening's size are in the plan
- * (`portal`), and the boards are a group of their own in the drawing (`game/forest/mineGeometry.ts`)**.
+ * A small abandoned adit in the forest, built as such prospects were (Pacific Northwest, 1890 to 1940): a dark opening in a raw cut slope with no building or door-like frame; a short **collar** of three round-pole timber sets standing
+ * proud of the hill, with pole lagging over the caps and down the sides; a **closure** set in the second set (a rough timber barricade, or a steel bat gate); a long flat-topped tongue of **waste rock** at the portal's level, its sides at
+ * the angle of repose, **rails on ties** leading out along its top to its lip, a rust-orange stain from the portal, and a tipping car at the lip or tipped down the slope. The player cannot go in: the closure is solid and the hill is the
+ * land. A later stage may open it: **the closure's centre (the portal's sill point), the facing and the opening's size are in the plan (`portal`)** and the closure is a group of its own in the drawing.
  *
  * A pure function of the world's seed and the mine cell (`mineSite.ts` says where), exact arithmetic only (the facing is a `FACINGS` triple). Allocates; made once per cell by its callers, never per frame or step.
  *
- * **The frame.** `f` is the metres along the facing from the sill point P (out of the hill, down the slope), `s` the metres along its quarter turn `(x, z) -> (-z, x)` (`Cx.w`: world = P + f * (fx, fz) + s * (-fz, fx)), `y` the
- * height over the sill. The portal's front plane is `f = 0`: its jambs and cap stand from `-JAMB_BACK` to `JAMB_FRONT` (the reveal is `JAMB_FRONT`), the boards lie in `[0, BOARD_T]` between the jambs and the black backing
- * `BACKING` behind them. The cribbed wings run `WING_LEN` out from each jamb along `s`, from `-WING_BACK` to `WING_FRONT` in `f`. The apron is level at the sill's height, `APRON_W` across and `APRON_L` out from `f = 0`; its
- * inner end is in the bank, its outer end on piers (and cribbing) down to the falling ground; two rails on sleepers run from the boards to a timber buffer. A flight of steps may go down one side, and an earth ramp at
- * each inner corner meets the land at grade.
+ * **The frame.** `f` is the metres along the facing from P, the old face of the hill (out of the hill, down the slope), `s` the metres along its quarter turn `(x, z) -> (-z, x)` (`Cx.w`: world = P + f * (fx, fz) + s * (-fz, fx)),
+ * `y` the height over the world. The sets stand at `f` = 2.2, 1.1 and 0 (`SET_F`), the closure in the middle one, the black backing in the last. **The sill** is the height of the dump's top and of the collar's floor: the highest ground
+ * under the top (its whole outline, on a 0.25 m grid, the collar's floor with it) plus 5 cm, so that the land never stands over the floor or the top anywhere a player can see: the rock terrain cannot clip into the entrance.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { cellHash } from "./cells.js";
 import { FACINGS } from "./kinds.js";
-import { MINE_SITE_FACING, MINE_SITE_H, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } from "./mineSite.js";
+import { MINE_SITE_FACING, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } from "./mineSite.js";
 
-/** The opening: 1.8 m wide, 2.0 m high. */
-export const OPEN_W = 1.8;
-export const OPEN_H = 2.0;
-/** The portal's timber in `f`: the jambs and cap stand this far behind the front plane and this far in front of it (the reveal). */
-export const JAMB_BACK = 0.1;
-export const JAMB_FRONT = 0.3;
-/** The boards' thickness, and the black backing's distance behind them. */
-export const BOARD_T = 0.04;
-export const BACKING = 0.06;
-/**
- * The wings: retaining walls of horizontal logs that run from the posts' outer faces outward and forward at a splay, along the Pythagorean direction `(WING_DS, WING_DF)` = (4/5, 3/5) in `(s, f)` (36.9 degrees off the face), `WING_LEN`
- * long and `WING_THICK` thick; the tops of their log courses step down from the cap's top at the post to `WING_END_OVER` over the ground at the outer end (a wedge on each side), and each course is cut where it meets the ground
- * (`wingGround`, read at `WING_STEPS` + 1 stations along each wing's line).
- */
-export const WING_DS = 0.8;
-export const WING_DF = 0.6;
-export const WING_LEN = 2.4;
-export const WING_THICK = 0.3;
-export const WING_END_OVER = 0.5;
-export const WING_STEPS = 8;
-/** The earth mound: it reaches this far back into the hill behind the face, and this far past each wing's outer end; it covers the cap by `MOUND_OVER`. */
-export const MOUND_BACK = 3;
-export const MOUND_BEYOND = 1;
-export const MOUND_OVER = 0.35;
-/** The apron: across, and out from the front plane. */
-export const APRON_W = 3.4;
-export const APRON_L = 4.8;
-/** The deck's thickness, a sleeper's height, a rail's top over the deck. */
-export const DECK_T = 0.12;
-export const SLEEPER_H = 0.07;
-export const RAIL_TOP = 0.13;
-/** The rails end here (the buffer's beam stands from `BUFFER_F` to `BUFFER_F + BUFFER_T`). */
-export const BUFFER_F = 4.4;
-export const BUFFER_T = 0.3;
-/** A step's rise and tread, the most steps in a flight, and the flight's width. */
-export const STEP_RISE = 0.2;
-export const STEP_TREAD = 0.28;
-export const STEPS_MOST = 12;
-export const STEPS_W = 1.0;
-/** The earth ramps at the apron's inner corners: where they lie in `f`, how wide, the grade they run down at and the furthest they may run. */
-export const RAMP_F0 = 1.9;
-export const RAMP_F1 = 2.9;
-export const RAMP_GRADE = 0.7;
-export const RAMP_MOST = 5;
-/** The outer end must stand over the ground by more than this for a flight of steps. */
-export const STEPS_OVER = 0.8;
-/** The ground this much under the piers' feet is where they stop (less 3 cm, as the camp's boxes). */
-export const PIER_ROWS: readonly number[] = [2.4, 4.5];
-export const PIER_COLS: readonly number[] = [-1.5, 0, 1.5];
-
+/** The opening: 1.4 m wide at the floor (between the posts' inner faces), 1.9 m high. */
+export const OPEN_W = 1.4;
+export const OPEN_H = 1.9;
+/** The three sets' places in `f`, outermost first; the closure stands in the second, the black backing in the third (`BACKING_F`, just inside its posts so that nothing of the hill shows in front of it). */
+export const SET_F: readonly number[] = [2.2, 1.1, 0];
+export const CLOSURE_F = 1.1;
+export const BACKING_F = 0.05;
+/** A post's radius, its batter (each leans in this far over its height), the cap log's radius and how far it overhangs a post's outer face. */
+export const POST_R = 0.13;
+export const BATTER = 0.15;
+export const CAP_R = 0.14;
+export const CAP_OVER = 0.2;
+/** How much further the leaning post of a variant leans, and how far its cap drops at that end. */
+export const LEAN_EXTRA = 0.12;
+export const CAP_DROP = 0.12;
+/** The lagging: 9 poles across the top, 6 down each side. */
+export const LAG_TOP = 9;
+export const LAG_SIDE = 6;
+export const LAG_R = 0.045;
+/** The track: gauge between the rails' middles, the rail's width and height, a tie's length, width (along the track) and height, the ties' pitch, where it starts and how far it runs out over the lip. */
+export const GAUGE = 0.46;
+export const RAIL_W = 0.04;
+export const RAIL_H = 0.06;
+export const TIE_L = 1.0;
+export const TIE_W = 0.1;
+export const TIE_H = 0.15;
+export const TIE_PITCH = 0.6;
+export const TRACK_START = 0.25;
+export const LIP_OVER = 0.6;
+/** The dump: its top is 3.6 m wide (half `DUMP_HALF0`) at the portal widening to 5 m (half `DUMP_HALF1`) at the lip, `DUMP_LENS[variant]` long (shorter where the ground falls away fast), its sides and end at `DUMP_SLOPE` down for each metre out (3 in 4: 37 degrees). */
+export const DUMP_HALF0 = 1.8;
+export const DUMP_HALF1 = 2.5;
+export const DUMP_LENS: readonly number[] = [9, 11.5, 13.5, 16];
+export const DUMP_LEN_MIN = 9;
+export const DUMP_SLOPE = 0.75;
+/** The dump is at most this tall at its lip before it is cut short, metres. */
+export const DUMP_TALL = 7.5;
+/** The skirt's rays: a step, the furthest, and the ring's size (10 points down each side and 3 along the lip). */
+export const RAY_STEP = 0.25;
+export const RAY_MOST = 14;
+export const SKIRT_N = 23;
+/** The grid the sill is read on, metres. */
+export const SILL_GRID = 0.25;
+/** The car (a one-ton end-dump car): length, width, and its top over the rail's top. */
+export const CAR_LEN = 1.1;
+export const CAR_WIDE = 0.75;
+export const CAR_TOP = 0.85;
 /** The things that may be about (a bit each in `things`). */
-export const THING_BARROW = 1;
-export const THING_SHOVEL = 2;
-export const THING_CABLE = 4;
-export const THING_PROPS = 8;
-export const THING_DRUMS = 16;
-export const THING_LANTERN = 32;
+export const THING_PIPES = 1;
+export const THING_PROPS = 2;
+export const THING_RAILS = 4;
+export const THING_DRUM = 8;
 
-/** A variant's proportions, by variant 0 to 3: the jambs' half width, the cap's depth (height), the wings' height over the sill, the cribs' log radius, the rails' gauge (between their middles). */
-export const JAMB_HALF: readonly number[] = [0.13, 0.16, 0.14, 0.18];
-export const CAP_H: readonly number[] = [0.22, 0.3, 0.26, 0.34];
-export const WING_H: readonly number[] = [2.3, 2.6, 2.2, 2.8];
-export const CRIB_R: readonly number[] = [0.1, 0.12, 0.09, 0.13];
-export const GAUGE: readonly number[] = [0.5, 0.6, 0.55, 0.45];
-/** The things each variant has to begin with; one more or one less by the cell's hash. */
-const BASE_THINGS: readonly number[] = [THING_BARROW | THING_SHOVEL | THING_LANTERN, THING_PROPS | THING_CABLE, THING_DRUMS | THING_LANTERN | THING_SHOVEL, THING_BARROW | THING_CABLE | THING_PROPS];
-const ALL_THINGS = [THING_BARROW, THING_SHOVEL, THING_CABLE, THING_PROPS, THING_DRUMS, THING_LANTERN];
+/** A plank or pole of the barricade: its centre height over the sill, its height, its tilt (the rise over the opening's width, crooked) and whether it has fallen (and lies on the floor in front). */
+export type MineBoard = { readonly y: number; readonly h: number; readonly tilt: number; readonly fallen: boolean };
 
-/** A board across the opening: its place over the sill, how far past each side's jamb face it runs into the timber, and, if it hangs, which end holds it. */
-export type MineBoard = {
-  /** Bottom and top, over the sill. */
-  readonly y0: number;
-  readonly y1: number;
-  /** The ends in `s` (inside the jambs, so out of sight there). */
-  readonly s0: number;
-  readonly s1: number;
-  /** 0 nailed at both ends; otherwise the end it hangs by: -1 the `-s` end, 1 the `+s` end (the other end swings down and out). */
-  readonly hang: -1 | 0 | 1;
-};
-
-/** A thing standing on the apron: its kind (one of `THING_*`), its middle `(s, f)` and half sizes along each, a quarter-turn-free footprint inside the apron. */
+/** One thing about on the dump: its kind (`THING_*`), its middle `(s, f)`, and half sizes in `s` and `f`. */
 export type MineThing = { readonly kind: number; readonly s: number; readonly f: number; readonly hs: number; readonly hf: number };
 
-/** The cart: `mode` 1 on the rails (middle at `f`), 2 tipped on its side on the slope off the end (middle at `(s, f)`); its half sizes in `s` and `f` standing. */
-export type MineCart = { readonly mode: 1 | 2; readonly s: number; readonly f: number; readonly hs: number; readonly hf: number };
-
-/** A flight of timber steps down one side of the apron. */
-export type MineSteps = { readonly side: -1 | 1; readonly f: number; readonly count: number; readonly rise: number };
-
-/** An earth ramp at an inner corner: the side, the `f` span, how far out from the apron's edge it runs before it is under the land. */
-export type MineRamp = { readonly side: -1 | 1; readonly f0: number; readonly f1: number; readonly reach: number };
+/** A tie of the track: its `f`, its skew (the shift of its far end along the track, metres, signed), and how far it is sunk. */
+export type MineTie = { readonly f: number; readonly skew: number; readonly sunk: number };
 
 export type MinePlan = {
   readonly seed: number;
@@ -114,37 +83,47 @@ export type MinePlan = {
   readonly mj: number;
   readonly variant: number;
   readonly hash: number;
-  /** The sill point, world, and the facing (out of the hill). */
+  /** P, the old face of the hill, world, and the facing (out of the hill). */
   readonly x: number;
   readonly z: number;
   readonly fx: number;
   readonly fz: number;
-  /** The sill's height: the ground at P, and the apron's top. */
+  /** The dump's top and the collar's floor: the highest ground under them plus 5 cm. */
   readonly sill: number;
-  /** What a later stage that opens the mine reads: the sill point (the middle of the opening's foot, on the front plane), the facing and the opening's size. */
+  /** What a later stage that opens the mine reads: the closure's centre on the floor (the portal's sill point), the facing and the opening's size. */
   readonly portal: { readonly x: number; readonly y: number; readonly z: number; readonly fx: number; readonly fz: number; readonly w: number; readonly h: number };
-  /** The ground under the apron's outer corners and middle, at `f = APRON_L`, `s` = -1.7, 0, 1.7. */
-  readonly endGround: readonly [number, number, number];
-  /** The ground under each pier: rows `PIER_ROWS`, columns `PIER_COLS`. */
-  readonly pierGround: readonly (readonly number[])[];
-  /** The ground along each wing's centre line, from the post (station 0) to the outer end (station `WING_STEPS`), for the `-s` wing and then the `+s` wing. */
-  readonly wingGround: readonly [readonly number[], readonly number[]];
+  /** The dump's length. */
+  readonly len: number;
+  /** The skirt's ring (`SKIRT_N` points round the top's outline, back left to back right): each point's `(s, f)` on the top's edge, its outward direction, the distance out to where the side meets the land (0 where the land is at or over the top) and the ground there. */
+  readonly skirt: { readonly s: readonly number[]; readonly f: readonly number[]; readonly ns: readonly number[]; readonly nf: readonly number[]; readonly d: readonly number[]; readonly g: readonly number[] };
+  /** 0 a rough barricade, 1 a steel bat gate. */
+  readonly closure: 0 | 1;
+  /** The barricade's planks (`closure` 0): 4 to 6, uneven, with gaps of 5 to 15 cm between them, one fallen. */
   readonly boards: readonly MineBoard[];
-  readonly cart: MineCart;
+  /** Which post leans further and has its cap dropped at its end: -1 the `-s` one, 1 the `+s` one, 0 neither. */
+  readonly lean: -1 | 0 | 1;
+  /** Bits of the top lagging's poles (`LAG_TOP`) and the sides' (`LAG_SIDE` on each side, the `-s` side's bits first) that are missing, and which pole hangs by one end (an index over both, or -1). */
+  readonly lagMissing: number;
+  readonly lagHang: number;
+  /** One short crib of three logs on a side by variant (-1, 1) or 0 for none. */
+  readonly crib: -1 | 0 | 1;
+  /** The ties of the track, from the collar to the lip. */
+  readonly ties: readonly MineTie[];
+  /** A spur off the track: the side it goes to (-1, 1) and the `f` it leaves at, or none (0). */
+  readonly spur: -1 | 0 | 1;
+  readonly spurF: number;
+  /** The car: 1 on the rails near the lip (middle at `(0, f)`), 2 on its side on the slope (middle at `(s, f)`, standing on the dump's side). */
+  readonly car: { readonly mode: 1 | 2; readonly s: number; readonly f: number };
+  /** The rust stain's side (-1, 1), and its fan's side. */
+  readonly stainSide: -1 | 1;
   readonly things: readonly MineThing[];
-  /** A `THING_*` mask of what is about, whether on the apron or not (the shovel leans on a wing and the lantern hangs on the portal). */
   readonly thingMask: number;
-  /** The side the shovel leans on and the side the lantern's bracket is on (-1 or 1). */
-  readonly shovelSide: -1 | 1;
-  readonly lanternSide: -1 | 1;
-  readonly steps: MineSteps | null;
-  readonly ramps: readonly MineRamp[];
-  /** Whether the outer end is on cribbing (stacked logs across the end) as well as piers. */
-  readonly crib: boolean;
+  /** The side the pipes, props and rails lie on. */
+  readonly thingSide: -1 | 1;
 };
 
 /** A draw in [0, 1) from a hash and a number of its own (exact: a 16-bit divide). */
-function draw(h: number, k: number): number {
+export function draw(h: number, k: number): number {
   let v = Math.imul(h ^ Math.imul(k + 1, 0x9e3779b1), 0x85ebca6b);
   v ^= v >>> 13;
   v = Math.imul(v, 0xc2b2ae35);
@@ -152,32 +131,36 @@ function draw(h: number, k: number): number {
   return ((v >>> 8) & 0xffff) / 65536;
 }
 
-/** The world point of the frame's `(s, f)`. */
-const at = (fx: number, fz: number, x: number, z: number, s: number, f: number): [number, number] => [x - fz * s + fx * f, z + fx * s + fz * f];
+/** The half width of the dump's top at `f` along a dump of length `len`. */
+export const dumpHalf = (len: number, f: number): number => DUMP_HALF0 + ((DUMP_HALF1 - DUMP_HALF0) * f) / len;
 
-/** The boards across the opening, `n` of them, uneven, with gaps of 2 to 9 cm, one by hash hanging by one end. */
-function boardsOf(h: number, n: number, hangs: boolean): MineBoard[] {
+/** The world point of the mine's `(s, f)` at height `y`. */
+export function mineWorld(p: MinePlan | { readonly x: number; readonly z: number; readonly fx: number; readonly fz: number }, s: number, f: number, y: number): [number, number, number] {
+  return [p.x - p.fz * s + p.fx * f, y, p.z + p.fx * s + p.fz * f];
+}
+
+/** The planks of the barricade, `n` of them, uneven, with gaps of 5 to 15 cm, crooked, one fallen. */
+function boardsOf(h: number, n: number): MineBoard[] {
   const gaps: number[] = [];
   let gapSum = 0;
   for (let k = 0; k < n - 1; k++) {
-    const g = 0.02 + 0.07 * draw(h, 20 + k);
+    const g = 0.05 + 0.1 * draw(h, 20 + k);
     gaps.push(g);
     gapSum += g;
   }
   const weights: number[] = [];
   let wSum = 0;
   for (let k = 0; k < n; k++) {
-    const w = 0.7 + 0.6 * draw(h, 40 + k);
+    const w = 0.6 + 0.8 * draw(h, 40 + k);
     weights.push(w);
     wSum += w;
   }
+  const fallen = 1 + Math.floor(draw(h, 60) * (n - 2));
   const out: MineBoard[] = [];
-  const hung = hangs ? 1 + Math.floor(draw(h, 60) * (n - 2)) : -1;
   let y = 0;
   for (let k = 0; k < n; k++) {
     const height = ((OPEN_H - gapSum) * (weights[k] as number)) / wSum;
-    const hang: -1 | 0 | 1 = k === hung ? (draw(h, 61) < 0.5 ? -1 : 1) : 0;
-    out.push({ y0: y, y1: y + height, s0: -OPEN_W / 2 - 0.05 * draw(h, 70 + k), s1: OPEN_W / 2 + 0.05 * draw(h, 90 + k), hang });
+    out.push({ y: y + height / 2, h: height, tilt: (draw(h, 70 + k) - 0.5) * 0.2, fallen: k === fallen });
     y += height + (k < n - 1 ? (gaps[k] as number) : 0);
   }
   return out;
@@ -190,7 +173,6 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   // The site's pool is read now, before anything else can replace the slot.
   const x = MINE_SITE_X[slot] as number;
   const z = MINE_SITE_Z[slot] as number;
-  const sill = MINE_SITE_H[slot] as number;
   const fc = FACINGS[MINE_SITE_FACING[slot] as number] as readonly [number, number, number];
   const fx = fc[0] / fc[2];
   const fz = fc[1] / fc[2];
@@ -198,75 +180,119 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   const h2 = cellHash(seed ^ 0x4d494e51, mi, mj);
   const variant = hash & 3;
   const land = (s: number, f: number): number => {
-    const q = at(fx, fz, x, z, s, f);
-    return elevationSampleAt(seed, q[0], q[1]).h;
+    const q = mineWorld({ x, z, fx, fz }, s, f, 0);
+    return elevationSampleAt(seed, q[0], q[2]).h;
   };
-  const endGround: [number, number, number] = [land(-APRON_W / 2, APRON_L), land(0, APRON_L), land(APRON_W / 2, APRON_L)];
-  const pierGround = PIER_ROWS.map((f) => PIER_COLS.map((s) => land(s, f)));
-  const post = OPEN_W / 2 + 2 * (JAMB_HALF[variant] as number);
-  const wingLine = (sg: number): number[] => Array.from({ length: WING_STEPS + 1 }, (_, k) => land(sg * (post + WING_DS * ((WING_LEN * k) / WING_STEPS)), WING_DF * ((WING_LEN * k) / WING_STEPS)));
-  const wingGround: [number[], number[]] = [wingLine(-1), wingLine(1)];
-  const boards = boardsOf(h2, 5 + ((hash >>> 2) & 3), ((hash >>> 9) & 1) === 1);
-  // The things: the variant's, with one of the six turned over by the hash (taken if it is not there, put away if it is).
-  let thingMask = BASE_THINGS[variant] as number;
-  thingMask ^= ALL_THINGS[Math.floor(draw(h2, 3) * ALL_THINGS.length)] as number;
-  const sideA: -1 | 1 = ((hash >>> 7) & 1) === 1 ? 1 : -1;
-  const sideB: -1 | 1 = sideA === 1 ? -1 : 1;
-  const things: MineThing[] = [];
-  // Side A: a wheelbarrow and a coil of cable. Side B: two drums and a stack of pit props. Each in its own stretch of `f`, whole inside the apron.
-  if ((thingMask & THING_BARROW) !== 0) things.push({ kind: THING_BARROW, s: sideA * 1.15, f: 1.7 + 0.3 * draw(h2, 4), hs: 0.3, hf: 0.65 });
-  if ((thingMask & THING_CABLE) !== 0) things.push({ kind: THING_CABLE, s: sideA * 1.1, f: 3.5 + 0.15 * draw(h2, 5), hs: 0.4, hf: 0.4 });
-  if ((thingMask & THING_DRUMS) !== 0) {
-    things.push({ kind: THING_DRUMS, s: sideB * 1.15, f: 1.2 + 0.2 * draw(h2, 6), hs: 0.28, hf: 0.28 });
-    things.push({ kind: THING_DRUMS, s: sideB * 1.15, f: 2.0 + 0.2 * draw(h2, 7), hs: 0.28, hf: 0.28 });
+  /** The highest ground under the dump's top for a dump of length `len` (its outline and the collar's floor, on `SILL_GRID`), plus 5 cm. */
+  const sillFor = (len: number): number => {
+    let hi = -Infinity;
+    for (let f = 0; f <= len + 1e-9; f += SILL_GRID) {
+      const half = dumpHalf(len, f);
+      for (let s = -half; s <= half + 1e-9; s += SILL_GRID) hi = Math.max(hi, land(s, f));
+    }
+    return hi + 0.05;
+  };
+  // The length: the largest, from the variant's down to `DUMP_LEN_MIN`, whose lip stands at most `DUMP_TALL` over the land and whose end meets the land at the angle of repose (the ground beyond the lip comes up to the side's line within `RAY_MOST`): a dump on ground that
+  // falls away steeper than that is a cliff, and is kept at the least.
+  const meets = (f: number): boolean => {
+    for (let t = RAY_STEP; t <= RAY_MOST + 1e-9; t += RAY_STEP) if (land(0, f + t) >= sill0 - DUMP_SLOPE * t) return true;
+    return false;
+  };
+  const sill0 = sillFor(DUMP_LENS[variant] as number);
+  let len = DUMP_LEN_MIN as number;
+  for (let f = DUMP_LENS[variant] as number; f > DUMP_LEN_MIN; f -= 0.5) {
+    if (land(0, f) >= sill0 - DUMP_TALL && meets(f)) {
+      len = f;
+      break;
+    }
   }
-  if ((thingMask & THING_PROPS) !== 0) things.push({ kind: THING_PROPS, s: sideB * 1.1, f: 3.4 + 0.2 * draw(h2, 8), hs: 0.3, hf: 0.65 });
-  const shovelSide: -1 | 1 = ((hash >>> 8) & 1) === 1 ? 1 : -1;
-  const lanternSide: -1 | 1 = ((hash >>> 10) & 1) === 1 ? 1 : -1;
-  if ((thingMask & THING_SHOVEL) !== 0) things.push({ kind: THING_SHOVEL, s: shovelSide * 1.55, f: 0.85, hs: 0.1, hf: 0.1 });
-  // The cart: on the rails (1.2 long, 0.8 across) or tipped off the end on its side on the slope.
-  const cart: MineCart = ((hash >>> 4) & 1) === 1
-    ? { mode: 2, s: (draw(h2, 9) - 0.5) * 1.2, f: APRON_L + 1.2 + 0.4 * draw(h2, 10), hs: 0.6, hf: 0.45 }
-    : { mode: 1, s: 0, f: 1.7 + 1.6 * draw(h2, 11), hs: 0.4, hf: 0.6 };
-  // The way onto the apron: ramps at the inner corners, each to where it is under the land (or `RAMP_MOST`, and then none).
-  const ramps: MineRamp[] = [];
-  for (const side of [-1, 1] as const) {
-    let reach = -1;
-    for (let k = 0; k <= 25; k++) {
-      const d = (RAMP_MOST * k) / 25;
-      const top = sill - RAMP_GRADE * d;
-      let under = true;
-      for (const f of [RAMP_F0, (RAMP_F0 + RAMP_F1) / 2, RAMP_F1]) if (top > land(side * (APRON_W / 2 + d), f)) under = false;
-      if (under) {
-        reach = d;
-        break;
+  const sill = len === (DUMP_LENS[variant] as number) ? sill0 : sillFor(len);
+  // The skirt: from the top's edge, rays out along each point's outward direction, each ending where the side (3 down for 4 out) meets the land.
+  const ss: number[] = [];
+  const ff: number[] = [];
+  const ns: number[] = [];
+  const nf: number[] = [];
+  const diag = 0.7071;
+  for (let k = 0; k < 10; k++) {
+    const f = (len * k) / 9;
+    ss.push(-dumpHalf(len, f));
+    ff.push(f);
+    ns.push(k === 9 ? -diag : -1);
+    nf.push(k === 9 ? diag : 0);
+  }
+  for (let k = 1; k <= 3; k++) {
+    ss.push((-dumpHalf(len, len) * (2 - k)) / 2);
+    ff.push(len);
+    ns.push(0);
+    nf.push(1);
+  }
+  for (let k = 9; k >= 0; k--) {
+    const f = (len * k) / 9;
+    ss.push(dumpHalf(len, f));
+    ff.push(f);
+    ns.push(k === 9 ? diag : 1);
+    nf.push(k === 9 ? diag : 0);
+  }
+  const d: number[] = [];
+  const g: number[] = [];
+  for (let k = 0; k < SKIRT_N; k++) {
+    let reach = 0;
+    let foot = land(ss[k] as number, ff[k] as number);
+    if (foot < sill) {
+      reach = RAY_MOST;
+      for (let t = RAY_STEP; t <= RAY_MOST + 1e-9; t += RAY_STEP) {
+        const at = land((ss[k] as number) + (ns[k] as number) * t, (ff[k] as number) + (nf[k] as number) * t);
+        if (sill - DUMP_SLOPE * t <= at) {
+          reach = t;
+          foot = at;
+          break;
+        }
+        foot = at;
       }
     }
-    if (reach >= 0) ramps.push({ side, f0: RAMP_F0, f1: RAMP_F1, reach });
+    d.push(reach);
+    g.push(foot);
   }
-  // A flight of steps down a side, where the outer end stands more than 0.8 m over the ground and the flight is short enough.
-  let steps: MineSteps | null = null;
-  const over = sill - Math.min(endGround[0], endGround[1], endGround[2]);
-  if (over > STEPS_OVER && ((hash >>> 5) & 1) === 1) {
-    const side: -1 | 1 = ((hash >>> 6) & 1) === 1 ? 1 : -1;
-    const f = 3.5 + 0.6 * draw(h2, 12);
-    let low = Infinity;
-    for (const df of [-STEPS_W / 2, 0, STEPS_W / 2]) for (let k = 0; k <= 2; k++) low = Math.min(low, land(side * (APRON_W / 2 + 0.14 + STEP_TREAD * k), f + df));
-    const drop = Math.max(0.05, sill - low);
-    let count = Math.floor(drop / STEP_RISE);
-    if (count * STEP_RISE < drop - 1e-9) count += 1;
-    count = Math.max(2, count);
-    if (count <= STEPS_MOST) steps = { side, f, count, rise: drop / count };
+  const closure: 0 | 1 = ((hash >>> 2) & 1) === 1 ? 1 : 0;
+  const lean: -1 | 0 | 1 = (variant & 1) === 1 ? (((hash >>> 3) & 1) === 1 ? 1 : -1) : 0;
+  let lagMissing = 0;
+  for (let k = 0; k < LAG_TOP + 2 * LAG_SIDE; k++) if (draw(h2, 200 + k) < 0.12 + 0.03 * variant) lagMissing |= 1 << k;
+  const lagHang = draw(h2, 230) < 0.7 ? Math.floor(draw(h2, 231) * LAG_TOP) : -1;
+  const crib: -1 | 0 | 1 = variant === 2 ? (((hash >>> 4) & 1) === 1 ? 1 : -1) : 0;
+  // The track: ties every 0.6 m from the collar to the lip, a quarter skewed, a few sunk.
+  const ties: MineTie[] = [];
+  for (let f = TRACK_START; f < len - 0.3; f += TIE_PITCH) {
+    const i = ties.length;
+    ties.push({ f, skew: draw(h2, 300 + i) < 0.25 ? (draw(h2, 400 + i) - 0.5) * 0.3 : 0, sunk: draw(h2, 500 + i) < 0.2 ? 0.04 + 0.04 * draw(h2, 600 + i) : 0 });
   }
+  let spur: -1 | 0 | 1 = ((hash >>> 5) & 1) === 1 ? (((hash >>> 6) & 1) === 1 ? 1 : -1) : 0;
+  const thingSide: -1 | 1 = ((hash >>> 7) & 1) === 1 ? 1 : -1;
+  let thingMask = 0;
+  for (const bit of [THING_PIPES, THING_PROPS, THING_RAILS, THING_DRUM]) if (draw(h2, 700 + bit) < 0.55) thingMask |= bit;
+  const things: MineThing[] = [];
+  // Pipes lie along one side out of the collar and end broken on the dump; props, a pile of rails and a drum beside the track, in their own stretches of `f`, each inside the top's narrowest width.
+  if ((thingMask & THING_PIPES) !== 0) {
+    things.push({ kind: THING_PIPES, s: thingSide * 0.85, f: 1.4 + 0.5 * draw(h2, 701) + 3.5, hs: 0.28, hf: 3.5 });
+  }
+  if ((thingMask & THING_PROPS) !== 0) things.push({ kind: THING_PROPS, s: -thingSide * 1.2, f: len * 0.35, hs: 0.3, hf: 0.65 });
+  if ((thingMask & THING_RAILS) !== 0) things.push({ kind: THING_RAILS, s: -thingSide * 1.25, f: len * 0.62, hs: 0.2, hf: 1.5 });
+  if ((thingMask & THING_DRUM) !== 0) things.push({ kind: THING_DRUM, s: thingSide * 1.55, f: len * 0.7, hs: 0.4, hf: 0.28 });
+  // A spur is laid only where it crosses none of the things on its side.
+  const spurF = len - 4.5 - draw(h2, 3);
+  for (const t of things) if (spur !== 0 && Math.sign(t.s) === spur && t.f + t.hf > spurF - 0.5 && t.f - t.hf < spurF + 2.7) spur = 0;
+  // The car: on the rails near the lip, or on its side on the dump's slope.
+  const carMode: 1 | 2 = ((hash >>> 8) & 1) === 1 ? 2 : 1;
+  const half = dumpHalf(len, len * 0.62);
+  const car = carMode === 1 ? { mode: 1 as const, s: 0, f: len - 1.5 - 0.6 * draw(h2, 800) } : { mode: 2 as const, s: (((hash >>> 9) & 1) === 1 ? 1 : -1) * (half + 1.0), f: len * 0.62 };
   return {
     seed, mi, mj, variant, hash, x, z, fx, fz, sill,
-    portal: { x, y: sill, z, fx, fz, w: OPEN_W, h: OPEN_H },
-    endGround, pierGround, wingGround, boards, cart, things, thingMask, shovelSide, lanternSide, steps, ramps,
-    crib: ((hash >>> 11) & 1) === 1 && over > 1.2,
+    portal: { x: x + fx * CLOSURE_F, y: sill, z: z + fz * CLOSURE_F, fx, fz, w: OPEN_W, h: OPEN_H },
+    len,
+    skirt: { s: ss, f: ff, ns, nf, d, g },
+    closure,
+    boards: boardsOf(h2, 4 + Math.floor(draw(h2, 2) * 3)),
+    lean, lagMissing, lagHang, crib, ties, spur, spurF, car,
+    stainSide: ((hash >>> 10) & 1) === 1 ? 1 : -1,
+    things, thingMask, thingSide,
   };
-}
-
-/** The world point of the mine's `(s, f)` at height `y`. */
-export function mineWorld(p: MinePlan, s: number, f: number, y: number): [number, number, number] {
-  return [p.x - p.fz * s + p.fx * f, y, p.z + p.fx * s + p.fz * f];
 }
