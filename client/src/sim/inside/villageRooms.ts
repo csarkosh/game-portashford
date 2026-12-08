@@ -1,5 +1,5 @@
 /**
- * The rooms of the villages: the bar and the cafe of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `VILLAGE_LIFT` metres over the street
+ * The rooms of the villages: the bar, the cafe and the general store of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `VILLAGE_LIFT` metres over the street
  * at the same place on the map, the same door rules. A village's building stays the solid shell it is in the street.
  *
  * - **The id.** A village room's id (what `Inside.place` holds, and the wire's uint32) is `VILLAGE_PLACE + B_ID` of its building (`record.ts`: `(k + VG_K_BIAS) * 32 + index`; a highway village's `k` is `VH_K0 + window`), so it names the
@@ -7,7 +7,7 @@
  * - **The frame and the door** are the shell's: the building's `frontFrame` and the door of the shop's one unit (`shopFrame.ts`), so the room is not mirrored and its door is the drawn door. The street's height at the door is the
  *   village's plane (`villagePlaneAt`), not the walked ground, which answers nothing while a village is being made.
  * - **Not now is not none.** A village cannot always be made when asked (a highway village's stops' tables may not be held yet, or another is being made): then `villageRoomOf` answers undefined and keeps nothing, and a caller that
- *   holds a village's id (`isVillagePlace`) waits instead of putting the player in the street. A building that is no bar or cafe, or whose room the design cannot fit, has none for good (kept as null).
+ *   holds a village's id (`isVillagePlace`) waits instead of putting the player in the street. A building that is no bar, cafe or store, or whose room the design cannot fit, has none for good (kept as null).
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max` only; the cache is only a lookup, and a walker's step allocates nothing.
  */
@@ -16,10 +16,11 @@ import { r1 } from "../town/port/business/ctx.js";
 import { VG_K_BIAS, VH_K0 } from "../town/villageTuning.js";
 import { wantsHighway } from "../villages/highway.js";
 import { ASK, heldVillage, highwayHeld, highwayVillageOf, villageHeld, villageOf } from "../villages/lookup.js";
-import { B_HU, B_HV, B_ID, B_KIND, B_X, B_Z, BUILDING_STRIDE, KIND_BAR, KIND_CAFE, villagePlaneAt, wantsVillage, type Village } from "../villages/record.js";
+import { B_HU, B_HV, B_ID, B_KIND, B_X, B_Z, BUILDING_STRIDE, KIND_BAR, KIND_CAFE, KIND_STORE, villagePlaneAt, wantsVillage, type Village } from "../villages/record.js";
 import { buildingOf, planIdOf, recordOf, shopOpening } from "../villages/shopFrame.js";
 import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
+import { STORE_DEPTH_MIN, storeDesign } from "./designs/store.js";
 import { ARRIVE_OUT, DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, VILLAGE_LIFT, solidsOf, type InsideRoom } from "./rooms.js";
 
 const { abs, floor } = Math;
@@ -135,7 +136,7 @@ function make(seed: number, v: Village, index: number, place: number): InsideRoo
   if (index >= v.buildingCount) return null;
   const o = index * BUILDING_STRIDE;
   const kind = v.buildings[o + B_KIND] as number;
-  if ((kind !== KIND_BAR && kind !== KIND_CAFE) || v.buildings[o + B_ID] !== place - VILLAGE_PLACE) return null;
+  if ((kind !== KIND_BAR && kind !== KIND_CAFE && kind !== KIND_STORE) || v.buildings[o + B_ID] !== place - VILLAGE_PLACE) return null;
   const r = recordOf(v, index);
   const id = planIdOf(r);
   const b = buildingOf(r, id);
@@ -143,16 +144,17 @@ function make(seed: number, v: Village, index: number, place: number): InsideRoo
   const ceiling = r1(Math.min(3.1, b.height - 0.7));
   const site = { id: id * 31, width: geo.s1 - geo.s0, maxDepth: fr.depth - 1, height: ceiling, doorS: geo.door.s - geo.s0, doorWidth: geo.door.width };
   const bar = kind === KIND_BAR;
-  // A building too shallow for its design (a bar is 8 m deep at least, a cafe 7.5) has no room.
-  if (site.maxDepth < (bar ? 8 : 7.5)) return null;
-  const design = bar ? barDesign({ ...site, name: "BAR" }) : cafeDesign(site);
+  const store = kind === KIND_STORE;
+  // A building too shallow for its design (a bar is 8 m deep at least, a cafe 7.5, a store 7) has no room.
+  if (site.maxDepth < (bar ? 8 : store ? STORE_DEPTH_MIN : 7.5)) return null;
+  const design = bar ? barDesign({ ...site, name: "BAR" }) : store ? storeDesign(site) : cafeDesign(site);
   const doorS = geo.door.s;
   const px = fr.origin.x + fr.t.x * doorS + fr.n.x * ARRIVE_OUT;
   const pz = fr.origin.z + fr.t.z * doorS + fr.n.z * ARRIVE_OUT;
   const streetY = villagePlaneAt(v, px, pz);
   return {
     id: place,
-    name: bar ? "bar" : "cafe",
+    name: bar ? "bar" : store ? "store" : "cafe",
     building: id,
     unit: 0,
     site: place - VILLAGE_PLACE,
@@ -180,7 +182,7 @@ const NEAR = 4;
 
 /**
  * The village room whose street door a hull's centre is at, or undefined: the same tests as the town's (`streetDoorAt`): in front of the door, within reach of the wall, with its feet near the ground there.
- * Asks the village that holds the hull (none far from one), and makes a room only for a bar or cafe the hull is near.
+ * Asks the village that holds the hull (none far from one), and makes a room only for a bar, cafe or store the hull is near.
  */
 export function villageDoorAt(seed: number, pos: { x: number; y: number; z: number }): InsideRoom | undefined {
   ASK[0] = pos.x;
@@ -190,7 +192,7 @@ export function villageDoorAt(seed: number, pos: { x: number; y: number; z: numb
   for (let i = 0; i < v.buildingCount; i++) {
     const o = i * BUILDING_STRIDE;
     const kind = v.buildings[o + B_KIND] as number;
-    if (kind !== KIND_BAR && kind !== KIND_CAFE) continue;
+    if (kind !== KIND_BAR && kind !== KIND_CAFE && kind !== KIND_STORE) continue;
     const reach = (v.buildings[o + B_HU] as number) + (v.buildings[o + B_HV] as number) + NEAR;
     const dx = pos.x - (v.buildings[o + B_X] as number);
     const dz = pos.z - (v.buildings[o + B_Z] as number);

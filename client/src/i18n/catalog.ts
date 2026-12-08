@@ -84,6 +84,8 @@ const WORD_CONTEXT: Record<string, string> = {
   MAP_BAR_NAME: "A bar's name on the map when it has no name of its own.",
   MAP_CAFE_NAME: "A cafe's name on the map when it has no name of its own.",
   MAP_LODGING_NAME: "A hotel's name on the map when it has no name of its own.",
+  BUY: "Line at a village general store's counter: clicking opens the menu to buy a drink or a bite (no money). Short.",
+  MAP_STORE_NAME: "The name on the menu card of a village's general store (it has no name of its own).",
   MAP_OFFICE_NAME: "The town hall's name on the map when it has no name of its own.",
   ITEM_SALMON: "A dish on the restaurant's menu card (a Pacific Northwest salmon house): salmon smoked on a cedar plank. Keep it short, a dish's name.",
   MENU_NOT_NOW: "Button on the paper menu a waiter hands the player: puts the menu away (the player stays seated). Short.",

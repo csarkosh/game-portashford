@@ -43,6 +43,8 @@ export const SIT = "Click to sit";
 export const GET_UP = "Click to get up";
 export const SLEEP = "Click to sleep";
 export const SHOWER = "Click to shower";
+/** The line at a village store's counter, to the player standing at it: the menu opens. */
+export const BUY = "Click to buy";
 
 /** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
 export const WAITING_FOR = "Waiting for players: {n}";
@@ -126,6 +128,8 @@ export const MAP_CAFE_NAME = "The cafe";
 export const MAP_LODGING_NAME = "The lodging";
 export const MAP_OFFICE_NAME = "The municipal building";
 export const MAP_RESTAURANT_NAME = "The restaurant";
+/** What a village's general store is called on its menu card (it has no tenant's name). */
+export const MAP_STORE_NAME = "The general store";
 
 /** The Pause button's label for a screen reader. */
 export const PAUSE_LABEL = "Pause";

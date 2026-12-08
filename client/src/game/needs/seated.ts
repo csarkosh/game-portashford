@@ -7,7 +7,7 @@
  */
 import type { MenuActions, MenuView } from "../../hud.js";
 import { FOOT, type Ride } from "../../sim/car/types.js";
-import { roomOf, SITTING, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { BUYING, roomOf, SITTING, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { menuModel, type MenuModel } from "./menuCard.js";
 import { NAV_KEYS, TAKE_KEYS, moveRow, takeRow, type NavKey } from "./menuNav.js";
 import { ORDER_PICK, orderItems, type OrderEntry } from "./orderList.js";
@@ -135,7 +135,7 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
     step(seed, self, now) {
       const dt = lastNow < 0 ? 0 : now - lastNow;
       lastNow = now;
-      const room = self !== undefined && seed !== null && self.ride.phase === FOOT && self.inside.phase === SITTING ? roomOf(seed, self.inside.place) : undefined;
+      const room = self !== undefined && seed !== null && self.ride.phase === FOOT && (self.inside.phase === SITTING || self.inside.phase === BUYING) ? roomOf(seed, self.inside.place) : undefined;
       if (room === undefined || self === undefined || seed === null) {
         if (wasSeated || service.phase !== "idle" || shownView !== null) {
           wasSeated = false;
@@ -175,8 +175,10 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
         return;
       }
       // Where the seat is not known no server is sent, and the menu opens by itself after a moment.
-      SERVICE.active = spotFor !== null;
-      if (spotFor !== null) {
+      // At a store's counter nobody comes over: the clerk is behind it, and the menu is open at once.
+      const counter = self.inside.phase === BUYING;
+      SERVICE.active = spotFor !== null && !counter;
+      if (spotFor !== null && !counter) {
         SERVICE.place = room.id;
         SERVICE.x = spotFor.x;
         SERVICE.y = spotFor.y;
@@ -184,7 +186,7 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
         SERVICE.fx = spotFor.fx;
         SERVICE.fz = spotFor.fz;
       } else SERVICE.staff = false;
-      stepService(service, { sitting: true, ordered, ticks: self.order.ticks, staff: SERVICE.staff, near: SERVICE.near, dt });
+      stepService(service, { sitting: true, ordered, ticks: self.order.ticks, staff: SERVICE.staff, near: SERVICE.near, counter, dt });
       SERVICE.go = service.go;
       if (service.opens !== handled) {
         handled = service.opens;
