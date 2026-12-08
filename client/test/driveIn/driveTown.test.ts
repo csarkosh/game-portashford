@@ -153,7 +153,8 @@ describe("the town's part where the session starts on the highway", () => {
       const go = async (...of: string[]): Promise<void> => {
         if (of.includes("car")) seen.models[0]!.reject(new Error("no file"));
         await told(ready);
-        for (let i = 0; i < 60; i++) { t.run(...of); t.frame(); }
+        // A frame a turn of the page: the models, begun once the car is made, are heard failing between them.
+        for (let i = 0; i < 60; i++) { t.run(...of); t.frame(); await Promise.resolve(); }
       };
       const parts = ["town", "highway", "rail", "car"];
       await go(...parts.filter((p) => p !== late));
@@ -238,15 +239,25 @@ describe("what is made first", () => {
 describe("the people's and the parked vehicles' models", () => {
   beforeEach(() => void (seen.people = "wait"));
   const others = () => seen.all.filter((m) => seen.all.indexOf(m) > 0);
+  /** The car made (its file failed: no car to come), and a few frames for the models begun after it to be asked for. */
+  const carMade = async (t: ReturnType<typeof made>): Promise<void> => {
+    seen.models[0]!.reject(new Error("no car"));
+    for (let i = 0; i < 5; i++) { await told(undefined); t.frame(); }
+    await told(undefined);
+  };
   /** All but the models: the road, the railroad, the town and the car. */
   const rest = async (t: ReturnType<typeof made>) => {
     seen.models[0]!.reject(new Error("no car"));
     for (let i = 0; i < 60; i++) { t.run("town", "highway", "rail"); t.frame(); await Promise.resolve(); }
   };
 
-  it("are asked for at the session's start and waited for, and as the town stands in play", async () => {
+  it("are asked for once the car is made, and waited for, and as the town stands in play", async () => {
     const t = made(townPartsWith({ from: () => start }), "medium");
     const ready = t.side.ready();
+    // The car's model first: none of theirs is asked for while it is to come.
+    for (let i = 0; i < 5; i++) { t.frame(); await Promise.resolve(); }
+    expect(others()).toHaveLength(0);
+    await carMade(t);
     expect([others().some((m) => m.kind === "vehicle"), others().filter((m) => m.kind === "person").length]).toEqual([true, 6]);
     await rest(t);
     expect([AWAY.stands, await told(ready)]).toEqual([false, false]);
@@ -273,10 +284,12 @@ describe("the people's and the parked vehicles' models", () => {
     play.side.release();
   }, timeLimit(120_000));
 
-  it("are let go at the bound, which waits for what is half read and for the road and the car, and are asked for again only when the scene says", async () => {
+  it("are let go at the bound, which waits for what is half read and for the road, and are asked for again only when the scene says", async () => {
     const t = made(townPartsWith({ from: () => start }), "medium");
     const ready = t.side.ready();
+    await carMade(t);
     const first = others();
+    expect(first.length).toBeGreaterThan(6);
     const landed = first.at(-1)!;
     landed.refuse(new Error("gone for good"));
     await told(ready);
@@ -284,9 +297,8 @@ describe("the people's and the parked vehicles' models", () => {
     for (let i = 0; i < 60; i++) { t.frame(); t.run("highway", "rail"); }
     expect(AWAY.models).toBe("held");
     expect(first.every((m) => m === landed || m.signal.aborted)).toBe(true);
-    // No car yet, and the files let go of have not all answered.
+    // The files let go of have not all answered.
     expect(AWAY.stands).toBe(false);
-    seen.models[0]!.reject(new Error("no car"));
     for (const m of first.slice(1)) m.refuse(new Error("aborted"));
     await told(ready);
     for (let i = 0; i < 5; i++) t.frame();
@@ -304,6 +316,48 @@ describe("the people's and the parked vehicles' models", () => {
     // Each once more, but the one that will never be.
     const again = seen.all.slice(asked).map((m) => m.url).sort();
     expect(again).toEqual(first.filter((m) => m !== landed).map((m) => m.url).sort());
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("are not begun while the car is to come, and at the bound not at all: the bound waits for the car", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    const ready = t.side.ready();
+    AWAY.bound = true;
+    for (let i = 0; i < 60; i++) { t.run("town", "highway", "rail"); t.frame(); await Promise.resolve(); }
+    expect([others().length, AWAY.stands, await told(ready)]).toEqual([0, false, false]);
+    await carMade(t);
+    for (let i = 0; i < 5; i++) t.frame();
+    expect([others().length, AWAY.models, AWAY.stands, await told(ready)]).toEqual([0, "held", true, true]);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  /** Frames, a turn of the page each, with the car's file never answering. */
+  const frames = async (t: ReturnType<typeof made>, n: number): Promise<void> => {
+    for (let i = 0; i < n; i++) { t.run("town", "highway", "rail"); t.frame(); await told(undefined); }
+  };
+
+  it("are begun once the card's own time is up, though the car's file never answers", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    await frames(t, 10);
+    expect([others().length, seen.models.length]).toEqual([0, 1]);
+    CARD.up = true;
+    await frames(t, 5);
+    expect([others().some((m) => m.kind === "vehicle"), others().filter((m) => m.kind === "person").length]).toEqual([true, 6]);
+    t.side.releaseBodies();
+    t.side.release();
+  }, timeLimit(120_000));
+
+  it("are held at the bound and begun once the scene lets them go, though the car's file never answers", async () => {
+    const t = made(townPartsWith({ from: () => start }), "medium");
+    await frames(t, 10);
+    AWAY.bound = true;
+    await frames(t, 5);
+    expect([others().length, AWAY.models]).toEqual([0, "held"]);
+    AWAY.models = "free";
+    await frames(t, 5);
+    expect(others().filter((m) => m.kind === "person").length).toBe(6);
     t.side.releaseBodies();
     t.side.release();
   }, timeLimit(120_000));
@@ -354,11 +408,13 @@ describe("the wait for the models, and their fetch", () => {
   it("is none past the card's own time: held as soon as everything else is ready once the card's time is up, never before it; what is under way finishes, nothing more is begun, and it is read when the scene says", async () => {
     const t = made(townPartsWith({ from: () => start }), "medium");
     const ready = t.side.ready();
-    // The network first, one at a time: nothing is read yet but the car.
-    expect([files.asked.length, seen.all.length]).toEqual([1, 1]);
+    // The car's model alone, and nothing of theirs asked for while it is to come.
+    expect([files.asked.length, seen.all.length]).toEqual([0, 1]);
     vi.advanceTimersByTime(30_000);
     t.frame();
     await stood(t);
+    // Then the network first, one at a time: nothing is read yet but the car.
+    expect([files.asked.length, seen.all.length]).toEqual([1, 1]);
     // On the card's own time they go on loading, however long everything else has stood.
     go(t, 3.5);
     expect([AWAY.models, await told(ready)]).toEqual(["load", false]);

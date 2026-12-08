@@ -9,8 +9,13 @@ import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
-import { cabinLight } from "../../src/game/forest/lights.js";
+import { cabinLight, tableLight } from "../../src/game/forest/lights.js";
+import { tablePlan } from "../../src/sim/forest/table.js";
 import { createPlaceSound, heardLights, placeSound } from "../../src/game/forest/placeSound.js";
+import { forestLightsAround, forestMineItemsNear, type ForestItem, type MineItem } from "../../src/game/forest/placeParts.js";
+import { manyMines } from "./mines.js";
+import { resetLights } from "../../src/game/forest/lightTrip.js";
+import type { ForestLight } from "../../src/game/forest/lights.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SOURCE = readFileSync(new URL("../../src/game/forest/placeSound.ts", import.meta.url), "utf8");
@@ -78,7 +83,7 @@ describe("the places' sounds, in source", () => {
   });
 
   it("hear makes nothing and calls only what is listed", () => {
-    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsAround", "heardAround", "free", "begin", "tune"]), "hear");
+    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestVoicesAround", "heardAround", "free", "begin", "tune"]), "hear");
   });
 });
 
@@ -137,6 +142,27 @@ function standing(): { seed: number; x: number; z: number } {
     }
   }
   throw new Error("no lit cabin found");
+}
+
+/** A seed and a standing place 60 m from a table's lamp (lit, the eye out of its trip distance), with no lit cabin or camp within the eye's reach: by scanning cells. */
+function standingByATable(): { seed: number; x: number; z: number } {
+  for (const seed of ALL_SEEDS) {
+    for (let i = 0; i < 16; i++) {
+      for (let j = -16; j < 16; j++) {
+        const plan = tablePlan(seed, i, j);
+        if (plan === null) continue;
+        const l = tableLight(plan, seed, i, j);
+        const items: ForestItem[] = [];
+        const towers: ForestLight[] = [];
+        const near: ForestLight[] = [];
+        resetLights();
+        forestLightsAround(seed, { x: l.x + 60, z: l.z }, 220, items, towers, near);
+        resetLights();
+        if (near.length === 1 && near[0]?.kind === 4) return { seed, x: l.x + 60, z: l.z };
+      }
+    }
+  }
+  throw new Error("no table standing alone found");
 }
 
 function fakeBus(): { started: number; stopped: number; loopEmitter: (...a: unknown[]) => unknown } {
@@ -200,13 +226,41 @@ describe("the places' sounds' heap", () => {
     expect(heard.grew).toBeLessThan(0.5e6);
   }, 240_000);
 
+  it("starts no emitter for a table's lamp, and grows the heap by under 0.5 MB with no minor collection in 300,000 frames standing 60 m from one, lit, at night", async () => {
+    const at = standingByATable();
+    const bus = fakeBus();
+    const s = createPlaceSound(bus as never);
+    for (let i = 0; i < 20; i++) s.hear(at.seed, at.x, 0, at.z, 23);
+    expect(bus.started, "a table's lamp is never heard").toBe(0);
+    const { seed, x, z } = at;
+    const side = placeSound();
+    side.api.places(seed, 23);
+    side.side.unlocked(sideHost(x, z));
+    const frame = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        side.api.places(seed, 23);
+        sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(frame, 100_000);
+    const heard = await least(frame, 300_000);
+    process.stderr.write(`table sound heap: grew ${(heard.grew / 1e6).toFixed(3)} MB, ${heard.minors} minors\n`);
+    expect(bus.started).toBe(0);
+    expect(heard.minors, `grew ${(heard.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(heard.grew).toBeLessThan(0.5e6);
+    resetLights();
+  }, 240_000);
+
   it("heardLights alone allocates nothing", async () => {
     const out: (import("../../src/game/forest/lights.js").ForestLight | null)[] = [null, null, null];
-    const l = (kind: 1 | 2 | 3, x: number, key: number) => ({ key, kind, x, y: 0, z: 0, trip: 1, back: 2, cabin: null, camp: null, tower: null });
-    const lights = [l(1, 90, 1), l(2, 20, 2), l(3, 200, 3), l(1, 50, 4), l(2, 70, 5)];
+    const l = (kind: 1 | 2 | 3 | 4 | 5, x: number, key: number) => ({ key, kind, x, y: 0, z: 0, trip: 1, back: 2, cabin: null, camp: null, tower: null, table: null });
+    // A table's lamp (kind 4, range 0) is among them: asked every frame and never taken.
+    const lights = [l(1, 90, 1), l(2, 20, 2), l(3, 200, 3), l(4, 0, 6), l(1, 50, 4), l(4, 30, 7), l(2, 70, 5), l(5, 10, -2), l(5, 30, -3)];
     const run = (n: number): number => {
       let sink = 0;
-      for (let i = 0; i < n; i++) sink += heardLights(lights, 5, i & 3, 0, true, out);
+      for (let i = 0; i < n; i++) sink += heardLights(lights, 9, i & 3, 0, true, out);
       return sink;
     };
     for (let r = 0; r < 6; r++) await cost(run, 100_000);
@@ -214,6 +268,69 @@ describe("the places' sounds' heap", () => {
     expect(c.minors, `grew ${(c.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(c.grew).toBeLessThan(0.5e6);
   }, 120_000);
+
+  it("hears a mine at any hour: by day and by night the same emitter, 20 m from its sill, and begins and ends none while standing still", async () => {
+    const m = manyMines()[0] as ReturnType<typeof manyMines>[number];
+    const items: MineItem[] = [];
+    for (let k = 0; k < 4; k++) forestMineItemsNear(m.seed, m.plan.x + 20, m.plan.z, 800, items);
+    for (const hour of [12, 23]) {
+      const bus = fakeBus();
+      const s = createPlaceSound(bus as never);
+      resetLights();
+      for (let i = 0; i < 20; i++) s.hear(m.seed, m.plan.x + 20, 0, m.plan.z, hour);
+      expect(bus.started, `at ${hour} h`).toBeGreaterThan(0);
+      s.dispose();
+      expect(bus.stopped).toBe(bus.started);
+    }
+  });
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 frames standing 20 m from a mine, by day and by night", async () => {
+    const m = manyMines()[0] as ReturnType<typeof manyMines>[number];
+    const items: MineItem[] = [];
+    for (let k = 0; k < 4; k++) forestMineItemsNear(m.seed, m.plan.x + 20, m.plan.z, 800, items);
+    for (const hour of [12, 23]) {
+      const bus = fakeBus();
+      resetLights();
+      const side = placeSound();
+      side.api.places(m.seed, hour);
+      side.side.unlocked(sideHost(m.plan.x + 20, m.plan.z));
+      const frame = (n: number): number => {
+        let sink = 0;
+        for (let i = 0; i < n; i++) {
+          side.api.places(m.seed, hour);
+          sink += 1;
+        }
+        return sink;
+      };
+      for (let r = 0; r < 6; r++) await cost(frame, 100_000);
+      const heard = await least(frame, 300_000);
+      process.stderr.write(`mine sound heap (${hour} h): grew ${(heard.grew / 1e6).toFixed(3)} MB, ${heard.minors} minors\n`);
+      expect(heard.minors, `grew ${(heard.grew / 1e6).toFixed(3)} MB`).toBe(0);
+      expect(heard.grew).toBeLessThan(0.5e6);
+      void bus;
+      resetLights();
+    }
+  }, 480_000);
+
+  it("would see an allocation by a mine: the same frames over a hear that makes an object fail them", async () => {
+    const m = manyMines()[0] as ReturnType<typeof manyMines>[number];
+    const items: MineItem[] = [];
+    for (let k = 0; k < 4; k++) forestMineItemsNear(m.seed, m.plan.x + 20, m.plan.z, 800, items);
+    const side = placeSound();
+    side.side.unlocked(sideHost(m.plan.x + 20, m.plan.z));
+    const made = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        side.api.places(m.seed, 12);
+        KEEP[i & 63] = { i };
+        sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 4; r++) await cost(made, 100_000);
+    const o = await cost(made, 300_000);
+    expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
+  }, 240_000);
 
   it("would see an allocation: the same frames over a hear that makes an object fail it", async () => {
     const at = standing();

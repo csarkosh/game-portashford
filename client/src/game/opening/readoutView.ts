@@ -4,13 +4,19 @@
  * whole load. The styles are `OPENING_STYLE` (`../landing.ts`). Built with DOM calls and `textContent`, as the title
  * page is.
  */
-import type { Readout } from "@csarkosh/engine/game/loadReadout";
+import type { Readout, ReadoutLine } from "@csarkosh/engine/game/loadReadout";
+
+/** A line as painted: the engine's, or the game's own (`settle`: the session's own loading the screen holds for, `opening.ts`). */
+export type ShownLine = Omit<ReadoutLine, "step"> & { step: ReadoutLine["step"] | "settle" };
+
+/** What is painted: the engine's readout, with the game's own lines among its own. */
+export type ShownReadout = { lines: readonly ShownLine[]; bar: number } | Readout;
 
 export type ReadoutView = {
   /** The readout's box, for the opening to place and fade. */
   readonly root: HTMLElement;
   /** Shows `readout`: its lines in order, and the bar's fill. */
-  paint(readout: Readout): void;
+  paint(readout: ShownReadout): void;
 };
 
 /** `waiting` is the word a step yet to start shows where the engine gives it no count of its own. */

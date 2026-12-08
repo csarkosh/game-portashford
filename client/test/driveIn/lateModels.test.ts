@@ -131,6 +131,8 @@ describe("the people and the parked vehicles of a session that starts on the roa
   it("stay in the scene at the cut, hidden, once they are in it whole, and are shown as the scene lets them with no second read; what is not yet whole is let go of and read again", async () => {
     const t = made(townPartsWith({ from: () => start }));
     await settle();
+    // A frame once the car is made (it has no file): the models are begun after it.
+    await t.go(0.5);
     // All the people are read and in the scene, and the vehicles but two, which are still to be made.
     const names: string[] = [];
     t.run((name) => !name.startsWith("car:") && (!vehicleJobs(name) || names.push(name) > 2));
@@ -207,6 +209,7 @@ describe("the people and the parked vehicles of a session that starts on the roa
   it("end the passes' wait where all had joined before the cut, as the scene lets the models go on", async () => {
     const t = made(townPartsWith({ from: () => start }));
     await settle();
+    await t.go(0.5);
     t.run((name) => !name.startsWith("car:"));
     await t.go(1);
     for (const j of seen.joins) j.land();

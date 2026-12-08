@@ -1,7 +1,7 @@
 /** A village's bar and cafe as rooms: their ids, their frame and door (the drawn shell's), and that the designs fit every one of the census. */
 import { describe, expect, it } from "vitest";
 import { villageRecords } from "../../src/game/town/villageBuildings.js";
-import { arriveIn, fitsInRoom, insideRooms, roomOf, VILLAGE_PLACE } from "../../src/sim/inside/rooms.js";
+import { arriveIn, fitsInRoom, insideRooms, roomOf, VILLAGE_LIFT, VILLAGE_PLACE } from "../../src/sim/inside/rooms.js";
 import { villageRoomOf } from "../../src/sim/inside/villageRooms.js";
 import { B_ID, B_KIND, BUILDING_STRIDE, KIND_BAR, KIND_HOUSE } from "../../src/sim/villages/record.js";
 import { shops } from "./villageRoomsHelp.js";
@@ -76,7 +76,7 @@ describe("the designs fit the villages", () => {
       expect(room.depth, s.label).toBeGreaterThanOrEqual(7.5);
       const at = arriveIn(room);
       expect(fitsInRoom(room, at, 0, true), `${s.label} arrival`).toBe(true);
-      expect(room.floorY - room.streetY).toBeCloseTo(60, 9);
+      expect(room.floorY - room.streetY).toBeCloseTo(VILLAGE_LIFT, 9);
     }
   });
 });

@@ -3,6 +3,8 @@
 export const KIND_NONE = 0;
 export const KIND_CABIN = 1;
 export const KIND_CAMP = 2;
+/** A dining table set for a meal, alone in a glade (`table.ts`): of the cells that would be camps, about one in four. */
+export const KIND_TABLE = 4;
 /** Unused: lookout towers have cells and sites of their own (`towerSite.ts`) and no record is of this kind. */
 /** Unused: lookout towers have cells and sites of their own (`towerSite.ts`), and no record is of this kind. */
 export const KIND_LOOKOUT = 3;

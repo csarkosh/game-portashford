@@ -1,5 +1,5 @@
 /**
- * The rooms of the villages: the bar and the cafe of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `LIFT` metres over the street
+ * The rooms of the villages: the bar and the cafe of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `VILLAGE_LIFT` metres over the street
  * at the same place on the map, the same door rules. A village's building stays the solid shell it is in the street.
  *
  * - **The id.** A village room's id (what `Inside.place` holds, and the wire's uint32) is `VILLAGE_PLACE + B_ID` of its building (`record.ts`: `(k + VG_K_BIAS) * 32 + index`; a highway village's `k` is `VH_K0 + window`), so it names the
@@ -14,12 +14,13 @@
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { r1 } from "../town/port/business/ctx.js";
 import { VG_K_BIAS, VH_K0 } from "../town/villageTuning.js";
-import { ASK, heldVillage, highwayVillageOf, villageOf } from "../villages/lookup.js";
-import { B_HU, B_HV, B_ID, B_KIND, B_X, B_Z, BUILDING_STRIDE, KIND_BAR, KIND_CAFE, villagePlaneAt, type Village } from "../villages/record.js";
+import { wantsHighway } from "../villages/highway.js";
+import { ASK, heldVillage, highwayHeld, highwayVillageOf, villageHeld, villageOf } from "../villages/lookup.js";
+import { B_HU, B_HV, B_ID, B_KIND, B_X, B_Z, BUILDING_STRIDE, KIND_BAR, KIND_CAFE, villagePlaneAt, wantsVillage, type Village } from "../villages/record.js";
 import { buildingOf, planIdOf, recordOf, shopOpening } from "../villages/shopFrame.js";
 import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
-import { ARRIVE_OUT, DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, LIFT, solidsOf, type InsideRoom } from "./rooms.js";
+import { ARRIVE_OUT, DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, VILLAGE_LIFT, solidsOf, type InsideRoom } from "./rooms.js";
 
 const { abs, floor } = Math;
 
@@ -44,17 +45,66 @@ let roomsSeed = NaN;
 export function dropVillageRooms(): void {
   ROOMS.clear();
   roomsSeed = NaN;
+  MAKES[0] = NaN;
 }
 
-/** The village a room id names and the building's index in it, or null: none (or not now). */
+/** The largest highway window a place id may name (the wire's own test goes to 40,000 of them, 327,680 km of coast). */
+export const PLACE_WINDOW_MAX = 40000;
+
+/**
+ * Whether a number is a well-formed village room id: 256 or more, whole, within a uint32, naming a valley the world has (1 to 1023 either side of the town's)
+ * or a highway window within `PLACE_WINDOW_MAX`. Says nothing of whether that place has a village: only that the id is one a world could have made (a peer's or a save's is held to it before it is believed).
+ */
+export function isVillagePlaceId(place: number): boolean {
+  if (!(place >= VILLAGE_PLACE) || !(place < 4294967296) || place !== floor(place)) return false;
+  const k = floor((place - VILLAGE_PLACE) / 32) - VG_K_BIAS;
+  if (k > VH_K0 / 2) return k >= VH_K0 - PLACE_WINDOW_MAX && k <= VH_K0 + PLACE_WINDOW_MAX;
+  return k !== 0 && k > -VG_K_BIAS && k < VG_K_BIAS;
+}
+
+/**
+ * How many villages a place id may make that the world has not (a village is made by walking up to it: `heldVillage`): the ids that reach `villageRoomOf` from a peer's snapshot or a save, for a player who is in a room of a village
+ * this machine has not walked to. Past it a place of an unmade village is "not now", as one whose village cannot be made yet is, and nothing more is made on an id's say-so. A village made costs about 15 ms.
+ */
+export const PLACE_MAKES_MAX = 24;
+const MAKES = new Float64Array(2).fill(NaN);
+
+/** Whether an id may still make a village this world has not made, and the count of those made (for the seed asked). */
+function mayMake(seed: number): boolean {
+  if (MAKES[0] !== seed) {
+    MAKES[0] = seed;
+    MAKES[1] = 0;
+  }
+  return (MAKES[1] as number) < PLACE_MAKES_MAX;
+}
+
+/** The rooms made and kept (a test's count). */
+export function villageRoomCount(): number {
+  return ROOMS.size;
+}
+
+/** The village a room id names and the building's index in it, or null: none (or not now). Makes nothing for an id that is no well-formed place or names no village (no hash says one stands there), and at most `PLACE_MAKES_MAX` of those that do. */
 function villageOfPlace(seed: number, place: number, out: { index: number }): Village | null {
+  if (!isVillagePlaceId(place)) return null;
   const id = place - VILLAGE_PLACE;
-  if (id < 0) return null;
   const q = floor(id / 32);
   out.index = id - q * 32;
   const k = q - VG_K_BIAS;
   // A highway village's `k` is `VH_K0 + window` (a negative window is under `VH_K0`); a valley's is a few hundred at most.
-  const v = k > VH_K0 / 2 ? highwayVillageOf(seed, k - VH_K0) : villageOf(seed, k);
+  if (k > VH_K0 / 2) {
+    const w = k - VH_K0;
+    if (!wantsHighway(seed, w)) return null;
+    const held = highwayHeld(seed, w);
+    if (!held && !mayMake(seed)) return null;
+    const v = highwayVillageOf(seed, w);
+    if (!held && highwayHeld(seed, w)) MAKES[1] = (MAKES[1] as number) + 1;
+    return v;
+  }
+  if (!wantsVillage(seed, k)) return null;
+  const held = villageHeld(seed, k);
+  if (!held && !mayMake(seed)) return null;
+  const v = villageOf(seed, k);
+  if (!held && villageHeld(seed, k)) MAKES[1] = (MAKES[1] as number) + 1;
   return v;
 }
 
@@ -119,7 +169,7 @@ function make(seed: number, v: Village, index: number, place: number): InsideRoo
     doorS,
     doorWidth: geo.door.width,
     streetY,
-    floorY: streetY + LIFT,
+    floorY: streetY + VILLAGE_LIFT,
     solids: solidsOf(design, geo.s0),
     design,
   };
