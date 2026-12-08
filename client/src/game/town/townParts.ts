@@ -744,7 +744,8 @@ export const townPartsWith = (
           if (!filled || disposed) return;
           readied.townReady[0] = 1;
           for (const m of textured) markMaterialUboDirty(m);
-        });
+          // The cold open's decoded images are kept for the session after it, as its town is (`keptTown.ts`).
+        }, opts.keep === true && keepsHere(low));
       } catch (error) {
         // The arrays could not be made (no device to make them on): the town stays flat colour, as it was.
         console.warn("the town's texture arrays could not be made; the town stays flat colour:", error);
@@ -1354,6 +1355,7 @@ export const townPartsWith = (
         if (rail?.stands(ROAD_REACH) === true) awayMark("rail");
         if (car?.made() === true) awayMark("carMade");
         if (car?.stands() === true) awayMark("car");
+        if (!building) awayMark("meshes");
         if (side.waiting() === 0) awayMark("town");
         if ((textures?.pending() ?? 0) === 0) awayMark("textures");
         if ((vehicles?.waiting() ?? 0) + (people?.waiting() ?? 0) === 0) awayMark("models");

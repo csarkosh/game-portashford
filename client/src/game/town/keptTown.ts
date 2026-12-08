@@ -93,11 +93,33 @@ export function claimTown(key: TownKey): BuiltTown | null {
 /** Lets the kept town go. */
 export function dropKeptTown(): void {
   kept = null;
+  keptImages = null;
+}
+
+/**
+ * The town's texture images as one session decoded them (`townTextures.ts`): the colour and the data layers' pixels, at the size they were
+ * decoded at. Kept, had once and let go with the town (`dropKeptTown`), so the session after the cold open uploads them at once instead of
+ * fetching and decoding the same files again behind the black.
+ */
+export type KeptImages = { readonly size: number; readonly color: Uint8Array; readonly data: Uint8Array };
+
+let keptImages: KeptImages | null = null;
+
+/** Keeps the decoded images for the next session; one entry, a new keep replaces it. */
+export function keepImages(images: KeptImages): void {
+  keptImages = images;
+}
+
+/** The kept images where they were decoded at `size`, once: the entry is gone either way. */
+export function claimImages(size: number): KeptImages | null {
+  const had = keptImages;
+  keptImages = null;
+  return had !== null && had.size === size ? had : null;
 }
 
 /** The bytes the keep holds now: every typed array of its batches, and the pixels. */
 export function keptTownBytes(): number {
-  return kept === null ? 0 : townBytes(kept);
+  return (kept === null ? 0 : townBytes(kept)) + (keptImages === null ? 0 : keptImages.color.byteLength + keptImages.data.byteLength);
 }
 
 /** The bytes of a built town's typed arrays and pixels. */
