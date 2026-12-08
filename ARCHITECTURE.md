@@ -234,6 +234,19 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   data layers' pixels, 46 MiB at 512, a quarter of it at 256), are kept beside it (`keepImages`), had once at the same size
   (`claimImages`) and let go with it. The session that has them uploads them at once and fetches and decodes none of the 44
   images: the decode, four images at a time, was the last thing the black waited for once the town's arrays were kept.
+- **The images decoded ahead, from Play** (`townAhead.ts`). The page definition names the session's first files
+  (`filesAhead`: the engine's forest files, the town's 44 images where none are kept or on their way, and the driven car's
+  model), which the shell fetches as each session starts and hands to the readers that ask (`fetchedOrAhead`). Once the tier is known
+  (the opening's `tierDecided`), for the cold open played alone and where the town is kept (`keepsHere`), the 44 images are
+  decoded at the tier's size by the engine's ground decoder into the kept images (`decodeImagesAhead`), in the seconds after
+  Play when the page waits on the shell's start. The cold open's renderer claims them as it makes its arrays and keeps them
+  again for the drive in; one that claims while the decode is still under way waits for it (its images count as loading
+  meanwhile) and never decodes beside it, and one let go while it waited leaves them in the keep for the next. A renderer of
+  another size (the tier fell back after the decode began) stops the decode ahead and decodes its own. They are let
+  go with the kept town (`dropKeptTown`: the title page, a visitor turned away, a failed start or hand-off) and on their own
+  (`dropImagesAhead`) when the cold open's session goes with no drive in to come (a party, `coldopen`). Marked at
+  `__portAshtonAway()`: `filesAheadAsked`, `imagesAheadBegun`, `imagesAheadFirst`, `imagesAheadIn` (or `imagesAheadFailed`)
+  and `imagesAheadClaimed` (a renderer had them, whether they were in before it or it waited for them).
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing
@@ -2514,7 +2527,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   `JOIN_WAIT_MS` is counted with the page shown. The scene's passes wait for their pipelines from the town's making
   until the last has joined after the hold, so nothing that joins in the drive makes its own at once. Neither arm is asked for before the models are
   free (`modelsFree`, `townParts.ts`), wanted or ahead; the 20 s of `AHEAD_AFTER` are counted from there. The driven car's model is no part of the hold:
-  it is waited for with the road.
+  it is waited for with the road, and it comes first: the people's and the vehicles' loads are begun only once the car is made (or its model
+  has failed), or once the wait for it is over by another road (the bound, the card's own time up, the models held or let go), so its
+  file and its parse are not queued behind theirs and a car that never comes never leaves the session without them.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
   (`filesIn`, in `coldSide.ts`), or as it asks for the drive in's world (below), whichever is first, the car's model and the
@@ -2532,6 +2547,26 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   are the network's and follow one another for most of the scene. At the latest it asks on the catch's first frame (marked
   `worldAskedLate`); never in a party, nor once the scene has ended for one. The page fetches the drive in's models at the
   ask too (`fetchDriveModels`, above), so the car's file is in before the drive in starts.
+- **The loading screen waits for the cold open's own loading** (`game/opening/loadHold.ts`, `opening.ts`, `coldSide.ts`'s
+  `loaded`). The engine's ready (`h.ready`) waits for its own scenery and gives up at its own bound (`READY_MAX_MS`, 60 s from
+  the first build), and the cold open's own work used to spill into the scene (stalls of a second or more) and, where the scene
+  did not finish it, into the drive in behind the black after the card. So the opening, at the engine's ready, also waits for
+  the cold open's side to say that nothing it needs is still loading or baking: the renderer's items none waiting (the town's
+  build and its textures among them), the forest's first fill drawn and its bakes landed (`baking()`), the scare's clip
+  decoded (or failed: nothing more of it is coming, marked `coldScareFailed`) and its own render queue done; not the drive
+  in's models fetched ahead. Looked at with the files
+  (`FILES_LOOK_FRAMES`), told once (`coldLoaded`). The wait is bounded at `LOAD_HOLD_MAX_MS` (60 s) past the engine's ready,
+  when the screen goes as it did before, and let go at once where the cold open's session goes. Any other session (the
+  detective's, a follower's, the drive in's under its card) goes at the engine's ready. Marked at `__portAshtonAway()`:
+  `loadingHeld` as the screen waits past the engine's ready, `loadingEnd` with `loadingEndItems` or `loadingEndBound`.
+  While it holds, the readout shows a step of its own, "Preparing the first scene" (translated as the other steps are), under
+  way after the engine's, and the bar stands short of its end (`HOLD_BAR`), so a finished readout over a still never stands
+  for a minute; the step's light breathes where motion is allowed (`OPENING_STYLE`) and stands lit under reduced motion.
+  The hidden load runs at full pace once the screen's footage has played through (`Footage.playedThrough`: the drift back
+  at its start once): the cover's film then reads as not playing, its time and misses standing where they were last
+  read, while the footage plays on over it, so the screen keeps moving and its readout with it. Where the main pointer is a
+  finger the load stays paced by the footage for as long as the screen stands (the engine's `coveredDraw.ts` says why), and
+  with no moving footage (reduced motion, save-data, a slow line: the still) it ran at full pace already.
 - **What the cold open bakes, kept by the engine for the drive in** (`page.ts`, the cold open's `started`; the engine's
   `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
   trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: not where

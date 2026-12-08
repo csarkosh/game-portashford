@@ -11,4 +11,6 @@ export const OPENING_WORDS = {
   name: PORTASHTON_IDENTITY.name ?? PORTASHTON_IDENTITY.title,
   /** A step yet to start that has no count to show ("Building Port Ashford    waiting"). */
   waiting: "waiting",
+  /** The step the screen shows while it waits past the engine's ready for the cold open's own loading (`loadHold.ts`). */
+  settling: "Preparing the first scene",
 } as const;

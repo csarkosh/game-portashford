@@ -276,6 +276,7 @@ function wordEntries(): Entry[] {
   }
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });
+  out.push({ text: OPENING_WORDS.settling, kind: "ui", context: "The last step of the loading screen, shown while the game finishes loading the opening scene before it starts. A short step name, like \"Downloading the town\"." });
   return out;
 }
 
