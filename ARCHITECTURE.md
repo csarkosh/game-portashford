@@ -1714,8 +1714,8 @@ rented GPU machine and committed as `client/assets/video/title.mp4` with a still
 settings that make it, and none of them changes play.
 
 - **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too, with its own plainer rain;
-  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashford's look held at one hour a little
-  after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
+  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashford's look held at one hour,
+  19:30 (`TITLE_HOUR`, the sun well down: no sunset), with one palette and no grades (a deep-blue pull: midtones 0.05, 0.14, 0.38, exposure 2.4), a glow, and blue ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
   `townPartsWith({ windowLight, look })` (`client/src/game/town/townParts.ts`); `townParts`, which play uses, is
   `townPartsWith({})`. The window light is a branch in `shaders/townWindowLight.wgsl`, gated on the gain in the

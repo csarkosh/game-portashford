@@ -38,7 +38,7 @@ import { newRide } from "../../src/sim/car/rules.js";
 import { arriveOut, newInside, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import type { WalkState, Walker } from "../../src/sim.js";
-import { TITLE_LOOK } from "../../src/titleLook.js";
+import { TITLE_HOUR, TITLE_LOOK } from "../../src/titleLook.js";
 import { townStart } from "../../src/sim/town/start.js";
 import { worldFor } from "../townWorld/world.js";
 import { coldSoundCues } from "../../src/game/coldOpen/coldCues.js";
@@ -55,14 +55,14 @@ const hooks = () => ({ catchBegun: vi.fn(), end: vi.fn(), endBare: vi.fn(), part
 const bar = (): InsideRoom => roomOf(SEED, 1) as InsideRoom;
 
 describe("the cold-open game", () => {
-  it("is the empty game in the title's look at 18:00 in rain, its town in the title's windows with no people", () => {
+  it("is the empty game in the title's look at 19:30 in rain, its town in the title's windows with no people", () => {
     const game = coldOpenGame(hooks());
     // The title's look with the scene's own rain (below): everything else of it the title's own.
     expect(game.look).toBe(COLD_LOOK);
     for (const key of Object.keys(TITLE_LOOK) as (keyof typeof TITLE_LOOK)[]) if (key !== "rain") expect(COLD_LOOK[key], key).toBe(TITLE_LOOK[key]);
     expect(Object.keys(COLD_LOOK).sort()).toEqual(Object.keys(TITLE_LOOK).sort());
     expect(COLD_LOOK.paletteOnLow).toBe(true);
-    expect(TITLE_LOOK.hour).toBe(18);
+    expect(TITLE_LOOK.hour).toBe(TITLE_HOUR);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
     expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light), keep: true }), stage)),");
@@ -370,8 +370,8 @@ function fakeHost(engaged = true) {
   const calls: { name: string; args: unknown[] }[] = [];
   const rec = (name: string) => (...args: unknown[]) => void calls.push({ name, args });
   const host = {
-    base: { hour: 18, weather: TITLE_LOOK.weather },
-    appliedHour: 18,
+    base: { hour: TITLE_HOUR, weather: TITLE_LOOK.weather },
+    appliedHour: TITLE_HOUR,
     appliedWeather: TITLE_LOOK.weather,
     debugOn: false,
     seed: SEED,
@@ -765,7 +765,7 @@ describe("the cold-open side", () => {
       expect(hook.next()).toBe("Visit 1, now.");
       // Home's wash's knob, the scene's own: its values as they stand.
       expect(typeof hook.light).toBe("function");
-      expect(hook.light()).toMatchObject({ gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45 });
+      expect(hook.light()).toMatchObject({ gain: 5.3, nearGain: 0.48, windows: 3.95, nearWindows: 0.65 });
       // Nothing on the screen, nothing in the console.
       expect(named("flash")).toEqual([]);
       expect(info).not.toHaveBeenCalled();

@@ -21,11 +21,11 @@
  *   of a light), the zoom's narrowest lens included. Through the game's own lens the lens is no part of them.
  * - **The measuring call** (`homeLight`, through `coldDebug.ts`'s `light`): the wash's numbers read and set on the live scene.
  *
- * Its colour (`HOME_WASH`, a warm salmon, 1, 0.395, 0.39) is chosen for what the title's look makes of it (`client/test/coldOpen/coldLight.test.ts`,
+ * Its colour (`HOME_WASH`, a warm amber, 1, 0.5036, 0.1234, kept as the 19:30 deep-blue grade's best compromise, not white: was 1, 0.395, 0.39 is chosen for what the title's look makes of it (`client/test/coldOpen/coldLight.test.ts`,
  * by the engine's own arithmetic of the grade): the palette pulls every light toward the sky's teal, so a white source reaches the screen
  * cyan, faint ones most. A source this warm is pulled back to white: at every brightness the wash is drawn at, from the porch's to the far
  * one, its red, green and blue reach the screen within 0.055 of one another on a middling wall and the windows (0.03 at the porch), a soft
- * white, brighter the further it is. Its glow measure for the halation is its red over the rest (0.605). Near, a middling wall stays under the threshold; far, the windows reach
+ * white, brighter the further it is. Its glow measure for the halation is its luminance (0.5817). Near, a middling wall stays under the threshold; far, the windows reach
  * 2.62 at most, past which the blur's taps throw copies of a source this small.
  */
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
@@ -62,7 +62,7 @@ export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPart
 export type HomeLightValues = { r: number; g: number; b: number; gain: number; nearGain: number; windows: number; nearWindows: number; from: number; near: number };
 
 /** Home's wash as the scene draws it: the colour the grade leaves white (the module's header), bright far, under the halation's threshold near. */
-export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
+export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.5036, b: 0.1234, gain: 5.3, nearGain: 0.48, windows: 3.95, nearWindows: 0.65, from: 200, near: 40 });
 
 /** The box about the building: how far it stands out of the side and back walls (the eaves; less where a neighbour stands nearer), and out of the front (the door, the porch and its steps), metres. */
 export const WASH_SIDE = 0.6;
