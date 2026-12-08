@@ -60,6 +60,12 @@ function villageOfPlace(seed: number, place: number, out: { index: number }): Vi
 
 const WHERE = { index: 0 };
 
+/** The village a room names and its building's index in the village's record, or null: the village cannot be made now (or the id is not a village's). For the drawing, which reads the building's records. */
+export function villageOfRoom(seed: number, room: { readonly id: number }): { readonly village: Village; readonly index: number } | null {
+  const v = villageOfPlace(seed, room.id, WHERE);
+  return v === null ? null : { village: v, index: WHERE.index };
+}
+
 /** The room of a village's id, or undefined: not now (the village cannot be made yet), or none (kept: it is no bar or cafe, or the design does not fit it). */
 export function villageRoomOf(seed: number, place: number): InsideRoom | undefined {
   if (seed !== roomsSeed) {
