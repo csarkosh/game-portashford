@@ -172,6 +172,12 @@ export type ColdScene = {
   scare?: ColdScareMaker | null;
   /** The scene has all its own files and its scare's clip: the page may fetch what the session after it will read. Told once. */
   filesIn?: () => void;
+  /**
+   * The scene's own loading is done: nothing it needs is still loading or baking (the renderer's items, the town's build and textures among
+   * them, none waiting; the forest's first fill drawn and its bakes landed; the scare's clip decoded, or failed; its own render queue done). Told once,
+   * looked at with the files (`FILES_LOOK_FRAMES`): the loading screen waits for it (`opening/loadHold.ts`).
+   */
+  loaded?: () => void;
   /** A slice of work for the session after it, in each frame once the scene's own render queue is done, until the catch: whether there is more. */
   spare?: () => boolean;
   /**
@@ -247,6 +253,25 @@ export function createColdOpenSide(
   /** Whether the session has had a frame: the console's words are answered only then (an address that carries them is not acted on). */
   let framed = false;
   let filesTold = false;
+  /** Whether the scene's loading has been said to be done (`scene.loaded`): once. */
+  let loadedTold = false;
+  /** The renderer whose forest is watched, and whether its first fill is drawn (`forestReady`): looked at again for a renderer made anew. */
+  let forestOf: object | null = null;
+  let forestIn = false;
+  const forestDrawn = (): boolean => {
+    const r = host.renderer;
+    if (r !== forestOf) {
+      forestOf = r;
+      forestIn = false;
+      void Promise.resolve(r.forestReady).then(
+        () => {
+          if (forestOf === r) forestIn = true;
+        },
+        () => undefined,
+      );
+    }
+    return forestIn;
+  };
   /** Whether the next session's world has been asked for (`scene.askWorld`): once. */
   let worldAsked = false;
   let spare = scene.spare !== undefined;
@@ -664,7 +689,8 @@ export function createColdOpenSide(
         const at = scene.gutter?.() ?? null;
         if (at !== null) sound.coldGutterAt(at.x, at.z);
       }
-      if (!filesTold && (scene.filesIn !== undefined || scene.askWorld !== undefined) && ++filesLook % FILES_LOOK_FRAMES === 0) {
+      const looking = (!filesTold && (scene.filesIn !== undefined || scene.askWorld !== undefined)) || (!loadedTold && scene.loaded !== undefined);
+      if (looking && ++filesLook % FILES_LOOK_FRAMES === 0) {
         // Each thing the files wait on, read once a look; when each was first in is marked for a measuring tool (`away.ts`, `AWAY_TIMES`).
         const items = host.renderer.waitingItems() === 0;
         const models = modelsAhead.loading() === 0;
@@ -673,9 +699,21 @@ export function createColdOpenSide(
         if (models) awayMark("coldModelsIn");
         if (clip) awayMark("coldScareIn");
         if (queue.done()) awayMark("coldQueueDone");
-        if (items && models && clip) {
+        if (!filesTold && items && models && clip) {
           filesTold = true;
           scene.filesIn?.();
+        }
+        // The scene's own loading, which the loading screen waits for: the files the scene reads (not the next session's models), with the
+        // forest's first fill and its bakes, and the render queue.
+        // The forest is watched from the first look (its promise heard from then), and its bakes read only where the rest is in.
+        const forest = !loadedTold && scene.loaded !== undefined && forestDrawn();
+        // A clip whose file failed will decode no more: for the scene's own loading it is in, since nothing more of it is coming.
+        const clipSettled = clip || scare?.readout().failed === true;
+        if (clipSettled && !clip) awayMark("coldScareFailed");
+        if (!loadedTold && scene.loaded !== undefined && items && clipSettled && queue.done() && forest && host.renderer.baking() === 0) {
+          loadedTold = true;
+          awayMark("coldLoaded");
+          scene.loaded();
         }
       }
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.

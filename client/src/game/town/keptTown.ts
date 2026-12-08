@@ -19,6 +19,8 @@
  *   disposed while its build still waits for the road, before `townFor`); when the drive in's launch fails (`page.ts`, the hand-off's `failed`); and
  *   when the page goes back to the title page or turns the visitor away (`page.ts`, `cold.left`). So it never outlives the session after the one
  *   that kept it.
+ * - **The images, decoded ahead** (`decodeImagesAhead`, asked by `townAhead.ts` from Play): kept once they are in, and waited for by the renderer that
+ *   claims them while they are still coming (`imagesComing`), so they are never decoded twice; let go with the town, or alone (`dropImagesAhead`).
  * - **Seen** by a measuring tool at `__portAshtonTown` (`TownDebug`): how the last build found the keep, and what it holds.
  *
  * The arrays are not copied: the session that has them reads them only. The atlas's `carry` rewrote the sign batches' UV and indices inside
@@ -75,7 +77,8 @@ export function keepsHere(low: boolean, coarse: () => boolean = coarsePointer): 
   return !low && !coarse();
 }
 
-const coarsePointer = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+/** Whether the page's main pointer is a finger (a phone or a tablet). */
+export const coarsePointer = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
 export function keepTown(key: TownKey, town: BuiltTown): void {
   kept = { key, batches: town.batches.slice(), lettering: town.lettering, pixels: town.pixels };
@@ -90,10 +93,10 @@ export function claimTown(key: TownKey): BuiltTown | null {
   return { batches: entry.batches, lettering: entry.lettering, pixels: entry.pixels };
 }
 
-/** Lets the kept town go. */
+/** Lets the kept town go, and the images kept or still being decoded ahead with it. */
 export function dropKeptTown(): void {
   kept = null;
-  keptImages = null;
+  dropImagesAhead();
 }
 
 /**
@@ -101,9 +104,62 @@ export function dropKeptTown(): void {
  * decoded at. Kept, had once and let go with the town (`dropKeptTown`), so the session after the cold open uploads them at once instead of
  * fetching and decoding the same files again behind the black.
  */
-export type KeptImages = { readonly size: number; readonly color: Uint8Array; readonly data: Uint8Array };
+export type KeptImages = { readonly size: number; readonly color: Uint8Array; readonly data: Uint8Array; readonly ahead?: true };
 
 let keptImages: KeptImages | null = null;
+
+/**
+ * The images being decoded ahead of the renderer that will claim them (`townAhead.ts`: from Play, under the loading screen): the size they are
+ * decoded at, what settles once they are in the keep (or have failed), and what stops them. One at a time.
+ */
+let coming: { readonly size: number; readonly stop: AbortController; done: Promise<void> } | null = null;
+
+/**
+ * Decodes the images ahead with `decode`, at `size`, and keeps them (`keepImages`) once they are in, unless they have been let go meanwhile
+ * (`dropImagesAhead`). Nothing where images of that size are kept already or on their way; a decode of another size under way is stopped.
+ */
+export function decodeImagesAhead(size: number, decode: (signal: AbortSignal) => Promise<KeptImages>): void {
+  if (keptImages?.size === size || coming?.size === size) return;
+  coming?.stop.abort();
+  const entry: { readonly size: number; readonly stop: AbortController; done: Promise<void> } = { size, stop: new AbortController(), done: Promise.resolve() };
+  coming = entry;
+  entry.done = decode(entry.stop.signal).then(
+    (images) => {
+      if (coming !== entry) return;
+      coming = null;
+      keepImages(images);
+    },
+    () => {
+      if (coming === entry) coming = null;
+    },
+  );
+}
+
+/**
+ * The decode ahead at `size` still under way: settles once it has (its images in the keep then, for `claimImages`, or none where it failed).
+ * Null where none is under way at that size.
+ */
+export function imagesComing(size: number): Promise<void> | null {
+  return coming !== null && coming.size === size ? coming.done : null;
+}
+
+/** Whether images are kept, or on their way to the keep, at any size. */
+export function imagesKeptOrComing(): boolean {
+  return keptImages !== null || coming !== null;
+}
+
+/** Stops a decode ahead under way, leaving what is kept: a renderer of another size (a tier that fell back) will never claim it. */
+export function stopImagesAhead(): void {
+  coming?.stop.abort();
+  coming = null;
+}
+
+/** Lets the kept images go, and stops a decode ahead under way. */
+export function dropImagesAhead(): void {
+  coming?.stop.abort();
+  coming = null;
+  keptImages = null;
+}
 
 /** Keeps the decoded images for the next session; one entry, a new keep replaces it. */
 export function keepImages(images: KeptImages): void {

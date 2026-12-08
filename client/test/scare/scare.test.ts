@@ -305,6 +305,10 @@ describe("the scare", () => {
     expect(s.scare.readout()).toEqual({ section: null, frame: null, ready: false, decoded: 2, frames: 3, pictureLit: null });
     s.frames.decoded = 3;
     expect(s.scare.readout().ready).toBe(true);
+    // A file that failed says so, and is never ready.
+    const f = setUp();
+    Object.assign(f.frames, { count: 3, decoded: 1, failed: true });
+    expect(f.scare.readout()).toMatchObject({ ready: false, failed: true });
   });
 
   it("is let go on dispose: its layers removed, its frames freed, its listeners off, a wait said once, and nothing after", () => {
