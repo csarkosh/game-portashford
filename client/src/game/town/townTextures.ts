@@ -17,7 +17,7 @@ import { createTexture2DArray, updateTexture2DArrayFromPixels, type EngineContex
 import { textureUrl } from "@csarkosh/engine/game/assetUrls";
 import { decodeGroundLayer } from "@csarkosh/engine/game/groundLayers";
 import { awayMark } from "./away.js";
-import { claimImages, imagesComing, keepImages } from "./keptTown.js";
+import { claimImages, imagesComing, keepImages, stopImagesAhead } from "./keptTown.js";
 import { LAYER_SIZE, TOWN_LAYERS } from "./townLayers.js";
 import type { TownTextureSet } from "./townMaterial.js";
 
@@ -74,8 +74,11 @@ export function createTownTextures(engine: EngineContext, low: boolean, signal: 
   // The images a session before this one decoded at this size (`keptTown.ts`: the cold open's, for the session after it), else fetched and decoded here.
   // A renderer already let go has no use for them: it leaves them for the next.
   const had = signal.aborted ? null : claimImages(size);
+  if (had?.ahead === true) awayMark("imagesAheadClaimed");
   // Or the same images still being decoded ahead of this renderer (`townAhead.ts`): claimed once they are in, unless this renderer has gone by then.
   const coming = had === null && !signal.aborted ? imagesComing(size) : null;
+  // A decode ahead of another size (the tier fell back after it began) is of no use to this renderer, nor to the next, which keeps this one's.
+  if (had === null && coming === null && !signal.aborted) stopImagesAhead();
   return createLayerTextures(engine, townFiles(low), signal, landed, {
     had: had === null ? null : { color: had.color, data: had.data },
     ...(coming === null

@@ -104,7 +104,7 @@ export function dropKeptTown(): void {
  * decoded at. Kept, had once and let go with the town (`dropKeptTown`), so the session after the cold open uploads them at once instead of
  * fetching and decoding the same files again behind the black.
  */
-export type KeptImages = { readonly size: number; readonly color: Uint8Array; readonly data: Uint8Array };
+export type KeptImages = { readonly size: number; readonly color: Uint8Array; readonly data: Uint8Array; readonly ahead?: true };
 
 let keptImages: KeptImages | null = null;
 
@@ -146,6 +146,12 @@ export function imagesComing(size: number): Promise<void> | null {
 /** Whether images are kept, or on their way to the keep, at any size. */
 export function imagesKeptOrComing(): boolean {
   return keptImages !== null || coming !== null;
+}
+
+/** Stops a decode ahead under way, leaving what is kept: a renderer of another size (a tier that fell back) will never claim it. */
+export function stopImagesAhead(): void {
+  coming?.stop.abort();
+  coming = null;
 }
 
 /** Lets the kept images go, and stops a decode ahead under way. */

@@ -118,6 +118,8 @@ describe("the town's images decoded ahead", () => {
     expect(await set.done).toBe(true);
     expect(rec.decoded).toEqual([]);
     expect(rec.uploads.length).toBe(2);
+    // Claimed from the keep: marked as the decode ahead's.
+    expect(AWAY_TIMES.imagesAheadClaimed).toBeDefined();
     // Kept again for the drive in, which uploads the same pixels.
     const drive = createTownTextures(engine, false, new AbortController().signal, () => undefined, false);
     expect(await drive.done).toBe(true);
@@ -177,6 +179,19 @@ describe("the town's images decoded ahead", () => {
       drop();
       expect(claimImages(townTextureSize(false))).toBeNull();
     }
+  });
+
+  it("is stopped by a renderer of another size (the tier fell back), which decodes its own and is not overwritten by it", async () => {
+    const open = gated();
+    decodeTownAhead(false);
+    const set = createTownTextures(engine, true, new AbortController().signal, () => undefined, true);
+    expect(imagesComing(townTextureSize(false))).toBeNull();
+    open();
+    expect(await set.done).toBe(true);
+    await settle();
+    // Its own 44 at the low size, and what is kept is its own, at its size.
+    expect(rec.decoded.length).toBe(TOWN_IMAGES);
+    expect(claimImages(townTextureSize(true))).not.toBeNull();
   });
 
   it("is a decode at the size asked: one of another size under way is stopped, and one of the same size is not begun again", async () => {

@@ -45,7 +45,7 @@ export function decodeTownAhead(low: boolean, decode: typeof decodeLayers = deco
         if (++decoded === 1) awayMark("imagesAheadFirst");
       });
       awayMark("imagesAheadIn");
-      return { size, color, data };
+      return { size, color, data, ahead: true as const };
     } catch (error) {
       // Stopped (a road away), or an image that would not come: the renderer decodes its own, as it did before.
       if (!signal.aborted) awayMark("imagesAheadFailed");

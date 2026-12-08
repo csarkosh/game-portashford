@@ -241,11 +241,12 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   decoded at the tier's size by the engine's ground decoder into the kept images (`decodeImagesAhead`), in the seconds after
   Play when the page waits on the shell's start. The cold open's renderer claims them as it makes its arrays and keeps them
   again for the drive in; one that claims while the decode is still under way waits for it (its images count as loading
-  meanwhile) and never decodes beside it, and one let go while it waited leaves them in the keep for the next. They are let
+  meanwhile) and never decodes beside it, and one let go while it waited leaves them in the keep for the next. A renderer of
+  another size (the tier fell back after the decode began) stops the decode ahead and decodes its own. They are let
   go with the kept town (`dropKeptTown`: the title page, a visitor turned away, a failed start or hand-off) and on their own
   (`dropImagesAhead`) when the cold open's session goes with no drive in to come (a party, `coldopen`). Marked at
   `__portAshtonAway()`: `filesAheadAsked`, `imagesAheadBegun`, `imagesAheadFirst`, `imagesAheadIn` (or `imagesAheadFailed`)
-  and `imagesAheadClaimed`.
+  and `imagesAheadClaimed` (a renderer had them, whether they were in before it or it waited for them).
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing
