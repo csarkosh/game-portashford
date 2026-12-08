@@ -27,6 +27,7 @@ export function townOpenings(seed: number): readonly LitOpening[] {
 }
 
 type Made = { readonly windows: WindowLight; readonly keep: SceneKeep | null; readonly skip: number | undefined; readonly lights: AirLight[] };
+/** The lights made so far, per seed; found by the identity of `windows` and `keep` (a scene's own objects, made once) and `skip`; kept for the page's life. */
 const MADE = new Map<number, Made[]>();
 
 /** Every window the scene draws red, as lights: the lit windows red under `windows` (thinned by the keep's circle where there is one), the never-lit ones the share lights, and the keep's forced places. `skip` is a building left out (home). */
@@ -54,7 +55,8 @@ function build(seed: number, windows: WindowLight, keep: SceneKeep | null, skip:
   const share = windows.darkWindows ?? 0;
   for (const w of townOpenings(seed)) {
     if (w.building === skip) continue;
-    if (forced.some((f) => inForced(f, w.x, w.y, w.z))) continue;
+    // A window box relights the window itself, so its own light stands for it; a room box relights only the room behind, the window keeps its own.
+    if (forced.some((f) => !f.room && inForced(f, w.x, w.y, w.z))) continue;
     if (w.dark === true) {
       const glow = darkGlow(w.code, keep === null ? share : darkShareAt(w.x, w.z, keep.darkOutside, keep));
       if (glow > 0) out.push(make(w.x, w.y, w.z, w.nx, w.nz, glow));

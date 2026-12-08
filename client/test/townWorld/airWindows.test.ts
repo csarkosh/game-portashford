@@ -75,6 +75,26 @@ describe("a scene's red windows as lights", () => {
     expect(here[0]!.strength).toBe(FORCED_GLOW);
   });
 
+  it("gives a lit window inside a window box one light, the forced one", () => {
+    const lit = townOpenings(TITLE_SEED).find((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS))!;
+    const box = { ox: lit.x, oz: lit.z, tx: -lit.nz, tz: lit.nx, nx: lit.nx, nz: lit.nz, s0: -0.5, s1: 0.5, y0: lit.y - 0.5, y1: lit.y + 0.5, depth: 1, room: false };
+    const keep: SceneKeep = { x: lit.x, z: lit.z, radius: 1000, litSteps: 30, darkInside: 0, darkOutside: 0, forced: [box] };
+    const near = (l: { x: number; y: number; z: number }) => Math.hypot(l.x - lit.x, l.z - lit.z) < AIR_WINDOW_OUT + 0.05 && Math.abs(l.y - lit.y) < 0.01;
+    const here = redWindowLights(TITLE_SEED, TITLE_WINDOWS, keep).filter(near);
+    expect(here.length).toBe(1);
+    expect(here[0]!.strength).toBe(FORCED_GLOW);
+  });
+
+  it("keeps a lit window's own light inside a room box, and the room box adds its own", () => {
+    const lit = townOpenings(TITLE_SEED).find((w) => w.dark !== true && redInScene(w.code, TITLE_WINDOWS))!;
+    const box = { ox: lit.x, oz: lit.z, tx: -lit.nz, tz: lit.nx, nx: lit.nx, nz: lit.nz, s0: -0.5, s1: 0.5, y0: lit.y - 0.5, y1: lit.y + 0.5, depth: 1, room: true };
+    const keep: SceneKeep = { x: lit.x, z: lit.z, radius: 1000, litSteps: 30, darkInside: 0, darkOutside: 0, forced: [box] };
+    const near = (l: { x: number; y: number; z: number }) => Math.hypot(l.x - lit.x, l.z - lit.z) < AIR_WINDOW_OUT + 0.05 && Math.abs(l.y - lit.y) < 0.01;
+    const here = redWindowLights(TITLE_SEED, TITLE_WINDOWS, keep).filter(near);
+    expect(here.filter((l) => l.strength === 1).length).toBeGreaterThanOrEqual(1);
+    expect(here.filter((l) => l.strength === FORCED_GLOW).length).toBe(1);
+  });
+
   it("returns lights with no bar's keep, and the same array for the same arguments", () => {
     const a = redWindowLights(TITLE_SEED, COLD_WINDOWS, null);
     expect(a.length).toBeGreaterThan(0);
