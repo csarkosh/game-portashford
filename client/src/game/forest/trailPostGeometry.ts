@@ -157,10 +157,10 @@ function addPost(m: MeshBuilder, p: PostPlan): void {
 // ---------------------------------------------------------------------------------------------------------------- the stakes
 
 /** A stake: 7 cm square timber, 1.3 m over the ground at its high edge, its top cut at a slant (4 cm over the 7 cm), leaning at most 4 degrees, a pale band round its top 12 cm, 2 mm proud. Drawn only (never in the simulation's steps). */
-export const STAKE_SIDE = 0.07;
-export const STAKE_HEIGHT = 1.3;
+export const STAKE_SIDE = 0.1;
+export const STAKE_HEIGHT = 1.5;
 export const STAKE_CUT = 0.04;
-export const STAKE_BAND = 0.12;
+export const STAKE_BAND = 0.3;
 export const STAKE_PROUD = 0.002;
 export const STAKE_LEAN_MOST = 4;
 /** How far a stake stands to the side of the route, and the least path length between the strip's start and the first stake's station. */

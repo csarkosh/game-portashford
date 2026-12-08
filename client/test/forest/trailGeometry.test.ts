@@ -441,7 +441,7 @@ describe("the trail stakes up the pull-off's bank", () => {
         expect(d, "0.6 m aside, less inside a bend").toBeGreaterThan(0.1);
         expect(d).toBeLessThanOrEqual(0.6 + 1e-6);
         expect(st.ground).toBeCloseTo(elevationSampleAt(e.seed, st.x, st.z).h, 9);
-        expect(Math.atan(Math.hypot(st.leanS, st.leanF) / 1.4) * (180 / Math.PI)).toBeLessThanOrEqual(STAKE_LEAN_MOST + 1e-9);
+        expect(Math.atan(Math.hypot(st.leanS, st.leanF) / 1.6) * (180 / Math.PI)).toBeLessThanOrEqual(STAKE_LEAN_MOST + 1e-9);
         expect(st.lean).toBeLessThanOrEqual(STAKE_LEAN_MOST);
       }
     }
@@ -451,7 +451,7 @@ describe("the trail stakes up the pull-off's bank", () => {
     expect(sorted[sorted.length - 1]).toBeGreaterThan(0);
   }, 120_000);
 
-  it("alternates the sides, stands each upright within 4 degrees, 1.3 m over its ground with the band 12 cm round its top, within the vertex budget (post plus stakes), the same twice, well formed", () => {
+  it("alternates the sides, stands each upright within 4 degrees, 1.5 m over its ground with the band 30 cm round its top, within the vertex budget (post plus stakes), the same twice, well formed", () => {
     let lo = Infinity;
     let hi = 0;
     for (const { kit } of kits) {
@@ -477,7 +477,7 @@ describe("the trail stakes up the pull-off's bank", () => {
         return sg;
       };
       for (let k = 0; k + 1 < kit.stakes.length; k++) expect(sideOf(kit.stakes[k]!.x, kit.stakes[k]!.z)).toBe(-sideOf(kit.stakes[k + 1]!.x, kit.stakes[k + 1]!.z));
-      // Each stake's own mesh (a lone stake, the post's left out): top 1.3 m over its ground at the high edge, band faces 2 mm out of the sides.
+      // Each stake's own mesh (a lone stake, the post's left out): top 1.5 m over its ground at the high edge, band faces 2 mm out of the sides.
       for (const st of kit.stakes) {
         const lone = postWithStakesArrays(kit.post, [st]).solid as MeshArrays;
         let top = -Infinity;
@@ -486,8 +486,8 @@ describe("the trail stakes up the pull-off's bank", () => {
           const dz = (lone.positions[i * 3 + 2] as number) - st.z;
           if (Math.hypot(dx, dz) < 1.5) top = Math.max(top, lone.positions[i * 3 + 1] as number);
         }
-        expect(top - st.ground).toBeGreaterThan(1.29);
-        expect(top - st.ground).toBeLessThan(1.31);
+        expect(top - st.ground).toBeGreaterThan(1.49);
+        expect(top - st.ground).toBeLessThan(1.51);
       }
     }
     process.stderr.write(`post plus stakes vertices ${lo}..${hi}\n`);

@@ -440,9 +440,11 @@ function ringOf(c: Cx, p: ShelterPlan): void {
     const a = (k / m) * Math.PI * 2;
     const s = r.s + Math.cos(a) * (r.radius - 0.17);
     const f = r.f + Math.sin(a) * (r.radius - 0.17);
-    pts.push([s, f, c.ground(s, f) + 0.02]);
+    pts.push([s, f, c.ground(s, f) + 0.03]);
   }
-  c.face(pts, [0, 0, 1], CHAR_DISC);
+  // A fan about a middle a little proud of the ground there, so the ash lies on a slope as a low mound and no corner of it sinks under the drawn land.
+  const mid: P3 = [r.s, r.f, c.ground(r.s, r.f) + 0.06];
+  for (let k = 0; k < m; k++) c.face([mid, pts[k] as P3, pts[(k + 1) % m] as P3], [0, 0, 1], CHAR_DISC);
   if (p.state === 1) {
     // A few half-burnt sticks lying toward the middle, the burnt ends dark.
     for (let k = 0; k < 3; k++) {
