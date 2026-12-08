@@ -151,7 +151,8 @@ export function createNeedsSide(
       }
       clean = false;
       const tick = state.tick;
-      STORE_CLOCK.hour = hoursAt(world.clockBase, tick, state.clockShift);
+      // (A world may not be handed yet: a frame before it is has no hour.)
+      if ((world as WalkWorld | undefined)?.clockBase !== undefined) STORE_CLOCK.hour = hoursAt(world.clockBase, tick, state.clockShift);
       seen.self = self;
       seen.tick = tick;
       levels.thirst = levelOf(self.needs, "thirst", tick);
