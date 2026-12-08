@@ -1079,8 +1079,9 @@ export const townPartsWith = (
       if (opts.from !== undefined) {
         AWAY.renderers++;
         AWAY.stands = false;
+        // The car first: the people's and the vehicles' models are begun once it is made (`seen`), so its file and its parse are not queued
+        // behind theirs.
         car.begin();
-        loadModels();
       }
 
       // The walkers' trips, as the scheduler's idle work: what is left of a frame's share when no job that cannot wait is pending. Not a timer's: a timer's slices
@@ -1321,7 +1322,8 @@ export const townPartsWith = (
       forestPlaces?.seen(planes);
       if (opts.from !== undefined) {
         waitModels();
-        loadModels();
+        // Once the car is made (or has failed): before it, nothing of the models is begun.
+        if (car?.made() !== false) loadModels();
       }
       if (modelsFree()) vehicles?.seen(planes);
       car?.seen(planes);
