@@ -45,6 +45,9 @@ export const SLEEP = "Click to sleep";
 export const SHOWER = "Click to shower";
 /** The line at a village store's counter, to the player standing at it: the menu opens. */
 export const BUY = "Click to buy";
+/** What the clerk says while an order at the counter is being got, and what the detective says when it is eaten or drunk: captions. */
+export const STORE_WAIT_SAID = "Coming right up.";
+export const STORE_DONE_SAID = "That hit the spot.";
 
 /** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
 export const WAITING_FOR = "Waiting for players: {n}";

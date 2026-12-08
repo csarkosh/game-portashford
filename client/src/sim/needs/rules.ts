@@ -15,6 +15,7 @@ import { INTERACT_BIT, ORDER_BIT } from "../car/tuning.js";
 import { groundAt } from "../inside/designWalk.js";
 import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, BUYING, type Inside, type InsideRoom } from "../inside/rooms.js";
 import { ALCOHOL, HOUR_TICKS, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
+import { roomOpenAt } from "../inside/storeHours.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
 /**
@@ -148,7 +149,11 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   if (room === undefined) return false;
   if (phase === BUYING) {
     // At the counter: an order from its menu (the list is the room's), or the interact bit puts the menu away when no order is in progress. The press is always taken.
-    if ((bits & ORDER_BIT) !== 0) order(room, p, (bits >> 5) & 3, world.state.tick, BUY_TICKS);
+    if ((bits & ORDER_BIT) !== 0) {
+      // A store that has shut sells nothing more (an order in progress finishes: `needsStep`).
+      if (shut(world, room)) stand(p);
+      else order(room, p, (bits >> 5) & 3, world.state.tick, BUY_TICKS);
+    }
     else if ((bits & INTERACT_BIT) !== 0 && p.order.item === -1) stand(p);
     return true;
   }
@@ -165,6 +170,8 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   if (phase !== INSIDE) return true;
   if ((bits & INTERACT_BIT) === 0) return false;
   const sp = spotAt(room, p.pos.x, p.pos.z, p.pos.y - PLAYER_HALF.y);
+  // A shut store's counter is no place to press.
+  if (sp !== undefined && sp.kind === "counter" && shut(world, room)) return false;
   // Only a seat is held by one; a bed takes any number of sleepers, so a night can come with every player in the one room.
   if (sp === undefined || (sp.kind === "seat" && taken(room, sp.id, p, players))) return false;
   // A counter is stood at where the player is (they are within reach of it); every other spot puts them on it.
@@ -172,6 +179,11 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   p.order = { item: -1, ticks: 0 };
   p.inside = { place: room.id, phase: sp.kind === "seat" ? SITTING : sp.kind === "bed" ? ASLEEP : sp.kind === "counter" ? BUYING : WASHING, ticks: sp.kind === "shower" ? WASH_TICKS : 0, spot: sp.id };
   return true;
+}
+
+/** Whether a room is one that keeps hours and is shut now (the shared clock's hour, as every machine has it). */
+function shut(world: NeedsWorld, room: InsideRoom): boolean {
+  return !roomOpenAt(world.forest.seed, room, hoursAt(world.clockBase, world.state.tick, world.state.clockShift));
 }
 
 /** Getting up from the bed before the night's jump: sleep is met, drinks and the other needs unchanged. */
@@ -231,6 +243,8 @@ export function needsStep(world: NeedsWorld, p: NeedsPlayer): void {
         if (p.order.ticks <= 0) {
           const item = menuOf(servesOf(room))[p.order.item];
           if (item !== undefined) consume(p.needs, item, tick);
+          // Done: the player is standing at the counter again, with no menu (the press at it is "Click to buy" once more).
+          stand(p);
         }
       } else if (p.order.ticks === EAT_TICKS) {
         const item = menuOf(servesOf(room))[p.order.item];

@@ -8,6 +8,8 @@
 import type { MenuActions, MenuView } from "../../hud.js";
 import { FOOT, type Ride } from "../../sim/car/types.js";
 import { BUYING, roomOf, SITTING, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { STORE_DONE_SAID, STORE_WAIT_SAID } from "../words.js";
+import { STORE_LINE } from "./storeClock.js";
 import { menuModel, type MenuModel } from "./menuCard.js";
 import { NAV_KEYS, TAKE_KEYS, moveRow, takeRow, type NavKey } from "./menuNav.js";
 import { ORDER_PICK, orderItems, type OrderEntry } from "./orderList.js";
@@ -81,6 +83,11 @@ export type Seated = {
 };
 
 /** `setLook` turns the view (the game's input). */
+/** How many ticks before the end of a counter order the player may leave and still have eaten (a frame's snapshot can miss the last ticks): the line "That hit the spot" is said when the order ends from this near. */
+export const DONE_TICKS = 30;
+/** How long the line after a purchase stands, seconds. */
+export const DONE_SECONDS = 3;
+
 export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActions): void; setMenuRow(row: number): void }, setLook: (yaw: number, pitch: number) => void): Seated {
   const service: Service = newService();
   let lastNow = -1;
@@ -97,6 +104,10 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
     hud.setMenuRow(row);
   };
   let seatKey = -1;
+  // A counter order: whether one was in progress last frame, its ticks then, and until when the line after it stands.
+  let buyWas = false;
+  let buyTicks = 0;
+  let doneUntil = -1;
   let spotFor: { x: number; y: number; z: number; fx: number; fz: number } | null = null;
   const on: MenuActions = {
     pick: (i) => {
@@ -122,6 +133,10 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
     Object.assign(service, newService());
     clearService();
     lastNow = -1;
+    buyWas = false;
+    buyTicks = 0;
+    doneUntil = -1;
+    STORE_LINE.text = null;
     wasSeated = false;
     open = false;
     handled = 0;
@@ -135,6 +150,12 @@ export function createSeated(hud: { setMenu(menu: MenuView | null, on?: MenuActi
     step(seed, self, now) {
       const dt = lastNow < 0 ? 0 : now - lastNow;
       lastNow = now;
+      // The counter's feedback (no server walks over, so the clerk's line stands for it): "Coming right up." while the order is got, "That hit the spot." for a moment once it is eaten or drunk, with no menu after it.
+      const buying = self !== undefined && seed !== null && self.ride.phase === FOOT && self.inside.phase === BUYING && self.order.item !== -1;
+      if (buyWas && !buying && buyTicks <= DONE_TICKS) doneUntil = now + DONE_SECONDS;
+      buyWas = buying;
+      buyTicks = buying ? self.order.ticks : 0;
+      STORE_LINE.text = buying ? STORE_WAIT_SAID : now < doneUntil ? STORE_DONE_SAID : null;
       const room = self !== undefined && seed !== null && self.ride.phase === FOOT && (self.inside.phase === SITTING || self.inside.phase === BUYING) ? roomOf(seed, self.inside.place) : undefined;
       if (room === undefined || self === undefined || seed === null) {
         if (wasSeated || service.phase !== "idle" || shownView !== null) {

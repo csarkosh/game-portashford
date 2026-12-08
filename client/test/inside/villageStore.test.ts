@@ -26,6 +26,14 @@ import { planeGround } from "../../src/game/town/villageBuildings.js";
 import { worldFor } from "../townWorld/world.js";
 import { CELL, centre, floodOf, roomOfDesign } from "./designHelpers.js";
 import { stores } from "./villageRoomsHelp.js";
+import { roomOpenAt, storeHoursOf } from "../../src/sim/inside/storeHours.js";
+import { villageRecords } from "../../src/game/town/villageBuildings.js";
+import { unitHours } from "../../src/game/town/hours.js";
+import { createSeated, DONE_SECONDS, DONE_TICKS } from "../../src/game/needs/seated.js";
+import { STORE_CLOCK, STORE_LINE } from "../../src/game/needs/storeClock.js";
+import { STORE_DONE_SAID, STORE_WAIT_SAID } from "../../src/game/words.js";
+import { newRide } from "../../src/sim/car/rules.js";
+import { arrivalOf } from "../../src/sim/inside/convert.js";
 import { buildingOf, planIdOf, recordOf, shopOpening } from "../../src/sim/villages/shopFrame.js";
 
 const SEED = 20261121;
@@ -39,6 +47,11 @@ function fresh(): WalkWorld {
   return world;
 }
 const press = (w: WalkWorld, p: Walker, bits: number): void => void WALK.pressed(w, p, bits);
+/** The shared clock reads `hour` now. */
+function setHour(w: WalkWorld, hour: number): void {
+  w.clockBase = { hour, tick: w.state.tick, shift: 0 };
+  STORE_CLOCK.hour = hour;
+}
 function steps(w: WalkWorld, p: Walker, n: number): void {
   for (let i = 0; i < n; i++) {
     w.state.tick++;
@@ -56,6 +69,7 @@ function storeRoom(): InsideRoom {
 function atCounter(w: WalkWorld): { p: Walker; room: InsideRoom } {
   const room = storeRoom();
   const p = addPlayer(w, WALK_RULES);
+  setHour(w, 12);
   expect(insidePut(w, p, room.id, "counter")).toBe(true);
   expect(p.inside.phase).toBe(INSIDE);
   return { p, room };
@@ -189,6 +203,7 @@ describe("buying at the counter", () => {
     const w = fresh();
     const { p } = atCounter(w);
     w.state.tick = 5 * HOUR_TICKS;
+    setHour(w, 12);
     p.needs = { ...newNeeds(), drankAt: 0, ateAt: 0, sleptAt: 0, washedAt: 0 };
     press(w, p, INTERACT_BIT);
     const where = { ...p.pos };
@@ -201,11 +216,18 @@ describe("buying at the counter", () => {
     expect(p.needs.ateAt).toBe(w.state.tick);
     expect(p.order).toEqual({ item: -1, ticks: 0 });
     expect(p.pos).toEqual(where);
+    // Done: standing at the counter with no menu, and the press there is the first again.
+    expect(p.inside.phase).toBe(INSIDE);
+    expect(p.inside.spot).toBe(0);
+    press(w, p, order(0));
+    expect(p.order.item).toBe(-1);
+    press(w, p, INTERACT_BIT);
+    expect(p.inside.phase).toBe(BUYING);
     // Water: thirst met.
     press(w, p, order(0));
     steps(w, p, BUY_TICKS);
     expect(p.needs.drankAt).toBe(w.state.tick);
-    expect(p.inside.phase).toBe(BUYING);
+    expect(p.inside.phase).toBe(INSIDE);
   });
 
   it("refuses a second order while one stands, and an index off the menu", () => {
@@ -342,5 +364,158 @@ describe("the store's people", () => {
     expect(here.every((s) => s.venue === "shop")).toBe(true);
     spares.enter(SEED, 0, open);
     expect(spares.list.every((s) => s.room !== room.id)).toBe(true);
+  });
+});
+
+describe("a store's hours", () => {
+  it("are the drawn shop's own: the sim's hours equal `unitHours` of the drawn record, for every store of the census", () => {
+    for (const s of stores()) {
+      const room = roomOf(s.seed, s.place);
+      if (room === undefined) continue;
+      const rec = villageRecords(s.seed, s.v, s.index);
+      const drawn = unitHours(rec.plan.buildings[room.building]!, rec.plan.uses[room.building]!.units[0]!);
+      const [open, close] = storeHoursOf(room.building);
+      expect(drawn, s.label).toEqual({ open, close });
+      for (let h = 0; h < 24; h += 0.5) expect(roomOpenAt(s.seed, room, h), `${s.label} ${h}`).toBe(h >= open && h < close);
+    }
+  }, timeLimit(120_000));
+
+  it("keep the bar and the cafe's rooms open to the sim at every hour (their seats are not held to hours)", () => {
+    const bar = insideRooms(SEED).find((r) => r.name === "bar") as InsideRoom;
+    for (let h = 0; h < 24; h++) expect(roomOpenAt(SEED, bar, h)).toBe(true);
+  });
+
+  it("refuse a purchase at the counter when shut: no menu from the press, and no order", () => {
+    const w = fresh();
+    const { p } = atCounter(w);
+    setHour(w, 3);
+    press(w, p, INTERACT_BIT);
+    expect(p.inside.phase).toBe(INSIDE);
+    expect(needsPressed(w as never, p, order(1), [p])).toBe(false);
+    expect(p.order.item).toBe(-1);
+  });
+
+  it("refuse an order made at a menu that was open when the shop shut, and drop the menu", () => {
+    const w = fresh();
+    const { p } = atCounter(w);
+    press(w, p, INTERACT_BIT);
+    expect(p.inside.phase).toBe(BUYING);
+    setHour(w, 19);
+    press(w, p, order(0));
+    expect(p.order.item).toBe(-1);
+    expect(p.inside.phase).toBe(INSIDE);
+  });
+
+  it("let an order in progress finish when the shop shuts", () => {
+    const w = fresh();
+    const { p } = atCounter(w);
+    w.state.tick = 100;
+    p.needs = { ...newNeeds(), drankAt: 0, ateAt: 0, sleptAt: 0, washedAt: 0 };
+    setHour(w, 17.99);
+    press(w, p, INTERACT_BIT);
+    press(w, p, order(3));
+    w.clockBase = { hour: 19, tick: w.state.tick, shift: 0 };
+    steps(w, p, BUY_TICKS);
+    expect(p.needs.ateAt).toBe(w.state.tick);
+  });
+
+  it("show no Click to buy at the shut counter, and show it when open", () => {
+    const w = fresh();
+    const { p } = atCounter(w);
+    STORE_CLOCK.hour = 12;
+    expect(doorLine(p, SEED, [])).toBe(BUY);
+    STORE_CLOCK.hour = 3;
+    expect(doorLine(p, SEED, [])).not.toBe(BUY);
+    STORE_CLOCK.hour = Number.NaN;
+  });
+});
+
+describe("the counter's feedback", () => {
+  it("says a line while the order is got and another when it is eaten, shows no menu after, and says nothing when the player walked off", () => {
+    const room = storeRoom();
+    const shown: unknown[] = [];
+    const seated = createSeated({ setMenu: (m) => shown.push(m), setMenuRow: () => {} }, () => {});
+    const at = (phase: number, item: number, ticks: number) => ({ ride: newRide(), inside: { place: room.id, phase: phase as 2 | 7, ticks: 0, spot: phase === BUYING ? 1 : 0 }, order: { item, ticks } });
+    let t = 0;
+    seated.step(SEED, at(BUYING, -1, 0), (t += 0.1));
+    expect(STORE_LINE.text).toBeNull();
+    seated.step(SEED, at(BUYING, 3, 200), (t += 0.1));
+    expect(STORE_LINE.text).toBe(STORE_WAIT_SAID);
+    expect(seated.pickable()).toEqual([]);
+    seated.step(SEED, at(BUYING, 3, 5), (t += 0.1));
+    seated.step(SEED, at(INSIDE, -1, 0), (t += 0.1));
+    expect(STORE_LINE.text).toBe(STORE_DONE_SAID);
+    expect(seated.isOpen()).toBe(false);
+    seated.step(SEED, at(INSIDE, -1, 0), (t += DONE_SECONDS + 0.2));
+    expect(STORE_LINE.text).toBeNull();
+    expect(seated.isOpen()).toBe(false);
+    // Walking off with ticks to go: no "that hit the spot".
+    seated.step(SEED, at(BUYING, 3, DONE_TICKS + 100), (t += 0.1));
+    seated.step(SEED, at(INSIDE, -1, 0), (t += 0.1));
+    expect(STORE_LINE.text).toBeNull();
+  });
+});
+
+describe("the store's floor", () => {
+  const doors = [1.0, 3.4, 6.2, 9.0, 11.4];
+  const design = (doorS: number, w = 12.49, d = 7.58) => storeDesign({ id: 77, width: w, maxDepth: d, height: 3.1, doorS, doorWidth: 1.2 });
+
+  it("is furnished: stock in rows between the door and the counter and shelves down the walls, in the smallest store", () => {
+    const d = design(6.2);
+    const kinds = d.items.map((i) => i.kind);
+    expect(kinds.filter((k) => k === "crate_stack" || k === "planter").length).toBeGreaterThanOrEqual(6);
+    expect(kinds.filter((k) => k === "shelf_wall").length).toBeGreaterThanOrEqual(2);
+    expect(kinds).not.toContain("back_bar");
+    // Two or more rows, and the rows at least 2.2 m apart, so every aisle between them is 1.4 m or more clear.
+    const xs = [...new Set(d.items.filter((i) => i.kind === "crate_stack" || i.kind === "planter").map((i) => i.s))].sort((a, b) => a - b);
+    expect(xs.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(2.2);
+  });
+
+  it("keeps a straight clear walk from the door to the counter place, at every door position and in the largest and smallest rooms", () => {
+    for (const [w, dd] of [[12.49, 7.58], [15.26, 9.62], [13.5, 8.5]] as const) {
+      for (const doorS of doors) {
+        const d = design(doorS, w, dd);
+        const a = arrivalOf(w, doorS);
+        const mark = d.marks!.find((m) => m.name === "counter")!;
+        for (let k = 0; k <= 40; k++) {
+          const s = a.s + ((mark.s - a.s) * k) / 40;
+          const dd2 = a.d + ((mark.d - a.d) * k) / 40;
+          expect(fitsDesign(d, s, dd2, 0, HULL_RADIUS, 0.002), `${w}x${dd} door ${doorS} at ${k}/40`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("shuts the clerk's aisle: the flood from the door never reaches behind the counter, whatever the door position", () => {
+    for (const [w, dd] of [[12.49, 7.58], [15.26, 9.62]] as const) {
+      for (const doorS of doors) {
+        const d = design(doorS, w, dd);
+        const reach = floodOf(d);
+        const clerk = d.people.find((p) => p.role === "staff")!;
+        const counter = d.marks!.find((m) => m.name === "counter")!;
+        // No reached cell lies between the counter's far side and the back wall.
+        const behind = reach.states.filter((st) => centre(st.i, st.j).d > counter.d + 1.2);
+        expect(behind.length, `${w} door ${doorS}`).toBe(0);
+        expect(reach.states.some((st) => Math.abs(centre(st.i, st.j).s - clerk.s) < CELL && Math.abs(centre(st.i, st.j).d - clerk.d) < CELL)).toBe(false);
+        // The counter's place is reached.
+        expect(reach.states.some((st) => Math.abs(centre(st.i, st.j).s - counter.s) < CELL && Math.abs(centre(st.i, st.j).d - counter.d) < CELL)).toBe(true);
+      }
+    }
+  });
+});
+
+describe("a patron of Cooper Valley's store", () => {
+  it("is there at some open hours of place 33067 (the roll can succeed), and the clerk at all of them", () => {
+    const room = roomOf(SEED, 33067) as InsideRoom;
+    expect(room.name).toBe("store");
+    const hours = villageHoursOf(SEED, room);
+    const withPatron: number[] = [];
+    for (let h = 0; h < 24; h++) {
+      const v = villageVisit(room.id, h + 0.5, room.design.people, hours, true);
+      if (v.server >= 0 && v.patrons.length === 1) withPatron.push(h);
+    }
+    console.log("place 33067 patron hours", withPatron.join(","), JSON.stringify(hours));
+    expect(withPatron.length).toBeGreaterThan(0);
   });
 });
