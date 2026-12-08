@@ -18,29 +18,29 @@ import { hash01, type Rgb, type Vec3 } from "../town/meshBuilder.js";
 import type { Cx, Look } from "./cabinGeometry.js";
 
 /** The most vertices a room adds to a cabin's near form. */
-export const ROOM_VERTEX_MOST = 2600;
+export const ROOM_VERTEX_MOST = 6000;
 
-type L3 = readonly [number, number, number];
+export type L3 = readonly [number, number, number];
 
 // ---- Colours and looks: lighter than the shell's `DARK` (0.018), so that a thing reads by a torch, with no glow.
 const CLOTH = (0.5 / 0.734) * 0.42;
-const clothTint = (rgb: Rgb): Rgb => [rgb[0] * CLOTH, rgb[1] * CLOTH, rgb[2] * CLOTH];
-const clothLook = (rgb: Rgb, id: number): Look => ({ layer: "stucco", tint: clothTint(rgb), colour: rgb, wear: 0.3, kind: "grime", shift: 2 * hash01(id, 5) });
-const woodLook = (id: number, k = 1): Look => ({ layer: "planks_weathered", tint: [2.8 * k, 2.5 * k, 2.2 * k], colour: [0.36 * k, 0.3 * k, 0.22 * k], wear: 0.45, kind: "grime", shift: 0.4 + hash01(id, 7) });
-const ironLook = (id: number): Look => ({ layer: "metal_aged", tint: [0.07, 0.07, 0.075], colour: [0.05, 0.05, 0.055], wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
-const tinLook = (id: number): Look => ({ layer: "metal_aged", tint: [1.5, 1.5, 1.45], colour: [0.3, 0.3, 0.28], wear: 0.25, kind: "rust", shift: 2 * hash01(id, 9) });
-const enamelLook = (rgb: Rgb, id: number): Look => ({ layer: "metal_painted", tint: [0.5, 0.5, 0.52], colour: rgb, wear: 0.3, kind: "rust", shift: 2 * hash01(id, 10) });
-const litterLook = (id: number): Look => ({ layer: "mud", tint: [0.95, 0.85, 0.72], colour: [0.24, 0.17, 0.1], wear: 0.2, kind: "leaf", shift: 2 * hash01(id, 6) });
-const GLASS_COL: Rgb = [0.1, 0.13, 0.12];
-const BLANKETS: readonly Rgb[] = [[0.2, 0.3, 0.2], [0.42, 0.18, 0.14], [0.2, 0.24, 0.36], [0.4, 0.36, 0.22]];
-const DARKER: Rgb = [0.05, 0.045, 0.04];
-const STROKE_COL: Rgb = [0.03, 0.026, 0.022];
+export const clothTint = (rgb: Rgb): Rgb => [rgb[0] * CLOTH, rgb[1] * CLOTH, rgb[2] * CLOTH];
+export const clothLook = (rgb: Rgb, id: number): Look => ({ layer: "stucco", tint: clothTint(rgb), colour: rgb, wear: 0.3, kind: "grime", shift: 2 * hash01(id, 5) });
+export const woodLook = (id: number, k = 1): Look => ({ layer: "planks_weathered", tint: [2.8 * k, 2.5 * k, 2.2 * k], colour: [0.36 * k, 0.3 * k, 0.22 * k], wear: 0.45, kind: "grime", shift: 0.4 + hash01(id, 7) });
+export const ironLook = (id: number): Look => ({ layer: "metal_aged", tint: [0.07, 0.07, 0.075], colour: [0.05, 0.05, 0.055], wear: 0.35, kind: "rust", shift: 2 * hash01(id, 8) });
+export const tinLook = (id: number): Look => ({ layer: "metal_aged", tint: [1.5, 1.5, 1.45], colour: [0.3, 0.3, 0.28], wear: 0.25, kind: "rust", shift: 2 * hash01(id, 9) });
+export const enamelLook = (rgb: Rgb, id: number): Look => ({ layer: "metal_painted", tint: [0.5, 0.5, 0.52], colour: rgb, wear: 0.3, kind: "rust", shift: 2 * hash01(id, 10) });
+export const litterLook = (id: number): Look => ({ layer: "mud", tint: [0.95, 0.85, 0.72], colour: [0.24, 0.17, 0.1], wear: 0.2, kind: "leaf", shift: 2 * hash01(id, 6) });
+export const GLASS_COL: Rgb = [0.1, 0.13, 0.12];
+export const BLANKETS: readonly Rgb[] = [[0.2, 0.3, 0.2], [0.42, 0.18, 0.14], [0.2, 0.24, 0.36], [0.4, 0.36, 0.22]];
+export const DARKER: Rgb = [0.05, 0.045, 0.04];
+export const STROKE_COL: Rgb = [0.03, 0.026, 0.022];
 
 // ---- The item's frame: `x` across it (to its right), `z` along the way it faces, `y` up from its base.
-type Fr = { readonly c: Cx; readonly os: number; readonly of: number; readonly ds: number; readonly df: number; readonly rs: number; readonly rf: number; readonly y: number; readonly id: number };
-const DIRS: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+export type Fr = { readonly c: Cx; readonly os: number; readonly of: number; readonly ds: number; readonly df: number; readonly rs: number; readonly rf: number; readonly y: number; readonly id: number };
+export const DIRS: readonly (readonly [number, number])[] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 
-function frameOf(c: Cx, it: RoomItem, index: number, onTop: boolean): Fr {
+export function frameOf(c: Cx, it: RoomItem, index: number, onTop: boolean): Fr {
   const d = DIRS[it.turn] as readonly [number, number];
   return { c, os: it.s, of: it.f, ds: d[0], df: d[1], rs: d[1], rf: -d[0], y: c.floor + (onTop ? it.state / 100 : 0), id: index * 131 + it.kind };
 }
@@ -50,23 +50,23 @@ const SIDES: readonly boolean[] = [true, true, true, true, false, false];
 const ALL: readonly boolean[] = [true, true, true, true, true, true];
 
 /** A box in the item's frame from `x0..x1`, `z0..z1`, `y0..y1` over its base. */
-function bx(f: Fr, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, look: Look | Rgb, faces: readonly boolean[] = TOP5): void {
+export function bx(f: Fr, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, look: Look | Rgb, faces: readonly boolean[] = TOP5): void {
   const cx = (x0 + x1) / 2;
   const cz = (z0 + z1) / 2;
   f.c.box(f.os + f.rs * cx + f.ds * cz, f.of + f.rf * cx + f.df * cz, f.rs, f.rf, (x1 - x0) / 2, (z1 - z0) / 2, f.y + y0, f.y + y1, faces, look);
 }
 
 /** A face from points `[x, z, y]` in the item's frame, with its outward direction `[x, z, y]` in it. */
-function fc(f: Fr, pts: readonly L3[], out: L3, look: Look | Rgb): void {
+export function fc(f: Fr, pts: readonly L3[], out: L3, look: Look | Rgb): void {
   f.c.face(pts.map((q): L3 => [f.os + f.rs * q[0] + f.ds * q[1], f.of + f.rf * q[0] + f.df * q[1], f.y + q[2]]), [f.rs * out[0] + f.ds * out[1], f.rf * out[0] + f.df * out[1], out[2]], look);
 }
 
-const RING6: readonly (readonly [number, number])[] = [[1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]];
+export const RING6: readonly (readonly [number, number])[] = [[1, 0], [0.5, 0.866], [-0.5, 0.866], [-1, 0], [-0.5, -0.866], [0.5, -0.866]];
 const k8 = 0.7071067811865476;
-const RING8: readonly (readonly [number, number])[] = [[1, 0], [k8, k8], [0, 1], [-k8, k8], [-1, 0], [-k8, -k8], [0, -1], [k8, -k8]];
+export const RING8: readonly (readonly [number, number])[] = [[1, 0], [k8, k8], [0, 1], [-k8, k8], [-1, 0], [-k8, -k8], [0, -1], [k8, -k8]];
 
 /** A frustum standing in the item's frame at `(x, z)` from `y0` to `y1`, radius `r0` at the foot and `r1` at the top, in `ring`'s sides; the top laid in `top` where it is not null, the foot never. */
-function cy(f: Fr, x: number, z: number, y0: number, y1: number, r0: number, r1: number, ring: readonly (readonly [number, number])[], look: Look | Rgb, top: Look | Rgb | null): void {
+export function cy(f: Fr, x: number, z: number, y0: number, y1: number, r0: number, r1: number, ring: readonly (readonly [number, number])[], look: Look | Rgb, top: Look | Rgb | null): void {
   const n = ring.length;
   for (let i = 0; i < n; i++) {
     const a = ring[i] as readonly [number, number];
@@ -135,22 +135,22 @@ function radioOf(f: Fr, wall: number): void {
   c.m.prism(a as Vec3, b as Vec3, 0.005, 4, [0.06, 0.055, 0.05], null);
 }
 
-function mugOf(f: Fr): void {
+export function mugOf(f: Fr): void {
   const look = enamelLook([0.5, 0.5, 0.46], f.id);
   cy(f, 0, 0, 0, 0.09, 0.04, 0.042, RING6, look, DARKER);
   bx(f, 0.04, 0.056, -0.007, 0.007, 0.02, 0.07, look, SIDES);
 }
 
-function plateOf(f: Fr): void {
+export function plateOf(f: Fr): void {
   const look = enamelLook([0.5, 0.5, 0.46], f.id);
   cy(f, 0, 0, 0, 0.03, 0.08, 0.1, RING6, look, [0.22, 0.2, 0.17]);
 }
 
-function cupOf(f: Fr): void {
+export function cupOf(f: Fr): void {
   cy(f, 0, 0, 0, 0.09, 0.034, 0.04, RING6, tinLook(f.id), DARKER);
 }
 
-function lanternOf(f: Fr): void {
+export function lanternOf(f: Fr): void {
   const iron = ironLook(f.id);
   cy(f, 0, 0, 0, 0.03, 0.065, 0.065, RING6, iron, iron);
   cy(f, 0, 0, 0.03, 0.17, 0.05, 0.05, RING6, GLASS_COL, null);
@@ -177,7 +177,26 @@ function cotOf(f: Fr, story: number): void {
     bx(f, -0.35, 0.1, -0.5, 0.75, 0.29, 0.33, wool, TOP5);
     fc(f, [[0.1, -0.5, 0.33], [0.1, 0.75, 0.33], [0.38, 0.75, 0.1], [0.38, -0.5, 0.1]], [1, 0, 1], wool);
     fc(f, [[0.1, -0.5, 0.29], [0.38, -0.5, 0.1], [0.38, 0.75, 0.1], [0.1, 0.75, 0.29]], [-1, 0, -1], wool);
+  } else if (story === 0) {
+    // Turned back: the blanket from the foot to the middle, its top end folded down over itself in a lighter cuff, the sheet showing under the pillow.
+    bx(f, -0.36, 0.36, -0.05, 0.88, 0.29, 0.34, wool, TOP5);
+    bx(f, -0.34, 0.34, -0.3, -0.05, 0.29, 0.31, wool, TOP5);
+    bx(f, -0.36, 0.36, -0.14, -0.02, 0.34, 0.375, clothLook([0.46, 0.42, 0.34], f.id + 2), TOP5);
   } else bx(f, -0.36, 0.36, -0.5, 0.88, 0.29, 0.34, wool, TOP5);
+}
+
+/** A kettle on the stove's top at `(x, z)`: a squat body, a lid with a knob, a spout and a handle over the top. */
+function kettleOf(f: Fr, x: number, z: number): void {
+  const look = enamelLook([0.34, 0.36, 0.38], f.id + 4);
+  const y = 0.64;
+  cy(f, x, z, y, y + 0.1, 0.085, 0.07, RING8, look, DARKER);
+  cy(f, x, z, y + 0.1, y + 0.115, 0.06, 0.05, RING8, look, look);
+  bx(f, x - 0.012, x + 0.012, z - 0.012, z + 0.012, y + 0.115, y + 0.13, ironLook(f.id), TOP5);
+  // The spout, out the front and up, and the handle: a bar over the lid with two posts.
+  fc(f, [[x + 0.07, z + 0.02, y + 0.05], [x + 0.07, z - 0.02, y + 0.05], [x + 0.13, z - 0.012, y + 0.11], [x + 0.13, z + 0.012, y + 0.11]], [1, 0, 0.5], look);
+  bx(f, x - 0.075, x - 0.065, z - 0.004, z + 0.004, y + 0.08, y + 0.15, ironLook(f.id), TOP5);
+  bx(f, x + 0.065, x + 0.075, z - 0.004, z + 0.004, y + 0.08, y + 0.15, ironLook(f.id), TOP5);
+  bx(f, x - 0.075, x + 0.075, z - 0.005, z + 0.005, y + 0.15, y + 0.158, ironLook(f.id), TOP5);
 }
 
 function stoveOf(f: Fr, hanging: boolean): void {
@@ -188,7 +207,10 @@ function stoveOf(f: Fr, hanging: boolean): void {
   cy(f, 0, -0.1, 0.64, 0.85, 0.05, 0.05, RING6, iron, null);
   // The door in the front: shut, a dark plate with a latch; hanging, the opening dark and the door swung out and down on its lower hinge.
   fc(f, [[-0.1, 0.2005, 0.2], [0.1, 0.2005, 0.2], [0.1, 0.2005, 0.5], [-0.1, 0.2005, 0.5]], [0, 1, 0], [0.09, 0.085, 0.08]);
-  if (!hanging) bx(f, 0.06, 0.09, 0.2005, 0.216, 0.32, 0.38, iron, SIDES);
+  if (!hanging) {
+    bx(f, 0.06, 0.09, 0.2005, 0.216, 0.32, 0.38, iron, SIDES);
+    kettleOf(f, 0.02, 0.06);
+  }
   else {
     fc(f, [[-0.1, 0.2, 0.2], [0.1, 0.2, 0.2], [0.1, 0.32, 0.1], [-0.1, 0.32, 0.1]], [0, 0.6, 1], iron);
     fc(f, [[-0.1, 0.2, 0.2], [-0.1, 0.32, 0.1], [0.1, 0.32, 0.1], [0.1, 0.2, 0.2]], [0, -0.6, -1], iron);
@@ -211,7 +233,7 @@ function pegOf(f: Fr, empty: boolean): void {
   fc(f, [[-0.16, -0.02, 1.42], [0.16, -0.02, 1.42], [0.16, 0.05, 1.42], [-0.16, 0.05, 1.42]], [0, 0, 1], coat);
 }
 
-function bootsOf(f: Fr): void {
+export function bootsOf(f: Fr): void {
   const leather = clothLook([0.2, 0.14, 0.09], f.id);
   for (const x of [-0.08, 0.08]) {
     bx(f, x - 0.05, x + 0.05, -0.13, 0.13, 0, 0.03, [0.06, 0.05, 0.04], TOP5);
@@ -252,7 +274,7 @@ function boardOf(f: Fr): void {
   bx(f, -0.3, 0.3, 0.1, 0.18, 0, 0.025, wood, TOP5);
 }
 
-function leavesOf(f: Fr): void {
+export function leavesOf(f: Fr): void {
   // Three irregular fans on the floor, a centimetre or two up.
   const look = litterLook(f.id);
   for (let k = 0; k < 3; k++) {
@@ -268,7 +290,7 @@ function leavesOf(f: Fr): void {
   }
 }
 
-function bucketOf(f: Fr): void {
+export function bucketOf(f: Fr): void {
   const iron = ironLook(f.id);
   cy(f, 0, 0, 0, 0.3, 0.11, 0.14, RING8, iron, DARKER);
   bx(f, -0.145, 0.145, -0.005, 0.005, 0.28, 0.3, iron, SIDES);
@@ -306,13 +328,13 @@ function shelvesOf(f: Fr, state: number): void {
   }
 }
 
-function crateOf(f: Fr): void {
+export function crateOf(f: Fr): void {
   const wood = woodLook(f.id, 1.1);
   bx(f, -0.24, 0.24, -0.24, 0.24, 0, 0.45, wood, TOP5);
   for (const [x, z] of [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]] as const) bx(f, x - 0.02, x + 0.02, z - 0.02, z + 0.02, 0, 0.45, woodLook(f.id + 3), TOP5);
 }
 
-function sackOf(f: Fr): void {
+export function sackOf(f: Fr): void {
   const cloth = clothLook([0.4, 0.34, 0.22], f.id);
   const rings: readonly (readonly [number, number])[] = [[0, 0.16], [0.16, 0.2], [0.3, 0.07]];
   for (let r = 0; r + 1 < rings.length; r++) {
@@ -328,7 +350,7 @@ function blanketsOf(f: Fr): void {
   for (let k = 0; k < 3; k++) bx(f, -0.25 + 0.01 * k, 0.25 - 0.01 * (2 - k), -0.2, 0.2 - 0.01 * k, 0.07 * k, 0.07 * (k + 1), clothLook(BLANKETS[(f.id + k) % BLANKETS.length] as Rgb, f.id + k), TOP5);
 }
 
-function blanketFloorOf(f: Fr): void {
+export function blanketFloorOf(f: Fr): void {
   const cloth = clothLook(BLANKETS[f.id % BLANKETS.length] as Rgb, f.id);
   const pts: L3[] = [[-0.33, -0.2, 0.012], [-0.1, -0.29, 0.012], [0.25, -0.26, 0.012], [0.34, 0.05, 0.012], [0.2, 0.28, 0.012], [-0.1, 0.27, 0.012], [-0.34, 0.12, 0.012]];
   fc(f, pts, [0, 0, 1], cloth);
@@ -337,50 +359,62 @@ function blanketFloorOf(f: Fr): void {
   fc(f, [[-0.18, 0.0, 0.035], [0.12, 0.02, 0.04], [0.15, 0.06, 0.012], [-0.2, 0.04, 0.012]], [0, 1, 0.6], cloth);
 }
 
-/** The tally wall: a panel of boards a centimetre and a half off the wall's face, and the strokes on it. */
-function tallyOf(c: Cx, it: RoomItem, strokes: number): void {
-  const hash = c.p.hash;
-  const sgn = it.s < 0 ? -1 : 1;
-  const face = (c.hw - 0.1) * sgn;
-  const panel = face - sgn * 0.015;
-  const stroke = face - sgn * 0.025;
-  const f0 = it.f - 0.99;
-  const f1 = it.f + 0.99;
-  const y0 = c.floor + 0.8;
-  const y1 = c.floor + 1.95;
-  const look = woodLook(hash, 1.15);
-  c.face([[panel, f0, y0], [panel, f1, y0], [panel, f1, y1], [panel, f0, y1]], [-sgn, 0, 0], { ...look, turned: true });
-  // Rows from the bottom up, each a run of groups of four or five strokes with a gap between groups, the strokes a little uneven in height, lean and place; filled in order until the count is spent.
-  const rows = 8;
+/** Pale scratches cut into old dark boards. */
+export const SCRATCH_COL: Rgb = [0.6, 0.54, 0.43];
+/** The older, fainter block's. */
+export const SCRATCH_OLD: Rgb = [0.3, 0.26, 0.2];
+
+/**
+ * A block of tally strokes on a wall's face, drawn as a quad a stroke 2 cm off it: rows of groups of five (four down and a slash across), each stroke 10 to 14 cm tall and ragged in height, lean and place. `along` is the wall's
+ * run `[a0, a1]` (in `f` for a side wall, in `s` for the back), `y0` the lowest row's foot, `rows` the most rows; the strokes are laid in order, row after row, until `strokes` are spent.
+ */
+export function strokesOn(c: Cx, face: number, side: 0 | 1 | -1, a0: number, a1: number, y0: number, pitch: number, rows: number, strokes: number, salt: number, col: Rgb): number {
+  const hash = c.p.hash ^ salt;
+  const at = (t: number, y: number): L3 => (side === 0 ? [t, face, y] : [face, t, y]);
+  // The face's outward normal into the room: a side wall `side` (its sign) looks toward `-side`; the back (side 0) looks toward `+f`.
+  const out: L3 = side === 0 ? [0, 1, 0] : [-side, 0, 0];
+  const off = side === 0 ? 0.02 : -0.02 * side;
+  const sx = (q: L3): L3 => (side === 0 ? [q[0], q[1] + off, q[2]] : [q[0] + off, q[1], q[2]]);
   let drawn = 0;
   for (let row = 0; row < rows && drawn < strokes; row++) {
-    let fAt = f0 + 0.08 + 0.05 * hash01(hash, 200 + row);
-    const yRow = y0 + 0.1 + (row * (y1 - y0 - 0.25)) / (rows - 1);
-    let group = 0;
-    while (drawn < strokes) {
-      const per = 4 + (hash01(hash, 300 + row * 31 + group) > 0.5 ? 1 : 0);
-      let stop = false;
+    let t = a0 + 0.12 + 0.18 * hash01(hash, 200 + row);
+    const yRow = y0 + row * pitch + (hash01(hash, 250 + row) - 0.5) * 0.03;
+    const reach = a1 - 0.1;
+    const groups = Math.max(3, Math.ceil(strokes / 5 / rows) + Math.floor(hash01(hash, 260 + row) * 3)) + (row === rows - 1 ? 8 : 0);
+    const adv = Math.min(0.42, Math.max(0.3, (reach - t) / groups));
+    for (let g = 0; drawn < strokes && g < groups; g++) {
+      const per = 5;
+      const gx = t;
+      if (gx + 0.2 > reach) break;
       for (let k = 0; k < per && drawn < strokes; k++) {
-        const n = row * 97 + group * 7 + k;
-        const w = 0.006;
-        const len = 0.055 + 0.03 * hash01(hash, 400 + n);
-        const lean = (hash01(hash, 500 + n) - 0.5) * 0.012;
-        const jit = (hash01(hash, 600 + n) - 0.5) * 0.008;
-        const fk = fAt + jit;
-        if (fk + w > f1 - 0.06) {
-          stop = true;
-          break;
+        const n = row * 211 + g * 13 + k;
+        const w = 0.011 + 0.003 * hash01(hash, 300 + n);
+        const len = 0.1 + 0.04 * hash01(hash, 400 + n);
+        const lean = (hash01(hash, 500 + n) - 0.5) * 0.02;
+        const yb = yRow + (hash01(hash, 700 + n) - 0.5) * 0.02;
+        const tk = gx + k * 0.04 + (hash01(hash, 600 + n) - 0.5) * 0.008;
+        if (k < 4) c.face([sx(at(tk, yb)), sx(at(tk + w, yb)), sx(at(tk + w + lean, yb + len)), sx(at(tk + lean, yb + len))], out, col);
+        else {
+          // The fifth stroke slashes across the four.
+          const x0 = gx - 0.015;
+          const x1 = gx + 0.16 + 0.015;
+          const ym = yb + len * (0.35 + 0.3 * hash01(hash, 800 + n));
+          c.face([sx(at(x0, ym - 0.01)), sx(at(x0 + 0.012, ym - 0.01)), sx(at(x1, ym + 0.025)), sx(at(x1 - 0.012, ym + 0.025))], out, col);
         }
-        const yb = yRow + (hash01(hash, 700 + n) - 0.5) * 0.01;
-        c.face([[stroke, fk, yb], [stroke, fk + w, yb], [stroke, fk + w + lean, yb + len], [stroke, fk + lean, yb + len]], [-sgn, 0, 0], STROKE_COL);
         drawn++;
-        fAt += 0.032 + 0.008 * hash01(hash, 800 + n);
       }
-      if (stop) break;
-      fAt += 0.07 + 0.05 * hash01(hash, 900 + row * 31 + group);
-      group++;
+      t = gx + adv * (0.85 + 0.3 * hash01(hash, 900 + row * 31 + g));
     }
   }
+  return drawn;
+}
+
+/** The tally wall: strokes in ragged rows of groups over most of the wall opposite the window, from knee height to as high as an arm reaches, cut pale into the dark boards. */
+function tallyOf(c: Cx, it: RoomItem, strokes: number): void {
+  const sgn = it.s < 0 ? -1 : 1;
+  const face = (c.hw - 0.1) * sgn;
+  const id = c.hd - 0.1;
+  strokesOn(c, face, sgn as 1 | -1, -id, id, c.floor + 0.5, 0.21, 7, strokes, 0, SCRATCH_COL);
 }
 
 /** How far a thing's back is from the wall behind it (centre to the inner face), metres. */

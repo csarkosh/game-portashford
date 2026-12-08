@@ -14,7 +14,7 @@ import type { EarFrame } from "@csarkosh/engine/game/listenerPose";
 import type { LoopEmitter, SoundGame, SoundHost, VoiceSource } from "@csarkosh/engine/game/ambientAudio";
 import { UNTIL_DAWN, nightCode, nightTimes, wrapHour } from "../town/hours.js";
 import type { ForestLight } from "./lights.js";
-import { distanceToLight, forestLightsAround, type Eye, type ForestItem } from "./placeParts.js";
+import { forestLightsAround, type Eye, type ForestItem } from "./placeParts.js";
 import { doorCount, doorList, type DoorRecord } from "./doorParts.js";
 import { doorCreaked } from "./doorTrip.js";
 import { creakOf, lanternVoice, radioVoice, shutterVoice } from "./placeVoices.js";
@@ -68,7 +68,10 @@ export function heardAround(lights: readonly ForestLight[], n: number, at: Eye, 
   let count = 0;
   for (let i = 0; i < n; i++) {
     const light = lights[i] as ForestLight;
-    const d = distanceToLight(light, x, z);
+    // The plan distance, worked out here: a number handed back by a function is boxed wherever the engine does not inline the call.
+    const dx = x - light.x;
+    const dz = z - light.z;
+    const d = Math.sqrt(dx * dx + dz * dz);
     if (d > (HEARD_RANGE[light.kind] as number)) continue;
     if (count === HEARD_MOST && d >= (DIST[HEARD_MOST - 1] as number)) continue;
     let slot = count < HEARD_MOST ? count : HEARD_MOST - 1;
@@ -139,7 +142,8 @@ export function createPlaceSound(audio: PlaceAudio): PlaceSound {
   };
 
   const scratch = { x: 0, y: 0, z: 0 };
-  const eye = { x: 0, z: 0 };
+  // Fractions from the first, so that the record's fields are held as fractions and a store never changes their kind.
+  const eye = { x: 0.5, z: 0.5 };
   return {
     hear(seed, x, y, z, hour) {
       scratch.x = x;

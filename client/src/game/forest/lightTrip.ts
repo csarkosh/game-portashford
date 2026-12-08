@@ -18,9 +18,25 @@ let head = 0;
  * Whether light `key` is out, given the eye's distance to it in plan, `d`. Out once the eye is within `trip` (strictly inside); lit again only once it is beyond `back` (strictly). A key never met is lit unless `d` is inside `trip`.
  */
 export function lightOut(key: number, d: number, trip: number, back: number): boolean {
+  return turned(key, d < trip, d > back);
+}
+
+/**
+ * `lightOut` for a light and an eye given as records, the distance worked out here: nothing but whole numbers, records and truths cross a call (a fraction handed to a function, or back by one, is boxed wherever the engine does
+ * not inline the call), so the places' sounds, which ask every frame, make nothing whatever the engine inlines.
+ */
+export function lightOutFrom(light: { readonly key: number; readonly x: number; readonly z: number; readonly trip: number; readonly back: number }, at: { readonly x: number; readonly z: number }): boolean {
+  const dx = at.x - light.x;
+  const dz = at.z - light.z;
+  const d = Math.sqrt(dx * dx + dz * dz);
+  return turned(light.key, d < light.trip, d > light.back);
+}
+
+/** The state's step for a key: `inside` the trip distance, `beyond` the back distance. */
+function turned(key: number, inside: boolean, beyond: boolean): boolean {
   const held = STATE.get(key);
   if (held === undefined) {
-    const out = d < trip ? 1 : 0;
+    const out = inside ? 1 : 0;
     if (RING.length < LIGHTS_MOST) RING.push(key);
     else {
       STATE.delete(RING[head] as number);
@@ -31,13 +47,13 @@ export function lightOut(key: number, d: number, trip: number, back: number): bo
     return out === 1;
   }
   if (held === 1) {
-    if (d > back) {
+    if (beyond) {
       STATE.set(key, 0);
       return false;
     }
     return true;
   }
-  if (d < trip) {
+  if (inside) {
     STATE.set(key, 1);
     return true;
   }
