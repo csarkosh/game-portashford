@@ -19,6 +19,9 @@ describe("the title look", () => {
     expect(PORTASHTON_LOOK.palette?.keepWarm).toBeUndefined();
     expect(litGainAt(23)).toBeGreaterThan(2);
   });
+  it("hangs the red windows' light softly in the air, as chosen on the rig: the sky stays dark blue", () => {
+    expect(TITLE_LOOK.air).toEqual({ scatter: 0.008, fog: 0.4, lobe: 1 });
+  });
   it("holds the sky at 19:30 with the sun well down: no sunset in the frame", () => {
     expect(TITLE_HOUR).toBe(19.5);
     expect(TITLE_LOOK.hour).toBe(TITLE_HOUR);
