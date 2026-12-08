@@ -31,7 +31,7 @@ const bare = (seed: number, x: number, z: number): { h: number; dx: number; dz: 
 };
 
 describe("the terrace", () => {
-  it("is the highway's grade plane within 2 cm from the bed's edge to 36 m inland over the whole length, level across", () => {
+  it("is the highway's grade plane within 2 cm from the bed's edge to VH_FLAT (32) m inland over the whole length, level across", () => {
     for (const { seed, v } of fixtures()) {
       let worst = 0;
       let n = 0;
@@ -45,10 +45,10 @@ describe("the terrace", () => {
         }
         // Level across: the same height at every u of one z.
         const a = elevationSampleAt(seed, cx + 7, z).h;
-        const b = elevationSampleAt(seed, cx + 35, z).h;
+        const b = elevationSampleAt(seed, cx + VH_FLAT - 1, z).h;
         expect(Math.abs(a - b), `${v.name} z ${z}`).toBeLessThan(0.02);
       }
-      expect(n).toBeGreaterThan(2000);
+      expect(n).toBeGreaterThan(1000);
       expect(worst, `${v.name} worst departure from the plane`).toBeLessThan(0.02);
     }
   });
@@ -138,7 +138,7 @@ describe("the terrace", () => {
           if (!at(x, z - e)) continue;
           const hzm = VILLAGE_GROUND_R[0] as number;
           // Skip the nodes of the table (a metre of z: the table is linear between them) and the ease's seams.
-          if (Math.abs(z - Math.round(z)) < 1e-3) continue;
+          if (Math.abs(z - Math.round(z)) < 1e-3 || Math.abs(u - VH_FLAT) < 1e-3) continue;
           expect((hxp - hxm) / (2 * e), `${v.name} x partial at u ${u} z ${z}`).toBeCloseTo(dx, 3);
           expect((hzp - hzm) / (2 * e), `${v.name} z partial at u ${u} z ${z}`).toBeCloseTo(dz, 3);
           expect(Number.isFinite(h)).toBe(true);
@@ -233,7 +233,7 @@ describe("the engine's cliff bands kept off the face", () => {
     for (const { seed, v } of fixtures()) {
       const hooks = roadsideHooks();
       expect(hooks).not.toBeNull();
-      const k = (hooks as NonNullable<typeof hooks>).keep(seed, 40, 0, (v.zA + v.zB) / 2);
+      const k = (hooks as NonNullable<typeof hooks>).keep(seed, VH_FLAT + 1, 0, (v.zA + v.zB) / 2);
       expect(k?.v).toBe(0);
     }
   });

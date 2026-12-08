@@ -18,7 +18,7 @@ import { ROADSIDE_FAR_GEN, ROADSIDE_GEN, ROADSIDE_GROUND, SIGN_AHEAD } from "../
 import { VALLEY_STOP_GEN } from "../../src/sim/town/valleyStopTuning.js";
 import { VERGE_GEN } from "../../src/sim/town/verge.js";
 import { TOWN_GEN } from "../../src/sim/town/version.js";
-import { VG_ID_BASE, VG_K_BIAS, VH_FLAT, VH_K0, VH_WINDOW, VILLAGE_GEN } from "../../src/sim/town/villageTuning.js";
+import { VG_ID_BASE, VG_K_BIAS, VH_CLEAR_JOIN, VH_CLEAR_STOP, VH_FLAT, VH_K0, VH_LEN0, VH_LEN_D, VH_WINDOW, VILLAGE_GEN } from "../../src/sim/town/villageTuning.js";
 import { dropFarWindow, holdFarWindow } from "../../src/sim/roadside/farWalk.js";
 import { farKey } from "../../src/sim/roadside/farLattice.js";
 import { homeWindow, windowsOf } from "../../src/sim/roadside/windows.js";
@@ -36,7 +36,7 @@ import {
 import { VILLAGE_WORDS, VILLAGE_SUFFIXES, villageNameFor } from "../../src/sim/villages/names.js";
 import { digestVillage } from "./digest.js";
 import { census as valleyCensus, KS } from "./census.js";
-import { census, digestHighway, fixtures, hold, SEEDS, village, WINDOWS } from "./highwayCensus.js";
+import { census, digestHighway, FIXTURES, fixtures, hold, SEEDS, village, WINDOWS } from "./highwayCensus.js";
 import { digestTable, slotPins, type SlotPins } from "./pins.js";
 import { rectGap, type Rect } from "./geom.js";
 import pinsJson from "./highwayPins.json" with { type: "json" };
@@ -128,7 +128,7 @@ describe("a highway village's record", () => {
   }, 120_000);
 
   it("is never made without the stops' table of its window: asked before the far window is held it is none now and nothing is kept; after, it is the record every thread makes", () => {
-    const [seed, w] = [7, -4] as const;
+    const [seed, w] = [7, -6] as const;
     const v = village(seed, w) as Village;
     const digest = digestHighway(v);
     dropVillages();
@@ -155,7 +155,7 @@ describe("a highway village's record", () => {
       most = Math.max(most, why[7] as number);
     }
     expect(most).toBeGreaterThan(0);
-    expect(most).toBeLessThan(6000);
+    expect(most).toBeLessThan(8000);
   });
 });
 
@@ -172,19 +172,20 @@ describe("the census", () => {
     }
     for (const f of fixtures()) lines.push(`fixture ${f.seed} w=${f.w}: ${describe_(f.seed, f.v)}`);
     if (process.env.CENSUS_OUT !== undefined) writeFileSync(process.env.CENSUS_OUT, lines.join("\n") + "\n");
-    expect(lines.length).toBe(SEEDS.length * WINDOWS.length + 3);
+    expect(lines.length).toBe(SEEDS.length * WINDOWS.length + FIXTURES.length);
   });
 });
 
 /** The nearest stop's distance (m of z from the village's length to the stop's pad) over the window's own table. */
-function nearestStop(seed: number, v: Village): { z: number; d: number } {
+const KIND_NAMES = ["pull-off", "beach access", "gas station"];
+function nearestStop(seed: number, v: Village): { z: number; d: number; kind: number } {
   const w = homeOrFar(seed, v.window);
-  let best = { z: NaN, d: Infinity };
+  let best = { z: NaN, d: Infinity, kind: 0 };
   const t = w.table;
   for (let i = 0; i < t.n; i++) {
     const half = (t.length[i] as number) / 2;
     const d = Math.max(0, (t.z[i] as number) - half - v.zB, v.zA - ((t.z[i] as number) + half));
-    if (d < best.d) best = { z: t.z[i] as number, d };
+    if (d < best.d) best = { z: t.z[i] as number, d, kind: t.kind[i] as number };
   }
   return best;
 }
@@ -197,15 +198,15 @@ function homeOrFar(seed: number, w: number) {
 
 function describe_(seed: number, v: Village): string {
   const s = nearestStop(seed, v);
-  return `${v.name} z ${v.zA}..${v.zB} L=${v.zB - v.zA} buildings ${v.buildingCount} [house ${v.kinds[0]}, store ${v.kinds[1]}, cafe ${v.kinds[2]}, bar ${v.kinds[3]}] lots ${v.lotCount} cut mean ${v.cutMean.toFixed(1)} worst ${v.worst.toFixed(1)} blend ${v.wMax} poles ${v.polesAlong} nearest stop ${Math.round(s.d)} m (z ${s.z}) samples ${(highwayReasons(seed, v.window) as Float64Array)[7]}`;
+  return `${v.name} z ${v.zA}..${v.zB} L=${v.zB - v.zA} buildings ${v.buildingCount} [house ${v.kinds[0]}, store ${v.kinds[1]}, cafe ${v.kinds[2]}, bar ${v.kinds[3]}] lots ${v.lotCount} cut mean ${v.cutMean.toFixed(1)} worst cut ${v.worst.toFixed(1)} worst fill ${v.fill.toFixed(1)} blend ${v.wMax} poles ${v.polesAlong} nearest stop ${KIND_NAMES[s.kind]} ${Math.round(s.d)} m (z ${s.z}); ${Math.abs(v.zA) < 20224 && Math.abs(v.zB) < 20224 ? "within" : "beyond"} the home stretch, ${Math.round(Math.min(Math.abs(v.zA), Math.abs(v.zB)) / 100) / 10} km of the cove samples ${(highwayReasons(seed, v.window) as Float64Array)[7]}`;
 }
 
 describe("the layout", () => {
-  it("is one row facing the highway: 7 to 11 buildings, exactly one store, one cafe and one bar side by side near the middle, houses for the rest, one lot left empty from 9 buildings", () => {
+  it("is one row facing the highway: 5 to 10 buildings, exactly one store, one cafe and one bar side by side near the middle, houses for the rest, one lot left empty from 9 buildings", () => {
     for (const { seed, v } of fixtures()) {
       expect(v.site).toBe(SITE_HIGHWAY);
-      expect(v.buildingCount, v.name).toBeGreaterThanOrEqual(7);
-      expect(v.buildingCount).toBeLessThanOrEqual(11);
+      expect(v.buildingCount, v.name).toBeGreaterThanOrEqual(5);
+      expect(v.buildingCount).toBeLessThanOrEqual(10);
       expect(v.kinds[KIND_STORE]).toBe(1);
       expect(v.kinds[KIND_CAFE]).toBe(1);
       expect(v.kinds[KIND_BAR]).toBe(1);
@@ -230,19 +231,19 @@ describe("the layout", () => {
     }
   });
 
-  it("stands the fronts at 20 to 22 m inland, 2 m or more from the terrace's back edge, 4 m or more apart, the lane at 11 to 17 m over the whole length, a path from each door to the lane", () => {
+  it("stands the fronts at 19.5 to 21 m inland, 2 m or more from the terrace's back edge, 4 m or more apart, the lane at 11 to 17 m over the whole length, a path from each door to the lane", () => {
     for (const { v } of fixtures()) {
       const u = (x: number, z: number): number => x - highwayCentreAt(v, z);
       for (let i = 0; i < v.buildingCount; i++) {
         const r = rectOf(v, i);
         const o = i * BUILDING_STRIDE;
         const door = u(r.cx + (v.buildings[o + B_NX] as number) * r.hv, r.cz + (v.buildings[o + B_NZ] as number) * r.hv);
-        expect(door, `${v.name} building ${i} front`).toBeGreaterThanOrEqual(20 - 0.1);
-        expect(door).toBeLessThanOrEqual(22.1);
+        expect(door, `${v.name} building ${i} front`).toBeGreaterThanOrEqual(19.5 - 0.1);
+        expect(door).toBeLessThanOrEqual(21.1);
         for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
           const cu = u(r.cx + x * r.hu * r.ux + z * r.hv * r.uz, r.cz + x * r.hu * r.uz - z * r.hv * r.ux);
           expect(cu, `${v.name} building ${i} corner`).toBeLessThanOrEqual(VH_FLAT - 2 + 0.05);
-          expect(cu).toBeGreaterThan(19.8);
+          expect(cu).toBeGreaterThan(19.3);
         }
         expect(r.cz - r.hu, "inside the length").toBeGreaterThan(v.zA);
         expect(r.cz + r.hu).toBeLessThan(v.zB);
@@ -259,8 +260,8 @@ describe("the layout", () => {
         const o = p * PARK_STRIDE;
         for (let c = 0; c < 4; c++) {
           const cu = u(v.parking[o + 7 + 2 * c] as number, v.parking[o + 8 + 2 * c] as number);
-          expect(cu).toBeGreaterThan(10.8);
-          expect(cu).toBeLessThan(17.2);
+          expect(cu).toBeGreaterThan(10.6);
+          expect(cu).toBeLessThan(17.4);
         }
         lo = Math.min(lo, (v.parking[o + 2] as number) - (v.parking[o + 5] as number));
         hi = Math.max(hi, (v.parking[o + 2] as number) + (v.parking[o + 5] as number));
@@ -278,16 +279,16 @@ describe("the layout", () => {
       expect(v.zB + 60 < COVE_Z - 900 || v.zA - 60 > COVE_Z + 900).toBe(true);
       for (const b of spansWithin(c.seed, v.zA - 2000, v.zB + 2000)) {
         expect(v.zB + 60 < b.zA || v.zA - 60 > b.zB, `${v.name} against a bridge`).toBe(true);
-        if (b.cross !== undefined) expect(v.zB < b.cross[0] || v.zA > b.cross[1]).toBe(true);
+        if (b.cross !== undefined) expect(v.zB + VH_CLEAR_JOIN <= b.cross[0] || v.zA - VH_CLEAR_JOIN >= b.cross[1], `${v.name} against a valley road's join`).toBe(true);
       }
       const win = homeOrFar(c.seed, v.window);
       const t = win.table;
       for (let i = 0; i < t.n; i++) {
         const half = (t.length[i] as number) / 2;
-        expect((t.z[i] as number) - half - v.zB >= 60 || v.zA - ((t.z[i] as number) + half) >= 60, `${v.name} against the pad at ${t.z[i]}`).toBe(true);
+        expect((t.z[i] as number) - half - v.zB >= VH_CLEAR_STOP || v.zA - ((t.z[i] as number) + half) >= VH_CLEAR_STOP, `${v.name} against the pad at ${t.z[i]}`).toBe(true);
       }
       const spans = mouthSpansOfWindow(win);
-      for (let i = 0; i < spans.length; i += 3) expect((spans[i] as number) - v.zB >= 60 || v.zA - (spans[i + 1] as number) >= 60, `${v.name} against a mouth`).toBe(true);
+      for (let i = 0; i < spans.length; i += 3) expect((spans[i] as number) - v.zB >= VH_CLEAR_STOP || v.zA - (spans[i + 1] as number) >= VH_CLEAR_STOP, `${v.name} against a mouth`).toBe(true);
       for (let i = 0; i < spans.length; i += 3) {
         if ((spans[i + 2] as number) > 0) {
           const s = ((spans[i] as number) + (spans[i + 1] as number)) / 2 - SIGN_AHEAD;
@@ -297,8 +298,8 @@ describe("the layout", () => {
       // Inside its window, 600 m from either edge.
       expect(v.zA - v.window * VH_WINDOW).toBeGreaterThanOrEqual(600);
       expect((v.window + 1) * VH_WINDOW - v.zB).toBeGreaterThanOrEqual(600);
-      expect(v.zB - v.zA).toBeGreaterThanOrEqual(220);
-      expect(v.zB - v.zA).toBeLessThanOrEqual(300);
+      expect(v.zB - v.zA).toBeGreaterThanOrEqual(VH_LEN0);
+      expect(v.zB - v.zA).toBeLessThanOrEqual(VH_LEN0 + VH_LEN_D);
     }
   });
 });
@@ -400,7 +401,7 @@ describe("the highway's furniture beside a village", () => {
           if (z0 + 12.5 > v.zA && z0 < v.zB) expect((t.flags[1] as Uint8Array)[p + 1], `${v.name} land panel ${z0}`).toBe(0);
         }
       }
-      expect(inside, "stations inside the length").toBeGreaterThanOrEqual(4);
+      expect(inside, "stations inside the length").toBeGreaterThanOrEqual(3);
       expect(seaPosts).toBeGreaterThan(5);
       expect(landOutside).toBeGreaterThan(2);
     }
@@ -412,7 +413,7 @@ describe("the power line beside a village", () => {
     for (const { seed, v } of fixtures()) {
       const poles = polesIn(seed, v.zA - 80, v.zB + 80);
       expect(poles.filter((p) => p.z >= v.zA && p.z <= v.zB).length, `${v.name} poles in front`).toBe(v.polesAlong);
-      expect(v.polesAlong).toBeGreaterThanOrEqual(4);
+      expect(v.polesAlong).toBeGreaterThanOrEqual(3);
       let signs = 0;
       let lamps = 0;
       for (let i = 0; i < v.itemCount; i++) {

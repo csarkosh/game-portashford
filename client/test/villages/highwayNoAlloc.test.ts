@@ -119,7 +119,7 @@ describe("the heap of the highway villages' hot paths, the village made", () => 
     expect(wall).toBeGreaterThan(5);
     expect(typeof VILLAGE_GROUND_R[0]).toBe("number");
     ASK[0] = 0;
-    ASK[1] = 5000;
+    ASK[1] = 0;
     expect(heldVillage(seed)).toBeNull();
     expect(heldHighway(seed)).toBeNull();
   });

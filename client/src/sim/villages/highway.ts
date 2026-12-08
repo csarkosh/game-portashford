@@ -169,6 +169,9 @@ function cutOut(free: number[], cuts: number[], margin: number): number {
   return took;
 }
 
+/** The metres a building's back is kept in beyond `VH_BACK_CLEAR`: the highway bends under a building's length, so a corner's offset from the centre line is not quite its middle's. */
+const BEND_ALLOW = 0.25;
+
 /** What a search reads: the highway's centre x, its grade and its slope along z, every `VH_STEP` m from `zA - VH_STEP`, for the candidate's rows. */
 type Rows = { n: number; z: Float64Array; cx: Float64Array; g: Float64Array; gd: Float64Array };
 
@@ -206,11 +209,13 @@ function bendsOk(r: Rows): boolean {
 
 /** The fit's tallies: the mean and the most cut, and whether it fits. */
 const FIT = new Float64Array(3);
+/** FIT: the mean cut, the most cut and the least (a negative one is fill). */
 
 /** Reads the ground at the rows: the cut (ground less the grade) at each `VH_US` is from `-VH_FILL` to `VH_CUT` and dry. Leaves the mean cut and the worst in `FIT`; answers 0 fits, else the reason (`R_CUT`, `R_WET`). */
 function groundOk(seed: number, r: Rows): number {
   let sum = 0;
   let worst = -Infinity;
+  let least = Infinity;
   let m = 0;
   for (let j = 1; j <= r.n; j++) {
     const z = r.z[j] as number;
@@ -222,11 +227,13 @@ function groundOk(seed: number, r: Rows): number {
       if (cut > VH_CUT || cut < -VH_FILL) return R_CUT;
       sum += cut;
       if (cut > worst) worst = cut;
+      if (cut < least) least = cut;
       m++;
     }
   }
   FIT[0] = sum / m;
   FIT[1] = worst;
+  FIT[2] = least;
   return 0;
 }
 
@@ -328,7 +335,7 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
   let nb = VH_BUILDINGS0 + floor(rnd() * VH_BUILDINGS_D);
   const lotsFor = (b: number): number => b + (b >= 9 ? 1 : 0);
   const nMax = floor(len / VH_LOT_W0);
-  while (nb > 3 && lotsFor(nb) > nMax) nb--;
+  while (nb > 5 && lotsFor(nb) > nMax) nb--;
   const n = lotsFor(nb);
   const us: number[] = [];
   let usSum = 0;
@@ -428,11 +435,13 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
       depth = VG_SHOP_W0 + rnd() * VG_SHOP_DW;
     }
     length = min(length, l.w - 2 * VG_SIDE_GAP);
+    // The back stays `VH_BACK_CLEAR` m inside the terrace with the front at `VH_FRONT0` or more: a shop is no deeper than that leaves.
     const room = max(0, (l.w - length) / 2 - VG_SIDE_GAP);
     const za = l.ac + (2 * rnd() - 1) * room;
     const z = zA + za;
     const s = slopeAt(z);
     const tl = sqrt(1 + s * s);
+    depth = min(depth, (VH_FLAT - VH_BACK_CLEAR - BEND_ALLOW - VH_FRONT0) / tl);
     // The axis along the highway, the normal toward it (the way the front looks): the highway is on the -x side of the row.
     const ux = s / tl;
     const uz = 1 / tl;
@@ -440,7 +449,7 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
     const nz = s / tl;
     // A corner's offset from the centre line is the centre's plus `tl` x its distance along the inland normal: the front stands at `uf`, the back at most `VH_BACK_CLEAR` m from the terrace's edge.
     let uf = VH_FRONT0 + rnd() * VH_FRONT_D;
-    uf = min(uf, VH_FLAT - VH_BACK_CLEAR - depth * tl);
+    uf = min(uf, VH_FLAT - VH_BACK_CLEAR - BEND_ALLOW - depth * tl);
     const uc = uf + (depth / 2) * tl;
     const x = cxAt(z) + uc;
     const storeys = house ? 1 + floor(rnd() * 2) : bar ? 1 + floor(rnd() * 2) : 1;
@@ -491,7 +500,7 @@ function build(v: Village, widths: Float64Array, seed: number, w: number): void 
     const pux = s / tl;
     const puz = 1 / tl;
     // `stripLen` is the strip's length in z: along the tangent it is longer by the tangent's z share; a quarter metre more closes the wedge a bend opens between two strips.
-    const hu = stripLen / 2 / puz + 0.25;
+    const hu = stripLen / 2 / puz + 0.5;
     const hv = (VH_LANE_HI - VH_LANE_LO) / 2 / tl;
     const px = cxAt(z) + (VH_LANE_LO + VH_LANE_HI) / 2;
     const ko = v.parkingCount * PARK_STRIDE;
@@ -612,7 +621,7 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       const hi = lo + VH_WINDOW;
       const zones = clearZones(seed, lo, hi);
       const stops = stopZones(win);
-      const found: { zA: number; zB: number; mean: number; worst: number }[] = [];
+      const found: { zA: number; zB: number; mean: number; worst: number; least: number }[] = [];
       // The room the candidates are drawn from: the window less its edges, less the zones and the stops' stretches (each widened as the rules say), as intervals of z; and what each took away, in metres (the census's).
       const free = [lo + VH_EDGE, hi - VH_EDGE];
       why[R_ZONE] = cutOut(free, zones, VH_CLEAR_TOWN);
@@ -644,7 +653,7 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
           why[bad] = (why[bad] as number) + 1;
           continue;
         }
-        found.push({ zA, zB, mean: FIT[0] as number, worst: FIT[1] as number });
+        found.push({ zA, zB, mean: FIT[0] as number, worst: FIT[1] as number, least: FIT[2] as number });
       }
       found.sort((a, b) => a.mean - b.mean || a.zA - b.zA);
       let chosen = -1;
@@ -676,7 +685,7 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       v.cellHi = 0;
       v.worst = site.worst;
       v.cut = site.worst;
-      v.fill = 0;
+      v.fill = max(0, -site.least);
       v.cutMean = site.mean;
       build(v, widths, seed, w);
       // The name: the first draw that is neither of the nearest valleys' villages' nor a gas station's within 5 km.
