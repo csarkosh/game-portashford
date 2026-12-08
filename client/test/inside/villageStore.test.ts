@@ -8,7 +8,7 @@ import { decodeWalkSnapshot, encodeWalkSnapshot, MOVER_BYTES, WALK, WALK_PROTOCO
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { newCar } from "../../src/sim/car/start.js";
 import { INTERACT_BIT, ORDER_BIT } from "../../src/sim/car/tuning.js";
-import { arriveOut, BUYING, fromRoom, INSIDE, insideRooms, roomOf, spotOf, streetDoorAt, SITTING, VILLAGE_PLACE, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveOut, BUYING, fromRoom, INSIDE, insideRooms, roomOf, streetDoorAt, SITTING, VILLAGE_PLACE, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insidePut } from "../../src/sim/inside/rules.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { storeDesign } from "../../src/sim/inside/designs/store.js";

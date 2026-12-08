@@ -27,7 +27,6 @@ export const STORE_DEPTH_MIN = 7.0;
 
 const TOWARD_RIGHT: Spot = { s: 1, d: 0 };
 const TOWARD_LEFT: Spot = { s: -1, d: 0 };
-const TOWARD_BACK: Spot = { s: 0, d: 1 };
 const TOWARD_FRONT: Spot = { s: 0, d: -1 };
 
 /** The depth the store is made: what the building has less a metre, no more than 9.5 m. */
