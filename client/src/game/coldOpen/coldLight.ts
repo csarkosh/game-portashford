@@ -21,12 +21,14 @@
  *   of a light), the zoom's narrowest lens included. Through the game's own lens the lens is no part of them.
  * - **The measuring call** (`homeLight`, through `coldDebug.ts`'s `light`): the wash's numbers read and set on the live scene.
  *
- * Its colour (`HOME_WASH`, a warm amber, 1, 0.5036, 0.1234, kept as the 19:30 deep-blue grade's best compromise, not white: was 1, 0.395, 0.39 is chosen for what the title's look makes of it (`client/test/coldOpen/coldLight.test.ts`,
- * by the engine's own arithmetic of the grade): the palette pulls every light toward the sky's teal, so a white source reaches the screen
- * cyan, faint ones most. A source this warm is pulled back to white: at every brightness the wash is drawn at, from the porch's to the far
- * one, its red, green and blue reach the screen within 0.055 of one another on a middling wall and the windows (0.03 at the porch), a soft
- * white, brighter the further it is. Its glow measure for the halation is its luminance (0.5817). Near, a middling wall stays under the threshold; far, the windows reach
- * 2.62 at most, past which the blur's taps throw copies of a source this small.
+ * Its colour (`HOME_WASH`, 1, 0.5036, 0.1234) is a placeholder for the 19:30 deep-blue look (exposure 2.4), until the look-tuning task settles the
+ * exposure and the wash together by eye. It was a warm salmon (1, 0.395, 0.39) tuned to come out white under the old teal grade at exposure 1.09; no
+ * single colour can come out white under the blue grade, so the colour is the nearest the grade allows, and `client/test/coldOpen/coldLight.test.ts`
+ * (by the engine's own arithmetic of the grade) now holds its red, green and blue within 0.093 of one another at the porch and 0.108 farther out
+ * (0.114 for the darkest and palest paint), where they were 0.03 and 0.055 (0.06). Its glow measure for the halation is its luminance (0.5817).
+ * The halation sees light after the exposure, so its bound (2.62 of the measure, past which its taps throw copies of a source this small) is
+ * absolute: every gain of the wash (far, near and `ZOOM_WALLS`) was scaled by 1.090625 over 2.6175 (0.4167: the weather's exposure over the total with the look's 2.4), so that the
+ * wash, as exposed, is what it was at 18:00: the bound and the threshold (0.5) hold as they did.
  */
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -62,7 +64,7 @@ export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPart
 export type HomeLightValues = { r: number; g: number; b: number; gain: number; nearGain: number; windows: number; nearWindows: number; from: number; near: number };
 
 /** Home's wash as the scene draws it: the colour the grade leaves white (the module's header), bright far, under the halation's threshold near. */
-export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.5036, b: 0.1234, gain: 5.3, nearGain: 0.48, windows: 3.95, nearWindows: 0.65, from: 200, near: 40 });
+export const HOME_WASH: Readonly<HomeLightValues> = Object.freeze({ r: 1, g: 0.5036, b: 0.1234, gain: 2.2083, nearGain: 0.4167, windows: 1.6458, nearWindows: 0.6042, from: 200, near: 40 });
 
 /** The box about the building: how far it stands out of the side and back walls (the eaves; less where a neighbour stands nearer), and out of the front (the door, the porch and its steps), metres. */
 export const WASH_SIDE = 0.6;
@@ -81,7 +83,7 @@ export function washGainsAt(distance: number, v: Pick<HomeLightValues, "gain" | 
 }
 
 /** The walls' gain the zoom eases toward at its narrowest: a middling wall then 0.78 of the halation's measure, the windows over it. */
-export const ZOOM_WALLS = 1.75;
+export const ZOOM_WALLS = 0.7292;
 
 /** The lens by which the walls are eased all the way to `ZOOM_WALLS` (radians): the zoom's on a flat 90 m off; a farther home's zoom, narrower, is past it. */
 export const ZOOM_WALLS_LENS = 0.45;

@@ -123,7 +123,7 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_WASH);
-    expect(HOME_WASH).toEqual({ r: 1, g: 0.5036, b: 0.1234, gain: 5.3, nearGain: 0.48, windows: 3.95, nearWindows: 0.65, from: 200, near: 40 });
+    expect(HOME_WASH).toEqual({ r: 1, g: 0.5036, b: 0.1234, gain: 2.2083, nearGain: 0.4167, windows: 1.6458, nearWindows: 0.6042, from: 200, near: 40 });
     expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
     // Before a frame is drawn, the wash as it is drawn from `from` out.
     expect([read.drawnGain, read.drawnWindows]).toEqual([HOME_WASH.gain, HOME_WASH.windows]);
