@@ -819,7 +819,7 @@ export const townPartsWith = (
       // The railroad's own materials (its draw order is its own, after the town's), reading the same texture layers and wear.
       const materials = { flat: material(true, wearsTextures), solid: material(false, wearsTextures) };
       worldSeed = forest.seed;
-      const railDraw = { engine, scene, materials, textured: wearsTextures, orders: { flat: orders.of(materials.flat) ?? DRAW_ORDER.scenery, solid: orders.of(materials.solid) ?? DRAW_ORDER.scenery } };
+      const railDraw = { engine, scene, materials: { ...materials, through: seeThrough?.through ?? null }, textured: wearsTextures, orders: { flat: orders.of(materials.flat) ?? DRAW_ORDER.scenery, solid: orders.of(materials.solid) ?? DRAW_ORDER.scenery, through: seeThrough?.through == null ? null : orders.of(seeThrough.through) ?? DRAW_ORDER.scenery } };
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
       highway = createHighwayStream(host, railDraw, worldSeed, low);

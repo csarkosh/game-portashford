@@ -18,8 +18,10 @@ import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 export const HYSTERESIS = 40;
 export type PartLod = 0 | 1;
-export type PartLayer = "flat" | "solid";
-export type PartArrays = { readonly flat?: MeshArrays | null; readonly solid?: MeshArrays | null };
+export type PartLayer = "flat" | "solid" | "through";
+export type PartArrays = { readonly flat?: MeshArrays | null; readonly solid?: MeshArrays | null; /** Marked panes that read the kept frame out of focus (`townBlur.ts`); drawn only where the draw has the material. */ readonly through?: MeshArrays | null };
+/** A draw that may also carry the see-through layer's material and order (`townParts.ts`: given where the frame behind the glass is kept). A `RailDraw` without them is one. */
+export type PartDraw = RailDraw & { readonly materials: { readonly through?: RailDraw["materials"]["solid"] | null }; readonly orders: { readonly through?: number | null } };
 
 /** The reaches of one tier, metres: built within `build`, let go past `release`, near level within `near`. */
 export type PartReach = { readonly build: number; readonly release: number; readonly near: number };
@@ -81,7 +83,7 @@ function boundsOf(positions: Float32Array): { x: number; y: number; z: number; r
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2, radius: Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0) + (z1 - z0) * (z1 - z0)) / 2 };
 }
 
-export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: PartSpec<I>, low: boolean): StreamedPart {
+export function createStreamedPart<I>(host: RenderHost, draw: PartDraw, spec: PartSpec<I>, low: boolean): StreamedPart {
   const reach = low ? spec.low : spec.full;
   const fresh = (item: I): Held<I> => ({ item, lod: 1, pieces: [], vertices: 0, triangles: 0, bytes: 0, owner: null, built: false });
   const held: Held<I>[] = spec.items.map(fresh);
@@ -111,16 +113,20 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
     let vertices = 0;
     let triangles = 0;
     let bytes = 0;
-    for (const layer of ["flat", "solid"] as const) {
+    for (const layer of ["flat", "solid", "through"] as const) {
       const a = arrays[layer];
       if (a === null || a === undefined) continue;
+      const material = draw.materials[layer];
+      const order = draw.orders[layer];
+      if (material === null || material === undefined || order === null || order === undefined) continue;
       const need = packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength);
       yield* host.uploads.hold(need);
       if (disposed) return;
       const mesh = createPackedMesh(draw.engine, `${spec.name}_${layer}_${lod}`, a);
       if (draw.textured) mesh.pluginVertexData = packSurface(a.surface);
-      mesh.material = draw.materials[layer];
-      mesh.renderOrder = draw.orders[layer];
+      mesh.material = material;
+      mesh.renderOrder = order;
+      if (layer === "through") mesh.afterBreak = true;
       addToScene(draw.scene, mesh);
       host.uploads.stream("geometry", need, 4);
       host.uploads.made();

@@ -32,8 +32,7 @@ import { pathChunks, pathSlices } from "./pathGeometry.js";
 import { mineSlices } from "./mineGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
-import type { RailDraw } from "../town/railParts.js";
-import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "../town/streamedPart.js";
+import { createStreamedPart, type PartDraw, type PartReach, type PartStats, type StreamedPart } from "../town/streamedPart.js";
 
 /**
  * The reaches, metres: a cabin is built within 700 m (its far level is boxes: a few hundred vertices), let go past 820, and its near level within 160 m, where a board, a pane and a step are over two pixels on a 1,080-pixel
@@ -539,7 +538,7 @@ export function forestVoicesAround(seed: number, at: Eye, reach: number, lit: bo
 /** The forest's streams, the cabins', the paths', the towers' and the lights', driven as one. */
 export type ForestStream = StreamedPart;
 
-export function createForestStream(host: RenderHost, draw: RailDraw, seed: number, low: boolean): ForestStream {
+export function createForestStream(host: RenderHost, draw: PartDraw, seed: number, low: boolean): ForestStream {
   const out: ForestItem[] = [];
   const cabins = createStreamedPart<ForestItem>(host, draw, {
     name: "forest",
@@ -597,7 +596,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     distance: distanceToMineItem,
     *build(it, lod) {
-      return yield* mineSlices(it.plan, lod);
+      return yield* mineSlices(it.plan, lod, draw.materials.through != null);
     },
     full: FOREST_FULL,
     low: FOREST_LOW,
