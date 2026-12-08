@@ -160,10 +160,14 @@ describe("the trip's source", () => {
   const SOURCE = readFileSync(new URL("../../src/game/forest/lightTrip.ts", import.meta.url), "utf8");
   it("says its bound and has no per-ask allocation in `lightOut` beyond the first meeting of a key", () => {
     expect(SOURCE).toContain("LIGHTS_MOST");
-    const start = SOURCE.indexOf("export function lightOut(");
-    const open = SOURCE.indexOf("{\n", start);
-    const body = SOURCE.slice(open, SOURCE.indexOf("\n}\n", open));
-    expect(body.length).toBeGreaterThan(100);
-    expect(body).not.toMatch(/=>|\bfunction\b|\.\.\.|`/);
+    // `lightOut` and `lightOutFrom` both end in `turned`, which holds the state's step: all three are looked at.
+    for (const [head, least] of [["export function lightOut(", 20], ["export function lightOutFrom(", 100], ["function turned(", 100]] as const) {
+      const start = SOURCE.indexOf(head);
+      expect(start, head).toBeGreaterThanOrEqual(0);
+      const open = SOURCE.indexOf("{\n", start);
+      const body = SOURCE.slice(open, SOURCE.indexOf("\n}\n", open));
+      expect(body.length, head).toBeGreaterThan(least);
+      expect(body, head).not.toMatch(/=>|\bfunction\b|\.\.\.|`/);
+    }
   });
 });

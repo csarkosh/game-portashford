@@ -4,11 +4,13 @@
  *
  * - `VILLAGE_GEN` 1: the first villages (simulation only: where each stands, its buildings' footprints, the ground graded under them, the walls, the signs and lamps). Raise it whenever the same seed would give a village in another
  *   place, with other buildings, another shape or another ground (a change to a number below, to a stream's draws, to the fit's rules, to the plane or its blend).
+ * - `VILLAGE_GEN` 2: villages on the coast highway (`VH_*` below, `villages/highway.ts`): a terrace graded to the highway's grade plane on its land side, a single row of buildings facing the highway, a gravel frontage lane.
+ *   The valleys' villages are bit for bit as in generation 1 (`test/villages/highway.test.ts`, against digests taken before).
  *
  * The frame is the road's own, as the turnouts' (`valleyStopTuning.ts`): `a` along the road in metres of world x from the village's centre (x grows inland), `b` out from the bed's edge (`ROAD_BED_HALF`) on a side (+1 at the road's +z
  * side, -1 at its -z side). The street is the road itself; lots stand on both sides of it.
  */
-export const VILLAGE_GEN = 1;
+export const VILLAGE_GEN = 2;
 
 /** Which valleys: a valley other than the cove's (0) has a village when its hash is under `VG_SHARE`. */
 export const VG_SHARE = 0.5;
@@ -106,6 +108,68 @@ export const VG_SALT_PLACE = 0x3b9c5a21;
 export const VG_SALT_LAYOUT = 0x5d1f7e43;
 export const VG_SALT_NAME = 0x7a2b9c65;
 
+/**
+ * Villages on the coast highway (`villages/highway.ts`), in the highway's own frame: z along, `u` metres inland of the centre line `roadCenterX(z)` (the engine's offset: across in x). The highway is cut into windows of `VH_WINDOW` m of z (the far
+ * windows' lattice, `FAR_LENGTH`); a window has a village when a hash is under `VH_SHARE` and a site fits.
+ * Where: `VH_CANDIDATES` hashed starts at least `VH_EDGE` m from the window's edges, a length `VH_LEN0` to `VH_LEN0 + VH_LEN_D`; every `VH_STEP` m along and at `VH_US` m inland the ground less the grade is from `-VH_FILL` to `VH_CUT` and dry
+ * (`VH_WET`); the grade leans at most `VH_GRADE` and the centre line bends at most `VH_CURVE` (the turnouts' and the valley villages': 0.002, a radius of 500 m; the highway wobbles to 1 / 340); the stretch and `VH_CLEAR_TOWN` m either side clear of the town's reach and the cove, of every bridge `VH_CLEAR_BRIDGE` m past each
+ * end and of every valley road's join `VH_CLEAR_JOIN` m (the engine's pad of the bend cuts there); `VH_CLEAR_STOP` m from every stop's pad, mouths and sign ahead; the face behind (u from `VH_FLAT` out) has to close within `VH_BLEND_MAX` m.
+ * The terrace: the highway's grade plane level across from the bed's edge to `VH_FLAT` m inland over the length, easing to the land at each end over `VH_END` m (more where the cut is deeper) and behind over `VH_BLEND_K` x the cut (at least
+ * `VH_BLEND_MIN`), nodes every `VH_NODE` m of z.
+ */
+export const VH_WINDOW = 8192;
+export const VH_SHARE = 1.0;
+export const VH_CANDIDATES = 48;
+export const VH_EDGE = 600;
+export const VH_LEN0 = 150;
+export const VH_LEN_D = 110;
+export const VH_STEP = 8;
+export const VH_US: readonly number[] = [12, 17, 22, 27, 32];
+export const VH_CUT = 15;
+export const VH_FILL = 4;
+export const VH_WET = 0.4;
+export const VH_GRADE = 0.05;
+export const VH_CURVE = 0.01;
+export const VH_CLEAR_TOWN = 60;
+export const VH_CLEAR_BRIDGE = 60;
+export const VH_CLEAR_JOIN = 292;
+export const VH_CLEAR_STOP = 30;
+export const VH_FLAT = 32;
+export const VH_END = 12;
+export const VH_BLEND_MIN = 6;
+export const VH_BLEND_K = 1.1;
+export const VH_BLEND_MAX = 18;
+export const VH_BLEND_STEP = 2;
+export const VH_NODE = 4;
+export const VH_FACE_MARGIN = 40;
+/** The row: the gravel lane `VH_LANE_LO` to `VH_LANE_HI` inland, fronts at `VH_FRONT0` to `VH_FRONT0 + VH_FRONT_D`, a building keeps `VH_BACK_CLEAR` m from the terrace's back edge, `VH_APART` from the next. */
+export const VH_LANE_LO = 11;
+export const VH_LANE_HI = 17;
+export const VH_FRONT0 = 19.5;
+export const VH_FRONT_D = 1.5;
+export const VH_BACK_CLEAR = 2;
+export const VH_APART = 4;
+export const VH_BUILDINGS0 = 6;
+export const VH_BUILDINGS_D = 5;
+export const VH_LOT_W0 = 22;
+export const VH_LOT_DW = 8;
+export const VH_STRIP = 16;
+/** The signs `VH_SIGN_IN` m inland of the bed's edge, `VH_SIGN_OUT` m of z past the village's ends (past the taper), `VH_POLE_SIGN` m from a pole at least; the lamps `VH_LAMPS0` to `VH_LAMPS0 + 2` of them at `VH_LAMP_U` inland, `VH_POLE_LAMP` m from a pole. */
+export const VH_SIGN_IN = 2.5;
+export const VH_SIGN_OUT = 20;
+export const VH_POLE_SIGN = 3;
+export const VH_LAMPS0 = 3;
+export const VH_LAMP_U = 10.2;
+export const VH_POLE_LAMP = 4;
+/** A highway village's `k`: `VH_K0 + window` (far from any valley's), its items' ids `VG_ID_BASE + 64 * (window + VG_K_BIAS) + VH_ID_CODE + code`: in the codes a valley's block leaves unused (a valley's are 0 to 8). */
+export const VH_K0 = 1 << 20;
+export const VH_ID_CODE = 16;
+/** The salts of a highway village's streams: its place, its layout, its names. */
+export const VH_SALT_PLACE = 0x2e7a91c3;
+export const VH_SALT_LAYOUT = 0x4b6d3f85;
+export const VH_SALT_NAME = 0x6c18e2d7;
+export const VH_SALT_SITE = 0x1f93b5a9;
+
 /** What the villages declare of themselves for the level id: spread into the place's tunables (`place.ts`). */
 export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VILLAGE_GEN,
@@ -178,4 +242,56 @@ export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VG_SALT_PLACE,
   VG_SALT_LAYOUT,
   VG_SALT_NAME,
+  VH_WINDOW,
+  VH_SHARE,
+  VH_CANDIDATES,
+  VH_EDGE,
+  VH_LEN0,
+  VH_LEN_D,
+  VH_STEP,
+  VH_CUT,
+  VH_FILL,
+  VH_WET,
+  VH_GRADE,
+  VH_CURVE,
+  VH_CLEAR_TOWN,
+  VH_CLEAR_BRIDGE,
+  VH_CLEAR_JOIN,
+  VH_CLEAR_STOP,
+  VH_FLAT,
+  VH_END,
+  VH_BLEND_MIN,
+  VH_BLEND_K,
+  VH_BLEND_MAX,
+  VH_BLEND_STEP,
+  VH_NODE,
+  VH_FACE_MARGIN,
+  VH_LANE_LO,
+  VH_LANE_HI,
+  VH_FRONT0,
+  VH_FRONT_D,
+  VH_BACK_CLEAR,
+  VH_APART,
+  VH_BUILDINGS0,
+  VH_BUILDINGS_D,
+  VH_LOT_W0,
+  VH_LOT_DW,
+  VH_STRIP,
+  VH_SIGN_IN,
+  VH_SIGN_OUT,
+  VH_POLE_SIGN,
+  VH_LAMPS0,
+  VH_LAMP_U,
+  VH_POLE_LAMP,
+  VH_K0,
+  VH_ID_CODE,
+  VH_SALT_PLACE,
+  VH_SALT_LAYOUT,
+  VH_SALT_NAME,
+  VH_SALT_SITE,
+  VH_US_0: VH_US[0] as number,
+  VH_US_1: VH_US[1] as number,
+  VH_US_2: VH_US[2] as number,
+  VH_US_3: VH_US[3] as number,
+  VH_US_4: VH_US[4] as number,
 };

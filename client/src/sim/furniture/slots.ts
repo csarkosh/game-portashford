@@ -25,6 +25,8 @@ import { planFor } from "../town/planFor.js";
 import { inMouth, meetsMouth, mouthSpansAt, stopsEpochAsked } from "../roadside/mouth.js";
 import { ASK } from "../roadside/windows.js";
 import { regs, type R3 } from "../town/regs.js";
+import { highwayVillageOf } from "../villages/lookup.js";
+import { VH_WINDOW } from "../town/villageTuning.js";
 
 const floor = Math.floor;
 const abs = Math.abs;
@@ -168,6 +170,10 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   t.epoch = stopsEpochAsked(seed);
   const mouths = mouthSpansAt(seed, slot * SLOT_LENGTH + SLOT_LENGTH / 2);
   reachOf(seed);
+  // A highway village's length leaves the land side open (its frontage lane): no post, sign or rail there (`villages/highway.ts`).
+  const hv = highwayVillageOf(seed, floor((slot * SLOT_LENGTH + SLOT_LENGTH / 2) / VH_WINDOW));
+  const vLo = hv === null ? Infinity : hv.zA;
+  const vHi = hv === null ? -Infinity : hv.zB;
   const j0 = slot * SLOT_PANELS;
   const zOf = (g: number): number => (j0 + g) * FURNITURE_PANEL;
   for (let g = -G0; g <= NG - G0 - 1; g++) t.cx[g + G0] = roadCenterX(seed, zOf(g));
@@ -204,6 +210,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
       const mid = (z0 + z1) / 2;
       if (inReach(mid)) continue;
       if (mouths !== null && meetsMouth(mouths, z0, z1, sgn)) continue;
+      if (side === LAND && z1 > vLo && z0 < vHi) continue;
       // The sea side's run along a drop: whole panels, clear of every deck's end.
       let lo = z0;
       let hi = z1;
@@ -271,7 +278,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
     t.marker[e] = (z50 % FURNITURE_KM === 0 ? 1 : 0) | (z50 % FURNITURE_MILE === 0 ? 2 : 0);
     if (blocked(seed, z)) continue;
     const seaOpen = mouths === null || !inMouth(mouths, z, -1);
-    const landOpen = (mouths === null || !inMouth(mouths, z, 1)) && !inCross(bridges, z);
+    const landOpen = (mouths === null || !inMouth(mouths, z, 1)) && !inCross(bridges, z) && !(z >= vLo && z <= vHi);
     t.sea[e] = !seaOpen ? NOTHING : railAt(SEA, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     t.land[e] = !landOpen ? NOTHING : railAt(LAND, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     const put = (side: number, what: number, info: number): void => {

@@ -23,7 +23,7 @@ import type { CabinPlan } from "../../sim/forest/cabin.js";
 import type { RoomPlan } from "../../sim/forest/cabinRoom.js";
 import { PORCH_DEPTH } from "../../sim/forest/cabin.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
-import { roomOf } from "./cabinRoomGeometry.js";
+import { roomDressedOf } from "./cabinRoomDress.js";
 import type { LayerName } from "../town/townLayers.js";
 import type { Fx, Surface, UvFrame, WearKind } from "../town/townSurface.js";
 
@@ -299,6 +299,11 @@ class Roof {
   bottom(s: number, f: number): number {
     return this.top(s, f) - SLAB;
   }
+}
+
+/** The roof's sheathing's underside as the room's inside reads it (for tests that draw the room's parts apart). */
+export function roofUnderOf(c: Cx): { bottom(s: number, f: number): number } {
+  return new Roof(c);
 }
 
 // ---------------------------------------------------------------------------------------------------------------- walls
@@ -1069,7 +1074,7 @@ export function* cabinSlices(plan: CabinPlan, lod: CabinLod, room?: RoomPlan | n
   chair(c);
   barrel(c);
   // The room's things last, so that a test finds them after the shell's vertices; the near form only.
-  if (room !== undefined && room !== null) roomOf(c, room);
+  if (room !== undefined && room !== null) roomDressedOf(c, room, roof);
   return { solid: m.vertices > 0 ? m.take() : null };
 }
 

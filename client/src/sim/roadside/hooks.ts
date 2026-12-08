@@ -8,6 +8,7 @@ import { PAD_GROUND_R, padFeatureMask, padGroundInto, padPavedDistance, stopKeep
 import { installStops, prepareHeld, stopsPrepared } from "./prepare.js";
 import { stopStepsNear } from "./wayStops.js";
 import { registerVillageHooks } from "../villages/hooks.js";
+import { villageKeepD } from "../villages/keep.js";
 import { villageStepsNear } from "../villages/things.js";
 
 export function registerRoadsideHooks(): void {
@@ -18,7 +19,8 @@ export function registerRoadsideHooks(): void {
   setRoadsideHooks({
     ground: padGroundInto,
     groundR: PAD_GROUND_R,
-    keep: stopKeepD,
+    // The gas stations' keep, and a highway village's cut face's (`villages/keep.ts`), through the same door.
+    keep: (seed, u, uDz, z) => stopKeepD(seed, u, uDz, z) ?? villageKeepD(seed, u, uDz, z),
     mask: padFeatureMask,
     paved: padPavedDistance,
     prepare: prepareHeld,

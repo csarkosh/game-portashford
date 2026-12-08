@@ -18,6 +18,7 @@
  * Faces of one kind stand 2 cm or more apart (`depthSeparation.test.ts`'s rule), as the town's do.
  */
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { buildingLevels } from "../../sim/town/steps/levels.js";
 import { COMPASS } from "../../sim/town/bearings.js";
 import { coverAll, planUses } from "../../sim/town/port/business/index.js";
 import { frontFrame } from "../../sim/town/port/business/frame.js";
@@ -29,7 +30,7 @@ import { range, type Rng } from "../../sim/town/rng.js";
 import type { Building, BuildingUse, Lot, Material, TownPlan, Trade, Unit } from "../../sim/town/types.js";
 import {
   B_ERA, B_HU, B_HV, B_KIND, B_NX, B_NZ, B_ROOF, B_SEED, B_STOREYS, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE,
-  KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, ROOF_GABLE, villagePlaneAt, type Village,
+  KIND_BAR, KIND_CAFE, KIND_HOUSE, KIND_STORE, ROOF_GABLE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
 import { buildingGeometry } from "./buildingGeometry.js";
 import { withMat } from "./materials.js";
@@ -229,12 +230,12 @@ export function villageRecords(seed: number, v: Village, index: number): Village
 
 /** The ground a village's building is built on: the village's plane (the road's grade at x, level across), and the plan of one building (the plan's frame is the world's: its anchor is 0). */
 export function villageGround(seed: number, v: Village, plan: TownPlan): TownGround {
-  return { seed, plan, anchor: { x: 0, z: 0 }, heightAt: (x: number): number => villagePlaneAt(v, x), roadX: (z: number): number => roadCenterX(seed, z), deckAt: () => -Infinity, rails: [] };
+  return { seed, plan, anchor: { x: 0, z: 0 }, heightAt: (x: number, z: number): number => villagePlaneAt(v, x, z), roadX: (z: number): number => roadCenterX(seed, z), deckAt: () => -Infinity, rails: [] };
 }
 
 /** The ground of the flat layers (no plan is read): the plane. */
 export function planeGround(seed: number, v: Village): TownGround {
-  return { seed, plan: {} as TownPlan, anchor: { x: 0, z: 0 }, heightAt: (x: number): number => villagePlaneAt(v, x), roadX: (z: number): number => roadCenterX(seed, z), deckAt: () => -Infinity, rails: [] };
+  return { seed, plan: {} as TownPlan, anchor: { x: 0, z: 0 }, heightAt: (x: number, z: number): number => villagePlaneAt(v, x, z), roadX: (z: number): number => roadCenterX(seed, z), deckAt: () => -Infinity, rails: [] };
 }
 
 /** The standing arrays of the building, from the town's builders at `detail`, laid into `out` in one synchronous call on records of their own. */
@@ -281,7 +282,6 @@ function openingsTop(use: BuildingUse, fallback: number): number {
 
 /** The lettered board over a shop's front: a dark slab with white letters, geometry only. */
 function boardInto(out: MeshBuilder, seed: number, v: Village, index: number, rec: VillageRecords): void {
-  void seed;
   const r = recordOf(v, index);
   const words = boardWords(r.kind);
   if (words === null) return;
@@ -289,7 +289,8 @@ function boardInto(out: MeshBuilder, seed: number, v: Village, index: number, re
   const width = textPixels(words) * pixel;
   const hw = Math.max(width / 2 + 0.25, 0.9);
   const hh = LETTER_HEIGHT / 2 + 0.1;
-  const floor = villagePlaneAt(v, r.x);
+  // A valley village's floor is the plane at the building's x; a highway village's plane is the grade at z (it climbs along the front, and the town stands a building on the highest ground under it): the floor is the one the builders drew at the front door.
+  const floor = v.site === SITE_HIGHWAY ? buildingLevels(villageGround(seed, v, rec.plan), rec.building).frontFloorY : villagePlaneAt(v, r.x);
   const frontZ = r.hv;
   const wallTop = rec.building.height;
   const bottom = Math.min(openingsTop(rec.use, 2.7) + 0.1, wallTop - 2 * hh - 0.3);
@@ -328,7 +329,7 @@ export function villageFar(m: MeshBuilder, v: Village, index: number): void {
   const hv = r.hv - inset;
   const at = (su: number, sv: number): [number, number] => [r.x + r.ux * hu * su - r.nx * hv * sv, r.z + r.uz * hu * su - r.nz * hv * sv];
   // The lowest plane under the corners, less 0.3 m: a wall stands to it.
-  const ys = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)].map(([x]) => villagePlaneAt(v, x));
+  const ys = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)].map(([x, z]) => villagePlaneAt(v, x, z));
   const y0 = Math.min(...ys) - 0.3;
   const H = (r.kind === KIND_HOUSE ? houseWallHeight(b.storeys) : b.height) - 0.3 + (Math.max(...ys) - Math.min(...ys));
   withMat("painted", () => {
@@ -361,7 +362,7 @@ export function villageFar(m: MeshBuilder, v: Village, index: number): void {
     const half = Math.max(0.5, hu - 1);
     const fx = r.x + r.nx * (r.hv - inset + 0.03);
     const fz = r.z + r.nz * (r.hv - inset + 0.03);
-    const y = villagePlaneAt(v, r.x) + 1.7;
+    const y = villagePlaneAt(v, r.x, r.z) + 1.7;
     const rx = -r.nz;
     const rz = r.nx;
     const pts: [number, number, number][] = [[fx - rx * half, y - 0.6, fz - rz * half], [fx + rx * half, y - 0.6, fz + rz * half], [fx + rx * half, y + 0.6, fz + rz * half], [fx - rx * half, y + 0.6, fz - rz * half]];

@@ -93,9 +93,31 @@ export const JUNCTION_CODE = 8;
 
 const ZEROS = new Float64Array(0);
 
+/** Which frame a village is in (`Village.site`): a valley's (the road inland's, x along) or the coast highway's (z along, `u` metres inland of its centre line: `highway.ts`). */
+export const SITE_VALLEY = 0;
+export const SITE_HIGHWAY = 1;
+
 export class Village {
   seed = 0;
+  /** The frame the village is in. A valley's `k` is its valley; a highway village's is `VH_K0 + window`. */
+  site = SITE_VALLEY;
   k = 0;
+  /** A highway village's window (of `VH_WINDOW` m of z) and the z extent of its length (`zA` < `zB`): the terrace is flat over it and eases off beyond each end (`weA`, `weB` m). 0 for a valley's. */
+  window = 0;
+  zA = 0;
+  zB = 0;
+  weA = 0;
+  weB = 0;
+  /** A highway village's tables, a node a metre of z from `hn0` (an integer), `hnCount` of them: the highway's centre x, its grade, and the width of the cut's back blend (held outside `zA` to `zB`). */
+  hn0 = 0;
+  hnCount = 0;
+  hx: Float64Array = ZEROS;
+  hg: Float64Array = ZEROS;
+  hw: Float64Array = ZEROS;
+  /** The widest back blend and the mean cut (the fit's grid), and how many of the power line's poles stand along the length (they stay). */
+  wMax = 0;
+  cutMean = 0;
+  polesAlong = 0;
   /** World x of the centre (an integer) and the road's tables' first node. */
   cx = 0;
   nx0 = 0;
@@ -174,9 +196,27 @@ function at(v: Village, arr: Float64Array, x: number): number {
   return (arr[i] as number) + ((arr[i + 1] as number) - (arr[i] as number)) * f;
 }
 
-/** The road's grade at world x over a village's tables, which is the plane. */
-export function villagePlaneAt(v: Village, x: number): number {
+/**
+ * The plane the ground is graded to, at world x: a valley village's, the road's grade at x (level across). A highway village's is the highway's grade at the point's z (level across, following the highway along), so it takes
+ * the z (`z`; without one the middle of its length).
+ */
+export function villagePlaneAt(v: Village, x: number, z?: number): number {
+  if (v.site === SITE_HIGHWAY) return highwayPlaneAt(v, z === undefined ? (v.zA + v.zB) / 2 : z);
   return at(v, v.g, x);
+}
+
+/** A highway village's plane at z: the highway's grade over its table (linear between the metres). */
+export function highwayPlaneAt(v: Village, z: number): number {
+  const s = z - v.hn0;
+  const i = min(v.hnCount - 2, max(0, floor(s)));
+  return (v.hg[i] as number) + ((v.hg[i + 1] as number) - (v.hg[i] as number)) * (s - i);
+}
+
+/** A highway village's highway centre x at z over its table. */
+export function highwayCentreAt(v: Village, z: number): number {
+  const s = z - v.hn0;
+  const i = min(v.hnCount - 2, max(0, floor(s)));
+  return (v.hx[i] as number) + ((v.hx[i + 1] as number) - (v.hx[i] as number)) * (s - i);
 }
 
 /** The road's centre z at world x over a village's tables. */

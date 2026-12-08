@@ -35,7 +35,7 @@ const HOT: readonly [string, string, string][] = [
   [THINGS, "things.ts", "villageStepsNear"],
   [LIMIT, "limit.ts", "villageLimitInto"],
 ];
-const CALLABLE = new Set(["floor", "sqrt", "max", "abs", "min", "readingWithoutStops", "readingSite", "heldVillage", "rectDistance", "hold", "round", "touchesItem", "each", "pushOut", "villageMaking"]);
+const CALLABLE = new Set(["highwayGroundInto", "highwayBlendShares", "heldHighway", "highwayHold", "floor", "sqrt", "max", "abs", "min", "readingWithoutStops", "readingSite", "heldVillage", "rectDistance", "hold", "round", "touchesItem", "each", "pushOut", "villageMaking"]);
 
 function bodyOf(source: string, name: string): string {
   const start = source.indexOf(`export function ${name}(`);

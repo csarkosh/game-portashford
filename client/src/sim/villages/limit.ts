@@ -7,7 +7,7 @@
  */
 import { VG_LIMIT, VG_LIMIT_ACROSS, VG_LIMIT_EASE, VG_LIMIT_HALF } from "../town/villageTuning.js";
 import { ASK, heldVillage } from "./lookup.js";
-import { NODES } from "./record.js";
+import { NODES, SITE_VALLEY } from "./record.js";
 
 const abs = Math.abs;
 const floor = Math.floor;
@@ -22,7 +22,7 @@ export function villageLimitInto(seed: number, x: number, z: number, normal: num
   ASK[0] = x;
   ASK[1] = z;
   const v = heldVillage(seed);
-  if (v === null) return;
+  if (v === null || v.site !== SITE_VALLEY) return;
   const along = abs(x - v.cx);
   if (along >= VG_LIMIT_HALF + VG_LIMIT_EASE) return;
   // The road's centre z at x, from the tables (written out here: a call that answers a fraction hands back a number on the heap).

@@ -59,3 +59,64 @@ export function villageNameFor(seed: number, k: number): string {
   }
   return villageName(seed, k, 64);
 }
+
+/** The highway villages' names (`highwayVillageName`): a window's draws are its own stream; the windows within `HN_NEAR` of each other never share a name, those within `HN_WORDS` never a word. */
+const HN_NEAR = 4;
+const HN_WORDS = 2;
+/** Valleys 11 either side of a window's centre's nearest valley (a village's own nearest valley is at most one off the window's, and it must clear the ten either side of that). */
+const HN_VALLEYS = 11;
+/** The anchors of the order: windows are ranked by their distance to the nearest multiple of `HN_ANCHOR` (so the chain a name waits on is at most `HN_ANCHOR / 2` windows deep, whatever the window). */
+const HN_ANCHOR = 32;
+const HN_TRIES = 512;
+const HN_NAMES = new Map<string, string>();
+
+function rankOf(w: number): number {
+  return Math.abs(w - HN_ANCHOR * Math.round(w / HN_ANCHOR));
+}
+
+/** Whether window `q` is resolved before window `w`: nearer the anchor, and of two equally near the greater (the positive one, about 0). */
+function resolvesFirst(q: number, w: number): boolean {
+  const a = rankOf(q);
+  const b = rankOf(w);
+  return a < b || (a === b && q > w);
+}
+
+function wordsOf(name: string): string[] {
+  const i = name.indexOf(" ");
+  return [name.slice(0, i), name.slice(i + 1)];
+}
+
+/**
+ * The name of the highway village of window `w` (a pure function of (seed, window): none of the village's site, the stops' tables or the order in which windows are asked): the first draw of the window's stream (`villageName`, key `VH_K0 + w`) that
+ * (a) is no village's name of the valleys within 11 of the window's centre's nearest valley, (b) is no name of a window within 4 that is resolved before it, and (c) shares neither word with such a window within 2 (two villages within 16 km lie
+ * at most two windows apart: the windows are 8,192 m and each holds its row 600 m in from its edges). The window nearer an anchor (a multiple of 32; about 0 within 16 windows: the larger |w| draws again) is resolved first, so no name waits on a name
+ * further from its anchor than 16 windows, and the answers are the same whatever the order they are asked in.
+ * (A gas station's name is one word and a village's two, so the two can never be equal: that rule of the first generation is empty.)
+ */
+export function highwayVillageName(seed: number, w: number, k0: number, depth: number = 0): string {
+  const key = `${seed}:${w}`;
+  const held = HN_NAMES.get(key);
+  if (held !== undefined) return held;
+  const avoid: string[] = [];
+  const words: string[] = [];
+  const kc = Math.round(((w + 0.5) * 8192) / 9000);
+  for (let k = kc - HN_VALLEYS; k <= kc + HN_VALLEYS; k++) avoid.push(villageNameFor(seed, k));
+  if (depth < 64) {
+    for (let q = w - HN_NEAR; q <= w + HN_NEAR; q++) {
+      if (q === w || !resolvesFirst(q, w)) continue;
+      const n = highwayVillageName(seed, q, k0, depth + 1);
+      avoid.push(n);
+      if (Math.abs(q - w) <= HN_WORDS) words.push(...wordsOf(n));
+    }
+  }
+  let name = villageName(seed, k0 + w, 0);
+  for (let n = 0; n < HN_TRIES; n++) {
+    name = villageName(seed, k0 + w, n);
+    if (avoid.includes(name)) continue;
+    const ws = wordsOf(name);
+    if (words.includes(ws[0] as string) || words.includes(ws[1] as string)) continue;
+    break;
+  }
+  HN_NAMES.set(key, name);
+  return name;
+}

@@ -21,7 +21,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
   B_HV, B_KIND, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_STORE, KIND_CAFE, KIND_BAR,
-  PARK_STRIDE, PATH_STRIDE, villagePlaneAt, type Village,
+  PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
 import { VG_PARK, VG_PATH_W } from "../../sim/town/villageTuning.js";
 import { nightCode } from "./hours.js";
@@ -35,6 +35,7 @@ import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
 import { GLYPH_H, textPixels, textRuns, type TextRun } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
 import { TURNOUT_LIFT } from "./turnoutKinds.js";
+import { laneInto } from "./villageHighway.js";
 import { buildingInto, doorOffsetOf, planeGround, villageFar, type VillageLevel } from "./villageBuildings.js";
 
 /** What a village's flat layers lie at over the plane: the gravel at the turnouts' 3 cm, a path 1.5 cm over them (a rank of its own). */
@@ -264,8 +265,11 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
 export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
   const gravel: Over = { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 };
+  // A highway village's lane and shoulder are laid as ribbons along the highway (`villageHighway.ts`): its strips overlap by design, which a ribbon cannot.
+  const highway = v.site === SITE_HIGHWAY;
+  if (highway) laneInto(seed, v, flat);
   // The parking strips: the record's rectangle, in strips 2 m along the road.
-  for (let p = 0; p < v.parkingCount; p++) {
+  for (let p = 0; p < (highway ? 0 : v.parkingCount); p++) {
     const o = p * PARK_STRIDE;
     const cx = v.parking[o + 1] as number;
     const cz = v.parking[o + 2] as number;
@@ -298,7 +302,8 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
     const ex = v.paths[o + 3] as number;
     const ez = v.paths[o + 4] as number;
     const length = Math.sqrt((ex - dx) * (ex - dx) + (ez - dz) * (ez - dz));
-    const shop = kind === KIND_STORE || kind === KIND_CAFE || kind === KIND_BAR;
+    // (A highway village's paths run the whole way to the lane's inland edge.)
+    const shop = !highway && (kind === KIND_STORE || kind === KIND_CAFE || kind === KIND_BAR);
     // A shop's path ends where its parking begins (the gravel is the walk there).
     const end = shop ? Math.max(0.5, length - VG_PARK + 0.3) : length;
     const half = PATH_WIDE / 2;
