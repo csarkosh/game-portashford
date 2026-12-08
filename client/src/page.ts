@@ -354,7 +354,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The load's footage turns slowly, from level (`filmTurn.ts`); the title page's film does not.
     filmTurn.begin();
     const made = createOpening(document.body, {
-      words: { ...OPENING_WORDS, downloadLabel: tr(OPENING_WORDS.downloadLabel), waiting: tr(OPENING_WORDS.waiting) },
+      words: { ...OPENING_WORDS, downloadLabel: tr(OPENING_WORDS.downloadLabel), waiting: tr(OPENING_WORDS.waiting), settling: tr(OPENING_WORDS.settling) },
       check: check(),
       footage,
       stillOnly: still,

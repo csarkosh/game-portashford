@@ -2553,6 +2553,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   when the screen goes as it did before, and let go at once where the cold open's session goes. Any other session (the
   detective's, a follower's, the drive in's under its card) goes at the engine's ready. Marked at `__portAshtonAway()`:
   `loadingHeld` as the screen waits past the engine's ready, `loadingEnd` with `loadingEndItems` or `loadingEndBound`.
+  While it holds, the readout shows a step of its own, "Preparing the first scene" (translated as the other steps are), under
+  way after the engine's, and the bar stands short of its end (`HOLD_BAR`), so a finished readout over a still never stands
+  for a minute; the step's light breathes where motion is allowed (`OPENING_STYLE`) and stands lit under reduced motion.
   The hidden load runs at full pace once the screen's footage has played through (`Footage.playedThrough`: the drift back
   at its start once): the cover's film then reads as not playing, its time and misses standing where they were last
   read, while the footage plays on over it, so the screen keeps moving and its readout with it. Where the main pointer is a

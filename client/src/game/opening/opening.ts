@@ -44,7 +44,10 @@ import { filmTurn, type FilmTurn, type Turnable } from "../filmTurn.js";
 import { OPENING_STYLE } from "../landing.js";
 import { notPlaying, type Footage } from "./footage.js";
 import { openingNextTick, openingStart, openingStep, openingWantsMouse, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
-import { createReadoutView } from "./readoutView.js";
+import { createReadoutView, type ShownLine } from "./readoutView.js";
+
+/** While the screen holds past the engine's ready, the bar stands short of its end: the load is not done. */
+export const HOLD_BAR = 0.94;
 
 /**
  * PLACEHOLDER, to be measured on a rig: about how many pipelines a first visit's load makes at each tier. It moves the
@@ -173,8 +176,11 @@ export function domPointer(doc: Document = document): PointerHold {
 }
 
 export type OpeningDeps = {
-  /** The game's words: the download step's label, the short name for the building step, the word for a step yet to start. */
-  words: { downloadLabel: string; name: string; waiting: string };
+  /**
+   * The game's words: the download step's label, the short name for the building step, the word for a step yet to start, and the step shown
+   * while the screen holds past the engine's ready (`hold`).
+   */
+  words: { downloadLabel: string; name: string; waiting: string; settling: string };
   /** The load list and the worker, as the title page started them. */
   check: LoadCheck;
   footage: Footage | null;
@@ -393,6 +399,17 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   let settled = false;
   let built: { done: number; total: number } | null = null;
   let readout: ((input: ReadoutInput) => Readout) | null = null;
+  /** The screen's hold past the engine's ready (`deps.hold`): none, under way, or over. Its own step is shown from its start. */
+  let holding: "none" | "now" | "over" = "none";
+
+  /** The engine's readout with the hold's own step after its lines, and the bar short of its end while the hold stands. */
+  const withHold = (r: Readout | null): { lines: readonly ShownLine[]; bar: number } => {
+    const lines: ShownLine[] = [...(r?.lines ?? [])];
+    const earlier = lines.some((l) => l.state === "now");
+    lines.push({ step: "settle", label: deps.words.settling, detail: "", state: holding === "over" ? "done" : earlier ? "waiting" : "now" });
+    const bar = r?.bar ?? 0;
+    return { lines, bar: holding === "over" ? bar : Math.min(bar, HOLD_BAR) };
+  };
 
   const input = (): ReadoutInput => ({
     name: deps.words.name,
@@ -406,6 +423,10 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
 
   const paintReadout = (): void => {
     if (ended) return;
+    if (holding !== "none") {
+      painter.paint(withHold(readout === null ? null : readout(input())));
+      return;
+    }
     if (readout !== null) {
       painter.paint(readout(input()));
       return;
@@ -560,11 +581,26 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       };
       h.ready.then(
         () => {
-          if (ended) return;
-          // The session's own loading, where it has one still under way (the cold open's), held under the screen up to its bound.
+          if (ended) {
+            // Nothing to arrive into; the worker's keep is still pruned to the list.
+            loaded = true;
+            prune();
+            return;
+          }
+          // The session's own loading, where it has one still under way (the cold open's), held under the screen up to its bound: shown as a
+          // step of its own, still under way, with the bar short of its end, so the screen never reads as done and standing.
           const more = deps.hold?.() ?? null;
-          if (more === null) arrive();
-          else void more.then(arrive);
+          if (more === null) {
+            arrive();
+            return;
+          }
+          holding = "now";
+          paintReadout();
+          void more.then(() => {
+            holding = "over";
+            paintReadout();
+            arrive();
+          });
         },
         () => undefined,
       );

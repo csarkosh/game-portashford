@@ -26,7 +26,8 @@ vi.mock("@csarkosh/engine/game/loadReadout", async (original) => {
 });
 
 import { createFootage, openingFootageUrls, type Footage } from "../../src/game/opening/footage.js";
-import { createOpening, domPointer, pageResources, resourcePath, startLoadCheck, type PointerHold, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
+import { OPENING_STYLE } from "../../src/game/landing.js";
+import { HOLD_BAR, createOpening, domPointer, pageResources, resourcePath, startLoadCheck, type PointerHold, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
 import { OPENING_WORDS } from "../../src/game/opening/openingWords.js";
 import { ARRIVAL_MS } from "../../src/game/opening/openingModel.js";
 
@@ -866,6 +867,56 @@ describe("the opening held past the engine's ready", () => {
       vi.advanceTimersByTime(ARRIVAL_MS);
       expect(overlay(s.doc)).toBeNull();
     }
+  });
+
+  it("shows that it is still loading while it holds, on the still as under footage: a step of its own under way and the bar short of its end", async () => {
+    let done: () => void = () => undefined;
+    const s = setup({
+      manifest: null,
+      stillOnly: true,
+      footage: (doc) => createFootage(URLS_FOR_PAGE, true, doc as unknown as Document, doc.window as unknown as Window),
+      hold: () => new Promise<void>((resolve) => (done = resolve)),
+    });
+    const { feed, handle, ready } = await start(s);
+    // Everything the engine counts is done by its ready: the readout would read as finished.
+    feed.compile(5);
+    feed.settle(100);
+    feed.build(8, 8);
+    const fill = () => (s.doc.body.querySelector("div.opening-fill") as StandInElement).style.transform;
+    expect(fill()).toBe("scaleX(1.0000)");
+    expect(s.doc.body.querySelector("div.opening-line.settle")).toBeNull();
+    vi.advanceTimersByTime(700);
+    ready();
+    await flush();
+    const settle = () => s.doc.body.querySelector("div.opening-line.settle") as StandInElement | null;
+    expect(settle()?.className).toBe("opening-line settle now");
+    expect(lines(s.doc).at(-1)).toEqual([OPENING_WORDS.settling, ""]);
+    expect(fill()).toBe(`scaleX(${HOLD_BAR.toFixed(4)})`);
+    // It stays so for as long as the hold does, whatever the engine says meanwhile.
+    vi.advanceTimersByTime(30_000);
+    feed.build(8, 8);
+    await flush();
+    expect([settle()?.className, fill()]).toEqual(["opening-line settle now", `scaleX(${HOLD_BAR.toFixed(4)})`]);
+    expect(handle.engage).not.toHaveBeenCalled();
+    done();
+    await flush();
+    expect([settle()?.className, fill()]).toEqual(["opening-line settle done", "scaleX(1.0000)"]);
+    expect(handle.engage).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows no step of its own where it does not hold", async () => {
+    const s = setup({ manifest: null, hold: () => null });
+    const { ready } = await start(s);
+    vi.advanceTimersByTime(700);
+    ready();
+    await flush();
+    expect(s.doc.body.querySelector("div.opening-line.settle")).toBeNull();
+  });
+
+  it("moves the held step's light where motion is allowed, and only there", () => {
+    const rule = /@media \(prefers-reduced-motion: no-preference\) \{\s*\.opening-line\.settle\.now \.light \{ animation: opening-hold [^}]*infinite[^}]*\}\s*\}/;
+    expect(OPENING_STYLE).toMatch(rule);
+    expect(OPENING_STYLE.replace(rule, "")).not.toMatch(/opening-hold [^;]*infinite/);
   });
 
   it("asks nothing of the hold once it has ended", async () => {

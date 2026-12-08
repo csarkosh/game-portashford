@@ -313,6 +313,12 @@ export const OPENING_STYLE = `
   .opening-line .light { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
   .opening-line.now .light { background: ${TITLE_RED}; box-shadow: 0 0 6px rgba(188, 7, 8, 0.85); }
   .opening-line.done { opacity: 0.7; }
+  /* The hold past the engine's ready: its light breathes where motion is allowed, so a still under a finished load never reads as
+     a frozen screen; under reduced motion it stands lit, the step plainly not done. */
+  @keyframes opening-hold { from { opacity: 1; } to { opacity: 0.25; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .opening-line.settle.now .light { animation: opening-hold 0.9s ease-in-out infinite alternate; }
+  }
   .opening-line.waiting { opacity: 0.5; }
   .opening-line .label, .opening-line .detail { overflow: hidden; text-overflow: ellipsis; }
   .opening-line .detail { font-variant-numeric: tabular-nums; }
