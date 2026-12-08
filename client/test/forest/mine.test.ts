@@ -6,7 +6,7 @@
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { APRON_L, APRON_W, BUFFER_F, OPEN_H, OPEN_W, RAMP_GRADE, STEPS_MOST, STEP_RISE, minePlan, mineWorld, type MinePlan } from "../../src/sim/forest/mine.js";
+import { APRON_L, APRON_W, BUFFER_F, JAMB_HALF, OPEN_H, OPEN_W, RAMP_GRADE, STEPS_MOST, STEP_RISE, WING_DF, WING_DS, WING_LEN, WING_STEPS, minePlan, mineWorld, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_H, MINE_SITE_X, MINE_SITE_Z, mineSite } from "../../src/sim/forest/mineSite.js";
 import { FACINGS } from "../../src/sim/forest/kinds.js";
 import { manyMines } from "./mines.js";
@@ -68,7 +68,7 @@ describe("the mine's plan", () => {
       for (const r of p.ramps) {
         ramps++;
         expect(r.reach).toBeGreaterThanOrEqual(0);
-        expect(r.reach).toBeLessThanOrEqual(3);
+        expect(r.reach).toBeLessThanOrEqual(5);
         const end = p.sill - RAMP_GRADE * r.reach;
         for (const f of [r.f0, (r.f0 + r.f1) / 2, r.f1]) expect(end, `${m.seed},${m.i},${m.j}: the ramp's end is under the land`).toBeLessThanOrEqual(h(p, r.side * (APRON_W / 2 + r.reach), f) + 1e-9);
       }
@@ -76,8 +76,8 @@ describe("the mine's plan", () => {
         expect(p.sill - Math.min(...p.endGround)).toBeGreaterThan(0.8);
         expect(p.steps.count).toBeLessThanOrEqual(STEPS_MOST);
         expect(p.steps.rise).toBeLessThanOrEqual(STEP_RISE * 1.25 + 1e-9);
-        expect(p.steps.f).toBeGreaterThan(2.2);
-        expect(p.steps.f).toBeLessThan(3.6);
+        expect(p.steps.f).toBeGreaterThan(3.4);
+        expect(p.steps.f).toBeLessThan(4.2);
       }
     }
     expect(ramps).toBeGreaterThan(MINES.length);
@@ -135,5 +135,35 @@ describe("the mine's plan", () => {
     const masks = new Set(MINES.map((m) => m.plan.thingMask));
     expect(masks.size).toBeGreaterThan(5);
     for (const v of [0, 1, 2, 3]) expect(MINES.some((m) => m.plan.variant === v)).toBe(true);
+  });
+
+  it("has wings that splay out and forward along a Pythagorean direction about 37 degrees off the face, 2.4 m long, their ground read along each line", () => {
+    expect(WING_DS * WING_DS + WING_DF * WING_DF).toBeCloseTo(1, 12);
+    expect(Math.atan2(WING_DF, WING_DS) * (180 / Math.PI)).toBeGreaterThan(30);
+    expect(Math.atan2(WING_DF, WING_DS) * (180 / Math.PI)).toBeLessThan(40);
+    expect(WING_LEN).toBe(2.4);
+    for (const m of MINES) {
+      const p = m.plan;
+      const post = OPEN_W / 2 + 2 * (JAMB_HALF[p.variant] as number);
+      expect(p.wingGround[0].length).toBe(WING_STEPS + 1);
+      expect(p.wingGround[1].length).toBe(WING_STEPS + 1);
+      for (const [k, sg] of [[0, -1], [1, 1]] as const) {
+        for (let i = 0; i <= WING_STEPS; i++) {
+          const t = (WING_LEN * i) / WING_STEPS;
+          expect(p.wingGround[k][i], `${m.seed},${m.i},${m.j}: wing ${sg} station ${i}`).toBeCloseTo(h(p, sg * (post + WING_DS * t), WING_DF * t), 9);
+        }
+      }
+    }
+  });
+
+  it("sits on a bank that stands over the portal: 3 m back at least 2.4 m, 6 m back 4.4 to 9 m, and a face (1.6 m) 2.5 m either side", () => {
+    for (const m of MINES) {
+      const p = m.plan;
+      expect(h(p, 0, -3) - p.sill, `${m.seed},${m.i},${m.j}`).toBeGreaterThanOrEqual(2.4);
+      expect(h(p, 0, -6) - p.sill).toBeGreaterThanOrEqual(4.4);
+      expect(h(p, 0, -6) - p.sill).toBeLessThanOrEqual(9);
+      expect(h(p, -2.5, -3) - p.sill).toBeGreaterThanOrEqual(1.6);
+      expect(h(p, 2.5, -3) - p.sill).toBeGreaterThanOrEqual(1.6);
+    }
   });
 });

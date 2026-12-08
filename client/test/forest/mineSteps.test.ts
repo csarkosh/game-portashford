@@ -107,9 +107,9 @@ describe("the mine's steps", () => {
       const world = worldFor(m.seed);
       let onSides = 0;
       for (const side of [-1, 1]) {
-        const start = at(p, side * 4.6, 1.0);
+        const start = at(p, side * 4.6, 2.4);
         const w = stand(world, start.x, start.z);
-        const target = at(p, side * 1.0, 1.0);
+        const target = at(p, side * 1.0, 2.4);
         walkTo(world, w, target.x, target.z, 400);
         const l = local(p, w.pos.x, w.pos.z);
         const onApron = onLevel(w, p.sill) && Math.abs(l.s) < APRON_W / 2 && l.f > 0.3 && l.f < APRON_L;

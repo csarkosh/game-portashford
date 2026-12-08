@@ -16,8 +16,8 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import {
-  APRON_L, APRON_W, BACKING, BOARD_T, BUFFER_F, BUFFER_T, CAP_H, CRIB_R, DECK_T, GAUGE, JAMB_BACK, JAMB_FRONT, JAMB_HALF, OPEN_H, OPEN_W, PIER_COLS, PIER_ROWS, RAIL_TOP, SLEEPER_H, STEP_TREAD, STEPS_W, WING_BACK, WING_FRONT, WING_H,
-  WING_LEN, RAMP_GRADE, THING_BARROW, THING_CABLE, THING_DRUMS, THING_LANTERN, THING_PROPS, THING_SHOVEL, type MinePlan, type MineThing,
+  APRON_L, APRON_W, BACKING, BOARD_T, BUFFER_F, BUFFER_T, CAP_H, CRIB_R, DECK_T, GAUGE, JAMB_BACK, JAMB_FRONT, JAMB_HALF, MOUND_BACK, MOUND_BEYOND, MOUND_OVER, OPEN_H, OPEN_W, PIER_COLS, PIER_ROWS, RAIL_TOP, SLEEPER_H, STEP_TREAD, STEPS_W, WING_DF, WING_DS, WING_END_OVER, WING_LEN, WING_STEPS, WING_THICK,
+  RAMP_GRADE, THING_BARROW, THING_CABLE, THING_DRUMS, THING_LANTERN, THING_PROPS, THING_SHOVEL, type MinePlan, type MineThing,
 } from "../../sim/forest/mine.js";
 import { BUFFER_HALF } from "../../sim/forest/mineSteps.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb } from "../town/meshBuilder.js";
@@ -33,7 +33,8 @@ export const MINE_FAR_MOST = 200;
 
 /** The black backing's colour: flat, nearly black. */
 export const BACKING_COL: Rgb = [0.004, 0.004, 0.005];
-const FAR_WOOD: Rgb = [0.3, 0.27, 0.23];
+const FAR_WOOD: Rgb = [0.34, 0.31, 0.27];
+const FAR_EARTH: Rgb = [0.2, 0.15, 0.09];
 const FAR_IRON: Rgb = [0.1, 0.1, 0.11];
 const GLASS: Rgb = [0.04, 0.045, 0.05];
 const CABLE: Rgb = [0.05, 0.045, 0.045];
@@ -41,15 +42,23 @@ const SINK = 0.03;
 
 type P3 = readonly [number, number, number];
 
-/** Weathered timber in the tower's way (the `planks_weathered` layer lifted by a tint of 8.1 times the flat colour), a little darker and browner: a wet hillside's. */
+/** The timber of every standing face lies a little lighter than the deck's top (the same layer, tint route and flat colour as `decking`, times `LIFT`): a face in shade reads as dark as a deck in the sun if it is not. */
+const LIFT = 1.3;
 function timber(id: number, k = 1): Look {
-  const v = (0.8 + 0.3 * hash01(id, 11)) * k;
-  return { layer: "planks_weathered", tint: [3.4 * v, 3.2 * v, 3.0 * v], colour: [0.42 * v, 0.395 * v, 0.37 * v], wear: 0.4, kind: "grime", wear2: 0.2, kind2: "moss", turned: true, shift: 2 * hash01(id, 13) };
+  const v = (0.8 + 0.3 * hash01(id, 11)) * k * LIFT;
+  return { layer: "planks_weathered", tint: [3.4 * v, 3.2 * v, 3.0 * v], colour: [0.4 * v, 0.375 * v, 0.35 * v], wear: 0.4, kind: "grime", wear2: 0.2, kind2: "moss", turned: true, shift: 2 * hash01(id, 13) };
 }
 /** Logs and cribbing: the same timber, not turned (it runs along the log). */
 function logs(id: number): Look {
-  return { ...timber(id, 0.9), turned: false };
+  return { ...timber(id, 0.95), turned: false };
 }
+/** The soil of the mound: the camp's litter (`mud`), and the stones' own layer and colour, as the camp's fire ring. */
+const SOIL: Rgb = [0.2, 0.15, 0.09];
+const STONE: Rgb = [0.3, 0.29, 0.26];
+const stoneLook = (id: number): Look => {
+  const v = 0.85 + 0.3 * hash01(id, 41);
+  return { layer: "stone", tint: [1.9 * v, 1.9 * v, 1.85 * v], colour: [STONE[0] * v, STONE[1] * v, STONE[2] * v], wear: 0.15, kind: "grime", shift: 2 * hash01(id, 42) };
+};
 /** Decking: worn and mossy. */
 function decking(id: number): Look {
   const v = 0.8 + 0.25 * hash01(id, 31);
@@ -138,15 +147,13 @@ function portal(c: Cx, p: MinePlan): void {
   for (const sg of [-1, 1]) {
     const a = sg < 0 ? -half - 2 * jh : half;
     const b = sg < 0 ? -half : half + 2 * jh;
-    bx(c, a, b, -JAMB_BACK, JAMB_FRONT, y0 - 0.02, y0 + OPEN_H, timber(p.hash + sg, 1), TOP5);
+    bx(c, a, b, -JAMB_BACK, JAMB_FRONT, y0 - 0.02, y0 + OPEN_H, timber(p.hash + sg, 1), [true, true, true, true, false, false]);
   }
   const capH = CAP_H[v] as number;
   bx(c, -half - 2 * jh - 0.12, half + 2 * jh + 0.12, -JAMB_BACK, JAMB_FRONT + 0.04, y0 + OPEN_H, y0 + OPEN_H + capH, wood, TOP5);
   // The sill timber between the jambs, at the apron's level, and the black backing 6 cm behind the boards.
   bx(c, -half, half, -JAMB_BACK, JAMB_FRONT, y0 - 0.06, y0 + 0.03, timber(p.hash + 5, 0.9), TOP5);
   c.face([[-half, -BACKING, y0], [half, -BACKING, y0], [half, -BACKING, y0 + OPEN_H], [-half, -BACKING, y0 + OPEN_H]], [0, 1, 0], BACKING_COL);
-  // The hill over the portal: the bank is the terrain's, and the cap is bedded in it: a bank board behind the cap's top.
-  bx(c, -half - 2 * jh - 0.3, half + 2 * jh + 0.3, -0.5, -JAMB_BACK, y0 + OPEN_H, y0 + OPEN_H + capH + 0.1, timber(p.hash + 6, 0.8), TOP5);
 }
 
 /** The boards across the opening: a group of their own. Each lies in `[0, BOARD_T]` of `f`, from the sill's height; the hanging one is nailed at one end and swings down and out at the other. */
@@ -182,26 +189,99 @@ function boardsOf(c: Cx, p: MinePlan): void {
 
 // ---------------------------------------------------------------------------------------------------------------- the wings
 
-/** A crib: logs along `s` stacked from `bottom` to `top`, with headers going back into the bank every other course. */
-function crib(c: Cx, p: MinePlan, sg: -1 | 1, bottom: number, top: number): void {
-  const v = p.variant;
-  const r = CRIB_R[v] as number;
-  const jh = JAMB_HALF[v] as number;
-  const a = OPEN_W / 2 + 2 * jh;
-  const b = OPEN_W / 2 + WING_LEN;
-  const s0 = sg < 0 ? -b : a;
-  const s1 = sg < 0 ? -a : b;
-  const courses = Math.min(20, Math.max(1, Math.ceil((top - bottom) / (2 * r))));
-  const step = (top - bottom) / courses;
+/** The cap's top over the world (the portal's highest timber). */
+export const capTop = (p: MinePlan): number => p.sill + OPEN_H + (CAP_H[p.variant] as number);
+/** The post's outer face, `s`. */
+export const postOf = (p: MinePlan): number => OPEN_W / 2 + 2 * (JAMB_HALF[p.variant] as number);
+/** Where a wing's top ends over the world: `WING_END_OVER` over the ground at its outer end (never higher than the cap less 0.3). */
+export const wingTopEnd = (p: MinePlan, sg: -1 | 1): number => Math.min(capTop(p) - 0.3, ((sg < 0 ? p.wingGround[0] : p.wingGround[1]) as readonly number[])[WING_STEPS] as number + WING_END_OVER);
+
+/**
+ * A wing: a retaining wall of log courses running out and forward from the post along `(sg * WING_DS, WING_DF)`; each course's top is a step of a wedge from the cap's top at the post to `wingTopEnd` at the outer end, and it
+ * is cut at its inner end where the ground along the line is under it (`wingGround`): a course whose top is under the ground all along is not drawn. The courses stand from the lowest ground along the line.
+ */
+function wing(c: Cx, p: MinePlan, sg: -1 | 1): void {
+  const top = capTop(p);
+  const topEnd = wingTopEnd(p, sg);
+  const g = (sg < 0 ? p.wingGround[0] : p.wingGround[1]) as readonly number[];
+  const base = Math.min(p.sill - 0.4, ...g) - SINK;
+  // The courses are cut so that the deck's top (the sill) lies half way up one, never at a joint: no face of a course is within a few centimetres of the deck's top, where the wing crosses the deck's edge.
+  const m = Math.max(0, Math.round((p.sill - base) / (2 * (CRIB_R[p.variant] as number)) - 0.5));
+  const step = (p.sill - base) / (m + 0.5);
+  const courses = Math.min(30, Math.max(1, Math.ceil((top - base) / step)));
+  const post = postOf(p);
+  const as = sg * WING_DS;
   for (let k = 0; k < courses; k++) {
-    const y0 = bottom + k * step;
-    const jag = 0.03 * (hash01(p.hash + sg, 300 + k) - 0.5);
-    // The front log, its ends and its face; the log's front is on the front plane, a little uneven.
-    bx(c, s0, s1, -r + jag, r + jag, y0, y0 + step - 0.012, logs(p.hash + 40 * k + sg), [true, true, true, false, k === courses - 1, false]);
-    // Headers: every other course two logs run back into the hill, their ends showing on the outer side.
-    if ((k & 1) === 0) {
-      for (const sp of [s0 + 0.25, s1 - 0.25]) bx(c, sp - r * 0.9, sp + r * 0.9, -WING_BACK, -r, y0, y0 + step - 0.032, logs(p.hash + 60 * k + 3), [false, false, false, true, k === courses - 1, false]);
-    }
+    const y0 = base + k * step;
+    const y1 = Math.min(top, y0 + step - 0.012);
+    const tEnd = Math.min(WING_LEN, (WING_LEN * (top - y1)) / (top - topEnd));
+    let i = 0;
+    while (i <= WING_STEPS && (g[i] as number) >= y1) i++;
+    const tStart = i > WING_STEPS ? WING_LEN : (WING_LEN * i) / WING_STEPS;
+    if (tEnd - tStart < 0.15) continue;
+    const tm = (tStart + tEnd) / 2;
+    c.box(sg * post + as * tm, WING_DF * tm, as, WING_DF, (tEnd - tStart) / 2, WING_THICK / 2, y0, y1, [true, tStart > 0.05, true, true, true, false], logs(p.hash + 40 * k + sg));
+  }
+}
+
+/** Round lagging across the cap: four logs lying on it from the face back, under the mound. */
+function lagging(c: Cx, p: MinePlan): void {
+  const r = 0.08;
+  const len = 2 * (postOf(p) + 0.12);
+  for (let k = 0; k < 4; k++) wheel(c, 0, 0.12 - 0.17 * k, capTop(p) + r - 0.01, r, len, logs(p.hash + 330 + k));
+}
+
+/** The grid of the mound: 5 rows (back to front) by 7 columns (`-s` to `+s`), in the frame, the heights of its vertices over the world, and the columns' and rows' places. */
+export function moundGrid(c: Cx, p: MinePlan): { s: number[]; f: number[][]; y: number[][] } {
+  const post = postOf(p);
+  const wEnd = post + WING_DS * WING_LEN;
+  const xo = wEnd + MOUND_BEYOND;
+  const cols = [-xo, -wEnd, -post, 0, post, wEnd, xo];
+  const wedgeF = WING_DF * WING_LEN - (WING_THICK / 2) / WING_DS;
+  const front = [wedgeF, wedgeF, 0.05, 0.05, 0.05, wedgeF, wedgeF];
+  const top = capTop(p);
+  const f: number[][] = [];
+  const y: number[][] = [];
+  for (let i = 0; i < 5; i++) {
+    f.push(cols.map((_, j) => -MOUND_BACK + ((front[j] as number) + MOUND_BACK) * (i / 4)));
+    y.push(cols.map((s, j) => {
+      const ff = (f[i] as number[])[j] as number;
+      const g = c.ground(s, ff) + 0.05;
+      const ring = i === 0 || j === 0 || j === 6 || (i === 4 && (j < 2 || j > 4));
+      if (ring) return g;
+      if (i === 4) return top + 0.25;
+      if (j >= 2 && j <= 4) return Math.max(g, top + MOUND_OVER);
+      return Math.max(g, wingTopEnd(p, j < 3 ? -1 : 1) + MOUND_OVER);
+    }));
+  }
+  return { s: cols, f, y };
+}
+
+/** The earth mound over the portal's top and the wings' backs, tied into the hill, with a few half-buried stones. */
+function mound(c: Cx, p: MinePlan): void {
+  const { s, f, y } = moundGrid(c, p);
+  const rows = f.map((row, i) => row.map((ff, j): readonly [number, number, number] => c.w(s[j] as number, ff, (y[i] as number[])[j] as number)));
+  const mid = c.w(0, -1.5, p.sill - 6);
+  c.m.grid(rows, mid, {
+    colour: (i, j) => {
+      const v = 0.85 + 0.3 * hash01(p.hash + 900, i * 7 + j);
+      return [SOIL[0] * v, SOIL[1] * v, SOIL[2] * v];
+    },
+    layer: "mud",
+    tint: [0.95, 0.85, 0.72],
+    uv: (i, j) => [(rows[i] as readonly (readonly [number, number, number])[])[j]?.[0] ?? 0, (rows[i] as readonly (readonly [number, number, number])[])[j]?.[2] ?? 0],
+    wear: () => [0.2, "leaf"],
+  });
+  // Stones, half buried, on the interior vertices.
+  const off = Math.floor(hash01(p.hash + 950, 1) * 15);
+  for (let k = 0; k < 6; k++) {
+    // Six of the fifteen interior vertices, no two the same (7 is prime to 15).
+    const idx = (k * 7 + off) % 15;
+    const i = 1 + Math.floor(idx / 5);
+    const j = 1 + (idx % 5);
+    const r = 0.18 + 0.12 * hash01(p.hash + 970, k);
+    const ys = (y[i] as number[])[j] as number;
+    prism(c, s[j] as number, (f[i] as number[])[j] as number, 8, r, r * 0.7, ys - 0.1, ys + 0.1 + 0.1 * hash01(p.hash + 980, k), stoneLook(p.hash + k), stoneLook(p.hash + 50 + k));
   }
 }
 
@@ -271,7 +351,8 @@ function ramps(c: Cx, p: MinePlan): void {
     c.face([[e, r.f0, p.sill], [o, r.f0, yEnd], [o, r.f1, yEnd], [e, r.f1, p.sill]], [0, 0, 1], look);
     for (const f of [r.f0, r.f1]) {
       const dir = f === r.f0 ? -1 : 1;
-      c.face([[e, f, p.sill], [o, f, yEnd], [o, f, c.ground(o, f) - SINK], [e, f, Math.min(p.sill - 0.15, c.ground(e, f) - SINK)]], [0, dir, 0], look, { both: true });
+      // A triangle: the slope's two ends and the ground under its inner end (at its outer end the slope is under the land).
+      c.face([[e, f, p.sill], [o, f, yEnd], [e, f, Math.min(p.sill - 0.15, c.ground(e, f) - SINK)]], [0, dir, 0], look);
     }
   }
 }
@@ -348,7 +429,8 @@ function shovel(c: Cx, p: MinePlan, t: MineThing): void {
   const wood = timber(p.hash + 220, 1.1);
   const f = t.f;
   // The handle leans on the wing's face; the blade is a plate at its foot.
-  beam(c, [t.s, f, p.sill + 0.28], [t.s, 0.14, p.sill + 1.4], "f", 0.018, 0.018, wood);
+  const lean = (WING_DF / WING_DS) * (Math.abs(t.s) - postOf(p)) + WING_THICK / 2 / WING_DS + 0.03;
+  beam(c, [t.s, f, p.sill + 0.28], [t.s, lean, p.sill + 1.4], "f", 0.018, 0.018, wood);
   beam(c, [t.s, f + 0.02, p.sill + 0.0], [t.s, f, p.sill + 0.3], "f", 0.1, 0.012, ironLook(p.hash + 13));
 }
 
@@ -412,9 +494,21 @@ function far(c: Cx, p: MinePlan): void {
   bx(c, half, half + 2 * jh, -JAMB_BACK, JAMB_FRONT, y, y + OPEN_H, FAR_WOOD, faces);
   bx(c, -half - 2 * jh, half + 2 * jh, -JAMB_BACK, JAMB_FRONT, y + OPEN_H, y + OPEN_H + (CAP_H[p.variant] as number), FAR_WOOD, faces);
   c.face([[-half, 0.01, y], [half, 0.01, y], [half, 0.01, y + OPEN_H], [-half, 0.01, y + OPEN_H]], [0, 1, 0], BACKING_COL);
-  // The wings.
-  const a = half + 2 * jh;
-  for (const sg of [-1, 1]) bx(c, sg < 0 ? -(half + WING_LEN) : a, sg < 0 ? -a : half + WING_LEN, -WING_BACK, WING_FRONT, Math.min(y, sg < 0 ? p.wingGround[0] : p.wingGround[1]), y + (WING_H[p.variant] as number), FAR_WOOD, [true, true, true, false, true, false]);
+  // The wings as wedges (a sheet each, its top stepping down from the cap to the outer end), and the earth over them as three sheets.
+  const post = half + 2 * jh;
+  const top = capTop(p);
+  for (const sg of [-1, 1] as const) {
+    const g = (sg < 0 ? p.wingGround[0] : p.wingGround[1]) as readonly number[];
+    const se = sg * (post + WING_DS * WING_LEN);
+    const fe = WING_DF * WING_LEN;
+    c.face([[sg * post, 0, top], [se, fe, wingTopEnd(p, sg)], [se, fe, (g[WING_STEPS] as number) - SINK], [sg * post, 0, Math.min(y, g[0] as number) - SINK]], [0, 1, 0], FAR_WOOD, { both: true });
+  }
+  // The mound as one strip: the grid's back row and its front row.
+  const gr = moundGrid(c, p);
+  for (let j = 0; j < 6; j++) {
+    const q = (i: number, k: number): readonly [number, number, number] => [gr.s[k] as number, (gr.f[i] as number[])[k] as number, (gr.y[i] as number[])[k] as number];
+    c.face([q(0, j), q(0, j + 1), q(4, j + 1), q(4, j)], [0, 0, 1], FAR_EARTH, { both: true });
+  }
   // The apron: its top and end, and a sheet under each of its sides and the end down to the ground.
   const hw = APRON_W / 2;
   bx(c, -hw, hw, 0, APRON_L, y - DECK_T, y, FAR_WOOD, [false, false, true, false, true, false]);
@@ -476,10 +570,9 @@ export function* mineGroupSlices(plan: MinePlan, lod: MineLod): Slices<MineGroup
     return { body: m.vertices > 0 ? m.take() : null, boards: null };
   }
   portal(c, plan);
-  for (const sg of [-1, 1] as const) {
-    const bottom = Math.min(plan.sill, sg < 0 ? plan.wingGround[0] : plan.wingGround[1]) - SINK;
-    crib(c, plan, sg, bottom, plan.sill + (WING_H[plan.variant] as number));
-  }
+  for (const sg of [-1, 1] as const) wing(c, plan, sg);
+  lagging(c, plan);
+  mound(c, plan);
   if (sliceDue()) yield;
   apron(c, plan);
   rails(c, plan);

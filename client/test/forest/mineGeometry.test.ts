@@ -6,8 +6,10 @@
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { BACKING_COL, MINE_FAR_MOST, MINE_NEAR_MOST, joinArrays, mineArrays, mineGroups, vertexCount, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
-import { APRON_L, BACKING, BOARD_T, JAMB_FRONT, OPEN_H, OPEN_W, PIER_COLS, PIER_ROWS, type MinePlan } from "../../src/sim/forest/mine.js";
+import { BACKING_COL, MINE_FAR_MOST, MINE_NEAR_MOST, capTop, joinArrays, mineArrays, mineGroups, moundGrid, postOf, vertexCount, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
+import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
+import { frameCx } from "../../src/game/forest/cabinGeometry.js";
+import { APRON_L, BACKING, BOARD_T, JAMB_FRONT, MOUND_BACK, MOUND_BEYOND, MOUND_OVER, OPEN_H, OPEN_W, PIER_COLS, PIER_ROWS, WING_DF, WING_DS, WING_LEN, type MinePlan } from "../../src/sim/forest/mine.js";
 import { deviation } from "../roadside/deviation.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
 import { unsafePatches } from "../townWorld/townFaces.js";
@@ -198,5 +200,98 @@ describe("a mine's mesh", () => {
     const per = [0, 1, 2, 3].map((v) => sig((MINES.find((m) => m.plan.variant === v) as FoundMine).plan));
     expect(new Set(per).size).toBe(4);
     expect(new Set(MINES.map((m) => key(nearOf(m.plan)))).size).toBe(MINES.length);
+  }, 280_000);
+
+  it("has wings whose tops step down log by log from the cap's height at the post to the ground at the outer end: a wedge on each side", () => {
+    for (const { plan: p } of MINES.slice(0, 12)) {
+      const body = [...local(mineGroups(p, 0).body, p)];
+      const post = postOf(p);
+      for (const sg of [-1, 1]) {
+        const topAt = (t: number): number => {
+          const s0 = sg * (post + WING_DS * t);
+          const f0 = WING_DF * t;
+          let hi = -Infinity;
+          for (const v of body) if (Math.hypot(v.s - s0, v.f - f0) < 0.25 && v.y > -1.5) hi = Math.max(hi, v.y);
+          return hi;
+        };
+        const a = topAt(0.3);
+        const b = topAt(1.2);
+        const c = topAt(2.2);
+        expect(a, `v${p.variant}: near the post`).toBeGreaterThan(capTop(p) - p.sill - 0.7);
+        expect(b, `v${p.variant}: the wedge steps down`).toBeLessThan(a - 0.1);
+        expect(c, `v${p.variant}: and down again`).toBeLessThan(b - 0.1);
+      }
+    }
+  }, 280_000);
+
+  it("has an earth mound of a 7 by 5 grid whose outer ring sits 5 cm over the ground, covering the cap by 0.35 m, 3 m back into the hill and 1 m beyond each wing", () => {
+    for (const { plan: p } of MINES.slice(0, 12)) {
+      const c = frameCx(new MeshBuilder(), p);
+      const g = moundGrid(c, p);
+      expect(g.s.length).toBe(7);
+      expect(g.f.length).toBe(5);
+      const post = postOf(p);
+      expect(g.s[6]).toBeCloseTo(post + WING_DS * WING_LEN + MOUND_BEYOND, 9);
+      expect(g.s[0]).toBeCloseTo(-(post + WING_DS * WING_LEN + MOUND_BEYOND), 9);
+      for (let j = 0; j < 7; j++) expect((g.f[0] as number[])[j]).toBeCloseTo(-MOUND_BACK, 9);
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 7; j++) {
+        const ring = i === 0 || j === 0 || j === 6 || (i === 4 && (j < 2 || j > 4));
+        const ground = c.ground(g.s[j] as number, (g.f[i] as number[])[j] as number);
+        const y = (g.y[i] as number[])[j] as number;
+        if (ring) expect(y, `v${p.variant}: ring (${i}, ${j})`).toBeCloseTo(ground + 0.05, 6);
+        else expect(y, `v${p.variant}: inner (${i}, ${j}) is over the ground`).toBeGreaterThanOrEqual(ground + 0.05 - 1e-9);
+      }
+      // Over the cap: the inner vertices over the portal rise 0.35 m over the cap's top (or the hill is higher), and the front row over the portal lies over the cap.
+      for (let i = 1; i < 4; i++) for (let j = 2; j <= 4; j++) expect((g.y[i] as number[])[j] as number).toBeGreaterThanOrEqual(capTop(p) + MOUND_OVER - 1e-9);
+      for (let j = 2; j <= 4; j++) expect((g.y[4] as number[])[j] as number).toBeGreaterThan(capTop(p));
+    }
+  }, 280_000);
+
+  it("is wound outward on every face: no triangle's winding opposes its normal, so none is lit from behind", () => {
+    for (const { plan: p } of MINES.slice(0, 12)) {
+      // The far form's sheets are two-sided (each lays a back copy), so the near form only is held to it.
+      for (const lod of [0] as const) {
+        const a = mineArrays(p, lod).solid as MeshArrays;
+        let bad = 0;
+        for (let t = 0; t < a.indices.length; t += 3) {
+          const i = [a.indices[t], a.indices[t + 1], a.indices[t + 2]] as number[];
+          const P = i.map((k) => [a.positions[k * 3], a.positions[k * 3 + 1], a.positions[k * 3 + 2]] as number[]);
+          const u = [(P[1] as number[])[0]! - (P[0] as number[])[0]!, (P[1] as number[])[1]! - (P[0] as number[])[1]!, (P[1] as number[])[2]! - (P[0] as number[])[2]!];
+          const w = [(P[2] as number[])[0]! - (P[0] as number[])[0]!, (P[2] as number[])[1]! - (P[0] as number[])[1]!, (P[2] as number[])[2]! - (P[0] as number[])[2]!];
+          const n = [u[1]! * w[2]! - u[2]! * w[1]!, u[2]! * w[0]! - u[0]! * w[2]!, u[0]! * w[1]! - u[1]! * w[0]!];
+          const vn = [0, 1, 2].map((k) => (a.normals[i[0]! * 3 + k] as number) + (a.normals[i[1]! * 3 + k] as number) + (a.normals[i[2]! * 3 + k] as number));
+          // The builder winds a face the other way round from the cross product of its corners (as the tower's every triangle is): an agreeing triangle has a negative dot.
+          if (n[0]! * vn[0]! + n[1]! * vn[1]! + n[2]! * vn[2]! > 1e-12) bad++;
+        }
+        expect(bad, `v${p.variant} lod ${lod}: faces wound against their normals`).toBe(0);
+      }
+    }
+  }, 280_000);
+
+  it("gives the portal's timber the apron's own weathered grey-brown: the wings' and the jambs' flat colour is within a third of the deck's, never darker or far lighter", () => {
+    for (const { plan: p } of MINES.slice(0, 12)) {
+      const a = mineGroups(p, 0).body as MeshArrays;
+      const post = postOf(p);
+      const mean = (pick: (s: number, f: number, y: number) => boolean): number => {
+        let sum = 0;
+        let n = 0;
+        for (let i = 0; i < a.positions.length / 3; i++) {
+          const dx = (a.positions[i * 3] as number) - p.x;
+          const dz = (a.positions[i * 3 + 2] as number) - p.z;
+          const s = -dx * p.fz + dz * p.fx;
+          const f = dx * p.fx + dz * p.fz;
+          if (pick(s, f, (a.positions[i * 3 + 1] as number) - p.sill)) {
+            sum += ((a.colors[i * 4] as number) + (a.colors[i * 4 + 1] as number) + (a.colors[i * 4 + 2] as number)) / 3;
+            n++;
+          }
+        }
+        return n === 0 ? 0 : sum / n;
+      };
+      const deck = mean((s, f, y) => Math.abs(y) < 2e-3 && Math.abs(s) < 1.6 && f > 0.6 && f < APRON_L - 0.3);
+      const wings = mean((s, f, y) => Math.abs(s) > post + 0.3 && Math.abs(s) < post + 1.9 && f > 0.2 && f < 1.4 && y > 0.1 && y < 2);
+      expect(deck).toBeGreaterThan(0.1);
+      expect(wings / deck, `v${p.variant}: wings against deck`).toBeGreaterThan(0.9);
+      expect(wings / deck).toBeLessThan(2);
+    }
   }, 280_000);
 });

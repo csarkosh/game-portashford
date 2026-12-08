@@ -25,10 +25,21 @@ export const JAMB_FRONT = 0.3;
 /** The boards' thickness, and the black backing's distance behind them. */
 export const BOARD_T = 0.04;
 export const BACKING = 0.06;
-/** The cribbed wings: how far each runs from the jamb, and how far back and forward of the front plane. */
-export const WING_LEN = 1.6;
-export const WING_BACK = 0.6;
-export const WING_FRONT = 0.1;
+/**
+ * The wings: retaining walls of horizontal logs that run from the posts' outer faces outward and forward at a splay, along the Pythagorean direction `(WING_DS, WING_DF)` = (4/5, 3/5) in `(s, f)` (36.9 degrees off the face), `WING_LEN`
+ * long and `WING_THICK` thick; the tops of their log courses step down from the cap's top at the post to `WING_END_OVER` over the ground at the outer end (a wedge on each side), and each course is cut where it meets the ground
+ * (`wingGround`, read at `WING_STEPS` + 1 stations along each wing's line).
+ */
+export const WING_DS = 0.8;
+export const WING_DF = 0.6;
+export const WING_LEN = 2.4;
+export const WING_THICK = 0.3;
+export const WING_END_OVER = 0.5;
+export const WING_STEPS = 8;
+/** The earth mound: it reaches this far back into the hill behind the face, and this far past each wing's outer end; it covers the cap by `MOUND_OVER`. */
+export const MOUND_BACK = 3;
+export const MOUND_BEYOND = 1;
+export const MOUND_OVER = 0.35;
 /** The apron: across, and out from the front plane. */
 export const APRON_W = 3.4;
 export const APRON_L = 4.8;
@@ -45,10 +56,10 @@ export const STEP_TREAD = 0.28;
 export const STEPS_MOST = 12;
 export const STEPS_W = 1.0;
 /** The earth ramps at the apron's inner corners: where they lie in `f`, how wide, the grade they run down at and the furthest they may run. */
-export const RAMP_F0 = 0.4;
-export const RAMP_F1 = 1.4;
+export const RAMP_F0 = 1.9;
+export const RAMP_F1 = 2.9;
 export const RAMP_GRADE = 0.7;
-export const RAMP_MOST = 3;
+export const RAMP_MOST = 5;
 /** The outer end must stand over the ground by more than this for a flight of steps. */
 export const STEPS_OVER = 0.8;
 /** The ground this much under the piers' feet is where they stop (less 3 cm, as the camp's boxes). */
@@ -116,8 +127,8 @@ export type MinePlan = {
   readonly endGround: readonly [number, number, number];
   /** The ground under each pier: rows `PIER_ROWS`, columns `PIER_COLS`. */
   readonly pierGround: readonly (readonly number[])[];
-  /** The ground under each wing's outer foot, `s` = -(OPEN_W/2 + WING_LEN) and +, at `f = 0`. */
-  readonly wingGround: readonly [number, number];
+  /** The ground along each wing's centre line, from the post (station 0) to the outer end (station `WING_STEPS`), for the `-s` wing and then the `+s` wing. */
+  readonly wingGround: readonly [readonly number[], readonly number[]];
   readonly boards: readonly MineBoard[];
   readonly cart: MineCart;
   readonly things: readonly MineThing[];
@@ -192,8 +203,9 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   };
   const endGround: [number, number, number] = [land(-APRON_W / 2, APRON_L), land(0, APRON_L), land(APRON_W / 2, APRON_L)];
   const pierGround = PIER_ROWS.map((f) => PIER_COLS.map((s) => land(s, f)));
-  const wingS = OPEN_W / 2 + WING_LEN;
-  const wingGround: [number, number] = [land(-wingS, 0), land(wingS, 0)];
+  const post = OPEN_W / 2 + 2 * (JAMB_HALF[variant] as number);
+  const wingLine = (sg: number): number[] => Array.from({ length: WING_STEPS + 1 }, (_, k) => land(sg * (post + WING_DS * ((WING_LEN * k) / WING_STEPS)), WING_DF * ((WING_LEN * k) / WING_STEPS)));
+  const wingGround: [number[], number[]] = [wingLine(-1), wingLine(1)];
   const boards = boardsOf(h2, 5 + ((hash >>> 2) & 3), ((hash >>> 9) & 1) === 1);
   // The things: the variant's, with one of the six turned over by the hash (taken if it is not there, put away if it is).
   let thingMask = BASE_THINGS[variant] as number;
@@ -211,7 +223,7 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   if ((thingMask & THING_PROPS) !== 0) things.push({ kind: THING_PROPS, s: sideB * 1.1, f: 3.4 + 0.2 * draw(h2, 8), hs: 0.3, hf: 0.65 });
   const shovelSide: -1 | 1 = ((hash >>> 8) & 1) === 1 ? 1 : -1;
   const lanternSide: -1 | 1 = ((hash >>> 10) & 1) === 1 ? 1 : -1;
-  if ((thingMask & THING_SHOVEL) !== 0) things.push({ kind: THING_SHOVEL, s: shovelSide * 1.45, f: 0.55, hs: 0.1, hf: 0.1 });
+  if ((thingMask & THING_SHOVEL) !== 0) things.push({ kind: THING_SHOVEL, s: shovelSide * 1.55, f: 0.85, hs: 0.1, hf: 0.1 });
   // The cart: on the rails (1.2 long, 0.8 across) or tipped off the end on its side on the slope.
   const cart: MineCart = ((hash >>> 4) & 1) === 1
     ? { mode: 2, s: (draw(h2, 9) - 0.5) * 1.2, f: APRON_L + 1.2 + 0.4 * draw(h2, 10), hs: 0.6, hf: 0.45 }
@@ -220,8 +232,8 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   const ramps: MineRamp[] = [];
   for (const side of [-1, 1] as const) {
     let reach = -1;
-    for (let k = 0; k <= 15; k++) {
-      const d = (RAMP_MOST * k) / 15;
+    for (let k = 0; k <= 25; k++) {
+      const d = (RAMP_MOST * k) / 25;
       const top = sill - RAMP_GRADE * d;
       let under = true;
       for (const f of [RAMP_F0, (RAMP_F0 + RAMP_F1) / 2, RAMP_F1]) if (top > land(side * (APRON_W / 2 + d), f)) under = false;
@@ -237,7 +249,7 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   const over = sill - Math.min(endGround[0], endGround[1], endGround[2]);
   if (over > STEPS_OVER && ((hash >>> 5) & 1) === 1) {
     const side: -1 | 1 = ((hash >>> 6) & 1) === 1 ? 1 : -1;
-    const f = 2.7 + 0.8 * draw(h2, 12);
+    const f = 3.5 + 0.6 * draw(h2, 12);
     let low = Infinity;
     for (const df of [-STEPS_W / 2, 0, STEPS_W / 2]) for (let k = 0; k <= 2; k++) low = Math.min(low, land(side * (APRON_W / 2 + 0.14 + STEP_TREAD * k), f + df));
     const drop = Math.max(0.05, sill - low);

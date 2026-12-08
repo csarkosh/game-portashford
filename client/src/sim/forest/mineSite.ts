@@ -3,8 +3,7 @@
  * and a cell holds at most one. A cell's candidates are tried in a fixed order, the k-th a point of `cellHash(seed ^ MINE_SALT, 64 mi + k, mj)` (`MINE_MARGIN` in from every edge); the first that breaks no rule is the site.
  *
  * A candidate is a point P and a facing f, the one of `FACINGS` (a Pythagorean triple) nearest the way the ground falls at P (four samples 5 m round it). It stands a mine unless a rule rejects it, the first that holds setting the
- * reason (`MINE_*`): past `FOREST_MAX_X`; within the town's reach; inland of the highway's keep; under `SEA_MIN`; on a valley's floor; the bank behind not rising enough to bury a portal (`ground(P - 4f) - ground(P)` outside
- * `BANK_MIN`..`BANK_MAX`); the ground in front not falling (`ground(P + 5f) - ground(P)` outside `FRONT_MIN`..`FRONT_MAX`: a level yard, or a cliff); the ground across the opening not near level (`ground(P +- 2.2 s)` more than
+ * reason (`MINE_*`): past `FOREST_MAX_X`; within the town's reach; inland of the highway's keep; under `SEA_MIN`; on a valley's floor; the bank behind not standing over the portal (`ground(P - 4f) - ground(P)` outside `BANK_MIN`..`BANK_MAX`, 3 m back under `BANK3_MIN`, 6 m back outside `BANK6_MIN`..`BANK6_MAX`; and then the face: 3 m back and 2.5 m to either side under `FACE_MIN`, `MINE_FACE`); the ground in front not falling (`ground(P + 5f) - ground(P)` outside `FRONT_MIN`..`FRONT_MAX`: a level yard, or a cliff); the ground across the opening not near level (`ground(P +- 2.2 s)` more than
  * `ACROSS_MAX` from `ground(P)`); within `GLADE_KEEP` of the glade of the forest cell that holds it; within `TOWER_KEEP` of the tower site of its tower cell; the foot path's band within the footprint; the forest not at least
  * moderately dense (the mean `forestDensity` at eight points at `DENSITY_AT` m under `DENSITY_MIN`); or a trunk or boulder (the engine's `treeInCell` and `clutterInCell`, which are pure) within the footprint's rectangle plus a margin.
  *
@@ -34,7 +33,7 @@ const { floor, abs, min, max } = Math;
 export const MINE_CELL = TOWER_CELL;
 const MARGIN = 100;
 /** How many candidates a cell tries. */
-export const CANDIDATES = 40;
+export const CANDIDATES = 28;
 /** The salt ("MINE") of the candidates' hash. */
 export const MINE_SALT = 0x4d494e45;
 
@@ -53,11 +52,19 @@ export const MINE_TOWER = 10;
 export const MINE_DENSITY = 11;
 export const MINE_PATH = 12;
 export const MINE_TREES = 13;
-export const REASONS = 14;
+/** The bank is not a face: the ground 3 m back and 2.5 m to either side does not rise enough (tried straight after the bank's own rules). */
+export const MINE_FACE = 14;
+export const REASONS = 15;
 
 /** The ground behind P, 4 m back along the facing, rises by `BANK_MIN` to `BANK_MAX`; in front, 5 m out, it changes by `FRONT_MIN` to `FRONT_MAX`; across, 2.2 m to either side, it is within `ACROSS_MAX` of P's. */
 export const BANK_MIN = 2.6;
 export const BANK_MAX = 7;
+/** The bank stands over the portal: 3 m back it is at least `BANK3_MIN` over P, 6 m back `BANK6_MIN` to `BANK6_MAX`, and 3 m back and 2.5 m to either side at least `FACE_MIN` (a face, not a nose). */
+export const BANK3_MIN = 2.4;
+export const BANK6_MIN = 4.4;
+export const BANK6_MAX = 9;
+export const FACE_MIN = 1.6;
+export const FACE_REACH = 2.5;
 export const FRONT_MIN = -4;
 export const FRONT_MAX = -0.4;
 export const ACROSS_MAX = 0.7;
@@ -70,8 +77,8 @@ export const DENSITY_MIN = 0.25;
 /** How near a point must be to a mine's sill to be at the mine, metres: the apron, its steps and the tipped cart all lie within it. */
 export const MINE_REACH = 12;
 /** The footprint rectangle, in the mine's frame (`f` along the facing from the sill, `s` across it): trunks are kept out of `s` within `FOOT_S` and `f` from `FOOT_BACK` to `FOOT_FRONT`, each a margin larger. */
-export const FOOT_S = 3.9;
-export const FOOT_BACK = -0.8;
+export const FOOT_S = 4.4;
+export const FOOT_BACK = -3.2;
 export const FOOT_FRONT = 6.8;
 export const TRUNK_MARGIN = 1;
 export const BOULDER_MARGIN = 3;
@@ -198,6 +205,13 @@ function candidateWhy(seed: number, mi: number, mj: number, x: number, z: number
   const fz = fc[1] / fc[2];
   const bank = ground(seed, x - 4 * fx, z - 4 * fz) - g;
   if (bank < BANK_MIN || bank > BANK_MAX) return MINE_BANK;
+  const bank3 = ground(seed, x - 3 * fx, z - 3 * fz) - g;
+  if (bank3 < BANK3_MIN) return MINE_BANK;
+  const bank6 = ground(seed, x - 6 * fx, z - 6 * fz) - g;
+  if (bank6 < BANK6_MIN || bank6 > BANK6_MAX) return MINE_BANK;
+  const bx = x - 3 * fx;
+  const bz = z - 3 * fz;
+  if (ground(seed, bx - FACE_REACH * fz, bz + FACE_REACH * fx) - g < FACE_MIN || ground(seed, bx + FACE_REACH * fz, bz - FACE_REACH * fx) - g < FACE_MIN) return MINE_FACE;
   const front = ground(seed, x + 5 * fx, z + 5 * fz) - g;
   if (front < FRONT_MIN || front > FRONT_MAX) return MINE_FRONT;
   if (abs(ground(seed, x - 2.2 * fz, z + 2.2 * fx) - g) > ACROSS_MAX || abs(ground(seed, x + 2.2 * fz, z - 2.2 * fx) - g) > ACROSS_MAX) return MINE_ACROSS;

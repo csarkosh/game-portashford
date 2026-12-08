@@ -10,7 +10,7 @@
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { HULL_RADIUS } from "../town/hull.js";
 import type { Bar, Stand, Steps } from "../town/steps/field.js";
-import { APRON_L, APRON_W, BUFFER_F, BUFFER_T, JAMB_BACK, JAMB_FRONT, JAMB_HALF, OPEN_W, BOARD_T, RAMP_GRADE, STEP_TREAD, STEPS_W, WING_BACK, WING_FRONT, WING_LEN, type MinePlan } from "./mine.js";
+import { APRON_L, APRON_W, BUFFER_F, BUFFER_T, JAMB_BACK, JAMB_FRONT, JAMB_HALF, OPEN_W, BOARD_T, RAMP_GRADE, STEP_TREAD, STEPS_W, WING_DF, WING_DS, WING_LEN, WING_THICK, type MinePlan } from "./mine.js";
 
 /** The apron's grade and how far past the last tread it may run, as the cabin's. */
 const APRON_GRADE = 0.7;
@@ -25,6 +25,15 @@ function barSF(p: MinePlan, s0: number, s1: number, f0: number, f1: number): Bar
   const s = (s0 + s1) / 2;
   const f = (f0 + f1) / 2;
   return { cx: p.x - p.fz * s + p.fx * f, cz: p.z + p.fx * s + p.fz * f, ux: -p.fz, uz: p.fx, hu: (s1 - s0) / 2, hv: (f1 - f0) / 2, radius: HULL_RADIUS };
+}
+
+/** A wing's bar: from the post's outer face `post` out along `(sg * WING_DS, WING_DF)`, `WING_LEN` long and `WING_THICK` thick, held off by the hull's radius. */
+function wingBar(p: MinePlan, sg: number, post: number): Bar {
+  const as = sg * WING_DS;
+  const mid = WING_LEN / 2;
+  const s = sg * post + as * mid;
+  const f = WING_DF * mid;
+  return { cx: p.x - p.fz * s + p.fx * f, cz: p.z + p.fx * s + p.fz * f, ux: -p.fz * as + p.fx * WING_DF, uz: p.fx * as + p.fz * WING_DF, hu: mid, hv: WING_THICK / 2, radius: HULL_RADIUS };
 }
 
 /** A stand's frame at the mine's `(s, f)`, `n` going out along the direction `(ds, df)` of the frame and `t` its quarter turn (`t = (-nz, nx)`, as the cabin's). */
@@ -73,8 +82,7 @@ export function mineSteps(p: MinePlan): Steps {
   bars.push(barSF(p, -half, half, -JAMB_BACK, BOARD_T));
   bars.push(barSF(p, half, half + 2 * jh, -JAMB_BACK, JAMB_FRONT));
   bars.push(barSF(p, -half - 2 * jh, -half, -JAMB_BACK, JAMB_FRONT));
-  bars.push(barSF(p, half + 2 * jh, half + WING_LEN, -WING_BACK, WING_FRONT));
-  bars.push(barSF(p, -half - WING_LEN, -half - 2 * jh, -WING_BACK, WING_FRONT));
+  bars.push(wingBar(p, 1, half + 2 * jh), wingBar(p, -1, half + 2 * jh));
   bars.push(barSF(p, -BUFFER_HALF, BUFFER_HALF, BUFFER_F, BUFFER_F + BUFFER_T));
   if (p.cart.mode === 1) bars.push(barSF(p, -p.cart.hs, p.cart.hs, p.cart.f - p.cart.hf, p.cart.f + p.cart.hf));
   return { stands, bars };

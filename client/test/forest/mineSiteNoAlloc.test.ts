@@ -94,9 +94,11 @@ function places(): { xs: Int32Array; zs: Int32Array; hits: number } {
   const xs: number[] = [];
   const zs: number[] = [];
   let hits = 0;
-  for (let mi = 0; mi < 4; mi++) {
-    for (let mj = -2; mj < 2; mj++) {
+  let mines = 0;
+  for (let mi = 0; mi < 12 && mines < 8; mi++) {
+    for (let mj = -6; mj < 6 && mines < 8; mj++) {
       const s = mineSite(SEED, mi, mj);
+      if (MINE_SITE_OK[s] === 1) mines++;
       const x = MINE_SITE_X[s] as number;
       const z = MINE_SITE_Z[s] as number;
       if (MINE_SITE_OK[s] === 1) {

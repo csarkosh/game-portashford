@@ -9,7 +9,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { FACINGS } from "../../src/sim/forest/kinds.js";
-import { ACROSS_MAX, BANK_MAX, BANK_MIN, FRONT_MAX, FRONT_MIN, GLADE_KEEP, MINE_CELL, MINE_SITE_FACING, MINE_SITE_H, MINE_SITE_OK, MINE_SITE_WHY, MINE_SITE_X, MINE_SITE_Z, MINE_TALLY, MINE_R, TOWER_KEEP, mineNear, mineSite, minesMade, REASONS } from "../../src/sim/forest/mineSite.js";
+import { ACROSS_MAX, BANK3_MIN, BANK6_MAX, BANK6_MIN, BANK_MAX, BANK_MIN, FACE_MIN, FRONT_MAX, FRONT_MIN, GLADE_KEEP, MINE_CELL, MINE_SITE_FACING, MINE_SITE_H, MINE_SITE_OK, MINE_SITE_WHY, MINE_SITE_X, MINE_SITE_Z, MINE_TALLY, MINE_R, TOWER_KEEP, mineNear, mineSite, minesMade, REASONS } from "../../src/sim/forest/mineSite.js";
 import { PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, SEA_MIN, ROAD_KEEP, clearOfTown, forestPlace, onValleyFloor } from "../../src/sim/forest/record.js";
 import { SITE_OK, SITE_WHY, SITE_X, SITE_Z, SITE_H, towerSite } from "../../src/sim/forest/towerSite.js";
 import { FOREST_CELL, FOREST_ORIGIN_X } from "../../src/sim/forest/tunables.js";
@@ -17,7 +17,7 @@ import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const SEEDS = ALL_SEEDS.slice(0, 6);
 const h = (s: number, x: number, z: number): number => elevationSampleAt(s, x, z).h;
-const NAMES = ["OK", "FAR", "TOWN", "ROAD", "LOW", "VALLEY", "BANK", "FRONT", "ACROSS", "GLADE", "TOWER", "DENSITY", "PATH", "TREES"];
+const NAMES = ["OK", "FAR", "TOWN", "ROAD", "LOW", "VALLEY", "BANK", "FRONT", "ACROSS", "GLADE", "TOWER", "DENSITY", "PATH", "TREES", "FACE"];
 
 /** The digests of every glade record (cells i 0..15, j -16..15) and every tower site (tower cells i 0..11, j -6..5) over the first six worlds, FNV-1a over their fields, computed BEFORE the mines were written. */
 const GLADE_DIGEST = "adf2f312";
@@ -83,7 +83,7 @@ describe("where the mines stand", () => {
     return w;
   };
 
-  it("holds a mine in about 30 to 50 percent of the cells, in every world, and none of the six worlds has a 12 by 12 block of cells without one; the counts and the rejections by reason are printed", () => {
+  it("holds a mine in 8 to 25 percent of the cells, in every world, and none of the six worlds has a 12 by 12 block of cells without one; the counts and the rejections by reason are printed", () => {
     let all = 0;
     let cells = 0;
     for (const seed of SEEDS) {
@@ -91,11 +91,11 @@ describe("where the mines stand", () => {
       all += w.mines.length;
       cells += w.cells;
       process.stderr.write(`mines ${seed}: ${w.mines.length}/${w.cells}; rejections ${NAMES.map((n, k) => `${n}=${w.tally[k]}`).join(" ")}\n`);
-      expect(w.mines.length, `world ${seed}`).toBeGreaterThan(w.cells * 0.2);
-      expect(w.mines.length, `world ${seed}`).toBeLessThan(w.cells * 0.6);
+      expect(w.mines.length, `world ${seed}`).toBeGreaterThan(w.cells * 0.06);
+      expect(w.mines.length, `world ${seed}`).toBeLessThan(w.cells * 0.3);
     }
-    expect(all / cells).toBeGreaterThan(0.3);
-    expect(all / cells).toBeLessThan(0.5);
+    expect(all / cells).toBeGreaterThan(0.08);
+    expect(all / cells).toBeLessThan(0.25);
     expect(REASONS).toBe(NAMES.length);
   }, 600_000);
 
@@ -121,6 +121,11 @@ describe("where the mines stand", () => {
         const bank = h(seed, x - 4 * fx, z - 4 * fz) - g;
         expect(bank, `${where}: bank`).toBeGreaterThanOrEqual(BANK_MIN);
         expect(bank, `${where}: bank`).toBeLessThanOrEqual(BANK_MAX);
+        expect(h(seed, x - 3 * fx, z - 3 * fz) - g, `${where}: bank 3 m back`).toBeGreaterThanOrEqual(BANK3_MIN);
+        expect(h(seed, x - 6 * fx, z - 6 * fz) - g, `${where}: bank 6 m back`).toBeGreaterThanOrEqual(BANK6_MIN);
+        expect(h(seed, x - 6 * fx, z - 6 * fz) - g, `${where}: bank 6 m back`).toBeLessThanOrEqual(BANK6_MAX);
+        expect(h(seed, x - 3 * fx - 2.5 * fz, z - 3 * fz + 2.5 * fx) - g, `${where}: face`).toBeGreaterThanOrEqual(FACE_MIN);
+        expect(h(seed, x - 3 * fx + 2.5 * fz, z - 3 * fz - 2.5 * fx) - g, `${where}: face`).toBeGreaterThanOrEqual(FACE_MIN);
         const front = h(seed, x + 5 * fx, z + 5 * fz) - g;
         expect(front, `${where}: front`).toBeGreaterThanOrEqual(FRONT_MIN);
         expect(front, `${where}: front`).toBeLessThanOrEqual(FRONT_MAX);
