@@ -25,7 +25,7 @@ import { nav, navFor } from "../map/mapNav.js";
 import { PORTASHTON_PLACE } from "../../sim/town/place.js";
 import { hoursAt } from "../../sim/needs/needs.js";
 import { insidePut } from "../../sim/inside/rules.js";
-import { isVillagePlace, roomOf } from "../../sim/inside/rooms.js";
+import { isVillagePlace, LIFT, roomOf, VILLAGE_LIFT } from "../../sim/inside/rooms.js";
 import { FOOT } from "../../sim/car/types.js";
 import { SAVE_EVERY_MS, clearSave, needsFrom, readSave, saveOf, steady, worldStamp, writeSave, type SaveStore, type SavedGame } from "./saveData.js";
 
@@ -49,6 +49,16 @@ function addressToken(): string | null {
   return route.kind === "game" ? route.token : null;
 }
 
+/**
+ * The height a save made standing in a room is put back at. A village's room was built `LIFT` over its street before it was built `VILLAGE_LIFT` over it, and the save holds only the place and where the player stood: a height
+ * under the middle of the two is the old room's, and is carried up to the new floor.
+ */
+export function standingY(seed: number, s: SavedGame): number {
+  const room = isVillagePlace(s.room.place) ? roomOf(seed, s.room.place) : undefined;
+  if (room === undefined || s.player.y >= room.streetY + (LIFT + VILLAGE_LIFT) / 2) return s.player.y;
+  return s.player.y + (VILLAGE_LIFT - LIFT);
+}
+
 /** Puts a save back into the host's own world and player, between its ticks. */
 export function restoreSave(world: WalkWorld, p: Walker, localId: number, s: SavedGame): void {
   const tick = world.state.tick;
@@ -67,7 +77,7 @@ export function restoreSave(world: WalkWorld, p: Walker, localId: number, s: Sav
   if (!s.driving || car === undefined) {
     if (s.room.place !== 0 && insidePut(world, p, s.room.place)) {
       // In the room at its door, or where they stood in it (one on a seat, the bed or the shower gets up at the door).
-      if (s.room.standing) p.pos = { x: s.player.x, y: s.player.y, z: s.player.z };
+      if (s.room.standing) p.pos = { x: s.player.x, y: standingY(world.forest.seed, s), z: s.player.z };
     } else {
       p.pos = { x: s.player.x, y: s.player.y + 0.05, z: s.player.z };
     }

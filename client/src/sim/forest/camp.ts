@@ -76,7 +76,7 @@ export const TARP_POLE = 1.7;
 export const LINE_POLE = 1.6;
 
 /** A number in [0, 1) from the hash and a salt, by `imul`, xor and shifts only. */
-function unit01(hash: number, salt: number): number {
+export function unit01(hash: number, salt: number): number {
   let h = Math.imul((hash | 0) ^ Math.imul(salt | 0, 0x9e3779b1), 0x85ebca6b);
   h ^= h >>> 13;
   h = Math.imul(h, 0xc2b2ae35);
@@ -85,7 +85,7 @@ function unit01(hash: number, salt: number): number {
 }
 
 /** The facing of `FACINGS` that the local direction `(ds, df)` is nearest (the greatest dot), as the local triple's direction. */
-function nearest(ds: number, df: number): readonly [number, number] {
+export function nearest(ds: number, df: number): readonly [number, number] {
   let best = 0;
   let bestDot = -Infinity;
   for (let k = 0; k < FACINGS.length; k++) {

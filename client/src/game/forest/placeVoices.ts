@@ -3,11 +3,14 @@
  * in a loop). Each `*Voice` is a builder for the engine's `loopEmitter` (`build(ctx) => VoiceSource`): pure Web Audio graph construction, usable on an `OfflineAudioContext` too, its `stop()` ending every source it made and
  * disconnecting every node. They sit under the wind: the levels are peaks well under 1 (the emitter's own gain and distance then lower them). No speech-like or music-like content. Every authored number is a named constant below.
  *
+ * A mine's entrance has a voice too (`mineVoice`, heard by day and by night): cold air breathing through the boards and a slow drip.
+ *
  * The graphs (levels are peaks):
  *   cabin: noise -- band-pass 1,800 Hz -- low-pass 4,200 Hz -- level gain (0.5, swung by two slow sines: 0.23 Hz and 0.61 Hz) -- out
  *          a sine near 3,100 Hz (drifting 0.07 Hz by 25 Hz) -- 0.02 -- out
  *   camp:  noise -- high-pass 5,000 Hz -- level gain (0.35, fluttered 9 Hz by 0.03) -- out
  *   tower: the knock loop (`knockSamples`), looped -- out
+ *   mine:  the mine loop (`mineSamples`), looped -- out
  */
 import type { VoiceSource } from "@csarkosh/engine/game/ambientAudio";
 
@@ -97,6 +100,86 @@ export function knockSamples(rate: number): Float32Array {
 }
 
 /**
+ * The mine's breath and drip: one loop of `MINE_LOOP_S` seconds (about 13), made once a session by `mineSamples`. Cold air breathes through the boards: noise through a band-pass whose centre rides between `BREATH_HZ[0]`
+ * and `BREATH_HZ[1]` with the swell (`BREATH_Q`), swelling and falling over each of two breaths, `BREATH_S[0]` and `BREATH_S[1]` seconds (they sum to the loop, and the swell is a raised cosine, silent at the loop's ends, so
+ * the loop joins itself without a click). Under it a drip: a short pitched tick (a sine between `DRIP_HZ[0]` and `DRIP_HZ[1]` with a quick fall in pitch, dying with time constant `DRIP_DECAY_S`, over a click of noise
+ * `DRIP_CLICK_S` long), `DRIP_PEAK` of the breath's level, at uneven gaps of `DRIP_GAP[0]` to `DRIP_GAP[1]` seconds, the first not before `DRIP_LEAD_S` and none within `DRIP_TAIL_S` of the end. The whole is held to a peak of `MINE_PEAK`.
+ */
+export const MINE_LOOP_S = 13;
+export const BREATH_S: readonly [number, number] = [5.6, 7.4];
+export const BREATH_HZ: readonly [number, number] = [180, 450];
+export const BREATH_Q = 3, BREATH_PEAK = 0.62;
+export const DRIP_GAP: readonly [number, number] = [1, 4];
+export const DRIP_HZ: readonly [number, number] = [900, 1500];
+export const DRIP_FALL = 0.12, DRIP_DECAY_S = 0.022, DRIP_LIFE_S = 0.16, DRIP_CLICK_S = 0.002, DRIP_PEAK = 0.4;
+export const DRIP_LEAD_S = 0.8, DRIP_TAIL_S = 0.4;
+export const MINE_PEAK = 0.55;
+const MINE_SEED = 0x31ae5;
+
+/** The mine's loop at `rate` samples a second and the times of its drips, seconds: deterministic, its ends silent, its peak `MINE_PEAK`. */
+function mineLoop(rate: number): { samples: Float32Array; drips: number[] } {
+  const n = Math.round(MINE_LOOP_S * rate);
+  const out = new Float32Array(n);
+  const r = stream(MINE_SEED);
+  // The breath: a state-variable band-pass over white noise, its centre following the swell.
+  let low = 0;
+  let band = 0;
+  const q = 1 / BREATH_Q;
+  const edge = BREATH_S[0] * rate;
+  for (let i = 0; i < n; i++) {
+    const inFirst = i < edge;
+    const u = inFirst ? i / edge : (i - edge) / (n - edge);
+    const swell = Math.sin(Math.PI * u) ** 2;
+    const fc = BREATH_HZ[0] + (BREATH_HZ[1] - BREATH_HZ[0]) * swell;
+    const g = 2 * Math.sin((Math.PI * fc) / rate);
+    const x = r() * 2 - 1;
+    low += g * band;
+    const high = x - low - q * band;
+    band += g * high;
+    out[i] = band * swell;
+  }
+  let peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i] as number));
+  if (peak > 0) for (let i = 0; i < n; i++) out[i] = ((out[i] as number) / peak) * BREATH_PEAK;
+  // The drips.
+  const life = Math.round(DRIP_LIFE_S * rate);
+  const click = Math.max(1, Math.round(DRIP_CLICK_S * rate));
+  const drips: number[] = [];
+  let t = DRIP_LEAD_S + span(r, DRIP_GAP) * 0.5;
+  while (t < MINE_LOOP_S - DRIP_TAIL_S) {
+    drips.push(t);
+    const at = Math.round(t * rate);
+    const hz = span(r, DRIP_HZ);
+    const level = 0.6 + 0.4 * r();
+    for (let i = 0; i < life && at + i < n; i++) {
+      const s = i / rate;
+      const f = hz * (1 + DRIP_FALL * Math.exp(-s / (DRIP_DECAY_S * 0.5)));
+      let v = Math.sin(2 * Math.PI * f * s) * Math.exp(-s / DRIP_DECAY_S);
+      if (i < click) v += (r() * 2 - 1) * (1 - i / click) * 0.5;
+      out[at + i] = (out[at + i] as number) + DRIP_PEAK * level * v;
+    }
+    t += span(r, DRIP_GAP);
+  }
+  peak = 0;
+  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(out[i] as number));
+  if (peak > 0) {
+    const k = MINE_PEAK / peak;
+    for (let i = 0; i < n; i++) out[i] = (out[i] as number) * k;
+  }
+  return { samples: out, drips };
+}
+
+/** The mine's loop at `rate` samples a second: deterministic, its ends silent, its peak `MINE_PEAK`. */
+export function mineSamples(rate: number): Float32Array {
+  return mineLoop(rate).samples;
+}
+
+/** The times, seconds into the loop, at which it drips. */
+export function mineDripTimes(rate: number): number[] {
+  return mineLoop(rate).drips;
+}
+
+/**
  * The door's creak, one shot of `CREAK_S` seconds (about 1.8), synthesised once a session by `creakSamples`: stick-slip friction, a train of short noise bursts (an attack of about a millisecond, a decay of a third of the gap between them)
  * whose rate rises from `CREAK_RATE[0]` to `CREAK_RATE[1]` a second at the middle and falls again, each through a band-pass resonator (`CREAK_Q`) tuned between `CREAK_HZ[0]` and `CREAK_HZ[1]`, drifting slowly up and back with a little
  * from burst to burst. The whole sits under a slow envelope (rising over `CREAK_ATTACK_S`, falling over the last `CREAK_RELEASE_S`), so that it has no sudden peak, and is held to a peak of `CREAK_PEAK`.
@@ -180,6 +263,7 @@ export function creakOf(ctx: BaseAudioContext): AudioBuffer {
 
 const NOISES = new WeakMap<BaseAudioContext, AudioBuffer>();
 const KNOCKS = new WeakMap<BaseAudioContext, AudioBuffer>();
+const MINES = new WeakMap<BaseAudioContext, AudioBuffer>();
 
 /** The context's noise, made once. */
 function noiseOf(ctx: BaseAudioContext): AudioBuffer {
@@ -203,6 +287,18 @@ function knocksOf(ctx: BaseAudioContext): AudioBuffer {
     b = ctx.createBuffer(1, samples.length, ctx.sampleRate);
     b.getChannelData(0).set(samples);
     KNOCKS.set(ctx, b);
+  }
+  return b;
+}
+
+/** The context's mine loop, made once a session (a context), at the first voice. */
+function minesOf(ctx: BaseAudioContext): AudioBuffer {
+  let b = MINES.get(ctx);
+  if (b === undefined) {
+    const samples = mineSamples(ctx.sampleRate);
+    b = ctx.createBuffer(1, samples.length, ctx.sampleRate);
+    b.getChannelData(0).set(samples);
+    MINES.set(ctx, b);
   }
   return b;
 }
@@ -307,5 +403,13 @@ export function shutterVoice(ctx: BaseAudioContext): VoiceSource {
   const p = new Parts();
   const out = p.gain(ctx, 1);
   p.loop(ctx, knocksOf(ctx)).connect(out);
+  return p.voice(out);
+}
+
+/** A mine's entrance: cold air through the boards and a slow drip, the loop made once a context. */
+export function mineBreathVoice(ctx: BaseAudioContext): VoiceSource {
+  const p = new Parts();
+  const out = p.gain(ctx, 1);
+  p.loop(ctx, minesOf(ctx)).connect(out);
   return p.voice(out);
 }

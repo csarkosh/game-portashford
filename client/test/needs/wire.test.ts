@@ -17,8 +17,8 @@ const snapOf = (players: WalkMover[], clockShift = 0): WalkSnapshot => ({ tick: 
 
 describe("the needs and the clock on the wire", () => {
   it("is protocol 9", () => {
-    expect(WALK_PROTOCOL).toBe(10);
-    expect(WALK.protocolVersion).toBe(10);
+    expect(WALK_PROTOCOL).toBe(11);
+    expect(WALK.protocolVersion).toBe(11);
   });
 
   it("carries the key through encode and decode, and refuses a key byte other than 0 or 1", () => {

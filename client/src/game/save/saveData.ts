@@ -15,7 +15,7 @@
 import { FOOT, SEATED } from "../../sim/car/types.js";
 import type { Car } from "../../sim/car/types.js";
 import type { Needs } from "../../sim/needs/needs.js";
-import { INSIDE, OUTSIDE, isInRoom, type Inside } from "../../sim/inside/rooms.js";
+import { INSIDE, OUTSIDE, isInRoom, isPlaceId, type Inside } from "../../sim/inside/rooms.js";
 import type { Destination } from "../map/mapNav.js";
 import type { Waypoint } from "../map/mapDraw.js";
 
@@ -99,7 +99,7 @@ export function parseSave(raw: string | null): SavedGame | null {
   if (g.format !== SAVE_FORMAT || typeof g.stamp !== "string" || typeof g.levelId !== "string" || typeof g.token !== "string" || !isNum(g.seed)) return null;
   const p = g.player, r = g.room, c = g.car, n = g.needs, m = g.map;
   if (p === undefined || !isNum(p.x) || !isNum(p.y) || !isNum(p.z) || !isNum(p.yaw) || !isNum(p.pitch)) return null;
-  if (r === undefined || !isNum(r.place) || typeof r.standing !== "boolean") return null;
+  if (r === undefined || !isNum(r.place) || !isPlaceId(r.place) || typeof r.standing !== "boolean") return null;
   if (c === undefined || !isNum(c.x) || !isNum(c.z) || !isNum(c.hx) || !isNum(c.hz) || typeof c.lights !== "boolean") return null;
   if (n === undefined || !isAge(n.drank) || !isAge(n.ate) || !isAge(n.slept) || !isAge(n.washed) || !isNum(n.drinks) || !isAge(n.drinksAge)) return null;
   if (m === undefined || !Array.isArray(m.waypoints) || !isNum(m.next)) return null;
