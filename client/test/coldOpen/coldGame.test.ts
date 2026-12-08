@@ -1123,7 +1123,7 @@ describe("the scene's sound in its session", () => {
     return { side, log, at, h };
   };
 
-  it("asks for the next session's world once, on the first frame its own queue is done, no model is fetched ahead and the scare's clip is in, though the renderer still waits for its items", () => {
+  it("asks for the next session's world once, on the first frame its own queue is done and the scare's clip is in, though the renderer still waits for its items and a model is still fetched ahead", () => {
     const ask = vi.fn();
     const clip = { ready: false };
     const scare = { readout: () => ({ ready: clip.ready }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
@@ -1134,15 +1134,14 @@ describe("the scene's sound in its session", () => {
     modelsAhead.began();
     const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
     frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
-    // Its own queue is done, but a model is being fetched ahead and the clip is not in: not yet.
+    // Its own queue is done, but the clip is not in: not yet.
     expect(log.filter((l) => l === "page.prepareCard").length).toBe(1);
     expect(ask).not.toHaveBeenCalled();
     clip.ready = true;
-    frames(5);
-    expect(ask).not.toHaveBeenCalled();
-    modelsAhead.ended("one of the town's", true);
     frames(1);
     expect(ask).toHaveBeenCalledTimes(1);
+    expect(modelsAhead.loading()).toBe(1);
+    modelsAhead.ended("one of the town's", true);
     frames(FILES_LOOK_FRAMES * 3);
     expect(ask).toHaveBeenCalledTimes(1);
     // The files are still not in: their own rule is the renderer's items as well.

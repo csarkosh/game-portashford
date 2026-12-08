@@ -124,13 +124,18 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   driveGame = drive;
   /**
    * The cold open has its own files: the car's and the people's are fetched for the session after it, with any of the vehicles' the cold open's
-   * own town could not load (it has the rest). Not where that session will not be the drive in, nor on a connection not to spend on it.
+   * own town could not load (it has the rest). Asked when the cold open's files are in and when it asks for the drive in's world, whichever is
+   * first (`askDriveWorld`). Not where that session will not be the drive in, nor on a connection not to spend on it.
    */
+  let driveModelsQueued = false;
   const fetchDriveModels = (): void => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (slowConnection({ saveData: connection?.saveData === true, effectiveType: connection?.effectiveType ?? null })) return;
     if (h.lobby !== null || driveInFor(worldSeedHere(), drive, EMPTY_GAME) !== drive) return;
-    modelsAhead.queue([CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`)).concat(modelsAhead.missed()));
+    // The car's and the people's once a cold open (asked by the first of the world's ask and the files being in); the town's that failed at each call, since more can fail after the first.
+    const own = driveModelsQueued ? [] : [CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`));
+    driveModelsQueued = true;
+    modelsAhead.queue(own.concat(modelsAhead.missed()));
   };
   /** A slice of the drive in's music, in a spare frame of the cold open, where the session to come is the drive in: whether there is more. */
   const makeDriveMusic = (): boolean => h.lobby === null && driveInFor(worldSeedHere(), drive, EMPTY_GAME) === drive && driveBed.step();
@@ -140,6 +145,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
    * the cold open's), named by that start (`key`: another start is another world). Only where the session to come is the drive in, and never in a party.
    */
   const askDriveWorld = (): void => {
+    // The drive in's models no later than its world: the car's file is in before the drive in starts, whenever the cold open's own files come in.
+    fetchDriveModels();
     const seed = worldSeedHere();
     if (seed === null || h.lobby !== null || driveInFor(seed, drive, EMPTY_GAME) !== drive) return;
     const start = drive.startOf(seed);
@@ -158,6 +165,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           started: () => {
             hooks.started();
             playSound.ahead();
+            driveModelsQueued = false;
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);

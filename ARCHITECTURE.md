@@ -2490,8 +2490,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   it is waited for with the road.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
-  (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold
-  open's own town could not load. This is the network's part alone: one file at a time, at low priority, each once, the
+  (`filesIn`, in `coldSide.ts`), or as it asks for the drive in's world (below), whichever is first, the car's model and the
+  people's files are queued, once a cold open, with any parked vehicle's the cold open's own town could not load (asked
+  again at the second of the two, since more may have failed by then). This is the network's part alone: one file at a time, at low priority, each once, the
   body read a piece at a time and let go, nothing parsed; the engine's loader then finds the file in the service worker's or
   the browser's cache. A file that brings nothing for `STALL_MS` (10 s) is given up and the next begins. It is not done on
   a slow line or with Save-Data (`slowConnection`), in a party, or in a world with no run. The file under way is not thrown
@@ -2499,9 +2500,11 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
 - **The drive in's world made during the cold open** (`page.ts`'s `askDriveWorld`, the engine's `PageHost.nextWorld`). The
   drive in's session waited for its world's terrain and first scene to be made after the card's cut. The cold open's side
   asks once (`askWorld`, in `coldSide.ts`) on the first frame where its own render queue is done (the render worker up and
-  through, so another does not start beside it), no model is being fetched ahead and its scare's clip is ready: not waiting
-  for the town's textures, which `filesIn` waits for and which can come in a minute later or not before the catch. At the
-  latest it asks on the catch's first frame (marked `worldAskedLate`); never in a party, nor once the scene has ended for one. The page asks the shell, where the session to come is the drive
+  through, so another does not start beside it) and its scare's clip is ready: not waiting for the town's textures, which
+  `filesIn` waits for and which can come in a minute later or not before the catch, nor for the models fetched ahead, which
+  are the network's and follow one another for most of the scene. At the latest it asks on the catch's first frame (marked
+  `worldAskedLate`); never in a party, nor once the scene has ended for one. The page fetches the drive in's models at the
+  ask too (`fetchDriveModels`, above), so the car's file is in before the drive in starts. The page asks the shell, where the session to come is the drive
   in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
   made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
   the page's own `worldWorker` reads the game launched now, which is the cold open's), and named by that start (`key`, the

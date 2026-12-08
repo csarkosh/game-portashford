@@ -379,9 +379,11 @@ describe("the files fetched in the cold open for the session after it", () => {
 
 describe("the drive in's world asked for in the cold open", () => {
   /** The page in the cold open, under a party or an address, as its scene asks for the next session's world; what the shell was asked, and how it answered. */
-  function inScene(o: { lobby?: unknown; pathname?: string; answer?: boolean } = {}) {
+  function inScene(o: { lobby?: unknown; pathname?: string; answer?: boolean; files?: boolean } = {}) {
     installStandInDom();
     vi.stubGlobal("navigator", {});
+    const queue = vi.spyOn(modelsAhead, "queue").mockImplementation(() => undefined);
+    queue.mockClear();
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("requestAnimationFrame", () => 0);
     const pathname = o.pathname ?? `/game/${TOKEN}`;
@@ -393,25 +395,36 @@ describe("the drive in's world asked for in the cold open", () => {
     page.played();
     host.lobby = o.lobby ?? null;
     cold.askWorld!();
+    // The cold open's files in after the ask: the drive in's models are not asked for again.
+    if (o.files === true) cold.filesIn!();
     page.turnedAway();
-    return asks;
+    return { asks, queued: queue.mock.calls.map((c) => c[0]) };
   }
 
   it("is the world at the drive in's start, at the cold open's tier, named by that start; marked as asked, and as refused where the shell says no", () => {
     delete AWAY_TIMES.worldAsked;
     delete AWAY_TIMES.worldAskRefused;
-    const asks = inScene();
+    const { asks } = inScene();
     expect(asks.length).toBe(1);
     const ask = asks[0]!;
     expect([ask.tier, typeof ask.worker, ask.key]).toEqual(["session", "function", worldWorkerName(driveInStart(SEED, HANDOVER_S))]);
     expect(ask.key).not.toBe(worldWorkerName(null));
     expect([AWAY_TIMES.worldAsked !== undefined, AWAY_TIMES.worldAskRefused]).toEqual([true, undefined]);
-    expect(inScene({ answer: false }).length).toBe(1);
+    expect(inScene({ answer: false }).asks.length).toBe(1);
     expect(AWAY_TIMES.worldAskRefused).toBeDefined();
   });
 
-  it("is not asked for in a party, or where the session to come has no run", () => {
-    for (const o of [{ lobby: { state: { role: "host", members: [1] } } }, { pathname: "/" }]) expect(inScene(o), JSON.stringify(o)).toEqual([]);
+  it("is not asked for in a party, or where the session to come has no run, and nothing is fetched for it there", () => {
+    for (const o of [{ lobby: { state: { role: "host", members: [1] } } }, { pathname: "/" }]) expect(inScene(o), JSON.stringify(o)).toEqual({ asks: [], queued: [] });
+  });
+
+  it("comes with the drive in's models, no later: the car's and the people's are asked for once, and the files' word after it asks for none of them again", () => {
+    const urls = [CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`));
+    const { asks, queued } = inScene({ files: true });
+    expect(asks.length).toBe(1);
+    expect(queued.length).toBe(2);
+    expect(queued[0]!.slice(0, urls.length)).toEqual(urls);
+    expect(queued[1]!.filter((u) => urls.includes(u))).toEqual([]);
   });
 });
 
