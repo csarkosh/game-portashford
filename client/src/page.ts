@@ -41,15 +41,15 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { playSound } from "./game/playSound.js";
-import { AWAY, CARD } from "./game/town/away.js";
-import { dropKeptTown } from "./game/town/keptTown.js";
+import { AWAY, CARD, awayMark } from "./game/town/away.js";
+import { dropKeptTown, keepsHere } from "./game/town/keptTown.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
 import { CAR_MODEL } from "./game/car/carParts.js";
 import { createStatusLine, type WalkHud } from "./hud.js";
 import { PORTASHTON_IDENTITY } from "./identity.js";
 import { WALK_PROTOCOL } from "./net.js";
-import type { WorldStart } from "./worldStart.js";
+import { worldWorkerName, type WorldStart } from "./worldStart.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 import { PORTASHTON_LOOK } from "./look.js";
@@ -124,16 +124,35 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   driveGame = drive;
   /**
    * The cold open has its own files: the car's and the people's are fetched for the session after it, with any of the vehicles' the cold open's
-   * own town could not load (it has the rest). Not where that session will not be the drive in, nor on a connection not to spend on it.
+   * own town could not load (it has the rest). Asked when the cold open's files are in and when it asks for the drive in's world, whichever is
+   * first (`askDriveWorld`). Not where that session will not be the drive in, nor on a connection not to spend on it.
    */
+  let driveModelsQueued = false;
   const fetchDriveModels = (): void => {
     const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
     if (slowConnection({ saveData: connection?.saveData === true, effectiveType: connection?.effectiveType ?? null })) return;
     if (h.lobby !== null || driveInFor(worldSeedHere(), drive, EMPTY_GAME) !== drive) return;
-    modelsAhead.queue([CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`)).concat(modelsAhead.missed()));
+    // The car's and the people's once a cold open (asked by the first of the world's ask and the files being in); the town's that failed at each call, since more can fail after the first.
+    const own = driveModelsQueued ? [] : [CAR_MODEL, ...PERSON_MODELS].map((id) => modelUrl(`models/${id}.glb`));
+    driveModelsQueued = true;
+    modelsAhead.queue(own.concat(modelsAhead.missed()));
   };
   /** A slice of the drive in's music, in a spare frame of the cold open, where the session to come is the drive in: whether there is more. */
   const makeDriveMusic = (): boolean => h.lobby === null && driveInFor(worldSeedHere(), drive, EMPTY_GAME) === drive && driveBed.step();
+  /**
+   * The drive in's world, made ahead by the engine's shell during the cold open (`PageHost.nextWorld`): at the session's own address, at the tier the
+   * cold open runs at, by a worker that centres its first scene on the drive in's start (the page's `worldWorker` reads the game launched now, which is
+   * the cold open's), named by that start (`key`: another start is another world). Only where the session to come is the drive in, and never in a party.
+   */
+  const askDriveWorld = (): void => {
+    // The drive in's models no later than its world: the car's file is in before the drive in starts, whenever the cold open's own files come in.
+    fetchDriveModels();
+    const seed = worldSeedHere();
+    if (seed === null || h.lobby !== null || driveInFor(seed, drive, EMPTY_GAME) !== drive) return;
+    const start = drive.startOf(seed);
+    awayMark("worldAsked");
+    if (!h.nextWorld({ tier: "session", worker: () => WORLD_WORKERS.worldWorker(start), key: worldWorkerName(start) })) awayMark("worldAskRefused");
+  };
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
@@ -146,6 +165,10 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           started: () => {
             hooks.started();
             playSound.ahead();
+            driveModelsQueued = false;
+            // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
+            // game keeps its own town for it (`keepsHere`: not where the main pointer is a finger; the engine keeps nothing on the low tier itself), never in a party.
+            if (h.lobby === null && keepsHere(false)) h.keepForNext(true);
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);
@@ -158,7 +181,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             driveBed.drop();
           },
         },
-        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic,
+        coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic, askDriveWorld,
       ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
@@ -191,14 +214,21 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         timeUp: () => {
           CARD.up = true;
         },
-        townFailed: () => cold.ordinary(),
+        // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn
+        // first, and what the engine kept for the drive in with it.
+        townFailed: () => {
+          h.nextWorld(null);
+          h.keepForNext(false);
+          return cold.ordinary();
+        },
       });
       const failed = handOff.failed;
       handOff.failed = () => {
         beginDrive = noDrive;
         driveBed.drop();
-        // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`).
+        // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`), and so was what the engine kept.
         dropKeptTown();
+        h.keepForNext(false);
         failed();
       };
       return handOff;
@@ -212,8 +242,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   cold.left = () => {
     left();
     driveBed.drop();
-    // And the town the cold open kept for that session (`game/town/keptTown.ts`).
+    // And the town the cold open kept for that session (`game/town/keptTown.ts`), and what the engine kept.
     dropKeptTown();
+    h.keepForNext(false);
   };
   coldOpen = cold;
   answerColdOpen((look) => cold.replay(look));

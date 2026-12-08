@@ -230,6 +230,10 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
   `client/test/townWorld/keptTown.test.ts` prints. So a machine that may not have it to spare does not keep (`keepsHere`): the
   low tier, and a page whose main pointer is a finger (a phone or a tablet). There the session after the cold open builds the
   town as before, under the black.
+- **The images too.** The town's texture images, as the cold open's session decoded them (`townTextures.ts`: the colour and the
+  data layers' pixels, 46 MiB at 512, a quarter of it at 256), are kept beside it (`keepImages`), had once at the same size
+  (`claimImages`) and let go with it. The session that has them uploads them at once and fetches and decodes none of the 44
+  images: the decode, four images at a time, was the last thing the black waited for once the town's arrays were kept.
 
 What the session that has it still does on the main thread is what a build does after `townGeometry`: the parked vehicles'
 stand-ins, the atlas's texture (one upload of the kept pixels and its mipmaps), and a mesh a batch (`createPackedMesh`'s packing
@@ -2509,12 +2513,39 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   it is waited for with the road.
 - **Fetched ahead during the cold open** (`page.ts`'s `fetchDriveModels`, `game/town/modelsAhead.ts`). The cold open's own
   streets have no people, so once its session has no render work waiting, no model load under way and its scare ready
-  (`filesIn`, in `coldSide.ts`), the car's model and the people's files are queued, with any parked vehicle's the cold
-  open's own town could not load. This is the network's part alone: one file at a time, at low priority, each once, the
+  (`filesIn`, in `coldSide.ts`), or as it asks for the drive in's world (below), whichever is first, the car's model and the
+  people's files are queued, once a cold open, with any parked vehicle's the cold open's own town could not load (asked
+  again at the second of the two, since more may have failed by then). This is the network's part alone: one file at a time, at low priority, each once, the
   body read a piece at a time and let go, nothing parsed; the engine's loader then finds the file in the service worker's or
   the browser's cache. A file that brings nothing for `STALL_MS` (10 s) is given up and the next begins. It is not done on
   a slow line or with Save-Data (`slowConnection`), in a party, or in a world with no run. The file under way is not thrown
   away by the cold open's session going on to the drive in (`rest`), only where it is wanted no more (`stop`).
+- **The drive in's world made during the cold open** (`page.ts`'s `askDriveWorld`, the engine's `PageHost.nextWorld`). The
+  drive in's session waited for its world's terrain and first scene to be made after the card's cut. The cold open's side
+  asks once (`askWorld`, in `coldSide.ts`) on the first frame where its own render queue is done (the render worker up and
+  through, so another does not start beside it) and its scare's clip is ready: not waiting for the town's textures, which
+  `filesIn` waits for and which can come in a minute later or not before the catch, nor for the models fetched ahead, which
+  are the network's and follow one another for most of the scene. At the latest it asks on the catch's first frame (marked
+  `worldAskedLate`); never in a party, nor once the scene has ended for one. The page fetches the drive in's models at the
+  ask too (`fetchDriveModels`, above), so the car's file is in before the drive in starts.
+- **What the cold open bakes, kept by the engine for the drive in** (`page.ts`, the cold open's `started`; the engine's
+  `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
+  trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: not where
+  the main pointer is a finger; the engine itself keeps nothing on the low tier) and never in a party. It is let go
+  (`keepForNext(false)`) where the game lets its kept town go or withdraws the world asked ahead: a failed hand-off, the
+  drive in's town failing (the detective's session starts in the town), and the title page or a visitor turned away; the
+  engine also lets it go once the drive in is ready. The page asks the shell, where the session to come is the drive
+  in and not in a party, for the world at the session's own address at the tier the cold open runs at (`tier: "session"`),
+  made by a worker that centres the first scene on the drive in's start (`WORLD_WORKERS.worldWorker(drive.startOf(seed))`:
+  the page's own `worldWorker` reads the game launched now, which is the cold open's), and named by that start (`key`, the
+  worker's name, `worldWorkerName`). The drive in's start then finds it made, as Play finds the world the title page made.
+  Where the drive in's town fails and the page starts the detective's session in the town instead (`townFailed`), the ask is
+  withdrawn first (`nextWorld(null)`), so that session starts its own. The worker made ahead has its far channel as every
+  world worker has (`attachFar`) and has its turn among the workers the far windows are asked of from then; that costs the cold open nothing, since
+  no far window is asked from the town or the drive in's run (the town stands at the engine's cove, z = 0; the home stretch
+  runs to 19,968 m either way of it, and a window is asked for a body within 13,312 m of it). `__portAshtonAway()` has `worldAsked` when
+  it is asked, and `worldAskRefused` where the shell said no (the address not a session's, a follower, the GPU's signals not
+  in, a verdict that is not "can play").
 
 ## The scare
 

@@ -35,7 +35,7 @@ vi.mock("../src/sim/car/driveRun.js", async (original) => {
 /** The little of the shell's host the page side reads while no title page is up: the telemetry a saved mode is told to. */
 function fakeHost() {
   const events: { name: string; data: unknown }[] = [];
-  const host = { telemetry: { event: (name: string, data: unknown) => events.push({ name, data }) } };
+  const host = { telemetry: { event: (name: string, data: unknown) => events.push({ name, data }) }, nextWorld: () => true, keepForNext: () => true };
   return { host: host as never, events };
 }
 
@@ -150,7 +150,7 @@ describe("the session's game, as the shell reads it at each launch", () => {
     vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
     const map = new Map(Object.entries(stored));
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
-    return createPortAshtonPage({ telemetry: { event: () => undefined }, lobby } as never);
+    return createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby } as never);
   }
 
   it("is the detective's before Play", () => {
@@ -212,7 +212,7 @@ describe("the session after the cold open's card, as the shell launches it", () 
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     vi.stubGlobal("Worker", class { constructor(_url: unknown, o?: WorkerOptions) { workers.push({ name: o?.name, type: o?.type }); } });
     vi.stubGlobal("location", { href: `http://localhost:5174${pathname}${search}`, search, pathname });
-    const host = { telemetry: { event: () => undefined }, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const side = createPortAshtonPage(host as never);
     side.played();
     expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
@@ -296,7 +296,7 @@ describe("coldskip on the title page's address, as Play reads it", () => {
     vi.stubGlobal("location", { href: "http://localhost:5174/", search });
     const map = new Map(Object.entries(stored));
     vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
-    return { side: createPortAshtonPage({ telemetry: { event: () => undefined }, lobby } as never), map };
+    return { side: createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby } as never), map };
   };
 
   it("gives a first Play the detective's game under ?cmd=debug;coldskip, writes no flag, and the next Play without it is the scene", () => {
@@ -371,7 +371,7 @@ describe("the Settings row that plays the opening again, as the page paints it",
     // A fresh module graph has no identity yet, which the flag's key reads: set as the shell does.
     (await import("@csarkosh/engine/identity")).setGameIdentity((await import("../src/identity.js")).PORTASHTON_IDENTITY);
     const { createPortAshtonPage: make } = await import("../src/page.js");
-    const host = { telemetry: { event: () => undefined }, lobby, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const side = make(host as never);
     side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
     return { side, seen, press: () => handlers.onReplay(), map };
@@ -418,7 +418,7 @@ describe("the film behind the title page", () => {
     vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
     const host = {
-      telemetry: { event: () => undefined }, lobby: null, launching: false,
+      telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false,
       currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null,
     };
     const side = make(host as never);
@@ -454,7 +454,7 @@ describe("the film behind the title page", () => {
     vi.doMock("../src/game/titleAssets.js", () => ({ titleVideoUrl: () => "/title-Ab12.mp4", titleStillUrl: () => "/s.webp" }));
     vi.doMock("../src/game/landing.js", () => ({ OPENING_STYLE: "", renderLanding: () => ({ dispose: () => undefined, setView: () => undefined, setPanel: () => undefined }) }));
     const { createPortAshtonPage: make } = await import("../src/page.js");
-    const side = make({ telemetry: { event: () => undefined }, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false } as never);
+    const side = make({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false } as never);
     const container = doc.createElement("div");
     side.showLanding(asHtml(container) as HTMLDivElement, { kind: "home" } as never, {} as never);
     const video = container.children.find((c) => c.tagName === "VIDEO") as StandInVideo;

@@ -10,6 +10,7 @@ import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { EMPTY_GAME, WALK_SIDE } from "../../src/game.js";
 import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
+import { AWAY_TIMES } from "../../src/game/town/away.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
 import { COLD_RULES, COLD_WALK, RED_REACH, STRETCH_MOST, STRETCH_TURN, coldOpening, sceneRedFor, stretchEnd, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
@@ -1109,6 +1110,135 @@ describe("the scene's sound in its session", () => {
     }
     expect(spare).toHaveBeenCalledTimes(4);
     side.dispose();
+  });
+
+  /** A side whose renderer says what waits, on a bus that renders its queue, asking for the next session's world through `askWorld`. */
+  const asking = (scene: ReturnType<typeof scripted>["scene"] & { askWorld: () => void; scare?: () => unknown; filesIn?: () => void }, h = hooks(), engaged = false) => {
+    const { ambient, page, log } = soundBus();
+    const { host } = fakeHost(engaged);
+    host.ambient = { ...ambient, coldRoar: () => undefined } as never;
+    const at = { waiting: 0 };
+    (host.renderer as unknown as { waitingItems(): number }).waitingItems = () => at.waiting;
+    const side = createColdOpenSide(host as never, WALK_SIDE, h, { ...scene, page } as never, () => () => undefined);
+    return { side, log, at, h };
+  };
+
+  it("asks for the next session's world once, on the first frame its own queue is done and the scare's clip is in, though the renderer still waits for its items and a model is still fetched ahead", () => {
+    const ask = vi.fn();
+    const clip = { ready: false };
+    const scare = { readout: () => ({ ready: clip.ready }), step: () => undefined, dispose: () => undefined, expect: () => undefined, calm: false };
+    const filesIn = vi.fn();
+    const { side, log, at } = asking({ ...scripted().scene, scare: () => scare as never, filesIn, askWorld: () => (log.push("ask"), ask()) });
+    // The town's textures still loading: the renderer waits for its items the whole time.
+    at.waiting = 1;
+    modelsAhead.began();
+    const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
+    frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
+    // Its own queue is done, but the clip is not in: not yet.
+    expect(log.filter((l) => l === "page.prepareCard").length).toBe(1);
+    expect(ask).not.toHaveBeenCalled();
+    clip.ready = true;
+    frames(1);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(modelsAhead.loading()).toBe(1);
+    modelsAhead.ended("one of the town's", true);
+    frames(FILES_LOOK_FRAMES * 3);
+    expect(ask).toHaveBeenCalledTimes(1);
+    // The files are still not in: their own rule is the renderer's items as well.
+    expect(filesIn).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
+  it("asks for it only after the last of its own queue's jobs, however early the rest is in", () => {
+    const { side, log } = asking({ ...scripted().scene, askWorld: () => void log.push("ask") });
+    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    const jobs = log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
+    expect(jobs.length).toBe(COLD_RENDERS.length);
+    expect(log.filter((l) => l === "ask").length).toBe(1);
+    expect(log.indexOf("ask")).toBeGreaterThan(jobs.at(-1)!);
+    side.dispose();
+  });
+
+  it("never asks for it in a party, nor once the scene has ended for one", () => {
+    const ask = vi.fn();
+    const h = hooks();
+    h.party.mockImplementation(() => true);
+    const { side } = asking({ ...scripted().scene, askWorld: ask }, h);
+    const alone = new Map([[1, walker()]]);
+    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
+    expect(ask).not.toHaveBeenCalled();
+    // A peer in the session: the scene ends for the party, with no card; the party gone after that, it still never asks.
+    side.beforeSync(undefined as never, state(1, new Map([[1, walker()], [2, walker()]])), 1, 1 / 60);
+    expect(h.endBare).toHaveBeenCalledTimes(1);
+    h.party.mockImplementation(() => false);
+    for (let i = 0; i < FILES_LOOK_FRAMES * 3; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
+    expect(ask).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
+  it("asks for it at the latest as the catch begins, once, where its own queue was not yet done; and marks that it came late", () => {
+    vi.useFakeTimers();
+    try {
+      delete AWAY_TIMES.worldAskedLate;
+      const ask = vi.fn();
+      const { side, at } = asking({ ...scripted({ 3: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
+      at.waiting = 1;
+      const players = new Map([[1, walker()]]);
+      const frame = (i: number): void => {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      };
+      for (let i = 0; i < 3; i++) frame(i);
+      expect(ask).not.toHaveBeenCalled();
+      // The catch's frame: asked in it.
+      frame(3);
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(AWAY_TIMES.worldAskedLate).toBeDefined();
+      at.waiting = 0;
+      for (let i = 4; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) frame(i);
+      expect(ask).toHaveBeenCalledTimes(1);
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not ask for it again at the catch where it was asked before it", () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.fn();
+      const catchAt = (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2;
+      const { side } = asking({ ...scripted({ [catchAt]: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
+      const players = new Map([[1, walker()]]);
+      for (let i = 0; i <= catchAt + 5; i++) {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      }
+      expect(ask).toHaveBeenCalledTimes(1);
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never asks for it at the catch in a party", () => {
+    vi.useFakeTimers();
+    try {
+      const ask = vi.fn();
+      const h = hooks();
+      h.party.mockImplementation(() => true);
+      const { side, at } = asking({ ...scripted({ 1: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, h, true);
+      at.waiting = 1;
+      const players = new Map([[1, walker()]]);
+      for (let i = 0; i < 60; i++) {
+        side.beforeSync(undefined as never, state(i, players), 1, 1 / 60);
+        side.afterSync(undefined as never, state(i, players), 1, walker(), null);
+      }
+      expect(ask).not.toHaveBeenCalled();
+      side.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("feeds the scene's sound each frame from the player's own movement, and whether the scene is played", () => {
