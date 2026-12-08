@@ -36,12 +36,14 @@ export function villagePlaceOf(buildingId: number): number {
   return VILLAGE_PLACE + buildingId;
 }
 
-/** The rooms made, by seed and id; null for a building that has none for good. */
-const ROOMS = new Map<number, Map<number, InsideRoom | null>>();
+/** The rooms made for one seed, by id; null for a building that has none for good. Held for the seed last asked: another seed's ask empties it (a world is one seed). */
+const ROOMS = new Map<number, InsideRoom | null>();
+let roomsSeed = NaN;
 
 /** Forgets the rooms made (a test). */
 export function dropVillageRooms(): void {
   ROOMS.clear();
+  roomsSeed = NaN;
 }
 
 /** The village a room id names and the building's index in it, or null: none (or not now). */
@@ -60,17 +62,16 @@ const WHERE = { index: 0 };
 
 /** The room of a village's id, or undefined: not now (the village cannot be made yet), or none (kept: it is no bar or cafe, or the design does not fit it). */
 export function villageRoomOf(seed: number, place: number): InsideRoom | undefined {
-  let byId = ROOMS.get(seed);
-  if (byId === undefined) {
-    byId = new Map<number, InsideRoom | null>();
-    ROOMS.set(seed, byId);
+  if (seed !== roomsSeed) {
+    ROOMS.clear();
+    roomsSeed = seed;
   }
-  const kept = byId.get(place);
+  const kept = ROOMS.get(place);
   if (kept !== undefined) return kept === null ? undefined : kept;
   const v = villageOfPlace(seed, place, WHERE);
   if (v === null) return undefined;
   const made = make(seed, v, WHERE.index, place);
-  byId.set(place, made);
+  ROOMS.set(place, made);
   return made === null ? undefined : made;
 }
 
