@@ -3,6 +3,7 @@
  * `padMouth` gives it, plus and minus the apron's half width at the road and 2 m), in any of the 41 worlds, with the table held; a thread that holds none lays the furniture as it did, and a slot laid before the table
  * was held is laid again once it is (the car's pool, which is kept).
  */
+import { highwayVillageCovers } from "../../src/sim/villages/lookup.js";
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { LAND, NOTHING, P0, SLOT_PANELS, buildSlot, slotTable, SlotTable } from "../../src/sim/furniture/slots.js";
@@ -73,7 +74,7 @@ describe("the furniture and a pull-off's mouth", () => {
             // Beyond every mouth's span the slot is as it was.
             for (let e = 0; e < FURNITURE_SLOT_STATIONS; e++) {
               const z = (s * FURNITURE_SLOT_STATIONS + e) * FURNITURE_STATION;
-              if (mouths.every((q) => Math.abs(z - q) > HALF)) expect(after.land[e], `z ${z}`).toBe((before.get(s) as SlotTable).land[e]);
+              if (mouths.every((q) => Math.abs(z - q) > HALF) && !highwayVillageCovers(seed, z)) expect(after.land[e], `z ${z}`).toBe((before.get(s) as SlotTable).land[e]);
             }
           }
         }

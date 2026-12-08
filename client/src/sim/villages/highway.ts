@@ -127,12 +127,13 @@ function clearZones(seed: number, lo: number, hi: number): number[] {
 const SIGN_MARGIN = 2 - VH_CLEAR_STOP + 8;
 
 /** The stops' stretches in z (pairs, already widened by nothing): each pad's length about its station, each mouth's span, and the land-side sign ahead's place (a point as a pair). */
-function stopZones(win: StopWindow): number[] {
+function stopZones(win: StopWindow, pads: number[]): number[] {
   const t = win.table;
   const out: number[] = [];
   for (let i = 0; i < t.n; i++) {
     const half = (t.length[i] as number) / 2;
     out.push((t.z[i] as number) - half, (t.z[i] as number) + half);
+    pads.push((t.z[i] as number) - half, (t.z[i] as number) + half);
   }
   const spans = mouthSpansOfWindow(win);
   for (let i = 0; i < spans.length; i += 3) {
@@ -171,6 +172,9 @@ function cutOut(free: number[], cuts: number[], margin: number): number {
 
 /** The metres a building's back is kept in beyond `VH_BACK_CLEAR`: the highway bends under a building's length, so a corner's offset from the centre line is not quite its middle's. */
 const BEND_ALLOW = 0.25;
+
+/** How far a pad's own ground reaches past its length, metres (`roadside/tunables.ts` `REACH`). */
+const STOP_REACH = 30;
 
 /** What a search reads: the highway's centre x, its grade and its slope along z, every `VH_STEP` m from `zA - VH_STEP`, for the candidate's rows. */
 type Rows = { n: number; z: Float64Array; cx: Float64Array; g: Float64Array; gd: Float64Array };
@@ -620,7 +624,8 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       const lo = w * VH_WINDOW;
       const hi = lo + VH_WINDOW;
       const zones = clearZones(seed, lo, hi);
-      const stops = stopZones(win);
+      const pads: number[] = [];
+      const stops = stopZones(win, pads);
       const found: { zA: number; zB: number; mean: number; worst: number; least: number }[] = [];
       // The room the candidates are drawn from: the window less its edges, less the zones and the stops' stretches (each widened as the rules say), as intervals of z; and what each took away, in metres (the census's).
       const free = [lo + VH_EDGE, hi - VH_EDGE];
@@ -661,10 +666,21 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       for (let i = 0; i < found.length && chosen < 0; i++) {
         const f = found[i] as (typeof found)[number];
         const ws = new Float64Array(ceil((f.zB - f.zA) / VH_NODE) + 1);
-        if (face(seed, f.zA, f.zB, ws)) {
-          chosen = i;
-          widths = ws;
-        } else why[R_FACE] = (why[R_FACE] as number) + 1;
+        if (!face(seed, f.zA, f.zB, ws)) {
+          why[R_FACE] = (why[R_FACE] as number) + 1;
+          continue;
+        }
+        // The ground a pad lays reaches `REACH` m past its length (its bank), and this village's grading reaches its ends' blends past `zA` and `zB`: the two must not meet, or the pad's ground is no longer its own.
+        const eA = max(VH_END, ws[0] as number);
+        const eB = max(VH_END, ws[ws.length - 1] as number);
+        let meet = false;
+        for (let k = 0; k < pads.length; k += 2) if (f.zB + eB + 2 > (pads[k] as number) - STOP_REACH && f.zA - eA - 2 < (pads[k + 1] as number) + STOP_REACH) meet = true;
+        if (meet) {
+          why[R_STOP] = (why[R_STOP] as number) + 1;
+          continue;
+        }
+        chosen = i;
+        widths = ws;
       }
       why[R_FIT] = found.length;
       why[R_SAMPLES] = SAMPLES[0] as number;

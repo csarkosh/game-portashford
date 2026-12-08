@@ -128,7 +128,7 @@ describe("a highway village's record", () => {
   }, 120_000);
 
   it("is never made without the stops' table of its window: asked before the far window is held it is none now and nothing is kept; after, it is the record every thread makes", () => {
-    const [seed, w] = [7, -6] as const;
+    const [seed, w] = [7, -10] as const;
     const v = village(seed, w) as Village;
     const digest = digestHighway(v);
     dropVillages();

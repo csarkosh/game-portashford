@@ -14,7 +14,7 @@ export const SEEDS: readonly number[] = [20261121, 1, 7];
 export const WINDOWS: readonly number[] = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
 
 /** Villages found over windows -40 to 40 of the three seeds (`hv1/census.mts`): the fixtures. */
-export const FIXTURES: readonly (readonly [number, number])[] = [[20261121, 0], [20261121, -1], [1, -2], [7, -6]];
+export const FIXTURES: readonly (readonly [number, number])[] = [[20261121, 0], [20261121, -1], [1, -2], [7, -10]];
 
 const HELD = new Set<string>();
 
