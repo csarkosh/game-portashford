@@ -883,7 +883,8 @@ describe("the opening held past the engine's ready", () => {
     feed.settle(100);
     feed.build(8, 8);
     const fill = () => (s.doc.body.querySelector("div.opening-fill") as StandInElement).style.transform;
-    expect(fill()).toBe("scaleX(1.0000)");
+    // Where the screen may hold, the bar stays short of its end from the start, so it never runs back when the hold begins.
+    expect(fill()).toBe(`scaleX(${HOLD_BAR.toFixed(4)})`);
     expect(s.doc.body.querySelector("div.opening-line.settle")).toBeNull();
     vi.advanceTimersByTime(700);
     ready();
@@ -904,13 +905,19 @@ describe("the opening held past the engine's ready", () => {
     expect(handle.engage).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no step of its own where it does not hold", async () => {
+  it("shows no step of its own where it does not hold, and fills the bar at the engine's ready", async () => {
     const s = setup({ manifest: null, hold: () => null });
-    const { ready } = await start(s);
+    const { feed, ready } = await start(s);
+    feed.compile(5);
+    feed.settle(100);
+    feed.build(8, 8);
+    const fill = () => (s.doc.body.querySelector("div.opening-fill") as StandInElement).style.transform;
+    expect(fill()).toBe(`scaleX(${HOLD_BAR.toFixed(4)})`);
     vi.advanceTimersByTime(700);
     ready();
     await flush();
     expect(s.doc.body.querySelector("div.opening-line.settle")).toBeNull();
+    expect(fill()).toBe("scaleX(1.0000)");
   });
 
   it("moves the held step's light where motion is allowed, and only there", () => {

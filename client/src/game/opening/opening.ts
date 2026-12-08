@@ -401,6 +401,9 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   let readout: ((input: ReadoutInput) => Readout) | null = null;
   /** The screen's hold past the engine's ready (`deps.hold`): none, under way, or over. Its own step is shown from its start. */
   let holding: "none" | "now" | "over" = "none";
+  /** Where the session may hold the screen past the engine's ready, the bar stays short of its end until it is known whether it does, so
+   * that a bar the engine has already filled never runs back to {@link HOLD_BAR} when the hold begins. */
+  let capBar = deps.hold !== undefined;
 
   /** The engine's readout with the hold's own step after its lines, and the bar short of its end while the hold stands. */
   const withHold = (r: Readout | null): { lines: readonly ShownLine[]; bar: number } => {
@@ -428,7 +431,8 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       return;
     }
     if (readout !== null) {
-      painter.paint(readout(input()));
+      const r = readout(input());
+      painter.paint(capBar ? { ...r, bar: Math.min(r.bar, HOLD_BAR) } : r);
       return;
     }
     // Before the totals are known only the check can be shown, and only once it has run long enough to be worth a
@@ -591,6 +595,8 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
           // step of its own, still under way, with the bar short of its end, so the screen never reads as done and standing.
           const more = deps.hold?.() ?? null;
           if (more === null) {
+            capBar = false;
+            paintReadout();
             arrive();
             return;
           }
