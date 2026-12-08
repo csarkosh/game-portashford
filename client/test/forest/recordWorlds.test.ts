@@ -8,7 +8,7 @@ import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/si
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, KIND_TABLE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
 import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
@@ -36,7 +36,9 @@ function expected(seed: number, i: number, j: number): [number, number, number, 
   const facing = (cellHash(seed, i, j) >>> 4) & 15;
   const m = ((i + 2 * j) % 4 + 4) % 4;
   const even = ((i + j) % 2 + 2) % 2 === 0;
-  return [WHY_PLACE, even ? KIND_CABIN : KIND_CAMP, m, facing];
+  // The cells of the other parity are camps, and of those one in four (a hash of its own) tables.
+  const table = ((cellHash(seed ^ 0x5441424c, i, j) >>> 5) & 3) === 0;
+  return [WHY_PLACE, even ? KIND_CABIN : table ? KIND_TABLE : KIND_CAMP, m, facing];
 }
 
 describe("the forest's places over the 41 worlds", () => {
@@ -46,7 +48,7 @@ describe("the forest's places over the 41 worlds", () => {
     let places = 0;
     const least: number[] = [];
     for (const seed of ALL_SEEDS) {
-      const kinds = new Int32Array(4);
+      const kinds = new Int32Array(5);
       const whys = new Int32Array(8);
       for (let i = 0; i <= 11; i++) for (let j = -12; j <= 11; j++) {
         const s = forestPlace(seed, i, j);
@@ -64,8 +66,8 @@ describe("the forest's places over the 41 worlds", () => {
         expect(beyondTown(seed, x, z) && beyondTown(seed, x + TOWN_MARGIN, z) && beyondTown(seed, x - TOWN_MARGIN, z) && beyondTown(seed, x, z + TOWN_MARGIN) && beyondTown(seed, x, z - TOWN_MARGIN)).toBe(true);
         expect(PLACE_H[s] as number).toBeGreaterThanOrEqual(SEA_MIN);
       }
-      least.push((kinds[1] as number) + (kinds[2] as number) + (kinds[3] as number));
-      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
+      least.push((kinds[1] as number) + (kinds[2] as number) + (kinds[3] as number) + (kinds[4] as number));
+      process.stderr.write(`seed ${seed}: cabin ${kinds[KIND_CABIN]} camp ${kinds[KIND_CAMP]} table ${kinds[KIND_TABLE]} | place ${whys[WHY_PLACE]} no-glade ${whys[WHY_NO_GLADE]} steep ${whys[WHY_STEEP]} low ${whys[WHY_LOW]} road ${whys[WHY_ROAD]} valley ${whys[WHY_VALLEY]} town ${whys[WHY_TOWN]} far ${whys[WHY_FAR]}\n`);
     }
     process.stderr.write(`all: ${places} places in ${cells} cells (${((100 * places) / cells).toFixed(1)} percent), the fewest in a world ${Math.min(...least)}\n`);
     expect(cells).toBe(41 * 288);

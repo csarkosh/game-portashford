@@ -3,8 +3,8 @@
  * can read them without reading the forest's code (the layering is `test/town/banned.test.ts`'s). `sim/forest/tunables.ts` re-exports them.
  */
 
-/** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. */
-export const FOREST_GEN = 6;
+/** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. At 7 one in four of the cells that were camps is a table (`sim/forest/table.ts`): a bar over its top, and the cabins stand as they did. */
+export const FOREST_GEN = 7;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;

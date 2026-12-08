@@ -16,6 +16,8 @@ import { ROOM_KIND_D, ROOM_KIND_SOLID, ROOM_KIND_W, roomPlan, type RoomItem, typ
 import { campPlan } from "./camp.js";
 import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
+import { tablePlan } from "./table.js";
+import { tableSteps } from "./tableSteps.js";
 import { towerPlan } from "./tower.js";
 import { TOWER_CELL, towerNear } from "./towerSite.js";
 import { towerSteps } from "./towerSteps.js";
@@ -131,10 +133,12 @@ function entryFor(seed: number, i: number, j: number, key: number): Entry {
   const plan = cabinPlan(seed, i, j);
   let made: Entry;
   if (plan === null) {
-    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), or nothing.
+    // Not a cabin: a camp (everything of it within 7.5 m of the centre, the ask's margin as the cabin's), a table (its bar within 2 m of the centre), or nothing.
     const camp = campPlan(seed, i, j);
-    if (camp === null) made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
-    else made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
+    const table = camp === null ? tablePlan(seed, i, j) : null;
+    if (camp !== null) made = { seed, i, j, steps: campSteps(camp), cx: camp.x, cz: camp.z, r2: (8 + MARGIN + 1) * (8 + MARGIN + 1) };
+    else if (table !== null) made = { seed, i, j, steps: tableSteps(table), cx: table.x, cz: table.z, r2: (4 + MARGIN + 1) * (4 + MARGIN + 1) };
+    else made = { seed, i, j, steps: null, cx: 0, cz: 0, r2: 0 };
   } else {
     const hw = plan.width / 2;
     const hd = plan.depth / 2;
