@@ -324,10 +324,11 @@ export function minePlan(seed: number, mi: number, mj: number): MinePlan | null 
   if (spurF + 2.7 > len) spur = 0;
   for (const t of things) if (spur !== 0 && Math.sign(t.s) === spur && t.f + t.hf > spurF - 0.5 && t.f - t.hf < spurF + 2.7) spur = 0;
   // The car: on the rails near the lip (clear of the collar), or on its side on the dump's slope.
-  const carMode: 1 | 2 = ((hash >>> 8) & 1) === 1 ? 2 : 1;
+  // On the rails only where the dump runs at least 4 m past the collar, so that the car never stands in front of the gate and hides the way down.
+  const carMode: 1 | 2 = ((hash >>> 8) & 1) === 1 || len < OUTER_F + 4 ? 2 : 1;
   const carAt = Math.min(len - 0.8, Math.max(len * 0.62, OUTER_F + 1.2));
   const half = dumpHalf(len, carAt);
-  const car = carMode === 1 ? { mode: 1 as const, s: 0, f: Math.max(len - 1.5 - 0.6 * draw(h2, 800), OUTER_F + 0.9) } : { mode: 2 as const, s: (((hash >>> 9) & 1) === 1 ? 1 : -1) * (half + 1.0), f: carAt };
+  const car = carMode === 1 ? { mode: 1 as const, s: 0, f: Math.max(len - 1.5 - 0.6 * draw(h2, 800), OUTER_F + 2.5) } : { mode: 2 as const, s: (((hash >>> 9) & 1) === 1 ? 1 : -1) * (half + 1.0), f: carAt };
   // The decline: from `DECLINE_LEAD` inside the closure the floor falls at `DECLINE_SLOPE`; its run is the longest, to `DECLINE_MOST`, for which the whole floor's width stays `DECLINE_MARGIN` (and the grid's slack) over the true land.
   let decline: MineDecline | null = null;
   const dF0 = CLOSURE_F - DECLINE_LEAD;
