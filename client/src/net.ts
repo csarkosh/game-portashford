@@ -23,7 +23,8 @@ import { ASLEEP, GOING_IN, GOING_OUT, INSIDE, newInside, OUTSIDE, SITTING, WASHI
 import { WALK_RULES, type Order, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 /** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car has a drivetrain, and no speed limit by place), so an end with other rules is refused at the welcome. */
-export const WALK_PROTOCOL = 10;
+/** 11: a village's room is built `VILLAGE_LIFT` (160 m) over its street, not 60 m (`sim/inside/rooms.ts`), so a peer on 10 would draw and place a player in it at the wrong height. */
+export const WALK_PROTOCOL = 11;
 
 export type WalkMover = SnapshotMover & { pitch: number; ride: Ride; inside: Inside; needs: Needs; order: Order; key: boolean };
 export type WalkSnapshot = { tick: number; lastProcessedInput: number; clockShift: number; players: WalkMover[]; cars: Car[] };

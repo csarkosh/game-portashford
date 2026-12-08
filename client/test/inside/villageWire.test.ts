@@ -15,7 +15,7 @@ const snap = (players: WalkMover[]): WalkSnapshot => ({ tick: 5, lastProcessedIn
 describe("a player's room on the wire", () => {
   it("carries a town room's id and a village's, up to the largest highway window, in a uint32", () => {
     expect(MOVER_BYTES).toBe(63);
-    expect(WALK_PROTOCOL).toBe(10);
+    expect(WALK_PROTOCOL).toBe(11);
     const big = VILLAGE_PLACE + (2 ** 20 + 40000 + 1024) * 32 + 31;
     expect(big).toBeLessThan(2 ** 32);
     const places = [5, VILLAGE_PLACE, 33587265, big];

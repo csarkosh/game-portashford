@@ -1,5 +1,5 @@
 /**
- * The rooms of the villages: the bar and the cafe of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `LIFT` metres over the street
+ * The rooms of the villages: the bar and the cafe of every village, valley or highway, as rooms a player can walk into, made as the town's are (`rooms.ts`): the same `InsideRoom`, built `VILLAGE_LIFT` metres over the street
  * at the same place on the map, the same door rules. A village's building stays the solid shell it is in the street.
  *
  * - **The id.** A village room's id (what `Inside.place` holds, and the wire's uint32) is `VILLAGE_PLACE + B_ID` of its building (`record.ts`: `(k + VG_K_BIAS) * 32 + index`; a highway village's `k` is `VH_K0 + window`), so it names the
@@ -19,7 +19,7 @@ import { B_HU, B_HV, B_ID, B_KIND, B_X, B_Z, BUILDING_STRIDE, KIND_BAR, KIND_CAF
 import { buildingOf, planIdOf, recordOf, shopOpening } from "../villages/shopFrame.js";
 import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
-import { ARRIVE_OUT, DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, LIFT, solidsOf, type InsideRoom } from "./rooms.js";
+import { ARRIVE_OUT, DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, VILLAGE_LIFT, solidsOf, type InsideRoom } from "./rooms.js";
 
 const { abs, floor } = Math;
 
@@ -119,7 +119,7 @@ function make(seed: number, v: Village, index: number, place: number): InsideRoo
     doorS,
     doorWidth: geo.door.width,
     streetY,
-    floorY: streetY + LIFT,
+    floorY: streetY + VILLAGE_LIFT,
     solids: solidsOf(design, geo.s0),
     design,
   };
