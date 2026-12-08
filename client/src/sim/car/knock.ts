@@ -14,6 +14,7 @@
 import { furnitureKnock, furnitureTouching } from "../furniture/lookup.js";
 import { padKnock, padTouching } from "../roadside/pad.js";
 import { turnoutKnock, turnoutTouching } from "../valleyStops/things.js";
+import { villageKnock, villageTouching } from "../villages/things.js";
 import { KNOCK_CELL, KNOCK_LOSS, knockablesFor, type Knockable, type Knockables } from "../town/knockables.js";
 import { CAR_LENGTH, CAR_WIDTH } from "./tuning.js";
 import type { Car } from "./types.js";
@@ -59,6 +60,8 @@ export function touching(grid: Knockables, x: number, z: number, hx: number, hz:
     padTouching(grid.seed, x, z, hx, hz, each);
     // And on the valleys' turnouts (`sim/valleyStops/things.ts`): a bench, a bin and a sign post, with ids from 2^30.
     turnoutTouching(grid.seed, x, z, hx, hz, each);
+    // And a village's end signs and lamps (`sim/villages/things.ts`), ids from 2^30 + 2^22.
+    villageTouching(grid.seed, x, z, hx, hz, each);
   }
   townTouching(grid, x, z, hx, hz, each);
 }
@@ -82,7 +85,7 @@ function townTouching(grid: Knockables, x: number, z: number, hx: number, hz: nu
 export function knockCar(worldSeed: number, car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables = knockablesFor(worldSeed)): number {
   // The highway's roadside furniture (`sim/furniture/`) is a world's: a grid laid by hand names no seed and has none, as in `touching`.
   const town = townKnock(car, fromX, fromZ, fromHx, fromHz, grid);
-  return grid.seed === undefined ? town : town + furnitureKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + padKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + turnoutKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz);
+  return grid.seed === undefined ? town : town + furnitureKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + padKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + turnoutKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz) + villageKnock(grid.seed, car, fromX, fromZ, fromHx, fromHz);
 }
 
 function townKnock(car: Car, fromX: number, fromZ: number, fromHx: number, fromHz: number, grid: Knockables): number {

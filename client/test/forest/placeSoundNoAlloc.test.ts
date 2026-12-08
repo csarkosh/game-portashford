@@ -1,0 +1,236 @@
+/**
+ * The hard rule for the lit places' sounds (`game/forest/placeSound.ts`): nothing allocated per frame. Held two ways, as `towerSiteNoAlloc.test.ts` holds the tower's ask: a source test over `heardLights`, `lightsLit` and the per-frame
+ * `hear`, and a heap test (300,000 frames of `hear` standing in a real forest at night, its emitters already started, grow the heap under 0.5 MB with no minor collection) with a mutant that allocates and fails it.
+ */
+import "../../src/terrain.js";
+import { readFileSync } from "node:fs";
+import v8 from "node:v8";
+import vm from "node:vm";
+import { PerformanceObserver, constants } from "node:perf_hooks";
+import { describe, expect, it } from "vitest";
+import { cabinPlan } from "../../src/sim/forest/cabin.js";
+import { cabinLight } from "../../src/game/forest/lights.js";
+import { createPlaceSound, heardLights, placeSound } from "../../src/game/forest/placeSound.js";
+import { ALL_SEEDS } from "../town/estuaryZones.js";
+
+const SOURCE = readFileSync(new URL("../../src/game/forest/placeSound.ts", import.meta.url), "utf8");
+
+function strip(s: string): string {
+  return s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+}
+
+function bodyOf(source: string, name: string): string {
+  const start = source.indexOf(`export function ${name}(`);
+  expect(start, `${name} is in the source`).toBeGreaterThanOrEqual(0);
+  const open = source.indexOf("{\n", start);
+  const close = source.indexOf("\n}\n", open);
+  return strip(source.slice(open, close + 2));
+}
+
+/** The per-frame method of the side's api. */
+function placesBody(source: string): string {
+  const head = source.indexOf("places(seed, hour) {");
+  expect(head, "places is in the source").toBeGreaterThanOrEqual(0);
+  const start = head + "places(seed, hour) {".length;
+  const end = source.indexOf("\n      },", start);
+  expect(end).toBeGreaterThan(start);
+  return strip(source.slice(start, end));
+}
+
+/** The per-frame method inside `createPlaceSound` (`listen`; `hear` hands it a scratch record). */
+function hearBody(source: string): string {
+  const head = source.indexOf("listen(seed, ear, hour) {");
+  expect(head, "hear is in the source").toBeGreaterThanOrEqual(0);
+  const start = head + "listen(seed, ear, hour) {".length;
+  const end = source.indexOf("\n    },\n    dispose", start);
+  expect(end).toBeGreaterThan(start);
+  return strip(source.slice(start, end));
+}
+
+const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign|delete)\(|\b(Map|Set|Object|Array|JSON)\b/];
+
+function clean(body: string, callable: ReadonlySet<string>, what: string): void {
+  expect(body.length).toBeGreaterThan(100);
+  for (const re of OFFENDERS) expect(body, `${what}: ${String(re)}`).not.toMatch(re);
+  for (const m of body.matchAll(/\b([A-Za-z_][\w.]*)\(/g)) {
+    const callee = m[1] as string;
+    if (callee === "if" || callee === "for" || callee === "while") continue;
+    expect(callable.has(callee), `${what} calls ${callee}`).toBe(true);
+  }
+}
+
+describe("the places' sounds, in source", () => {
+  it("heardAround makes no object, array, closure, spread or collection and calls only distanceToLight, and heardLights only it", () => {
+    clean(bodyOf(SOURCE, "heardAround"), new Set(["distanceToLight"]), "heardAround");
+    const small = bodyOf(SOURCE, "heardLights");
+    for (const re of OFFENDERS) expect(small, String(re)).not.toMatch(re);
+    expect(small).toMatch(/heardAround\(/);
+  });
+
+  it("lightsLit calls only wrapHour", () => {
+    clean(bodyOf(SOURCE, "lightsLit"), new Set(["wrapHour"]), "lightsLit");
+  });
+
+  it("places reads the ear and calls only hear", () => {
+    const body = placesBody(SOURCE);
+    for (const re of OFFENDERS) expect(body, String(re)).not.toMatch(re);
+    expect(body).toMatch(/sound\.listen\(/);
+  });
+
+  it("hear makes nothing and calls only what is listed", () => {
+    clean(hearBody(SOURCE), new Set(["lightsLit", "stopAll", "forestLightsAround", "heardAround", "free", "begin", "tune"]), "hear");
+  });
+});
+
+v8.setFlagsFromString("--expose_gc");
+const gcNow = vm.runInNewContext("gc") as () => void;
+
+/** What `n` calls of `run` cost the heap: the bytes it grew by from a collected heap and the minor collections it made. */
+async function cost(run: (n: number) => number, n: number): Promise<{ grew: number; minors: number }> {
+  let minors = 0;
+  const watch = new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === constants.NODE_PERFORMANCE_GC_MINOR) minors++;
+  });
+  watch.observe({ entryTypes: ["gc"] });
+  gcNow();
+  await new Promise((r) => setImmediate(r));
+  watch.takeRecords();
+  minors = 0;
+  const before = v8.getHeapStatistics().used_heap_size;
+  const sink = run(n);
+  const grew = v8.getHeapStatistics().used_heap_size - before;
+  await new Promise((r) => setImmediate(r));
+  for (const e of watch.takeRecords()) if ((e as unknown as { detail?: { kind?: number } }).detail?.kind === constants.NODE_PERFORMANCE_GC_MINOR) minors++;
+  watch.disconnect();
+  if (sink === 0.123) throw new Error("unreachable");
+  return { grew, minors };
+}
+
+/**
+ * The least of up to five measurements: what the code itself makes shows in every one, whereas the engine's own one-off work (an optimising compile that lands late on a busy machine, numbers boxed until it does) shows in some
+ * and not in others. Stops at the first clean one.
+ */
+async function least(run: (n: number) => number, n: number): Promise<{ grew: number; minors: number }> {
+  let best = await cost(run, n);
+  for (let again = 0; again < 4 && (best.grew >= 0.5e6 || best.minors > 0); again++) {
+    const next = await cost(run, n);
+    best = { grew: Math.min(best.grew, next.grew), minors: Math.min(best.minors, next.minors) };
+  }
+  return best;
+}
+
+const KEEP: unknown[] = new Array(64).fill(null);
+
+/** A seed and a standing place 60 m from a lit cabin's window, found by scanning cells. */
+function standing(): { seed: number; x: number; z: number } {
+  for (const seed of ALL_SEEDS) {
+    for (let i = 0; i < 16; i++) {
+      for (let j = -16; j < 16; j++) {
+        const plan = cabinPlan(seed, i, j);
+        if (plan === null) continue;
+        const l = cabinLight(plan, seed, i, j);
+        if (l !== null) return { seed, x: l.x + 60, z: l.z };
+      }
+    }
+  }
+  throw new Error("no lit cabin found");
+}
+
+function fakeBus(): { started: number; stopped: number; loopEmitter: (...a: unknown[]) => unknown } {
+  const bus = {
+    started: 0,
+    stopped: 0,
+    loopEmitter: (): unknown => {
+      bus.started++;
+      return { move: (): void => {}, setGain: (): void => {}, stop: (): void => { bus.stopped++; } };
+    },
+  };
+  return bus;
+}
+
+/** A host the side can stand on: nodes that do nothing, an ear set where the test says. */
+function sideHost(x: number, z: number): never {
+  const param = (): object => ({ value: 0, setTargetAtTime(): void {} });
+  const node = (): object => ({ gain: param(), frequency: param(), Q: param(), positionX: param(), positionY: param(), positionZ: param(), connect(): void {}, disconnect(): void {}, start(): void {}, stop(): void {} });
+  const ctx = { currentTime: 0, sampleRate: 8000, createGain: node, createPanner: node, createOscillator: node, createBiquadFilter: node, createBufferSource: node, createBuffer: (_c: number, n: number): object => ({ getChannelData: () => new Float32Array(n) }) };
+  return { ctx, world: {}, ear: { x, y: 0, z: -z, fx: 0, fy: 0, fz: -1, ux: 0, uy: 1, uz: 0 } } as never;
+}
+
+describe("the places' sounds' heap", () => {
+  it("hears a lit cabin by night, and nothing by day", () => {
+    const at = standing();
+    const bus = fakeBus();
+    const s = createPlaceSound(bus as never);
+    s.hear(at.seed, at.x, 0, at.z, 12);
+    expect(bus.started).toBe(0);
+    s.hear(at.seed, at.x, 0, at.z, 23);
+    expect(bus.started).toBeGreaterThan(0);
+    s.dispose();
+    expect(bus.stopped).toBe(bus.started);
+  });
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 frames", async () => {
+    const at = standing();
+    const bus = fakeBus();
+    const s = createPlaceSound(bus as never);
+    for (let i = 0; i < 20; i++) s.hear(at.seed, at.x, 0, at.z, 23);
+    const startedBefore = bus.started;
+    expect(startedBefore).toBeGreaterThan(0);
+    const { seed, x, z } = at;
+    const side = placeSound();
+    side.api.places(seed, 23);
+    side.side.unlocked(sideHost(x, z));
+    const frame = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        s.hear(seed, x, 0, z, 23);
+        side.api.places(seed, 23);
+        sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(frame, 100_000);
+    const heard = await least(frame, 300_000);
+    process.stderr.write(`place sound heap: grew ${(heard.grew / 1e6).toFixed(3)} MB, ${heard.minors} minors\n`);
+    expect(bus.started, "no emitter began or ended while standing still").toBe(startedBefore);
+    expect(heard.minors, `grew ${(heard.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(heard.grew).toBeLessThan(0.5e6);
+  }, 240_000);
+
+  it("heardLights alone allocates nothing", async () => {
+    const out: (import("../../src/game/forest/lights.js").ForestLight | null)[] = [null, null, null];
+    const l = (kind: 1 | 2 | 3, x: number, key: number) => ({ key, kind, x, y: 0, z: 0, trip: 1, back: 2, cabin: null, camp: null, tower: null });
+    const lights = [l(1, 90, 1), l(2, 20, 2), l(3, 200, 3), l(1, 50, 4), l(2, 70, 5)];
+    const run = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) sink += heardLights(lights, 5, (i & 3) * 0.5, 0, true, out);
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(run, 100_000);
+    const c = await least(run, 300_000);
+    expect(c.minors, `grew ${(c.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(c.grew).toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("would see an allocation: the same frames over a hear that makes an object fail it", async () => {
+    const at = standing();
+    const s = createPlaceSound(fakeBus() as never);
+    for (let i = 0; i < 20; i++) s.hear(at.seed, at.x, 0, at.z, 23);
+    const { seed, x, z } = at;
+    const side = placeSound();
+    side.side.unlocked(sideHost(x, z));
+    const made = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        s.hear(seed, x, 0, z, 23);
+        side.api.places(seed, 23);
+        KEEP[i & 63] = { i, x };
+        sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 4; r++) await cost(made, 100_000);
+    const o = await cost(made, 300_000);
+    expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
+  }, 120_000);
+});

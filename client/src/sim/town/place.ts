@@ -17,6 +17,8 @@ import { FOREST_TUNABLES } from "./forestTuning.js";
 import { forestHooks } from "./forestHooks.js";
 import { roadsideHooks } from "./roadsideHooks.js";
 import { valleyStopHooks } from "./valleyStopHooks.js";
+import { villageHooks } from "./villageHooks.js";
+import { VILLAGE_TUNABLES } from "./villageTuning.js";
 import { VALLEY_STOP_TUNABLES } from "./valleyStopTuning.js";
 import { ROADSIDE_TUNABLES } from "./roadsideTuning.js";
 import { VERGE_TUNABLES, bridgeMask, vergeMask, vergeWeight, vergeWeightAt } from "./verge.js";
@@ -67,6 +69,14 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
     h = turnouts.groundR[0] as number;
     dx = turnouts.groundR[1] as number;
     dz = turnouts.groundR[2] as number;
+    changed = true;
+  }
+  // A valley's village (`villages/ground.ts`): its buildings, strips and paths graded to the road's plane, over the ground the rest leaves.
+  const villages = villageHooks();
+  if (villages !== null && villages.ground(seed, x, z, h, dx, dz)) {
+    h = villages.groundR[0] as number;
+    dx = villages.groundR[1] as number;
+    dz = villages.groundR[2] as number;
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
@@ -139,6 +149,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...ROADSIDE_FURNITURE_TUNABLES,
     ...ROADSIDE_TUNABLES,
     ...VALLEY_STOP_TUNABLES,
+    ...VILLAGE_TUNABLES,
     ...FOREST_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
@@ -171,7 +182,10 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     const padded = stops === null ? railed : stops.mask(seed, x, z, railed);
     // And a valley's turnout's lot (`valleyStops/ground.ts`).
     const turnouts = valleyStopHooks();
-    const mask = turnouts === null ? padded : turnouts.mask(seed, x, z, padded);
+    const turned = turnouts === null ? padded : turnouts.mask(seed, x, z, padded);
+    // And a valley's village (`villages/ground.ts`).
+    const villages = villageHooks();
+    const mask = villages === null ? turned : villages.mask(seed, x, z, turned);
     // And a forest glade's clearing, beyond the town (`forest/gladeMask.ts`), before the verge's.
     const forest = forestHooks();
     const glade = forest === null ? mask : forest.mask(seed, x, z, mask);

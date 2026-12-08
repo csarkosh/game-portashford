@@ -1,6 +1,6 @@
 /**
  * The forest cabin as walked ground and walls, in the field's own vocabulary (`sim/town/steps/field.ts`): the floor and the porch's deck as one level stand, the plank steps at the deck's front edge as a sloping stand (as the
- * town's flights are), the four walls as thin bars (the front's in two pieces where the door is ajar or gone, so a walker goes in at the doorway), and the porch's two posts as bars. The stovepipe, woodpile, chair and barrel are
+ * town's flights are), the four walls as thin bars (the front's in two pieces, whatever the door's state, so a walker goes in at the doorway), the room's large things (`cabinRoom.ts`: table, cot or bunk, stove, shelves, crates) as bars, and the porch's two posts as bars. The stovepipe, woodpile, chair and barrel are
  * not solid in this stage. Handed to the field through the forest's door (`sim/town/forestHooks.ts`, `stepsNear`).
  *
  * A cell's steps are made on the first ask that is near its glade and kept (a top-level cache of at most 32 cells, the oldest dropped, not tied to the record pool): the ask's miss, which is nearly every ask, is the glade's
@@ -12,6 +12,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { HULL_RADIUS } from "../town/hull.js";
 import type { Bar, Stand, Steps } from "../town/steps/field.js";
 import { cabinPlan, PORCH_DEPTH, type CabinPlan } from "./cabin.js";
+import { ROOM_KIND_D, ROOM_KIND_SOLID, ROOM_KIND_W, roomPlan, type RoomItem, type RoomPlan } from "./cabinRoom.js";
 import { campPlan } from "./camp.js";
 import { campSteps } from "./campSteps.js";
 import { gladeNear } from "./cells.js";
@@ -67,8 +68,16 @@ function postBar(p: CabinPlan, s: number, f: number): Bar {
   return { cx: p.x - p.fz * s + p.fx * f, cz: p.z + p.fx * s + p.fz * f, ux: -p.fz, uz: p.fx, hu: POST, hv: POST, radius: HULL_RADIUS };
 }
 
-/** The steps of one cabin. */
-export function cabinSteps(p: CabinPlan): Steps {
+/** A solid thing of the room as a bar: its footprint, the rectangle a hull is held off by. */
+function itemBar(p: CabinPlan, it: RoomItem): Bar {
+  const odd = (it.turn & 1) === 1;
+  const hs = ((odd ? ROOM_KIND_D[it.kind] : ROOM_KIND_W[it.kind]) as number) / 200;
+  const hf = ((odd ? ROOM_KIND_W[it.kind] : ROOM_KIND_D[it.kind]) as number) / 200;
+  return { cx: p.x - p.fz * it.s + p.fx * it.f, cz: p.z + p.fx * it.s + p.fz * it.f, ux: -p.fz, uz: p.fx, hu: hs, hv: hf, radius: HULL_RADIUS };
+}
+
+/** The steps of one cabin, with the solid things of its room (`room`, from `roomPlan`) as bars where one is given. */
+export function cabinSteps(p: CabinPlan, room?: RoomPlan): Steps {
   const hw = p.width / 2;
   const hd = p.depth / 2;
   const porch = p.porch ? PORCH_DEPTH : 0;
@@ -76,17 +85,16 @@ export function cabinSteps(p: CabinPlan): Steps {
   const fb = hd + porch + DECK_OUT;
   const bars: Bar[] = [];
   bars.push(wallBar(p, -hw, hw, -hd + WALL / 2));
-  if (p.door === 0) bars.push(wallBar(p, -hw, hw, hd - WALL / 2));
-  else {
-    bars.push(wallBar(p, -hw, -DOOR_GAP / 2, hd - WALL / 2));
-    bars.push(wallBar(p, DOOR_GAP / 2, hw, hd - WALL / 2));
-  }
+  // Every doorway is open to a walker, a shut door's too (the drawing of a shut leaf is not yet the simulation's).
+  bars.push(wallBar(p, -hw, -DOOR_GAP / 2, hd - WALL / 2));
+  bars.push(wallBar(p, DOOR_GAP / 2, hw, hd - WALL / 2));
   bars.push(sideBar(p, -hd, hd, -hw + WALL / 2));
   bars.push(sideBar(p, -hd, hd, hw - WALL / 2));
   if (p.porch) {
     bars.push(postBar(p, -(hw - 0.2), hd + porch - 0.15));
     bars.push(postBar(p, hw - 0.2, hd + porch - 0.15));
   }
+  if (room !== undefined) for (const it of room.items) if (ROOM_KIND_SOLID[it.kind] === true) bars.push(itemBar(p, it));
   // The frame of both stands: on the front wall's line, `o` out from it (negative inside the cabin), `s` along it.
   const w = frame(p, hd);
   const stands: Stand[] = [];
@@ -132,7 +140,7 @@ function entryFor(seed: number, i: number, j: number, key: number): Entry {
     const hd = plan.depth / 2;
     const run = (plan.porch ? PORCH_DEPTH : 0) + hd + DECK_OUT + 12 * TREAD + APRON_MOST + MARGIN + 1;
     const side = hw + DECK_OUT + MARGIN + 1;
-    made = { seed, i, j, steps: cabinSteps(plan), cx: plan.x, cz: plan.z, r2: run * run + side * side };
+    made = { seed, i, j, steps: cabinSteps(plan, roomPlan(seed, i, j, plan)), cx: plan.x, cz: plan.z, r2: run * run + side * side };
   }
   if (ENTRIES.has(key)) {
     ENTRIES.set(key, made);

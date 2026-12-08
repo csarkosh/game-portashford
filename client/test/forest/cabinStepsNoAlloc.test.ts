@@ -14,11 +14,14 @@ import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
 import { towerPlan, type TowerPlan } from "../../src/sim/forest/tower.js";
 import { sixteenTowers } from "./towers.js";
+import { roomPlan } from "../../src/sim/forest/cabinRoom.js";
 import { forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
+import { constrainSteps } from "../../src/sim/town/steps/field.js";
 import { GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { forestPlace } from "../../src/sim/forest/record.js";
 
 const SOURCE = readFileSync(new URL("../../src/sim/forest/cabinSteps.ts", import.meta.url), "utf8");
+const ROOM_SOURCE = readFileSync(new URL("../../src/sim/forest/cabinRoom.ts", import.meta.url), "utf8");
 
 /** The body of `export function name(...)`, with its comments taken out. */
 function bodyOf(source: string, name: string): string {
@@ -53,6 +56,17 @@ describe("the cabin steps' ask, in source", () => {
       const callee = m[1] as string;
       if (callee === "if" || callee === "for" || callee === "while") continue;
       expect(TOWER_CALLABLE.has(callee), `towerStepsNear calls ${callee}`).toBe(true);
+    }
+  });
+
+  it("has a room's ask (`roomPlan`'s hit) that makes no object, array, closure, spread or collection and calls only what is listed", () => {
+    const body = bodyOf(ROOM_SOURCE, "roomPlan");
+    expect(body.length).toBeGreaterThan(100);
+    for (const re of OFFENDERS) expect(body, String(re)).not.toMatch(re);
+    for (const m of body.matchAll(/\b([A-Za-z_][\w.]*)\(/g)) {
+      const callee = m[1] as string;
+      if (callee === "if" || callee === "for" || callee === "while") continue;
+      expect(["ROOMS.get", "roomMiss"].includes(callee), `roomPlan calls ${callee}`).toBe(true);
     }
   });
 
@@ -314,5 +328,109 @@ describe("the tower steps' heap (the same ask, in a warmed tower's glade)", () =
     for (let r = 0; r < 4; r++) await cost(made, 100_000);
     const o = await cost(made, 300_000);
     expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
+  }, 120_000);
+});
+
+/** The cabins of cells i 1..7, j -6..5 of the played world, with their rooms made (and so kept: a cache of 256 rooms holds them). */
+function roomCabins(): { cabins: ReturnType<typeof cabinPlan>[]; i: Int32Array; j: Int32Array } {
+  const cabins: ReturnType<typeof cabinPlan>[] = [];
+  const is: number[] = [];
+  const js: number[] = [];
+  for (let i = 1; i < 8; i++) {
+    for (let j = -6; j < 6; j++) {
+      const plan = cabinPlan(SEED, i, j);
+      if (plan === null) continue;
+      cabins.push(plan);
+      is.push(i);
+      js.push(j);
+      roomPlan(SEED, i, j, plan);
+    }
+  }
+  return { cabins, i: Int32Array.from(is), j: Int32Array.from(js) };
+}
+
+describe("the room's heap (a kept room's ask, and a hull pushed by the room's bars)", () => {
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 asks of kept rooms", async () => {
+    const { cabins, i: is, j: js } = roomCabins();
+    const m = cabins.length;
+    expect(m).toBeGreaterThan(10);
+    const ask = (n: number): number => {
+      let sink = 0;
+      for (let k = 0; k < n; k++) {
+        const c = k % m;
+        sink += roomPlan(SEED, is[c] as number, js[c] as number, cabins[c] as NonNullable<(typeof cabins)[number]>).story;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(ask, 100_000);
+    const asked = await cost(ask, 300_000);
+    process.stderr.write(`room plan heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors\n`);
+    expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(asked.grew, "the asks").toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 pushes of a hull walking about in the rooms", async () => {
+    const { cabins } = roomCabins();
+    const m = cabins.length;
+    const pos = { x: 0.5, y: 0.5, z: 0.5 };
+    const vel = { x: 0.5, y: 0.5, z: 0.5 };
+    for (const c of cabins) forestStepsNear(SEED, (c as NonNullable<typeof c>).x, (c as NonNullable<typeof c>).z);
+    const push = (n: number): number => {
+      let sink = 0;
+      for (let k = 0; k < n; k++) {
+        const c = cabins[k % m] as NonNullable<(typeof cabins)[number]>;
+        const t = ((k >> 4) % 40) * 0.1 - 2;
+        // Whole metres (a whole number is a small integer to a call, a fraction would be boxed by the call and not by the function: see `places`): across the room's 6 m by 7 m.
+        pos.x = Math.round(c.x - c.fz * t * 1.5 + c.fx * (((k * 7) % 40) * 0.1 - 2));
+        pos.z = Math.round(c.z + c.fx * t * 1.5 + c.fz * (((k * 7) % 40) * 0.1 - 2));
+        pos.y = c.floor + 0.8;
+        constrainSteps(SEED, null, pos, vel);
+        sink += pos.x > pos.z ? 1 : 0;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(push, 100_000);
+    const pushed = await cost(push, 300_000);
+    process.stderr.write(`room push heap: pushes grew ${(pushed.grew / 1e6).toFixed(3)} MB, ${pushed.minors} minors\n`);
+    expect(pushed.minors, `the pushes: grew ${(pushed.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(pushed.grew, "the pushes").toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("would see an allocation: the same loops over an ask or a push that makes an object fail them", async () => {
+    const { cabins, i: is, j: js } = roomCabins();
+    const m = cabins.length;
+    const pos = { x: 0.5, y: 0.5, z: 0.5 };
+    const vel = { x: 0.5, y: 0.5, z: 0.5 };
+    const ask = (n: number): number => {
+      let sink = 0;
+      for (let k = 0; k < n; k++) {
+        const c = k % m;
+        const r = roomPlan(SEED, is[c] as number, js[c] as number, cabins[c] as NonNullable<(typeof cabins)[number]>);
+        KEEP[k & 63] = { r, at: c * 1.5 };
+        sink += r.story;
+      }
+      return sink;
+    };
+    const push = (n: number): number => {
+      let sink = 0;
+      for (let k = 0; k < n; k++) {
+        const c = cabins[k % m] as NonNullable<(typeof cabins)[number]>;
+        pos.x = Math.round(c.x) + (k % 7);
+        pos.z = Math.round(c.z);
+        pos.y = c.floor + 0.8;
+        constrainSteps(SEED, null, pos, vel);
+        KEEP[k & 63] = { x: pos.x, k };
+        sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 4; r++) {
+      await cost(ask, 100_000);
+      await cost(push, 100_000);
+    }
+    const a = await cost(ask, 300_000);
+    const p = await cost(push, 300_000);
+    expect(a.grew >= 0.5e6 || a.minors > 0, `an ask: grew ${(a.grew / 1e6).toFixed(3)} MB, ${a.minors} minors`).toBe(true);
+    expect(p.grew >= 0.5e6 || p.minors > 0, `a push: grew ${(p.grew / 1e6).toFixed(3)} MB, ${p.minors} minors`).toBe(true);
   }, 120_000);
 });

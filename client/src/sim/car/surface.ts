@@ -17,6 +17,7 @@ import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
 import { onValleyRoad } from "../town/valleyRoad.js";
 import { valleyStopSurfaceAt } from "../valleyStops/ground.js";
+import { villageSurfaceAt } from "../villages/ground.js";
 import { onTownSpan } from "../town/townBridgeDeck.js";
 import { deckTopAt } from "../town/decks.js";
 import { worldJetties } from "../town/jettyDeck.js";
@@ -203,6 +204,8 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   if (onValleyRoad(worldSeed, x, z)) return PAVED;
   // A turnout's lot beside it: gravel (`valleyStops/ground.ts`; `CAR_SURFACE_RULE` 5).
   if (valleyStopSurfaceAt(worldSeed, x, z)) return GRAVEL;
+  // A village's parking strip: gravel too (`villages/ground.ts`).
+  if (villageSurfaceAt(worldSeed, x, z)) return GRAVEL;
   // The highway bridge's sidewalks, beside the bed (`bridgeDeck.ts`).
   if (onSpan(worldSeed, x, z)) return PAVED;
   // The town bridge's deck (`townBridgeDeck.ts`).

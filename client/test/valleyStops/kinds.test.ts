@@ -119,7 +119,7 @@ describe("the kinds of stop", () => {
         expect(t === null ? "none" : dump(t)).toBe(first.get(`${k}:${c}`));
       }
     }
-    expect(VALLEY_STOP_GEN).toBe(2);
+    expect(VALLEY_STOP_GEN).toBe(3);
   });
 
   it("share the cells out: about a quarter picnic grounds, a good number of river trails, the rest turnouts; the census is printed", () => {

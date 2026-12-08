@@ -1,6 +1,6 @@
 /**
  * Writes the cabin's mesh as OBJ files to look at, when `FOREST_OBJ_DIR` is set: `cabin-<variant>-<door>.obj` for one cabin of each variant and `cabin-far-<variant>-<door>.obj` for one far form, each centred on the cabin,
- * with `v x y z r g b` (the flat colour), normals and faces. Without the variable it only checks that the writer runs on one plan in memory.
+ * with `v x y z r g b` (the flat colour), normals and faces, and the furnished near form of one cabin of each story, `cabin-room-<story>-<variant>.obj` (to look at offline: set `FOREST_OBJ_DIR=/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/obj`). Without the variable it only checks that the writer runs on one plan in memory.
  */
 import "../../src/terrain.js";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cabinArrays, type CabinLod, type MeshArrays } from "../../src/game/forest/cabinGeometry.js";
 import { cabinPlan, type CabinPlan } from "../../src/sim/forest/cabin.js";
+import { roomCells } from "./rooms.js";
 
 const SEED = 20261121;
 
@@ -51,6 +52,24 @@ describe("the cabin's OBJ files", () => {
           mkdirSync(dir, { recursive: true });
           writeFileSync(join(dir, lod === 0 ? `cabin-${p.variant}-${p.door}.obj` : `cabin-far-${p.variant}-${p.door}.obj`), text);
         }
+      }
+    }
+  }, 120_000);
+});
+
+describe("the furnished cabin's OBJ files", () => {
+  const dir = process.env["FOREST_OBJ_DIR"];
+  it(dir === undefined ? "writes one furnished cabin of each story in memory" : `writes a furnished cabin of each story to ${dir}`, () => {
+    const cells = roomCells();
+    for (let story = 0; story < 5; story++) {
+      const c = cells.find((x) => x.room.story === story && !x.cabin.boarded) ?? cells.find((x) => x.room.story === story);
+      expect(c).toBeDefined();
+      const cell = c as (typeof cells)[number];
+      const text = objOf(cabinArrays(cell.cabin, 0, cell.room).solid as MeshArrays, cell.cabin);
+      expect(text.startsWith("v ")).toBe(true);
+      if (dir !== undefined) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `cabin-room-${story}-${cell.cabin.variant}.obj`), text);
       }
     }
   }, 120_000);

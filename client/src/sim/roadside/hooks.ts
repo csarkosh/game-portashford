@@ -7,10 +7,14 @@ import { setRoadsideHooks } from "../town/roadsideHooks.js";
 import { PAD_GROUND_R, padFeatureMask, padGroundInto, padPavedDistance, stopKeepD } from "./groundStop.js";
 import { installStops, prepareHeld, stopsPrepared } from "./prepare.js";
 import { stopStepsNear } from "./wayStops.js";
+import { registerVillageHooks } from "../villages/hooks.js";
+import { villageStepsNear } from "../villages/things.js";
 
 export function registerRoadsideHooks(): void {
   // The valleys' turnouts go through a door of their own (`sim/town/valleyStopHooks.ts`), registered here, where every thread that builds a world already comes.
   registerValleyStopHooks();
+  // And the valleys' villages' (`sim/town/villageHooks.ts`).
+  registerVillageHooks();
   setRoadsideHooks({
     ground: padGroundInto,
     groundR: PAD_GROUND_R,
@@ -20,6 +24,7 @@ export function registerRoadsideHooks(): void {
     prepare: prepareHeld,
     install: installStops,
     isPrepared: stopsPrepared,
-    stepsNear: stopStepsNear,
+    // The villages' buildings are walls to a walker through the stops' door: where no stop's steps are, the village's (`villages/things.ts`).
+    stepsNear: (seed, x, z) => stopStepsNear(seed, x, z) ?? villageStepsNear(seed, x, z),
   });
 }

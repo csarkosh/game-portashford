@@ -62,8 +62,8 @@ function driveTo(car: Car, tx: number, tz: number, speed: number, near: number, 
 }
 
 describe("the surface of a turnout", () => {
-  it("is versioned: CAR_SURFACE_RULE 5", () => {
-    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(5);
+  it("is versioned: CAR_SURFACE_RULE 6", () => {
+    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(6);
   });
 
   it("reads gravel on the lot, paved on the bed, open beyond it and in its blend", () => {

@@ -10,6 +10,7 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { describe, expect, it } from "vitest";
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
+import { roomPlan } from "../../src/sim/forest/cabinRoom.js";
 import { cabinSteps, forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
 import { campPlan, type CampPlan } from "../../src/sim/forest/camp.js";
 import { campSteps } from "../../src/sim/forest/campSteps.js";
@@ -182,7 +183,7 @@ describe("the camp's steps", () => {
       const plan = cabinPlan(SEED, c.i, c.j);
       expect(plan).not.toBeNull();
       const p = plan as NonNullable<typeof plan>;
-      expect(forestStepsNear(SEED, p.x, p.z)).toEqual(cabinSteps(p));
+      expect(forestStepsNear(SEED, p.x, p.z)).toEqual(cabinSteps(p, roomPlan(SEED, c.i, c.j, p)));
     }
   });
 });

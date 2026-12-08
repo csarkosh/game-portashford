@@ -11,6 +11,7 @@ import { addPlayer, tickPlayers } from "@csarkosh/engine/sim/tick";
 import { describe, expect, it } from "vitest";
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
+import { roomPlan } from "../../src/sim/forest/cabinRoom.js";
 import { cabinSteps, forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
 import { campSteps } from "../../src/sim/forest/campSteps.js";
@@ -98,7 +99,7 @@ describe("the tower's steps", () => {
           const cb = cabinPlan(seed, i, j);
           if (cb !== null && cabins < 6 && (i + j) % 5 === 0) {
             cabins++;
-            expect(forestStepsNear(seed, cb.x + 0.5, cb.z + 0.5)).toEqual(cabinSteps(cb));
+            expect(forestStepsNear(seed, cb.x + 0.5, cb.z + 0.5)).toEqual(cabinSteps(cb, roomPlan(seed, i, j, cb)));
           }
           const cm = campPlan(seed, i, j);
           if (cm !== null && camps < 6 && (i + j) % 5 === 0) {

@@ -29,6 +29,8 @@ import {
 } from "../town/valleyStopTuning.js";
 import { NODE_PAD, NODES } from "./frame.js";
 import { turnoutName } from "./names.js";
+import { villageMaking } from "../villages/guard.js";
+import { villageCovers } from "../villages/lookup.js";
 
 const abs = Math.abs;
 const floor = Math.floor;
@@ -117,7 +119,7 @@ const DEPTH = new Float64Array(1);
 
 /** Whether a turnout is being made right now (so any ground read in the meantime sees none laid). */
 export function making(): boolean {
-  return (DEPTH[0] as number) > 0;
+  return (DEPTH[0] as number) > 0 || villageMaking();
 }
 
 /** The id of a turnout's thing with this code (`VS_ID_BASE`; 8 to a turnout). */
@@ -614,11 +616,22 @@ function trail(seed: number, k: number, c: number, begin: number): Turnout | num
  * the cell has the plain turnout (`FALL` counts the causes).
  */
 export function makeTurnout(seed: number, k: number, c: number): Turnout | null | undefined {
+  return makeCell(seed, k, c, true);
+}
+
+/** `makeTurnout` as it was before villages (`VALLEY_STOP_GEN` 2): a cell a village covers has its turnout all the same. For the census and the tests that hold every other cell bit for bit. */
+export function makeTurnoutIgnoringVillages(seed: number, k: number, c: number): Turnout | null | undefined {
+  return makeCell(seed, k, c, false);
+}
+
+function makeCell(seed: number, k: number, c: number, byVillages: boolean): Turnout | null | undefined {
   if (making() || readingSite()) return undefined;
   if (k <= -VS_K_BIAS || k >= VS_K_BIAS || c < 0 || c >= 128) return null;
   const start = roadStartX(seed, k);
   const begin = c * VS_CELL;
   if (!(start < Infinity) || begin < start + VS_SKIP || begin >= INLAND_FAR) return null;
+  // A cell a village covers has no turnout (`VALLEY_STOP_GEN` 3): the village is the stop there.
+  if (byVillages && villageCovers(seed, k, c)) return null;
   DEPTH[0] = (DEPTH[0] as number) + 1;
   try {
     const asked = askedKind(seed, k, c);

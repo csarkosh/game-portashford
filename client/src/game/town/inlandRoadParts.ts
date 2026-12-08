@@ -26,6 +26,7 @@ import { inlandRoadValley } from "@csarkosh/engine/sim/olympic";
 import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorldOf, type InlandLod, type InlandWorld } from "./inlandRoadCells.js";
 import type { RailDraw } from "./railParts.js";
 import { createTurnoutStream, type TurnoutStream } from "./turnoutParts.js";
+import { createVillageStream, type VillageStream } from "./villageParts.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 export type InlandStats = { cells: number; vertices: number; triangles: number; bytes: number; pending: number; byLod: [number, number] };
@@ -65,6 +66,8 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
   let disposed = false;
   // The gravel turnouts beside each valley's road (`turnoutParts.ts`), streamed with it: the same camera, planes and life.
   const turnouts: TurnoutStream = createTurnoutStream(host, draw, seed, low);
+  // The valleys' villages (`villageParts.ts`), streamed with it as well.
+  const villages: VillageStream = createVillageStream(host, draw, seed, low);
 
   const drop = (cell: Cell): void => {
     if (cell.owner !== null) host.jobs.cancel(cell.owner);
@@ -176,6 +179,7 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
       if (disposed) return;
       stream(host.pose.x, host.pose.z);
       turnouts.seen(planes);
+      villages.seen(planes);
       for (const cell of cells.values()) {
         if (cell.mesh === null) continue;
         // Its arrays are let go once the GPU has them (`leanMesh.ts`).
@@ -204,6 +208,7 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     dispose() {
       disposed = true;
       turnouts.dispose();
+      villages.dispose();
       for (const c of cells.values()) drop(c);
       cells.clear();
     },
