@@ -41,7 +41,7 @@ describe("the films' fog and light in the air", () => {
     expect(setAirLights).toHaveBeenLastCalledWith(null);
   });
 
-  it("the digests fold in the fog and a light's size and strength", () => {
-    expect(OPENING_AIR).toEqual({ mist: 0.3, radius: 2.2, strength: 1 });
+  it("the digests fold in the fog and a light's size, offset and strength", () => {
+    expect(OPENING_AIR).toEqual({ mist: 0.3, radius: 2.2, out: 0.4, strength: 1 });
   });
 });
