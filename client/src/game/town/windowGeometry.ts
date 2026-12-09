@@ -22,7 +22,7 @@ import { standOff } from "./faceLedger.js";
 import { sillStreak } from "./buildingWear.js";
 import { paintOff } from "./paint.js";
 import type { Detail, FillReport } from "./townTypes.js";
-import { NEVER_CODE, windowLight } from "./windowNight.js";
+import { DARK_RANKS, NEVER_CODE, isNever, neverCode, windowLight } from "./windowNight.js";
 
 /** How deep a window's opening is cut into a wall: a wall of brick, stone, stucco or concrete is thick, so its openings are 24 cm deep; a wall of boards or sheet metal is thin, so they are 16 cm; and the low tier keeps 8 cm. */
 export const REVEAL_MASONRY = 0.24;
@@ -56,13 +56,29 @@ export type WinLook = { readonly lit?: boolean; readonly dirt?: number; readonly
  * `openingsGeometry.ts`) beside the holes they cut, so what counts the town's lit windows (the cold open's red ones, `coldWorld.ts`) reads the
  * drawing's own and keeps no rules of its own.
  */
-export type LitOpening = { readonly building: number; readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly code: number; readonly street: boolean };
+export type LitOpening = { readonly building: number; readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly code: number; readonly street: boolean; /** A never-lit window (`code` is its ranked never code): a film may light it red (`darkGlow`); play never does. */ readonly dark?: true };
 
-/** The window `drawWindow` draws in `sa`..`sb`, `y0`..`y1` of `w` with `state` and the night code `night`, if it is drawn lit by the code (a home's, not a broken one): else null. */
-export function litOpening(building: number, w: WallRef, sa: number, sb: number, y0: number, y1: number, state: WindowTreatment, night: number, street: boolean): LitOpening | null {
-  if (state === "broken" || night === NEVER_CODE) return null;
+/** A window's own seed: its context's id and the salt it is drawn with (`drawWindow`). */
+export function windowSeed(id: number, salt: number): number {
+  return id * 17 + salt;
+}
+/** The rank of a never-lit window of seed `seed`, 0 to `DARK_RANKS - 1`: the share of a scene's dark windows that is lit before it is (`windowNight.ts`, `darkGlow`). */
+export function windowRank(seed: number): number {
+  return Math.floor(hash01(seed, 661) * DARK_RANKS);
+}
+
+/**
+ * The window `drawWindow` draws in `sa`..`sb`, `y0`..`y1` of `w` with `state` and the night code `night`, if it is drawn lit by the code (a home's, not a broken one): else null.
+ * A window that is never lit is listed too, `dark`, with the ranked code `drawWindow` gives it by the same `seed` (`windowSeed`): unless it is broken or boarded (nothing of it is drawn
+ * by the code). A caller that wants only the windows lit in play filters on `dark`.
+ */
+export function litOpening(building: number, w: WallRef, sa: number, sb: number, y0: number, y1: number, state: WindowTreatment, night: number, street: boolean, seed: number): LitOpening | null {
+  if (state === "broken") return null;
   const s = (sa + sb) / 2;
-  return { building, x: w.ax + w.tx * s, y: (y0 + y1) / 2, z: w.az + w.tz * s, nx: w.nx, nz: w.nz, code: night, street };
+  const at = { building, x: w.ax + w.tx * s, y: (y0 + y1) / 2, z: w.az + w.tz * s, nx: w.nx, nz: w.nz };
+  if (!isNever(night)) return { ...at, code: night, street };
+  if (state === "boarded" || night !== NEVER_CODE) return null;
+  return { ...at, code: neverCode(windowRank(seed)), street, dark: true };
 }
 
 const CURTAINS: readonly Rgb[] = [
@@ -87,7 +103,7 @@ const STREAK_RANK = 2;
 export function drawWindow(c: WinCtx, w: WallRef, sa: number, sb: number, y0: number, y1: number, state: WindowTreatment, sill: "none" | "plant" | "lamp", salt: number, replaced: boolean, cover: WindowCover = "none", shop = false, look: WinLook = {}): void {
   const { out, glass, detail } = c;
   const full = detail === "full";
-  const seed = c.id * 17 + salt;
+  const seed = windowSeed(c.id, salt);
   const fr = frameColour(c.id, c.era, replaced);
   const width = sb - sa;
   const height = y1 - y0;
@@ -169,8 +185,10 @@ export function drawWindow(c: WinCtx, w: WallRef, sa: number, sb: number, y0: nu
   // The room behind it: lit, dim; a curtained window sometimes has a lit room behind its curtains.
   const roomLit = state === "lit" || (state === "curtained" && hash01(seed, 405) < 0.22) || (state === "blinds" && hash01(seed, 406) < 0.2);
   // A home's window is lit in the evening by its own night code (`windowNight.ts`), and not by day; a window with none given is never lit.
-  const code = shop ? 0 : look.night ?? NEVER_CODE;
-  const lamp = !shop && code !== NEVER_CODE ? windowLight(c.id, salt) : null;
+  const night0 = look.night ?? NEVER_CODE;
+  // A window that is never lit carries its own rank (`windowNight.ts`, `neverCode`): what a film lights it red by, and what `litOpening` lists it with.
+  const code = shop ? 0 : night0 === NEVER_CODE ? neverCode(windowRank(seed)) : night0;
+  const lamp = !shop && !isNever(code) ? windowLight(c.id, salt) : null;
   // What closes the opening of a home: curtains drawn right across (most), blinds fully down, or a dark window by day (a lit one is behind a curtain).
   const closer: "curtain" | "blind" | "dark" = shop ? "dark" : state === "blinds" ? "blind" : state === "dark" ? (lamp === null && (look.vacant === true || hash01(seed, 660) < 0.55) ? "dark" : "curtain") : "curtain";
   // The cloth takes the light's colour (the glow is the cloth's own colour lit): a little of it by day, which is all the cloth keeps of it.

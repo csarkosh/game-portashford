@@ -211,6 +211,8 @@ export function nightTimes(code: number): { on: number; off: number } {
  * either side. (The shader's own text is the same arithmetic.)
  */
 export function nightShare(code: number, hour: number): number {
+  // A never-lit window's ranked code (`windowNight.ts`, `DARK_BASE`) sits above the pairs: no pair, never lit.
+  if (code >= NIGHT_BASE + ON_STEPS * OFF_STEPS) return 0;
   const { on, off } = nightTimes(code);
   const t = wrapHour(hour);
   if (off <= on) return 0;

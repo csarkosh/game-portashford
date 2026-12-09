@@ -81,6 +81,7 @@ import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
 import { createVillageSpares, type VillageSpares } from "./villagePeople.js";
+import { createVillageStanders, type VillageStanders } from "./villageStanders.js";
 import { fitsInRoom, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
@@ -456,6 +457,9 @@ export const townPartsWith = (
   let whereNow = 0;
   /** The few people of a village room, posed for the room the player enters (`villagePeople.ts`). */
   let villageSpares: VillageSpares | null = null;
+  /** The people outside the villages' shops (`villageStanders.ts`), and where their spares begin in the people's list. */
+  let villageStanders: VillageStanders | null = null;
+  let standBase = 0;
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
@@ -605,6 +609,7 @@ export const townPartsWith = (
     }
     seen.length = 0;
     people.each((p) => seen.push(p));
+    villageStanders?.update(worldSeed, host.pose.x, host.pose.z, shownHour, host.tier === "low", seen, standBase);
     const me = state.players.get(localId) as { pos: { x: number; y: number; z: number }; vel: { x: number; y: number; z: number }; ride?: Ride } | undefined;
     let player: ReactPlayer | null = null;
     if (me !== undefined) {
@@ -937,7 +942,9 @@ export const townPartsWith = (
           // The copies of the three rooms' people in the hidden rooms, shown only to a player in that room.
           ...insidePeople(ground),
           ...(villageSpares = createVillageSpares()).list,
+          ...(villageStanders = createVillageStanders()).list,
         ];
+        standBase = placedBare.length - villageStanders.list.length;
         // In a room, two near each other are together (`pairUp`): the ones at one table, side by side at the bar.
         const together = pairUp(placedBare.map((p, i) => ({ x: p.at.x, z: p.at.z, group: p.outdoor ? `o${i}` : `${p.room ?? 0}:${Math.round(p.at.y * 4)}:${(p.person as { building?: number }).building ?? -1}:${(p.person as { unit?: number }).unit ?? -1}` })));
         // A room's people talk of what the room is (its copy's as the room's own do).

@@ -61,7 +61,7 @@ export function siteDeployArgs({ project, site, path, tag, channel, dryRun }) {
  * The production file as the deploy needs it, or the sentence saying what is wrong with it.
  *
  * @param {unknown} value the parsed file
- * @returns {{ ok: true, production: { gcp_project_id: string, hosting_site_id: string, site_url: string, signaling_url?: string } } | { ok: false, error: string }}
+ * @returns {{ ok: true, production: { gcp_project_id: string, hosting_site_id: string, site_url: string, signaling_url?: string, telemetry_url?: string } } | { ok: false, error: string }}
  */
 export function checkProduction(value) {
   if (value === null || typeof value !== 'object') return { ok: false, error: 'is not a JSON object' };
@@ -80,6 +80,9 @@ export function checkProduction(value) {
   }
   if (p.signaling_url !== undefined && (typeof p.signaling_url !== 'string' || !/^https:\/\//.test(p.signaling_url))) {
     return { ok: false, error: '`signaling_url` must be an https address' };
+  }
+  if (p.telemetry_url !== undefined && (typeof p.telemetry_url !== 'string' || !/^https:\/\//.test(p.telemetry_url))) {
+    return { ok: false, error: '`telemetry_url` must be an https address' };
   }
   return { ok: true, production: /** @type {never} */ (p) };
 }

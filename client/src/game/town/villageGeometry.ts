@@ -14,6 +14,9 @@
  *   the bed, where the ground is the road's embankment).
  * - **The lamps** are a pole with a shaded lamp, 5.6 m tall, round their item (a pole 12 cm thick, the shade within the 25 cm the vertex stage turns), under `withKnock`, a sodium lens under the shade lit at night by the same night
  *   code as the lamp the lamp list holds (`villageLamps.ts`).
+ * - **The side street's ends** (`villageRoadside.ts`): at the mouth a street-name sign, a post with a green blade lying along the street so that its faces look along the valley road, lettered both sides in white capitals 21 to 22 cm tall, standing at the corner away from the mouth lamp,
+ *   outside the road's bed and the gravel and clear of every apron, strip, lamp and sign (not solid); at the turnaround a worn band of thin gravel and bare earth 0.6 to 1.4 m wide round the gravel's edge, its outer edge jittered by a hash, laid 4 mm under the gravel and a rank
+ *   under it, and three low timber posts across the far end (the band and the posts on the near level only; not solid).
  * - **The junction sign** is a guide sign beside the valley road 45 m past its start (past the bridge and the join's deck), on the driver's right, each post buried 0.3 m in the ground under it: a green plate on two posts, the village's name over its distance ("6.5 KM", or in miles for a player whose units are miles: `game/units.ts`), in white capitals 20 cm
  *   tall and more, facing the traffic that goes inland, with a plain back. Not solid, not knocked.
  */
@@ -36,6 +39,7 @@ import { GLYPH_H, textPixels, textRuns, type TextRun } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
 import { TURNOUT_LIFT } from "./turnoutKinds.js";
 import { laneInto } from "./villageHighway.js";
+import { endPosts, featherInto, streetSign } from "./villageRoadside.js";
 import { buildingInto, doorOffsetOf, planeGround, villageFar, type VillageLevel } from "./villageBuildings.js";
 
 /** What a village's flat layers lie at over the plane: the gravel at the turnouts' 3 cm, a path 1.5 cm over them (a rank of its own). */
@@ -305,7 +309,7 @@ export function streetInto(surf: Surface, v: Village, gravel: Over): void {
 }
 
 /** The flat layer of a village: the parking gravel and the paths, on the plane. */
-export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
+export function groundFlat(seed: number, v: Village, flat: MeshBuilder, lod: 0 | 1 = 0): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
   const gravel: Over = { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 };
   // A highway village's lane and shoulder are laid as ribbons along the highway (`villageHighway.ts`): its strips overlap by design, which a ribbon cannot.
@@ -329,7 +333,10 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
       surf.pave([at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)], STRIP_LIFT, GRAVEL, gravel);
     }
   }
-  if (!highway && v.street) streetInto(surf, v, gravel);
+  if (!highway && v.street) {
+    streetInto(surf, v, gravel);
+    if (lod === 0) featherInto(surf, v, STRIP_LIFT);
+  }
   // The paths.
   const pathOver: Over = { layer: "mud", tint: [1, 0.95, 0.88], wear: 0.35, dirt: 0.4, rank: RANK.mark };
   for (let p = 0; p < v.pathCount; p++) {
@@ -374,15 +381,19 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   }
 }
 
-/** The standing layer of a village at its ground level: its end signs and lamps. */
+/** The standing layer of a village at its ground level: its end signs and lamps, and a side street's name sign and (near) the posts at its end. */
 export function groundSolid(seed: number, v: Village, solid: MeshBuilder, lod: 0 | 1): void {
   itemsInto(solid, seed, v, lod);
+  if (v.street && v.site !== SITE_HIGHWAY) {
+    streetSign(solid, seed, v, lod);
+    if (lod === 0) endPosts(solid, seed, v);
+  }
 }
 
 /** One village's ground at a level (0 near, 1 far), in slices: the flat layer and the standing one. */
 export function* villageGroundSlices(seed: number, v: Village, lod: 0 | 1): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const flat = new MeshBuilder();
-  groundFlat(seed, v, flat);
+  groundFlat(seed, v, flat, lod);
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   groundSolid(seed, v, solid, lod);

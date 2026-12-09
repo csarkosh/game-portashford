@@ -76,7 +76,7 @@ function play(during: () => void = () => undefined) {
   const host = {
     base: { hour: 18, weather: COLD_LOOK.weather }, appliedHour: 18, appliedWeather: COLD_LOOK.weather, debugOn: false, seed: 20261121,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
-    renderer: { setView: no, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
+    renderer: { setView: no, setMist: () => 0, setAirLights: no, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
     hud: { setPrompt: no, setMap: no, setLampKind: no, setReveal: no, setSpeech: no, setHeard: no, setDark: no, flash: no },
     input: { engaged: true, suppressed: false, setSuppressed: no },
     ambient: {
@@ -153,7 +153,7 @@ describe("the scare's calm variant is chosen by the device or the player", () =>
     kept.set("capesorrow.coldOpen.seen", "1");
     vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
     vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
-    const side = createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
+    const side = createPortAshtonPage({ telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
     for (const calm of [true, false, true]) {
       side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
       stage.handlers!.onReplay();

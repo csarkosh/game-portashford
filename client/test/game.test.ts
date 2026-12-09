@@ -110,7 +110,8 @@ describe("the empty game as the page's shell is handed it", () => {
     for (const line of [
       "    played() {\n\n      startOpening(!cold.played());\n    },",
       // Play's start and Resume's are one: the sound inside the press (none for the cold open, whose session has its own bus), and the title film's frame handed to the opening.
-      "  function startOpening(sound: boolean): void {\n\n\n    if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    else playSound.drop();\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
+      // Play's moment is told first, for the opening's rows (`game/opening/openingRows.ts`).
+      "  function startOpening(sound: boolean): void {\n    tell.played();\n\n\n    if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    else playSound.drop();\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
       "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) opening?.end();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",

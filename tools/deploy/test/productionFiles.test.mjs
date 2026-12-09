@@ -9,12 +9,14 @@ describe('tools/deploy/production.json', () => {
   const text = read('tools/deploy/production.json');
   const file = JSON.parse(text);
 
-  it("names the shared site's project and hosting site, and this game's path on it, and nothing else yet", () => {
+  it("names the shared site's project and hosting site, this game's path on it and the telemetry service, and nothing else yet", () => {
     expect(file).toEqual({
       '//': expect.stringContaining('Every value is public'),
       gcp_project_id: 'fps-csarko',
       hosting_site_id: 'fps-csarko',
       site_url: 'https://games.csarko.sh/portashford',
+      // Day Hike's telemetry service, in the same project: it admits a batch by the shared site's origin, not by game.
+      telemetry_url: 'https://fps-telemetry-5pogqa5sqq-uw.a.run.app',
     });
     // No signaling address until the game has a server: the build cannot play and says so.
     expect('signaling_url' in file).toBe(false);
@@ -65,5 +67,16 @@ describe('tools/deploy/former-path', () => {
       { source: '/portashton', destination: base, type: 301 },
       { source: '/portashton/:path*', destination: `${base}:path`, type: 301 },
     ]);
+  });
+});
+
+describe("csarko.sh's visit analytics", () => {
+  it('are loaded by the page from its own vendored copy, as Day Hike\'s page loads them, and the copy says which tag it is', () => {
+    const page = read('client/index.html');
+    expect(page).toContain('<script defer src="/libs/visits/visits.min.js" data-visits="https://csarko.sh/v"></script>');
+    const script = read('client/public/libs/visits/visits.min.js');
+    expect(script.split('\n')[0]).toMatch(/^\/\/ lib-visits v\d+\.\d+\.\d+ \(GPL-3\.0-only\), client\/dist\/visits\.min\.js, sha256 [0-9a-f]{64}$/);
+    // The engine's shell reports each screen as a route through the script's `page`.
+    expect(script).toContain('page:');
   });
 });

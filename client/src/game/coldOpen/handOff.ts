@@ -75,8 +75,11 @@ export type HandOffDeps = {
   pointer: PointerHold;
   /** Told once, as it ends by any road. */
   ended?: () => void;
-  /** Told once, at the cut to the game and by no other road: the card gone, the session's sound on, its controls the player's. */
-  cut?: () => void;
+  /**
+   * Told once, at the cut to the game and by no other road: the card gone, the session's sound on, its controls the player's. `clicked`:
+   * the session's controls were refused the mouse at least once, and the cut waited for a click.
+   */
+  cut?: (clicked: boolean) => void;
   /** The card's music. */
   music?: CardMusic;
   /** The session's own sound: silent under the card, on at the cut. */
@@ -89,6 +92,12 @@ export type HandOffDeps = {
   away?: () => Away | null;
   /** Told, with such a session under the card, while the card's own time is up: what is waited for is waited for on the black. */
   timeUp?: () => void;
+  /**
+   * Told each time the session's controls ask for the mouse at the cut (`engage`), before their answer, with whether that session starts on the
+   * highway (`away`), and the ms since the card that the wait did not count as shown (`hidMs`: the page hidden, or standing still, so
+   * that nothing was made): the page's row of the black (`../opening/openingRows.ts`).
+   */
+  engaging?: (away: boolean, hidMs: number) => void;
   /** The town's making threw before the cut: the session is started again as the detective's. Whether it is. */
   townFailed?: () => boolean;
   /** The time (ms), and whether the page is hidden. */
@@ -126,6 +135,11 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   let stopWatch: () => void = () => undefined;
   /** The session's controls asked for the mouse and were refused it: only a click asks again. */
   let refused = false;
+  /** They were refused it at least once: the cut waited for a click. */
+  let clicked = false;
+  /** When the card went up, and when its title was cut. */
+  let beganAt = 0;
+  let titleCutAt: number | null = null;
   /** The black may have its line now, and has it. */
   let lineDue = false;
   let lined = false;
@@ -165,24 +179,44 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
     if (ended) return;
     finish();
     deps.sound?.on();
-    deps.cut?.();
+    deps.cut?.(clicked);
+  };
+
+  /** The wait's shown time, counted up to now. */
+  const count = (): void => {
+    const at = now();
+    if (!hidden()) waited += Math.min(WATCH_MOST_S, (at - counted) / 1000);
+    counted = at;
+  };
+
+  /**
+   * The ms since the card that were not counted as shown: the title's timer late past `CARD_MS`, and the black's time past its title not
+   * counted in `waited`.
+   */
+  const hidMs = (): number => {
+    if (titleCutAt === null) return 0;
+    count();
+    const late = titleCutAt - beganAt - CARD_MS;
+    const unshown = counted - titleCutAt - waited * 1000;
+    return Math.max(0, Math.round(Math.max(0, late) + Math.max(0, unshown)));
   };
 
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
     awayMark("engage");
+    deps.engaging?.(away !== null, hidMs());
     engaging = true;
     void h.engage().then(
       (took) => {
         engaging = false;
         if (ended) return;
         if (took) return cutTo();
-        refused = true;
+        refused = clicked = true;
         card.askClick(true);
       },
       () => {
         engaging = false;
-        refused = true;
+        refused = clicked = true;
         if (!ended) card.askClick(true);
       },
     );
@@ -198,9 +232,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   const watch = (): void => {
     stopWatch = later(WATCH_MS, () => {
       if (ended) return;
-      const at = now();
-      if (!hidden()) waited += Math.min(WATCH_MOST_S, (at - counted) / 1000);
-      counted = at;
+      count();
       if (away !== null) {
         if (away.failed && deps.townFailed?.() === true) {
           // That session is going: nothing of it is waited for or lifted. Its place is taken at the next launch.
@@ -234,6 +266,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
       if (begun || ended) return;
       begun = true;
       card.show();
+      beganAt = now();
       awayMark("card");
       deps.sound?.hold();
       deps.music?.play();
@@ -246,7 +279,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
         card.onClick(onClick),
         later(CARD_MS, () => {
           card.cut();
-          counted = now();
+          counted = titleCutAt = now();
           watch();
         }),
         later(CARD_MS + CARD_BLACK_MS + WAIT_LINE_MS, () => {

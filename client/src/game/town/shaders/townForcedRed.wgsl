@@ -6,7 +6,7 @@
    window's middling glow; a room's surfaces (with a unit's hours) in a room's box are lit in the film's colour by the room's own light, as the
    film's rooms do (`shaders/townRoomLight.wgsl`). Off (and not run) in play, where `townWindowLight.w` is 0. */
 if(material.townWindowLight.w>0.0&&tsLayer>=0){
-let frWin=abs(tsWearV.z-__NEVER_CODE__)<0.5||(tsWearV.z>__NIGHT_FROM__&&tsSurf.w>0.001&&tsSurf.w<=__WINDOW_GLOW_MAX__);
+let frWin=abs(tsWearV.z-__NEVER_CODE__)<0.5||(tsWearV.z>__DARK_FROM__&&tsWearV.z<__DARK_TO__)||(tsWearV.z>__NIGHT_FROM__&&tsSurf.w>0.001&&tsSurf.w<=__WINDOW_GLOW_MAX__);
 let frRoom=tsWearV.z>0.5&&tsWearV.z<__NIGHT_FROM__;
 if(frWin||frRoom){
 var frOn=0;

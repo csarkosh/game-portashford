@@ -80,7 +80,7 @@ import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engin
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS, RETRO_BASE, RETRO_SPAN } from "./meshBuilder.js";
 import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
-import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
+import { DARK_BASE, DARK_RANKS, NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
@@ -289,7 +289,10 @@ export const FORCED_OUT = 0.3;
 /** The film's dark windows as WGSL (`shaders/townDarkWindows.wgsl`, comments stripped, the never-lit code filled in), spliced after the glow decode of every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
 export const DARK_WINDOWS_CODE = darkWindowsSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
-  .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replace("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replace("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
+  .replace("__DARK_BASE__", f(DARK_BASE))
+  .replace("__DARK_RANKS__", f(DARK_RANKS))
   .replace("__TINT__", TOWN_TINT_VARYING)
   .replace("__KEEP_TAPER__", f(KEEP_TAPER))
   .replace(/\s*\n\s*/g, "")
@@ -308,6 +311,8 @@ export const FORCED_GLOW = 0.55;
 export const FORCED_RED_CODE = forcedRedSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replaceAll("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replaceAll("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
   .replaceAll("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__FORCED_GLOW__", f(FORCED_GLOW))
@@ -328,6 +333,8 @@ export const HOME_WASH_CODE = homeWashSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replaceAll("__WASH_FADE__", f(WASH_FADE))
   .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replaceAll("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replaceAll("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
   .replace("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__WASH_FLOOR__", f(WASH_FLOOR))
@@ -567,7 +574,7 @@ export function nightShareCode(code: string): string {
     `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
     `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
     `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
-    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
+    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t)*select(1.0,0.0,${code}>${f(DARK_BASE - 0.5)});`,
   ].join("");
 }
 
@@ -603,8 +610,12 @@ function hoursShareCode(code: string): string {
  * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants.
  * A room's glow is also lifted at night (`ROOM_NIGHT_GAIN`). A lit sign's (`sign`: the flat vertices of the sign layer) has a band of its own above the night codes
  * (`SIGN_NIGHT_BASE`): the unit's hours, in the dark alone, and by day the face is the unlit sign it always was (what is handed back to the scene is all of it, not `SHUT_LIGHT`'s share).
+ *
+ * The night lift (the gain, `ROOM_CONTRAST`, `ROOM_AMBER`, `ROOM_FILL` and its mottle) is for a room seen from the street through its glass. The room a player stands in (`walkIn`: the
+ * materials that draw a designed room with its night colours, `townSurfaceCode`'s `night`) is lit by its own bake, which already holds its night (`ROOM_NIGHT_CODE`): it keeps its glow by the
+ * unit's hours alone. With the lift on top it was a tan wash, black blotches and red furniture.
  */
-export function hoursCodeFor(sign: boolean): string {
+export function hoursCodeFor(sign: boolean, walkIn = false): string {
   const z = sign ? "hzc" : "tsWearV.z";
   return [
     `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
@@ -632,7 +643,9 @@ export function hoursCodeFor(sign: boolean): string {
           `townGlowC=mix(hown,(tsBase0+vec3<f32>(${f(BOARD_FLOOR)}))*vec3<f32>(${BOARD_COLOUR.map(f).join(",")})*(${f(BOARD_GAIN)}*(1.0-${f(BOARD_FALL)}*clamp(tsWearV.x,0.0,1.0))),hboard)*hsh;`,
           `baseColor=baseColor+hown*mix(vec3<f32>(${f(SIGN_SHUT_NIGHT)}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
         ]
-      : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+      : walkIn
+        ? [`let hown=townGlowC;townGlowC=hown*hsh;${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]
+        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
     "}",
     "}",
     // A lit sign with no unit's hours glows at every hour: a scene's dark storefronts darken it by the same share, its face lit by the scene.
@@ -895,7 +908,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     ...(night ? [ROOM_NIGHT_CODE] : []),
     // The glow: the colour as it stands (flat or textured) lights itself by `tsSurf.w`, and the scene lights what is left.
     "let tsBase0=baseColor;",
-    `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : HOURS_CODE}}`,
+    `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : night ? hoursCodeFor(false, true) : HOURS_CODE}}`,
     sign ? "" : DARK_WINDOWS_CODE,
     sign ? "" : FORCED_RED_CODE,
     DAY_GLOW_CODE,
