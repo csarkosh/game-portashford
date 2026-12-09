@@ -9,7 +9,7 @@
  */
 import type { CoastOverlay } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
-import { FOOT_GROUND_R, FOOT_TUNABLES, footGroundInto, footKeepD } from "./foothill.js";
+import { FOOT_GROUND_R, FOOT_TUNABLES, footGroundInto } from "./foothill.js";
 import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js";
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
 import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
@@ -156,15 +156,17 @@ export function shapeDFullOf(seed: number, x: number, z: number, u: number, uDz:
   return changed ? { h, dx, dz } : base;
 }
 
-/** The cliff bands' keep: the stops' or the town's, with the foothill stage's (`foot`) over it. */
-export function cliffKeepOf(u: number, uDz: number, z: number, seed: number, foot: boolean): { readonly v: number; readonly dx: number; readonly dz: number } {
+/**
+ * The cliff bands' keep: the stops' or the town's. The foothill stage leaves the bands alone (the trial's first try kept them off the lowered ground, and that raised the ground by up to 8 m where the bands had cut it:
+ * the stage's smooth minimum already takes the lower of the banded mountain and the ramp).
+ */
+export function cliffKeepOf(u: number, uDz: number, z: number, seed: number): { readonly v: number; readonly dx: number; readonly dz: number } {
   const stops = roadsideHooks();
   if (stops !== null) {
     const keep = stops.keep(seed, u, uDz, z);
-    if (keep !== null) return foot ? footKeepD(seed, u, uDz, z, keep) : keep;
+    if (keep !== null) return keep;
   }
-  const town = townKeepD(u, uDz, z, seed);
-  return foot ? footKeepD(seed, u, uDz, z, town) : town;
+  return townKeepD(u, uDz, z, seed);
 }
 
 export const PORTASHTON_PLACE: CoastOverlay = {
@@ -200,7 +202,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   valleys: {},
   blend: { end: townBlendEnd, windowD: townBlendWindowD },
   // The town's keep, and the cliff bands kept off a gas station's far side (`roadside/groundStop.ts`, `stopKeepD`): the stops stand outside the town's reach, where the town's keep is all kept.
-  cliffKeepD: (u: number, uDz: number, z: number, seed: number) => cliffKeepOf(u, uDz, z, seed, true),
+  cliffKeepD: (u: number, uDz: number, z: number, seed: number) => cliffKeepOf(u, uDz, z, seed),
   // The town's made ground, with the streets cut into it, then the railroad's bed laid over it, under the highway's own corridor (`shapeD` above).
   shapeD,
   // The town's mask, with the railroad's corridor shut in it (`railClearing.ts`).

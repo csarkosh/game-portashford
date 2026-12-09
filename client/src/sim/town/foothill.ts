@@ -248,17 +248,3 @@ export function footGroundInto(seed: number, z: number, u: number, uDz: number, 
   FOOT_GROUND_R[2] = dz + wDz * cut + wV * (mDz - dz);
   return true;
 }
-
-/**
- * The cliff bands' keep with the foothills in it: `v` (and its partials) the keep the other stages answer, `1 - W` of it where the stage is at work, so the bands the engine lays on the mountain are kept off the ground
- * the stage lowers (the ramp is its own slope; the bands' terraces, cut through the ramp's meeting with the mountain, would be steps). Answers the keep itself, the same object, where the weight is 0.
- */
-export function footKeepD<K extends { readonly v: number; readonly dx: number; readonly dz: number }>(seed: number, u: number, uDz: number, z: number, keep: K): K | { v: number; dx: number; dz: number } {
-  if (!footWeightInto(seed, z, u, uDz)) return keep;
-  const k = 1 - FOOT_W_R[0];
-  return {
-    v: keep.v * k,
-    dx: keep.dx * k - keep.v * FOOT_W_R[1],
-    dz: keep.dz * k - keep.v * FOOT_W_R[2],
-  };
-}

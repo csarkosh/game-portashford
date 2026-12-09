@@ -23,17 +23,18 @@ import { TIER_CUT } from "../src/sim/town/roadsideTuning.js";
 import type { StopTable } from "../src/sim/roadside/stops.js";
 
 const seed = Number(process.argv[2]);
-const foot = process.argv[3] === "on";
+const mode = process.argv[3] as string;
+const foot = mode !== "off";
 const outDir = process.argv[4] as string;
 const far = process.argv.includes("--far");
-const tag = `${seed}-${foot ? "on" : "off"}`;
+const tag = `${seed}-${mode}`;
 
 registerRoadsideHooks();
 registerForestHooks();
 registerOlympic({
   ...PORTASHTON_PLACE,
   shapeD: (s, x, z, u, uDz, base) => shapeDOf(s, x, z, u, uDz, base, foot),
-  cliffKeepD: (u, uDz, z, s) => cliffKeepOf(u, uDz, z, s, foot),
+  cliffKeepD: (u, uDz, z, s) => cliffKeepOf(u, uDz, z, s),
 });
 
 const roadX = (z: number): number => roadCenterXAt(seed, z);
