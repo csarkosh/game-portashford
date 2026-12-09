@@ -5,6 +5,7 @@ export default tseslint.config(
   // tsconfig.json, which gives typescript-eslint a second candidate project root, and it then fails
   // to parse every file in the repo, so one stray worktree breaks `npm run lint` for the main
   // checkout too. Flat config does not read .gitignore, so the path has to be named here as well.
-  { ignores: ["**/dist/**", "**/node_modules/**", "site/**", ".claude/worktrees/**"] },
+  // client/public/libs/** (the visit counter) is vendored from a tag, byte for byte: not code this repository writes, so it is not linted.
+  { ignores: ["**/dist/**", "**/node_modules/**", "site/**", ".claude/worktrees/**", "client/public/libs/**"] },
   ...tseslint.configs.recommended,
 );

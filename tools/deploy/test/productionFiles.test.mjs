@@ -69,3 +69,14 @@ describe('tools/deploy/former-path', () => {
     ]);
   });
 });
+
+describe("csarko.sh's visit analytics", () => {
+  it('are loaded by the page from its own vendored copy, as Day Hike\'s page loads them, and the copy says which tag it is', () => {
+    const page = read('client/index.html');
+    expect(page).toContain('<script defer src="/libs/visits/visits.min.js" data-visits="https://csarko.sh/v"></script>');
+    const script = read('client/public/libs/visits/visits.min.js');
+    expect(script.split('\n')[0]).toMatch(/^\/\/ lib-visits v\d+\.\d+\.\d+ \(GPL-3\.0-only\), client\/dist\/visits\.min\.js, sha256 [0-9a-f]{64}$/);
+    // The engine's shell reports each screen as a route through the script's `page`.
+    expect(script).toContain('page:');
+  });
+});
