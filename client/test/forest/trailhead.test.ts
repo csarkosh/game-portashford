@@ -4,6 +4,7 @@
  * side of the pad's near edge, another stop's reach); the site's rules; a record made twice in a fresh cache, and in the reverse order, is the same (a pinned digest over all of them); `trailNear` finds each record at its site and stations and nothing 40 m off;
  * and the milliseconds a record takes, written to a file under the lab folder (never asserted).
  */
+import "./trails.js"; // opens the parked trailheads for the tests
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { mkdirSync, writeFileSync } from "./labFs.js";

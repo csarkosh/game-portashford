@@ -2,6 +2,7 @@
  * The pin on what the trailheads read of the roadside table (stage 14a): the exact fields, by name and typed array, so that a change to the table's shape fails here and not in a quiet misread; the index's origin and size; the window's fields; and the
  * source of `sim/forest/trail*.ts`, which reads the roadside's held calls only and never one that makes a table or a window.
  */
+import "./trails.js"; // opens the parked trailheads for the tests
 import "../../src/terrain.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";

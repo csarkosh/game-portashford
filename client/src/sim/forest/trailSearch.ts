@@ -66,8 +66,17 @@ const RING_Z = Float64Array.of(0, 0, SITE_OUT, -SITE_OUT, SITE_DIAG, SITE_DIAG, 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
 /** Whether the stop is one that has a trail: a pull-off on the land side whose pad needs at most `TRAIL_CUT_MOST` of cut or fill. */
+/**
+ * Whether trailheads are open. They are built but parked (2026-12-09): on today's coast nearly every trail lies on rock-painted ground, and they wait for the mixed coast's gentle ground behind the road. Closed, no stop is
+ * eligible, so the game makes no record, mask, solid or part of them. A register (a number read on the hot asks, nothing allocated); the trail tests open it (`test/forest/trails.ts`).
+ */
+const OPEN = new Uint8Array(1);
+export function trailheadsOpen(on: boolean): void {
+  OPEN[0] = on ? 1 : 0;
+}
+
 export function trailEligible(t: StopTable, i: number): boolean {
-  return t.kind[i] === PULLOFF && t.side[i] === 1 && (t.cut[i] as number) <= TRAIL_CUT_MOST;
+  return OPEN[0] === 1 && t.kind[i] === PULLOFF && t.side[i] === 1 && (t.cut[i] as number) <= TRAIL_CUT_MOST;
 }
 
 /** One stop's search: the frame, the grid and everything the search keeps, made by `trailJob` and let go of with it. */
