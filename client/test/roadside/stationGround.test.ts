@@ -57,14 +57,14 @@ describe("a gas station's mouths, in the 41 worlds", () => {
         } else singles++;
       }
     }
-    expect(stations).toBe(235);
+    expect(stations).toBe(230);
     // (The stations that keep one mouth in the 41 worlds, no pair of their mouths clearing the poles: pinned.)
     expect(singles).toBe(SINGLES);
   }, 300_000);
 });
 
 /** Stations with one mouth over the 41 worlds: no pair of their mouths clears the poles. */
-const SINGLES = 11;
+const SINGLES = 13;
 
 describe("a gas station's lot to the car", () => {
   const t = walked(SEED).table;

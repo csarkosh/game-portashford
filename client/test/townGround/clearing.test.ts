@@ -216,10 +216,11 @@ describe("the forest by the lot", () => {
       expect(outside).toBeGreaterThan(200);
     }
     const seed = 20261121;
-    const road = roadCenterX(seed, 1800);
+    // (z 6,900, in a wall stretch of the mixed coast: in a foothill stretch the ground behind the highway is cut to a slope and holds no cliff.)
+    const road = roadCenterX(seed, 6900);
     let found = 0;
     for (let cx = Math.floor((road - 100) / CHUNK_SIZE); cx <= Math.floor((road + 700) / CHUNK_SIZE); cx++) {
-      for (let cz = Math.floor(1700 / CHUNK_SIZE); cz <= Math.floor(2100 / CHUNK_SIZE); cz++) {
+      for (let cz = Math.floor(6800 / CHUNK_SIZE); cz <= Math.floor(7000 / CHUNK_SIZE); cz++) {
         for (const prop of keptIn(seed, cx, cz)) if (prop.material === CLIFF_MATERIAL || prop.material === "rock") found++;
       }
     }

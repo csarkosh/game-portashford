@@ -29,6 +29,8 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
  *
+ * The mixed coast (`foothill.ts`, `FOOT_GROUND` 1; `TOWN_GROUND` stays 20) moved the `walked:` and `world:` keys of all three worlds, which sample the world along the coast beyond the town: in a foothill stretch the ground inland of the highway is cut to a slope. The `town:`, `hooks:` and `windows` keys stood: the town's ground is the same to the bit.
+ *
  * `TOWN_GROUND` 17 (the streets' cut and lift leave the road inland's roadway to the engine, `vetoAt` in `streetField.ts`: the roadway is the engine's own ground, so a cut of the streets that cross it was not in the terrain there, and the lift that restored it stood 12 to 20 cm over the road) moved the `town:`, `walked:` and `world:` keys of all three worlds (the `hooks:` and `windows` keys stood). With the veto switched off only world 20261121's three keys differ from the generator 33 pins (its junction 14, Vance Street over Valley Road, has its legs now and its pavement is cut into the ground: generator 34), so worlds 1 and 6 moved by the veto alone.
  *
  * `TOWN_GROUND` 16 (no change to the made ground's arithmetic: the mill's yard pad, `plan.harbour.pads`, which the ground reads, ends 8 m short of the port road at generator 33, so its level and its bank moved the `town:`, `walked:` and `world:` keys of all three worlds (the `hooks:` and `windows` keys stood).
@@ -246,13 +248,13 @@ const PINNED: Record<string, string> = {
   "town:1": "402860a2bb30acc2/1876578",
   "town:20261121": "c07b660f71a7a9fc/1877358",
   "town:6": "f6c22771e52118b2/1876628",
-  "walked:1": "d737fdb33396b447/180000",
-  "walked:20261121": "2c87e7ae3afcd694/180000",
-  "walked:6": "d3bd330733fbe56b/180000",
+  "walked:1": "f2254e9652442967/180000",
+  "walked:20261121": "296e8d11371e42ba/180000",
+  "walked:6": "b55f7ffaddaadcb7/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "c83e53e07c59ae7b/240000",
-  "world:20261121": "80336eea6778b2ce/240000",
-  "world:6": "9ee3182dd19c2432/240000",
+  "world:1": "7021b8ae6dc60ad4/240000",
+  "world:20261121": "a68d9461f44025d2/240000",
+  "world:6": "32404967915bb702/240000",
 };
 
 describe("the town's ground", () => {

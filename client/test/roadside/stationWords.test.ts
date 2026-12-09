@@ -54,7 +54,8 @@ describe("the names", () => {
       for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS) list.push({ z: t.z[i] as number, name: layoutStation(seed, t, i).name });
       for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) if (Math.abs((list[a] as { z: number }).z - (list[b] as { z: number }).z) <= 10000 && (list[a] as { name: string }).name === (list[b] as { name: string }).name) repeats++;
     }
-    expect(repeats).toBe(1);
+    // (4 with 230 stations: the mixed coast has more of them; the names are drawn by hash, not kept apart.)
+    expect(repeats).toBe(4);
   }, 300_000);
 });
 
@@ -83,7 +84,7 @@ describe("what a station can show, in the 41 worlds", () => {
         stations++;
       }
     }
-    expect(stations).toBe(198);
+    expect(stations).toBe(230);
     // The shelf kinds a station's room holds, for the owner's reading: all plain.
     expect([...kinds].sort()).toMatchInlineSnapshot(`
       [

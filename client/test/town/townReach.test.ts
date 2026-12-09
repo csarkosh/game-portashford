@@ -5,6 +5,7 @@
  * on a dense grid across each side of the reach, at random points across the coast and at random points inside the town. Then, for
  * points outside the reach, each stage's own "nothing here" is checked directly, so the reach is shown to hold every stage's.
  */
+import { FOOT_GROUND_R, footGroundInto } from "../../src/sim/town/foothill.js";
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { setForestHooks } from "../../src/sim/town/forestHooks.js";
@@ -278,7 +279,14 @@ describe("the reach holds every stage's own reach", () => {
         const base = { ...p.base };
         const s = shapeDFull(seed, p.x, p.z, p.u, p.uDz, base);
         const railed = railGroundInto(seed, p.z, p.u, p.uDz, base.h, base.dx, base.dz);
-        if (railed ? s === base || !Object.is(s.h, RAIL_GROUND.h) || !Object.is(s.dx, RAIL_GROUND.dx) || !Object.is(s.dz, RAIL_GROUND.dz) : s !== base) miss("shapeDFull", p);
+        // ...and, in a foothill stretch, the mixed coast's stage over it (`foothill.ts`).
+        const rh = railed ? RAIL_GROUND.h : base.h;
+        const rdx = railed ? RAIL_GROUND.dx : base.dx;
+        const rdz = railed ? RAIL_GROUND.dz : base.dz;
+        const footed = footGroundInto(seed, p.z, p.u, p.uDz, rh, rdx, rdz);
+        if (footed) {
+          if (s === base || !Object.is(s.h, FOOT_GROUND_R[0]) || !Object.is(s.dx, FOOT_GROUND_R[1]) || !Object.is(s.dz, FOOT_GROUND_R[2])) miss("shapeDFull", p);
+        } else if (railed ? s === base || !Object.is(s.h, RAIL_GROUND.h) || !Object.is(s.dx, RAIL_GROUND.dx) || !Object.is(s.dz, RAIL_GROUND.dz) : s !== base) miss("shapeDFull", p);
       }
       expect(bad).toEqual([]);
     });

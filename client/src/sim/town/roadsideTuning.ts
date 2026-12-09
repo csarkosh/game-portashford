@@ -67,6 +67,10 @@ export const TERRACE_P90 = 1.5;
 export const TERRACE_CROSS = 0.1;
 export const TERRACE_ALONG = 0.08;
 export const TERRACE_HEIGHT = 8;
+/** The home table's first and last slots keep this many metres clear of their outer edge (a pad and its bank reach 40 m past a stop's centre; the far windows' tables begin at the edge). */
+export const HOME_EDGE = 80;
+/** How far the plane may stand from the grade line at the pad's near edge, metres: the step from the road's bed to a terraced lot (a walker's: in a foothill stretch a beach access's terrace stood 1 m over the road's edge, and the way back to the lot was not walkable). */
+export const TERRACE_LIP = 0.4;
 /** The score a candidate is chosen by (the least wins): its 90th percentile plus this share of its largest. */
 export const SCORE_MAX_SHARE = 0.3;
 
@@ -296,6 +300,8 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   TERRACE_CROSS,
   TERRACE_ALONG,
   TERRACE_HEIGHT,
+  TERRACE_LIP,
+  HOME_EDGE,
   SCORE_MAX_SHARE,
   FACE_ZONE,
   FACE_PEAK,
