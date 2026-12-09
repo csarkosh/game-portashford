@@ -417,7 +417,7 @@ describe("the OBJ files", () => {
 });
 
 describe("the colours", () => {
-  it("make stone a neutral grey within 15 percent of the terrain's rock (0.081), bark a dark red-brown at 0.55 of the shelter's, and the cut face 2.2 times the bark", () => {
+  it("make stone a neutral grey within 15 percent of the terrain's rock (0.081), bark a very dark red-brown, and the cut face 5.4 times its green", () => {
     const mean = [0.0767, 0.0585, 0.0293];
     for (let id = 0; id < 50; id++) {
       const t = toneOf("stone", id).tint;
@@ -426,12 +426,11 @@ describe("the colours", () => {
         expect(t[k]! * mean[k]!).toBeLessThan(0.081 * 1.15 * 1.1);
       }
       const b = toneOf("bark", id);
-      const shelter = [2.2, 1.95, 1.7];
-      const v = b.tint[0]! / 1.3;
-      expect(b.tint[0]! + b.tint[1]! + b.tint[2]!).toBeCloseTo(0.55 * (shelter[0]! + shelter[1]! + shelter[2]!) * v * 0.97, 0);
+      const v = b.tint[0]! / 0.34;
+      expect(b.tint[0]! + b.tint[1]! + b.tint[2]!).toBeCloseTo((0.34 + 0.25 + 0.19) * v, 3);
       expect(b.tint[0]!).toBeGreaterThan(b.tint[2]!);
       const c = toneOf("cut", id);
-      expect(c.tint[1]! / b.tint[1]!).toBeCloseTo(2.2, 1);
+      expect(c.tint[1]! / b.tint[1]!).toBeCloseTo(5.376, 1);
     }
   });
 });

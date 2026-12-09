@@ -20,7 +20,7 @@ const times = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
 export const STONE_GREY = 0.085;
 export const STONE_TINT: Rgb = [STONE_GREY / 0.0767, STONE_GREY / 0.0585, STONE_GREY / 0.0293];
 
-/** The tones: each varied by `id`. Bark is the shelter's log colour (`LOG_COL` [0.3, 0.22, 0.14], tint [2.2, 1.95, 1.7]) at 0.55 of its brightness, a little redder, colour AND tint together (a dark colour with a pale tint renders pale). */
+/** The tones: each varied by `id`. Bark is the shelter's log colour (`LOG_COL` [0.3, 0.22, 0.14], tint [2.2, 1.95, 1.7]) at 0.2 of its brightness (0.35 of the earlier 0.55 figure), a little redder, colour AND tint together (a dark colour with a pale tint renders pale). */
 export function toneOf(kind: "stone" | "bark" | "cut" | "top" | "tread", id: number): Tone {
   const v = 0.8 + 0.3 * hash01(id, 41);
   switch (kind) {
@@ -29,13 +29,13 @@ export function toneOf(kind: "stone" | "bark" | "cut" | "top" | "tread", id: num
       return { layer: "stone", tint: times(STONE_TINT, k), colour: [STONE_GREY * k, STONE_GREY * k, STONE_GREY * k] };
     }
     case "bark":
-      return { layer: "planks_weathered", tint: times([1.3, 1.02, 0.8], v), colour: times([0.18, 0.12, 0.075], v) };
-    // A sawn face: a warm pale tan, 2.2 times the bark's brightness.
+      return { layer: "planks_weathered", tint: times([0.34, 0.25, 0.19], v), colour: times([0.05, 0.032, 0.02], v) };
+    // A sawn face: a warm pale tan (0.6 of the earlier figure).
     case "cut":
-      return { layer: "planks_weathered", tint: times([2.86, 2.24, 1.76], v), colour: times([0.36, 0.27, 0.17], v) };
-    // A rotting stump's crumbled top: today's red-brown at half the brightness and half the saturation.
+      return { layer: "planks_weathered", tint: times([1.716, 1.344, 1.056], v), colour: times([0.216, 0.162, 0.102], v) };
+    // A rotting stump's crumbled top: a dark rotting red-brown (0.6 of the earlier figure).
     case "top":
-      return { layer: "planks_weathered", tint: times([1.075, 0.8, 0.675], v), colour: times([0.153, 0.108, 0.088], v) };
+      return { layer: "planks_weathered", tint: times([0.4, 0.28, 0.22], v), colour: times([0.06, 0.04, 0.032], v) };
     case "tread":
       return { layer: "mud", tint: [0.62, 0.52, 0.42], colour: [0.3, 0.25, 0.2] };
   }
