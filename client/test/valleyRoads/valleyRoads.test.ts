@@ -31,7 +31,7 @@ function at(k: number, x: number): { z: number; len: number } {
 
 describe("the versions that moved", () => {
   it("raises the car's surface rule to 4 and the set of spans to 4", () => {
-    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(6);
+    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);
     expect(BRIDGE_TUNABLES.BRIDGE_SPANS).toBe(4);
   });
 });

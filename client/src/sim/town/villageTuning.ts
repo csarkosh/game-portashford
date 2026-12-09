@@ -9,8 +9,9 @@
  *
  * The frame is the road's own, as the turnouts' (`valleyStopTuning.ts`): `a` along the road in metres of world x from the village's centre (x grows inland), `b` out from the bed's edge (`ROAD_BED_HALF`) on a side (+1 at the road's +z
  * side, -1 at its -z side). The street is the road itself; lots stand on both sides of it.
+ * - `VILLAGE_GEN` 3: a valley village's side street (`VG_STREET_*` below, `villages/record.ts` `sideStreet`): a dead-end gravel street off the road with 4 to 6 houses and two lamps, where the ground allows it.
  */
-export const VILLAGE_GEN = 2;
+export const VILLAGE_GEN = 3;
 
 /** Which valleys: a valley other than the cove's (0) has a village when its hash is under `VG_SHARE`. */
 export const VG_SHARE = 0.5;
@@ -107,6 +108,36 @@ export const VG_K_BIAS = 1024;
 export const VG_SALT_PLACE = 0x3b9c5a21;
 export const VG_SALT_LAYOUT = 0x5d1f7e43;
 export const VG_SALT_NAME = 0x7a2b9c65;
+/** The salt of the side street's stream (a village's fourth: the others never change). */
+export const VG_SALT_STREET = 0x1c8e5b37;
+
+/**
+ * A valley village's side street (`sideStreet` in `villages/record.ts`): it leaves the road at the widest gap of the row within `VG_STREET_WIN` m of the centre, `VG_STREET_W` wide, runs `VG_STREET_L0` to `VG_STREET_L0 + VG_STREET_LD` m
+ * straight out along the road's normal and ends in a turnaround `2 * VG_STREET_TURN_HU` long and `2 * VG_STREET_TURN_HV` wide; its mouth is flared `VG_STREET_FLARE` m each side over `VG_STREET_FLARE_L` m. A mouth needs `VG_STREET_CLEAR` m
+ * of free road edge beyond the flare. `VG_STREET_PER0` to `VG_STREET_PER0 + 1` houses stand on each side, `VG_STREET_BACK0` to `VG_STREET_BACK0 + VG_STREET_BACK_D` m from the street's edge, none nearer the road than `VG_STREET_FIRST` m along the street
+ * and none farther than `VG_STREET_PAST` m past its end; a house is moved on by `VG_STREET_STEP` m until it clears the row, the aprons, the strips and the others. Lamps: at the mouth `VG_STREET_LAMP_IN` m along and `VG_STREET_LAMP_OUT` m
+ * outside the flare, and in the turnaround. No village has more than `VG_MAX_BUILDINGS` buildings (the id has room for 32).
+ */
+export const VG_STREET_W = 6.5;
+export const VG_STREET_L0 = 45;
+export const VG_STREET_LD = 20;
+export const VG_STREET_WIN = 60;
+export const VG_STREET_FLARE = 2.5;
+export const VG_STREET_FLARE_L = 3;
+export const VG_STREET_CLEAR = 1.5;
+export const VG_STREET_TURN_HU = 5;
+export const VG_STREET_TURN_HV = 5.5;
+export const VG_STREET_PER0 = 2;
+export const VG_STREET_BACK0 = 6;
+export const VG_STREET_BACK_D = 4;
+export const VG_STREET_FIRST = 9;
+/** A house's footprint keeps this far (m) from the street's gravel, so that its front strip (3 m) has none. */
+export const VG_STREET_YARD = 3.5;
+export const VG_STREET_PAST = 8;
+export const VG_STREET_STEP = 2;
+export const VG_STREET_LAMP_IN = 2;
+export const VG_STREET_LAMP_OUT = 0.5;
+export const VG_MAX_BUILDINGS = 32;
 
 /**
  * Villages on the coast highway (`villages/highway.ts`), in the highway's own frame: z along, `u` metres inland of the centre line `roadCenterX(z)` (the engine's offset: across in x). The highway is cut into windows of `VH_WINDOW` m of z (the far
@@ -242,6 +273,26 @@ export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VG_SALT_PLACE,
   VG_SALT_LAYOUT,
   VG_SALT_NAME,
+  VG_SALT_STREET,
+  VG_STREET_W,
+  VG_STREET_L0,
+  VG_STREET_LD,
+  VG_STREET_WIN,
+  VG_STREET_FLARE,
+  VG_STREET_FLARE_L,
+  VG_STREET_CLEAR,
+  VG_STREET_TURN_HU,
+  VG_STREET_TURN_HV,
+  VG_STREET_PER0,
+  VG_STREET_BACK0,
+  VG_STREET_BACK_D,
+  VG_STREET_FIRST,
+  VG_STREET_YARD,
+  VG_STREET_PAST,
+  VG_STREET_STEP,
+  VG_STREET_LAMP_IN,
+  VG_STREET_LAMP_OUT,
+  VG_MAX_BUILDINGS,
   VH_WINDOW,
   VH_SHARE,
   VH_CANDIDATES,

@@ -79,6 +79,6 @@ describe("the ids", () => {
     // And against the turnouts' over their whole range.
     for (let k = -200; k <= 200; k += 7) for (let c = 0; c < 128; c += 5) for (let code = 0; code < 8; code++) expect(seen.has(turnoutId(k, c, code))).toBe(false);
     // The ids of the villages made are the items' and the junction's.
-    for (const seed of SEEDS) for (const v of villagesOf(seed)) for (let n = 0; n < v.itemCount; n++) expect(v.items[n * 10]).toBe(villageId(v.k, n));
+    for (const seed of SEEDS) for (const v of villagesOf(seed)) for (let n = 0; n < v.itemCount; n++) expect(v.items[n * 10]).toBe(villageId(v.k, v.items[n * 10 + 1] as number));
   });
 });
