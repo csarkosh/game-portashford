@@ -9,7 +9,7 @@ import "./world.js";
 import { finish, type Slices } from "@csarkosh/engine/game/syncJobs";
 import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
 import { createForest } from "@csarkosh/engine/sim/forest";
-import { claimTown, dropKeptTown, keepsHere, keepTown, keptTownBytes, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
+import { claimTown, dropKeptTown, keepsHere, keepTown, keptTownBytes, lastTownLook, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
 import { SignAtlas, type SignRequest } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 import { boundsOf, townPartsWith } from "../../src/game/town/townParts.js";
@@ -227,6 +227,8 @@ describe("the kept town and the town's part", () => {
     expect(seen().held()).toEqual({ key: KEY, bytes: townBytes(SMALL) });
     finish(townFor(KEY, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
     expect(seen().last()).toEqual({ outcome: "hit", key: KEY, bytes: townBytes(SMALL) });
+    // And to the page's rows, as the outcome alone.
+    expect(lastTownLook()).toEqual({ outcome: "hit" });
     expect(seen().held()).toBeNull();
     keepTown(KEY, SMALL);
     const other = { ...KEY, seed: 1 };
@@ -234,6 +236,7 @@ describe("the kept town and the town's part", () => {
     expect(seen().last()).toEqual({ outcome: "miss", key: other, bytes: townBytes(SMALL) });
     const built = finish(townFor(KEY, { x: 0, z: 0 }, smallBuilder().build, fullAtlas()));
     expect(seen().last()).toEqual({ outcome: "built", key: KEY, bytes: townBytes(built) });
+    expect(lastTownLook()).toEqual({ outcome: "built" });
   });
 });
 

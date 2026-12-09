@@ -153,7 +153,7 @@ describe("the scare's calm variant is chosen by the device or the player", () =>
     kept.set("capesorrow.coldOpen.seen", "1");
     vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
     vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
-    const side = createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
+    const side = createPortAshtonPage({ telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
     for (const calm of [true, false, true]) {
       side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "home" } as never, { play: () => undefined, toPanel: () => undefined } as never);
       stage.handlers!.onReplay();

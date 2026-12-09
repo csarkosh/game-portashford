@@ -40,10 +40,12 @@ import { landingModel, type LandingInput } from "./game/landingModel.js";
 import { createFootage, openingFootageUrls, type Footage } from "./game/opening/footage.js";
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
-import { createLoadHold } from "./game/opening/loadHold.js";
+import { createLoadHold, LOAD_HOLD_TIMERS } from "./game/opening/loadHold.js";
+import { createOpeningTell } from "./game/opening/openingRows.js";
+import { memoryFields, readHeap } from "@csarkosh/engine/game/memoryRead";
 import { playSound } from "./game/playSound.js";
-import { AWAY, CARD, awayMark } from "./game/town/away.js";
-import { coarsePointer, dropImagesAhead, dropKeptTown, keepsHere } from "./game/town/keptTown.js";
+import { AWAY, AWAY_TIMES, CARD, awayMark } from "./game/town/away.js";
+import { coarsePointer, dropImagesAhead, dropKeptTown, keepsHere, lastTownLook } from "./game/town/keptTown.js";
 import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -100,6 +102,21 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   let resuming = false;
   /** The build's base, which the worker is scoped to and the load list's names are under. */
   const base = import.meta.env.BASE_URL;
+  /** The tier the page's sessions run at, once an opening has been told it (`tierDecided`); null before. */
+  let tierNow: string | null = null;
+  /**
+   * What the page tells of the opening (`game/opening/openingRows.ts`): the cold open's start and its loading screen's going, the title card,
+   * and the drive in's cut or failure, as rows of the engine's telemetry, with the stages the black waited for (`AWAY_TIMES`).
+   */
+  const tell = createOpeningTell({
+    send: (name, fields) => h.telemetry.event(name, fields),
+    flush: () => h.telemetry.flush(),
+    now: () => performance.now(),
+    marks: () => AWAY_TIMES,
+    machine: () => ({ tier: tierNow, finger: coarsePointer() }),
+    lastLook: lastTownLook,
+    heap: () => memoryFields(readHeap(performance), null),
+  });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
   const currentMode = (): string => modeChoice.mode();
@@ -159,7 +176,13 @@ export function createPortAshtonPage(h: PageHost): PageSide {
    * The loading screen held past the engine's ready until the cold open's own loading is done, at most `LOAD_HOLD_MAX_MS` more
    * (`game/opening/loadHold.ts`): its session says so as it starts and goes, and its side says when its loading is done.
    */
-  const loadHold = createLoadHold();
+  const loadHold = createLoadHold({
+    later: LOAD_HOLD_TIMERS.later,
+    mark: (name) => {
+      LOAD_HOLD_TIMERS.mark(name);
+      tell.loadMark(name);
+    },
+  });
   // The cold open: on a device's first Play, alone, the session is the cold open's; its end hands the page to the detective's.
   const cold = createColdOpen({
     flag: createSeenFlag(pageStorage()),
@@ -172,6 +195,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           started: () => {
             hooks.started();
             loadHold.begin();
+            // Whether the town is kept here for the session after this one, as its renderer decides it (`townParts.ts`), never in a party.
+            tell.coldStarted({ keeps: h.lobby === null && keepsHere(tierNow === "low"), alone: h.lobby === null });
             playSound.ahead();
             driveModelsQueued = false;
             // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
@@ -185,6 +210,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           stopped: () => {
             hooks.stopped();
             loadHold.drop();
+            tell.coldStopped();
             if (PORTASHTON_PAGE.game === drive) return modelsAhead.rest();
             modelsAhead.stop();
             driveBed.drop();
@@ -216,6 +242,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         // The card's music: on its first frame, scaled to silence from its cut on its own clock, and gone with it by every way out.
         music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
         sound: playSound,
+        // The cut's row: how long the black was, and where the session under it stood.
+        engaging: (away) => tell.engaging(away),
         cut: () => {
           const begin = beginDrive;
           beginDrive = noDrive;
@@ -231,9 +259,17 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         townFailed: () => {
           h.nextWorld(null);
           h.keepForNext(false);
-          return cold.ordinary();
+          const ordinary = cold.ordinary();
+          if (ordinary) tell.failed("town");
+          return ordinary;
         },
       });
+      // The card's row, as it is cut in.
+      const showCard = handOff.begin;
+      handOff.begin = () => {
+        showCard();
+        tell.card();
+      };
       const failed = handOff.failed;
       handOff.failed = () => {
         beginDrive = noDrive;
@@ -241,6 +277,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         // The town the cold open kept was for the session that did not start (`game/town/keptTown.ts`), and so was what the engine kept.
         dropKeptTown();
         h.keepForNext(false);
+        tell.failed("start");
         failed();
       };
       return handOff;
@@ -295,6 +332,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
 
   /** Play's own start, inside its press: the sound (only a press may start it) and the opening the title film hands its frame to. */
   function startOpening(sound: boolean): void {
+    tell.played();
     // The cold open's session has its own bus and would take none of this one, which would play on under the scene: none is made for
     // it, and one an earlier press left goes.
     if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
@@ -365,7 +403,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       pointer: domPointer(document),
       now: () => performance.now(),
       // Past the engine's ready, the cold open's own loading, where its session is the one this opening covers.
-      hold: () => loadHold.after(),
+      hold: () => tell.held(loadHold.after()),
       finger: coarsePointer(),
       // Ended by any road: the page lets go of it, and of the media it held.
       ended: () => {
@@ -388,6 +426,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // (`game/town/townAhead.ts`): its renderer claims them, and keeps them again for the drive in.
     const decided = made.tierDecided?.bind(made);
     made.tierDecided = (tier) => {
+      tierNow = tier;
       decided?.(tier);
       townAheadWhere(tier === "low", h.lobby === null && cold.coldNext());
     };

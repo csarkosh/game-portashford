@@ -2942,6 +2942,44 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   and gives the bus's scene back whole (no hole and no silence); the scare's own way out gives a duck back at once (but
   never raises the silence) and sets the roar's level to nothing.
 
+## What the page tells
+
+The production build sends the engine's page telemetry (`@csarkosh/engine/net/telemetry`) to Day Hike's telemetry service, in the
+same Google project, which admits a batch by the shared site's origin (and its preview channels') rather than by game:
+`tools/deploy/production.json`'s `telemetry_url`, baked in as `VITE_TELEMETRY_URL` with the service's route, `/t`
+(`tools/deploy/lib/buildEnv.mjs`). A build with no such setting sends nothing. Each batch's envelope says the page: its path
+(`/portashford/...`), its build, its machine (`gpu`, `cores`, `mem`, `mobile`, the heap's limit, `os`, `browser`, `ua`, `touch`,
+the viewport, the language and the zone) and whether a robot or a tester's browser sends it, and the service adds a `geo` row a
+session (its city, region and country, never the address). The engine's own rows are the same as Day Hike's: `page`, `play`,
+`load`, `ready`, `pace`, `match_start` and its heartbeats, `tier_fallback` and `tier_change`, `visibility`, `settings`, the errors
+and `end`. Its page also loads csarko.sh's visit analytics (`client/index.html`, `client/public/libs/visits/`), as Day Hike's does.
+
+The game's own rows say what only it knows: how the opening went, from the cold open to the cut to the drive in
+(`client/src/game/opening/openingRows.ts`: their fields are made by pure functions of the stages' marks, `AWAY_TIMES` in
+`game/town/away.ts`, and a few flags, and the calls are in `page.ts`):
+
+- `cold_start`, as the cold open's session starts: `tier`, `low`, `finger` (the main pointer is a finger), `keeps` (the town is
+  kept for the drive in, `keepsHere`), `alone`, `run`.
+- `cold_loaded`, as the loading screen goes: `ms` from Play, `held` (how long it stood past the engine's ready for the cold
+  open's own loading, `loadHold.ts`), `end` (`items`, `bound`, `gone` or `none`), `run`.
+- `title_card`, as the card is cut in: `ms` from Play, and the machine's three.
+- `drive_in`, as the session's controls ask for the mouse at the cut (`handOff.ts`'s `engaging`): `black`, the black past the
+  card's own time (`CARD_FIXED_MS`, the title's `CARD_MS` and the least of black after it, `CARD_BLACK_MS`: 7,050 ms); each stage
+  the black waits for in ms from the card (`launched`, `engineReady`, `roadWaitOver`, `built`, `meshes`, `town`, `textures`,
+  `carMade`, `car`, `models`, `stands`, and the images decoded ahead, `imagesAheadIn` and `imagesKept`, which come before it), a
+  stage that had not stood left out; `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
+  found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
+  not the detective's a failed town put in its place); the machine's three; and the JS heap (`heap`, `heapTotal`) where the
+  browser says it.
+- `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
+  from the card.
+
+The card's and the drive's rows are sent for the page's first card only, since each mark is the first of the page's life, and
+the telemetry is flushed after `cold_start`, `title_card` and `drive_in`: a page the browser kills on the black has sent its
+`title_card`, so a `title_card` with no `drive_in`, `drive_failed` or hidden `visibility` after it is a page lost in the black.
+`tools/telemetry/queries/transition.sql` reads them: the median and 90th percentile of the black and of each stage, phone
+against desktop, and the pages lost in the black.
+
 ## Hosting
 
 The client is a static Vite build under the base `/portashford/` (`PORTASHTON_BASE`), published to its path on the shared

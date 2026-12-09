@@ -89,6 +89,11 @@ export type HandOffDeps = {
   away?: () => Away | null;
   /** Told, with such a session under the card, while the card's own time is up: what is waited for is waited for on the black. */
   timeUp?: () => void;
+  /**
+   * Told each time the session's controls ask for the mouse at the cut (`engage`), before their answer, with whether that session starts on the
+   * highway (`away`): the page's row of the black (`../opening/openingRows.ts`).
+   */
+  engaging?: (away: boolean) => void;
   /** The town's making threw before the cut: the session is started again as the detective's. Whether it is. */
   townFailed?: () => boolean;
   /** The time (ms), and whether the page is hidden. */
@@ -171,6 +176,7 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   /** The session's controls asked for the mouse: the cut if they took it, else the click is asked for. */
   const engage = (h: Launched): void => {
     awayMark("engage");
+    deps.engaging?.(away !== null);
     engaging = true;
     void h.engage().then(
       (took) => {

@@ -37,7 +37,8 @@ export type LoadHoldDeps = {
   mark(name: string): void;
 };
 
-const TIMERS: LoadHoldDeps = {
+/** The page's own: real timers, and the marks `away.ts` keeps. */
+export const LOAD_HOLD_TIMERS: LoadHoldDeps = {
   later(ms, fn) {
     const timer = setTimeout(fn, ms);
     return () => clearTimeout(timer);
@@ -45,7 +46,7 @@ const TIMERS: LoadHoldDeps = {
   mark: (name) => awayMark(name),
 };
 
-export function createLoadHold(deps: LoadHoldDeps = TIMERS): LoadHold {
+export function createLoadHold(deps: LoadHoldDeps = LOAD_HOLD_TIMERS): LoadHold {
   /** The session waited for, from `begin` to `drop`: whether its loading is done, and the screen's wait for it where there is one. */
   let session: { loaded: boolean; wait: { settle: () => void; settled: Promise<void> } | null } | null = null;
 

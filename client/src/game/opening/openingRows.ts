@@ -1,0 +1,241 @@
+/**
+ * What the page tells of the opening (the cold open, its title card and the black after it, and the drive in's cut), as the engine's telemetry
+ * rows (`@csarkosh/engine/net/telemetry`, reached as `PageHost.telemetry`). The engine already sends a session's `ready` (the launch to the
+ * world's ready, with Play to it and where the wait was) and `pace` (the load under the cover's film) for every session, the cold open's and
+ * the drive in's among them; these rows say what only the game knows: when the loading screen went, when the card was cut in, and where the
+ * drive in's town stood when the cut to it came.
+ *
+ * - **`cold_start`**: the cold open's session starts. `tier`, `low`, `finger` (the page's main pointer is a finger), `keeps` (the town is kept
+ *   for the session after it, `keepsHere`), `alone` (no party), `run` (the cold opens this page has started).
+ * - **`cold_loaded`**: the loading screen went, the cold open's session under it. `ms` from Play, `held` (ms the screen stood past the
+ *   engine's ready for the session's own loading, `loadHold.ts`), `end` (why it went: `items`, its loading done; `bound`, the hold's bound;
+ *   `gone`, the session went; `none`, nothing was held), `run`.
+ * - **`title_card`**: the card is cut in. `ms` from Play, `tier`, `low`, `finger`.
+ * - **`drive_in`**: the session's controls ask for the mouse at the cut (`engage`). `black`, the ms of black past the card's own time
+ *   (`CARD_FIXED_MS`); each stage the black waits for (`DRIVE_STAGES`, `away.ts`) in ms from the card where it stood, a stage not yet
+ *   standing left out; `bound` (the wait's bound came: the road and the car were enough); `kept` (how the session's town found the one the
+ *   cold open kept: `hit`, `miss`, `built`, or `none` where its build had not looked); `drive` (the session is the drive in's, not the
+ *   detective's a failed town put in its place); `tier`, `low`, `finger`; the JS heap where the browser says (`heap`, `heapTotal`, as the
+ *   engine's own rows carry them).
+ * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
+ *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
+ *
+ * The cold open's rows are sent for every cold open; the card's and the drive's only for the page's first card, since the stages' marks
+ * (`AWAY_TIMES`) are each the first in the page's life, and once each. The telemetry is flushed after `cold_start`, `title_card` and
+ * `drive_in`, so a page the browser kills on the black has still sent its `title_card`: a `title_card` with no `drive_in`, `drive_failed`
+ * or hidden `visibility` after it is a page lost in the black.
+ *
+ * The rows' fields are made by pure functions of the marks and a few flags, and `createOpeningTell` is pure over its dependencies: tested
+ * under Node with no page.
+ */
+import { CARD_BLACK_MS, CARD_MS } from "../coldOpen/titleCard.js";
+
+/** A row's fields, of the kinds the engine's telemetry carries. */
+export type RowFields = Record<string, string | number | boolean>;
+
+/** The card's own time: the title on it, then the least of black after it, before the cut to the game is due (`handOff.ts`). */
+export const CARD_FIXED_MS = CARD_MS + CARD_BLACK_MS;
+
+/** The stages the black waits for, as `drive_in` reports them, in ms from the card: the names `away.ts` marks them by. */
+export const DRIVE_STAGES = [
+  "launched",
+  "engineReady",
+  "roadWaitOver",
+  "built",
+  "meshes",
+  "town",
+  "textures",
+  "carMade",
+  "car",
+  "models",
+  "stands",
+  "imagesAheadIn",
+  "imagesKept",
+] as const;
+
+/** The marks as `away.ts` keeps them: each name's first time in the page's life, in the page's ms. */
+export type Marks = Readonly<Record<string, number>>;
+
+/** What the machine is, as the rows say it: the tier the sessions run at (null before it is decided), and whether the main pointer is a finger. */
+export type Machine = { readonly tier: string | null; readonly finger: boolean };
+
+/** How the drive in's town found the kept one (`keptTown.ts`), or `none` where its build had not looked. */
+export type KeptLook = "hit" | "miss" | "built" | "none";
+
+/** Why the loading screen went. */
+export type LoadEnd = "items" | "bound" | "gone" | "none";
+
+const machineFields = (m: Machine): RowFields => ({ tier: m.tier ?? "unknown", low: m.tier === "low", finger: m.finger });
+
+const since = (from: number | null, at: number): RowFields => (from === null ? {} : { ms: Math.round(at - from) });
+
+/** `cold_start`'s fields. */
+export function coldStartFields(m: Machine, flags: { keeps: boolean; alone: boolean; run: number }): RowFields {
+  return { ...machineFields(m), keeps: flags.keeps, alone: flags.alone, run: flags.run };
+}
+
+/** `cold_loaded`'s fields: Play, the engine's ready and the screen's going in the page's ms. */
+export function coldLoadedFields(t: { played: number | null; ready: number; gone: number; end: LoadEnd; run: number }): RowFields {
+  return { ...since(t.played, t.gone), held: Math.max(0, Math.round(t.gone - t.ready)), end: t.end, run: t.run };
+}
+
+/** `title_card`'s fields, at the card's mark. */
+export function titleCardFields(marks: Marks, m: Machine, played: number | null): RowFields {
+  const card = marks.card;
+  return { ...(card === undefined ? {} : since(played, card)), ...machineFields(m) };
+}
+
+/** How the drive in's town found the kept one: its build looks once its road's wait is over (`townParts.ts`), and not before. */
+export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built" } | null): KeptLook {
+  return marks.roadWaitOver === undefined || last === null ? "none" : last.outcome;
+}
+
+/** `drive_in`'s fields at the cut's `engage`, or null where the card or the engage has no mark. */
+export function driveInFields(
+  marks: Marks,
+  m: Machine,
+  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number } },
+): RowFields | null {
+  const card = marks.card;
+  const engage = marks.engage;
+  if (card === undefined || engage === undefined) return null;
+  const out: RowFields = { black: Math.round(engage - card - CARD_FIXED_MS) };
+  for (const stage of DRIVE_STAGES) {
+    const at = marks[stage];
+    if (at !== undefined) out[stage] = Math.round(at - card);
+  }
+  out.bound = marks.bound !== undefined;
+  out.kept = flags.kept;
+  out.drive = flags.drive;
+  Object.assign(out, machineFields(m));
+  if (flags.heap.heap !== undefined) out.heap = flags.heap.heap;
+  if (flags.heap.heapTotal !== undefined) out.heapTotal = flags.heap.heapTotal;
+  return out;
+}
+
+/** The last of the stages to stand at or after the card, by its mark, or `card` where none has. */
+export function stageReached(marks: Marks): string {
+  const card = marks.card;
+  let reached = "card";
+  let at = card ?? -Infinity;
+  for (const stage of DRIVE_STAGES) {
+    const t = marks[stage];
+    if (t !== undefined && t >= at && (card === undefined || t >= card)) {
+      reached = stage;
+      at = t;
+    }
+  }
+  return reached;
+}
+
+/** `drive_failed`'s fields. */
+export function driveFailedFields(marks: Marks, why: "start" | "town", now: number): RowFields {
+  const card = marks.card;
+  return { why, stage: stageReached(marks), ...(card === undefined ? {} : { ms: Math.round(now - card) }) };
+}
+
+export type OpeningTellDeps = {
+  /** The engine's telemetry: a row, and a send of what is queued. */
+  send(name: string, fields: RowFields): void;
+  flush(): void;
+  /** The page's clock (ms, `performance.now`). */
+  now(): number;
+  marks(): Marks;
+  machine(): Machine;
+  /** How the last town build found the kept one (`keptTown.ts`'s debug record), or null. */
+  lastLook(): { outcome: "hit" | "miss" | "built" } | null;
+  /** The JS heap where the browser says (`memoryFields`). */
+  heap(): { heap?: number; heapTotal?: number };
+};
+
+/** What the page tells, called at the opening's transitions. */
+export type OpeningTell = {
+  /** Play (or Resume) was pressed. */
+  played(): void;
+  /** The cold open's session starts. */
+  coldStarted(flags: { keeps: boolean; alone: boolean }): void;
+  /** The cold open's session has gone. */
+  coldStopped(): void;
+  /** The loading screen's hold, as `loadHold.ts` marks it: `loadingEndItems` or `loadingEndBound`. */
+  loadMark(name: string): void;
+  /** At the engine's ready, what the screen still waits for (`LoadHold.after`): handed back, the screen's going told when it settles. */
+  held(more: Promise<void> | null): Promise<void> | null;
+  /** The title card is up. */
+  card(): void;
+  /** The session's controls ask for the mouse at the cut; `drive` whether that session is the drive in's. */
+  engaging(drive: boolean): void;
+  /** The hand-off's session did not come. */
+  failed(why: "start" | "town"): void;
+};
+
+export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
+  let playedAt: number | null = null;
+  let runs = 0;
+  /** The cold open whose session stands (its run), and the last run whose loading screen's going was told. */
+  let coldRun: number | null = null;
+  let loadedRun = 0;
+  let end: LoadEnd = "none";
+  let cards = 0;
+  let driveTold = false;
+
+  const told = (name: string, fields: RowFields, flush: boolean): void => {
+    deps.send(name, fields);
+    if (flush) deps.flush();
+  };
+
+  /** The first card's rows only, and each once: the marks they read are each the first in the page's life. */
+  const firstCard = (): boolean => cards === 1 && !driveTold;
+
+  return {
+    played() {
+      playedAt = deps.now();
+    },
+    coldStarted(flags) {
+      runs += 1;
+      coldRun = runs;
+      end = "none";
+      told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }), true);
+    },
+    coldStopped() {
+      coldRun = null;
+    },
+    loadMark(name) {
+      if (name === "loadingEndItems") end = "items";
+      else if (name === "loadingEndBound") end = "bound";
+    },
+    held(more) {
+      if (coldRun === null || loadedRun === coldRun) return more;
+      const ready = deps.now();
+      const run = coldRun;
+      // Told once a run, and still where the session went meanwhile (its hold settles as it goes).
+      const tell = (why: LoadEnd): void => {
+        if (loadedRun === run) return;
+        loadedRun = run;
+        told("cold_loaded", coldLoadedFields({ played: playedAt, ready, gone: deps.now(), end: why, run }), false);
+      };
+      if (more === null) {
+        tell(end);
+        return null;
+      }
+      return more.then(() => tell(end === "none" ? "gone" : end));
+    },
+    card() {
+      cards += 1;
+      if (cards !== 1) return;
+      told("title_card", titleCardFields(deps.marks(), deps.machine(), playedAt), true);
+    },
+    engaging(drive) {
+      if (!firstCard()) return;
+      const marks = deps.marks();
+      const fields = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap() });
+      if (fields === null) return;
+      driveTold = true;
+      told("drive_in", fields, true);
+    },
+    failed(why) {
+      if (!firstCard()) return;
+      driveTold = true;
+      told("drive_failed", driveFailedFields(deps.marks(), why, deps.now()), true);
+    },
+  };
+}

@@ -430,6 +430,37 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(log).toEqual(["card", "music", "cover", "cut", "engage", "music stop", "uncover", "removed"]);
   });
 
+  it("tells the page each time the session's controls ask for the mouse at the cut, before their answer, and whether that session is on the highway", async () => {
+    const log: string[] = [];
+    const time = clockTimers();
+    const away = { models: "load" as const, bound: false, stands: true, failed: false, renderers: 1 };
+    const handOff = createHandOff({
+      card: fakeCard(log),
+      pointer: fakePointer(true),
+      later: time.later,
+      away: () => away,
+      engaging: (onHighway) => void log.push(`engaging, ${onHighway}`),
+    });
+    handOff.begin();
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    ready();
+    await settle();
+    time.advance(CARD_MS + CARD_BLACK_MS + 200);
+    await settle();
+    expect(log.slice(log.indexOf("engaging, true"), log.indexOf("engaging, true") + 2)).toEqual(["engaging, true", "engage"]);
+    const plain: string[] = [];
+    const other = createHandOff({ card: fakeCard(plain), pointer: fakePointer(true), later: time.later, engaging: (onHighway) => void plain.push(`engaging, ${onHighway}`) });
+    other.begin();
+    const second = fakeHandle(plain, () => true);
+    other.launched(second.handle);
+    second.ready();
+    await settle();
+    time.advance(CARD_MS + CARD_BLACK_MS);
+    await settle();
+    expect(plain).toContain("engaging, false");
+  });
+
   it("never asks for a click as the session's controls take the lock from it", async () => {
     const log: string[] = [];
     const card = fakeCard(log);
