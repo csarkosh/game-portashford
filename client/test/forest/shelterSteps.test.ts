@@ -172,4 +172,5 @@ describe("the shelters' solids", () => {
   });
 });
 
-const PINNED = "1ecbbfda";
+// History: "1ecbbfda" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
+const PINNED = "78c6b943";

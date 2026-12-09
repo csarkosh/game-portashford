@@ -16,8 +16,9 @@ import { ALL_SEEDS } from "../town/estuaryZones.js";
 const SEEDS = ALL_SEEDS.slice(0, 6);
 
 /** The digest of all cabin plans over the first six worlds, cells i 0..15, j -16..15, as computed BEFORE `record.ts` turned any camp into a table (FNV-1a over each plan's JSON). */
-export const CABIN_DIGEST = "2e3ce6f8";
-export const CABIN_COUNT = 357;
+// History: 357 plans, digest "2e3ce6f8" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
+export const CABIN_DIGEST = "4be46845";
+export const CABIN_COUNT = 355;
 /** How many cells were camps over the same cells before any became a table (tables and camps now add up to it). */
 export const CAMP_COUNT_BEFORE = 317;
 
@@ -76,7 +77,7 @@ describe("the table's plan", () => {
     expect(tablePlan(first.seed, first.i, first.j)).toEqual(first.plan);
   });
 
-  it("leaves every cabin as it was: the same 357 plans, to the digest computed before the change", () => {
+  it("leaves every cabin as it was: the same plans, to the digest computed before the change", () => {
     process.stderr.write(`cabins: ${cabins} plans, digest ${(digest >>> 0).toString(16)}\n`);
     expect(cabins).toBe(CABIN_COUNT);
     expect((digest >>> 0).toString(16)).toBe(CABIN_DIGEST);

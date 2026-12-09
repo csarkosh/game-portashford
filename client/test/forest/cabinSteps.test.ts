@@ -13,7 +13,7 @@ import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { cabinPlan, type CabinPlan } from "../../src/sim/forest/cabin.js";
 import { forestStepsNear } from "../../src/sim/forest/cabinSteps.js";
 import { gladeIn, gladeInto, GLADE_R } from "../../src/sim/forest/cells.js";
-import { KIND_CABIN, KIND_CAMP } from "../../src/sim/forest/kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE } from "../../src/sim/forest/kinds.js";
 import { PLACE_FACING, PLACE_KIND, forestPlace } from "../../src/sim/forest/record.js";
 import { PUSH, constrainSteps } from "../../src/sim/town/steps/field.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
@@ -34,7 +34,7 @@ function scan(): { cabins: Found[]; camps: { i: number; j: number }[]; empty: { 
       const slot = forestPlace(SEED, i, j);
       if (plan !== null) cabins.push({ i, j, plan, facing: PLACE_FACING[slot] as number });
       else if (PLACE_KIND[slot] === KIND_CAMP) camps.push({ i, j });
-      else if (gladeIn(SEED, i, j)) empty.push({ i, j });
+      else if (PLACE_KIND[slot] === KIND_NONE && gladeIn(SEED, i, j)) empty.push({ i, j }); // (a table's or a lookout's glade has solids of its own)
     }
   }
   return { cabins, camps, empty };

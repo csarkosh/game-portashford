@@ -123,4 +123,5 @@ describe("the shelter's plan", () => {
 });
 
 /** FNV-1a over every plan of the four worlds, to the millimetre. */
-const PINNED = "1e33f4be";
+// History: "1e33f4be" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
+const PINNED = "e8e8a9b3";

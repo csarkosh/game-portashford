@@ -26,7 +26,7 @@ import { ALL_SEEDS } from "../town/estuaryZones.js";
 const SEEDS: readonly number[] = [-140166046, ...ALL_SEEDS.slice(0, 3)];
 const LAB = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
 /** Eligible stops per world, as the lab measured them (its grid was 3 m; the made counts differ a little). */
-const ELIGIBLE = [10, 14, 12, 7];
+const ELIGIBLE = [11, 14, 10, 14]; // ([10, 14, 12, 7] before the mixed coast)
 const MADE_AT_LEAST = 30;
 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
@@ -266,4 +266,5 @@ describe("trailhead records", () => {
 });
 
 /** The digest of every record of the four worlds (FNV-1a, to the millimetre). */
-const PINNED = "5d606082";
+// History: "5d606082" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
+const PINNED = "94d8af9b";

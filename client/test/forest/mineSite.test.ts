@@ -20,8 +20,9 @@ const h = (s: number, x: number, z: number): number => elevationSampleAt(s, x, z
 const NAMES = ["OK", "FAR", "TOWN", "ROAD", "LOW", "VALLEY", "BANK", "FRONT", "ACROSS", "GLADE", "TOWER", "DENSITY", "PATH", "TREES", "FACE", "DUMP"];
 
 /** The digests of every glade record (cells i 0..15, j -16..15) and every tower site (tower cells i 0..11, j -6..5) over the first six worlds, FNV-1a over their fields, computed BEFORE the mines were written. */
-const GLADE_DIGEST = "adf2f312";
-const TOWER_DIGEST = "7dbd683e";
+// History: glades "adf2f312", towers "7dbd683e" (the digests computed before the mines) until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
+const GLADE_DIGEST = "34567904";
+const TOWER_DIGEST = "6b25f677";
 
 const mix = (d: number, s: string): number => {
   for (let k = 0; k < s.length; k++) d = Math.imul(d ^ s.charCodeAt(k), 0x01000193);

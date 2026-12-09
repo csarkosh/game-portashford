@@ -35,8 +35,10 @@ describe("a stop with no site", () => {
         } else some.push(ms);
       }
     }
-    expect(none.length).toBe(13);
-    expect(some.length).toBe(30);
+    process.stderr.write(`stops with no site ${none.length}, with one ${some.length}\n`);
+    // (13 and 30 before the mixed coast.)
+    expect(none.length).toBe(11);
+    expect(some.length).toBe(38);
     const mean = (a: number[]): number => a.reduce((s, v) => s + v, 0) / a.length;
     const lab = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
     mkdirSync(lab, { recursive: true });
