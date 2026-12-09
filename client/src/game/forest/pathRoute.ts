@@ -1,7 +1,7 @@
 /**
  * A foot path's route over the real ground: the curve of `sim/forest/path.ts` for one link, walked over what the page can see. Each station steps round a trunk or a boulder that stands on it (to the clear distance, then the
  * run is smoothed twice and steps round again, so no kink is sharper than a walker would make), then takes the ground's height; the run is cut where the land says no (water, a valley's inland road, the town's reach, the
- * highway, a wall too steep to climb, a turn too sharp, a gap too wide) and the pieces that are left are kept if they are `PIECE_MIN` metres long or more. Made once for a link (it allocates; never per frame) and memoised by the stream.
+ * highway, a wall too steep to climb, ground the terrain paints as rock (`ROCK_CUT`), a turn too sharp, a gap too wide) and the pieces that are left are kept if they are `PIECE_MIN` metres long or more. Made once for a link (it allocates; never per frame) and memoised by the stream.
  */
 import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { CLUTTER_BOULDER, clutterInCell, CLUTTER_BOULDER_CELL } from "@csarkosh/engine/sim/clutter";
@@ -25,6 +25,8 @@ export const WATER_MIN = 1.0;
 /** A path keeps this far (in z) from a valley's inland road, and this far (in x) from the highway's centre line. */
 export const ROAD_CLEAR = 70;
 export const HIGHWAY_CLEAR = 250;
+/** A station where the ground's own gradient (the root of dx squared plus dz squared) exceeds this is cut: the terrain is painted rock from 0.55 (fully from 0.75), and a strip laid there cannot be seen. */
+export const ROCK_CUT = 0.5;
 /** A piece shorter than this is not drawn. */
 export const PIECE_MIN = 12;
 /** What a run may be cut by besides the plan's rules: a gap between stations outside this, and a turn whose cosine is under `TURN_COS`. */
@@ -156,8 +158,9 @@ export function routeLink(seed: number, i: number, j: number, kind: number): Pat
   const hs = new Float64Array(n);
   for (let k = 0; k < n; k++) {
     if (live[k] === 0) continue;
-    hs[k] = elevationSampleAt(seed, xs[k] as number, zs[k] as number).h;
-    if (!landClear(seed, xs[k] as number, zs[k] as number, hs[k] as number)) live[k] = 0;
+    const e = elevationSampleAt(seed, xs[k] as number, zs[k] as number);
+    hs[k] = e.h;
+    if (!landClear(seed, xs[k] as number, zs[k] as number, e.h) || Math.sqrt(e.dx * e.dx + e.dz * e.dz) > ROCK_CUT) live[k] = 0;
   }
   // Turns too sharp take the station that makes them; each cut can only open a gap, so the pass is repeated until none is left (it is short).
   for (let again = 0; again < 8; again++) {

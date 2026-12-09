@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { LINK_EAST, LINK_NORTH, linkIn, linkStations } from "../../src/sim/forest/path.js";
 import { FOREST_MAX_X } from "../../src/sim/forest/record.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
-import { CLIMB_MAX, HIGHWAY_CLEAR, PIECE_MIN, ROAD_CLEAR, WATER_MIN, routeLink } from "../../src/game/forest/pathRoute.js";
+import { CLIMB_MAX, HIGHWAY_CLEAR, PIECE_MIN, ROAD_CLEAR, ROCK_CUT, WATER_MIN, routeLink } from "../../src/game/forest/pathRoute.js";
 import { WORLDS } from "../roadside/worlds.js";
 
 describe("the routes over 41 worlds", () => {
@@ -31,8 +31,10 @@ describe("the routes over 41 worlds", () => {
             const x = p.xs[k] as number;
             const z = p.zs[k] as number;
             expect(x).toBeLessThanOrEqual(FOREST_MAX_X);
-            const h = elevationSampleAt(seed, x, z).h;
+            const e = elevationSampleAt(seed, x, z);
+            const h = e.h;
             expect(h).toBe(p.hs[k]);
+            expect(Math.sqrt(e.dx * e.dx + e.dz * e.dz), `seed ${seed} rock`).toBeLessThanOrEqual(ROCK_CUT);
             expect(h, `seed ${seed} water`).toBeGreaterThanOrEqual(WATER_MIN);
             expect(beyondTown(seed, x, z), `seed ${seed} town`).toBe(true);
             expect(Math.abs(x - roadCenterX(seed, z)), `seed ${seed} highway`).toBeGreaterThanOrEqual(HIGHWAY_CLEAR);
