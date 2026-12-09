@@ -2963,22 +2963,28 @@ The game's own rows say what only it knows: how the opening went, from the cold 
 - `cold_loaded`, as the loading screen goes: `ms` from Play, `held` (how long it stood past the engine's ready for the cold
   open's own loading, `loadHold.ts`), `end` (`items`, `bound`, `gone` or `none`), `run`.
 - `title_card`, as the card is cut in: `ms` from Play, and the machine's three.
-- `drive_in`, as the session's controls ask for the mouse at the cut (`handOff.ts`'s `engaging`): `black`, the black past the
-  card's own time (`CARD_FIXED_MS`, the title's `CARD_MS` and the least of black after it, `CARD_BLACK_MS`: 7,050 ms); each stage
-  the black waits for in ms from the card (`launched`, `engineReady`, `roadWaitOver`, `built`, `meshes`, `town`, `textures`,
-  `carMade`, `car`, `models`, `stands`, and the images decoded ahead, `imagesAheadIn` and `imagesKept`, which come before it), a
-  stage that had not stood left out; `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
+- `drive_in`, sent at the cut to the game (`handOff.ts`'s `cut`) with its fields as they stood when the session's controls first
+  asked for the mouse at it (`engaging`): `black`, the black from the card to that ask past the card's own time (`CARD_FIXED_MS`,
+  the title's `CARD_MS` and the least of black after it, `CARD_BLACK_MS`: 7,050 ms), by the wall clock; `hidMs`, how much of that
+  the page was hidden or stood still (the time the hand-off's wait did not count as shown), so a black stretched by an app switch
+  can be told from one stretched by loading; `cutMs`, from that ask to the cut where the controls were refused the mouse and the
+  cut waited for a click, else 0; each stage the black waits for in ms from the card (`launched`, `engineReady`, `roadWaitOver`,
+  `built`, `meshes`, `town`, `textures`, `carMade`, `car`, `models`, `stands`, and the images decoded ahead, `imagesAheadIn` and
+  `imagesKept`, which come before it), a stage that had not stood left out, and so is one marked before this cold open started (an
+  earlier one on the page, left before its catch for the title and Play pressed again); `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
   found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
   not the detective's a failed town put in its place); the machine's three; and the JS heap (`heap`, `heapTotal`) where the
   browser says it.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 
-The card's and the drive's rows are sent for the page's first card only, since each mark is the first of the page's life, and
-the telemetry is flushed after `cold_start`, `title_card` and `drive_in`: a page the browser kills on the black has sent its
+The card's and the drive's rows are sent for the page's first card only, since each mark is the first of the page's life. The
+telemetry is flushed after `cold_start` and sent by beacon after `title_card`, `drive_in` and `drive_failed` (a beacon goes
+whatever batch is in flight, where a plain flush waits for it): a page the browser kills on the black has sent its
 `title_card`, so a `title_card` with no `drive_in`, `drive_failed` or hidden `visibility` after it is a page lost in the black.
-`tools/telemetry/queries/transition.sql` reads them: the median and 90th percentile of the black and of each stage, phone
-against desktop, and the pages lost in the black.
+Nothing of the rows may stop the game: every call of the tell catches what it throws, and the loading screen's hold is handed
+back as it came, its row told beside it. `tools/telemetry/queries/transition.sql` reads them: the median and 90th percentile of
+the black and of each stage, phone against desktop, and the pages lost in the black.
 
 ## The admin page
 

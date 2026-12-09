@@ -88,9 +88,10 @@ describe("the rows' fields", () => {
   });
 
   it("drive_in says the black past the card's own time and each stage in ms from the card", () => {
-    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "built", drive: true, heap: { heap: 412, heapTotal: 530 } })!;
+    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "built", drive: true, heap: { heap: 412, heapTotal: 530 }, hidMs: 0, from: null })!;
     expect(fields.black).toBe(12_000);
     expect(fields).toMatchObject({
+      hidMs: 0,
       launched: 400,
       roadWaitOver: 1_500,
       built: 6_000,
@@ -121,7 +122,7 @@ describe("the rows' fields", () => {
 
   it("drive_in leaves out a stage that had not stood, says the bound where it came, and leaves out a heap the browser does not say", () => {
     const marks = Object.fromEntries(Object.entries(ALL_MARKS).filter(([name]) => !["textures", "models", "stands"].includes(name)));
-    const fields = driveInFields({ ...marks, bound: CARD_AT + 32_000 }, DESKTOP, { kept: "hit", drive: true, heap: {} })!;
+    const fields = driveInFields({ ...marks, bound: CARD_AT + 32_000 }, DESKTOP, { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null })!;
     expect(fields).not.toHaveProperty("textures");
     expect(fields).not.toHaveProperty("models");
     expect(fields).not.toHaveProperty("stands");
@@ -131,8 +132,19 @@ describe("the rows' fields", () => {
   });
 
   it("drive_in is nothing without a card or an engage", () => {
-    expect(driveInFields({ card: 1 }, PHONE, { kept: "none", drive: true, heap: {} })).toBeNull();
-    expect(driveInFields({ engage: 1 }, PHONE, { kept: "none", drive: true, heap: {} })).toBeNull();
+    expect(driveInFields({ card: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null })).toBeNull();
+    expect(driveInFields({ engage: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null })).toBeNull();
+  });
+
+  it("drive_in says how long the page was hidden since the card, and leaves out a stage marked before this cold open started", () => {
+    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "hit", drive: true, heap: {}, hidMs: 90_000.4, from: 5_000 })!;
+    expect(fields.hidMs).toBe(90_000);
+    // Black stays the wall clock's: engage less the card less the card's own time.
+    expect(fields.black).toBe(12_000);
+    // Decoded ahead in an earlier, abandoned cold open (before 5 s): not this one's.
+    expect(fields).not.toHaveProperty("imagesAheadIn");
+    expect(fields.imagesKept).toBe(-1_000);
+    expect(fields.launched).toBe(400);
   });
 
   it("the kept town's look is the drive in's only once its build has looked, after the road's wait", () => {
@@ -163,7 +175,7 @@ function telling(machine: Machine = PHONE) {
       rows.push({ name, fields });
       log.push(name);
     },
-    flush: () => void log.push("flush"),
+    flush: (beacon) => void log.push(beacon ? "beacon" : "flush"),
     now: () => now,
     marks: () => marks,
     machine: () => machine,
@@ -217,12 +229,16 @@ describe("when the rows are sent", () => {
     t.mark("stands");
     t.at(90_000 + CARD_FIXED_MS + 3_000);
     t.mark("engage");
-    t.tell.engaging(true);
-    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "flush", "drive_in", "flush"]);
+    t.tell.engaging(true, 0);
+    // The row waits for the cut, which comes at once where the controls took the mouse.
+    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon"]);
+    t.tell.cut(false);
+    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "beacon"]);
     expect(t.row("title_card")).toEqual({ ms: 89_000, tier: "low", low: true, finger: true });
-    expect(t.row("drive_in")).toMatchObject({ black: 3_000, launched: 400, roadWaitOver: 1_500, stands: 8_000, kept: "built", drive: true, heap: 300 });
-    // A second ask for the mouse (a refused lock, then a click) sends nothing more, nor does a failure after the cut.
-    t.tell.engaging(true);
+    expect(t.row("drive_in")).toMatchObject({ black: 3_000, hidMs: 0, cutMs: 0, launched: 400, roadWaitOver: 1_500, stands: 8_000, kept: "built", drive: true, heap: 300 });
+    // Another ask for the mouse, or another cut, sends nothing more, nor does a failure after the cut.
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
     t.tell.failed("start");
     expect(t.log.filter((n) => n === "drive_in" || n === "drive_failed")).toEqual(["drive_in"]);
     for (const { name, fields } of t.rows) expectAdmitted(name, fields);
@@ -275,8 +291,9 @@ describe("when the rows are sent", () => {
     t.tell.failed("start");
     t.tell.failed("town");
     t.mark("engage");
-    t.tell.engaging(false);
-    expect(t.log).toEqual(["title_card", "flush", "drive_failed", "flush"]);
+    t.tell.engaging(false, 0);
+    t.tell.cut(false);
+    expect(t.log).toEqual(["title_card", "beacon", "drive_failed", "beacon"]);
     expect(t.row("drive_failed")).toEqual({ why: "start", stage: "launched", ms: 10_000 });
   });
 
@@ -286,13 +303,116 @@ describe("when the rows are sent", () => {
     t.tell.coldStarted({ keeps: true, alone: true });
     t.tell.card();
     t.mark("engage");
-    t.tell.engaging(true);
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
     // The opening played again from Settings: a new cold open is told, its card and cut are not.
     t.tell.coldStarted({ keeps: true, alone: true });
     t.tell.card();
-    t.tell.engaging(true);
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
     t.tell.failed("start");
-    expect(t.log).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "flush", "cold_start", "flush"]);
+    expect(t.log).toEqual(["cold_start", "flush", "title_card", "beacon", "drive_in", "beacon", "cold_start", "flush"]);
     expect(t.rows.filter((r) => r.name === "cold_start").map((r) => r.fields.run)).toEqual([1, 2]);
+  });
+
+  it("says the click's wait at the cut where the controls were refused the mouse, and the time the page was hidden", () => {
+    const t = telling();
+    t.at(10_000);
+    t.mark("card");
+    t.tell.card();
+    t.at(10_000 + CARD_FIXED_MS + 2_000);
+    t.mark("engage");
+    t.tell.engaging(true, 1_500);
+    // Refused: the click asks again, and the fields stay those of the first ask.
+    t.at(10_000 + CARD_FIXED_MS + 5_000);
+    t.mark("engage");
+    t.tell.engaging(true, 9_999);
+    t.tell.cut(true);
+    expect(t.row("drive_in")).toMatchObject({ black: 2_000, hidMs: 1_500, cutMs: 3_000 });
+    expectAdmitted("drive_in", t.row("drive_in")!);
+  });
+
+  it("sends drive_failed in place of a drive_in still waiting for its cut", () => {
+    const t = telling();
+    t.mark("card");
+    t.tell.card();
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.failed("town");
+    t.tell.cut(false);
+    expect(t.log).toEqual(["title_card", "beacon", "drive_failed", "beacon"]);
+  });
+
+  it("leaves out the marks of an abandoned cold open: a second Play on the page reports only this run's", () => {
+    const t = telling();
+    t.at(1_000);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    t.at(4_000);
+    t.mark("imagesAheadIn");
+    // Back to the title before the catch, then Play again.
+    t.tell.coldStopped();
+    t.at(30_000);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    t.at(40_000);
+    t.mark("card");
+    t.tell.card();
+    t.at(40_000 + CARD_FIXED_MS);
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    expect(t.row("drive_in")).not.toHaveProperty("imagesAheadIn");
+    expect(t.row("drive_in")).toMatchObject({ black: 0 });
+  });
+});
+
+describe("the tell never stops the game", () => {
+  /** A tell whose every dependency throws. */
+  function broken() {
+    const boom = (): never => {
+      throw new Error("telemetry");
+    };
+    return createOpeningTell({ send: boom, flush: boom, now: boom, marks: boom, machine: boom, lastLook: boom, heap: boom });
+  }
+
+  it("catches what each call throws", () => {
+    const tell = broken();
+    expect(() => {
+      tell.played();
+      tell.coldStarted({ keeps: true, alone: true });
+      tell.loadMark("loadingEndItems");
+      tell.held(null);
+      tell.card();
+      tell.engaging(true, 0);
+      tell.cut(true);
+      tell.failed("start");
+      tell.coldStopped();
+    }).not.toThrow();
+  });
+
+  it("hands the loading screen's hold back as it came, whatever the row does", async () => {
+    let fail = false;
+    const tell = createOpeningTell({
+      send: () => {
+        if (fail) throw new Error("telemetry");
+      },
+      flush: () => undefined,
+      now: () => 0,
+      marks: () => ({}),
+      machine: () => PHONE,
+      lastLook: () => null,
+      heap: () => ({}),
+    });
+    tell.coldStarted({ keeps: true, alone: true });
+    fail = true;
+    const more = Promise.resolve();
+    expect(tell.held(more)).toBe(more);
+    await more;
+    await settle();
+    // A hold that fails is handed back failing, as it came: the row adds no failure of its own.
+    tell.coldStopped();
+    tell.coldStarted({ keeps: true, alone: true });
+    const failing = Promise.reject(new Error("hold"));
+    expect(tell.held(failing)).toBe(failing);
+    await expect(failing).rejects.toThrow("hold");
   });
 });

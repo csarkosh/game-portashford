@@ -46,7 +46,7 @@ vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
 });
 
 // What the page gives the drive in's game and the hand-off, to call them by hand.
-const drive = vi.hoisted(() => ({ hooks: null as DriveInHooks | null, cut: null as (() => void) | null }));
+const drive = vi.hoisted(() => ({ hooks: null as DriveInHooks | null, cut: null as ((clicked: boolean) => void) | null }));
 vi.mock("../../src/game/driveIn/driveInGame.js", async (original) => {
   const real = await original<typeof import("../../src/game/driveIn/driveInGame.js")>();
   return { ...real, driveInGame: (...args: Parameters<typeof real.driveInGame>) => ((drive.hooks = args[0]), real.driveInGame(...args)) };
@@ -292,7 +292,7 @@ describe("the scene's begin, as the page keeps it", () => {
       if (way === "the cut") await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
       expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
       out(p);
-      drive.cut!();
+      drive.cut!(false);
       expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
       p.side.dispose();
       p.bus.dispose();

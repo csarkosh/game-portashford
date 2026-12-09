@@ -11,9 +11,12 @@
  *   engine's ready for the session's own loading, `loadHold.ts`), `end` (why it went: `items`, its loading done; `bound`, the hold's bound;
  *   `gone`, the session went; `none`, nothing was held), `run`.
  * - **`title_card`**: the card is cut in. `ms` from Play, `tier`, `low`, `finger`.
- * - **`drive_in`**: the session's controls ask for the mouse at the cut (`engage`). `black`, the ms of black past the card's own time
- *   (`CARD_FIXED_MS`); each stage the black waits for (`DRIVE_STAGES`, `away.ts`) in ms from the card where it stood, a stage not yet
- *   standing left out; `bound` (the wait's bound came: the road and the car were enough); `kept` (how the session's town found the one the
+ * - **`drive_in`**: the cut to the game, as its fields stood when the session's controls first asked for the mouse at it (`engage`).
+ *   `black`, the ms of black from the card to that ask past the card's own time (`CARD_FIXED_MS`); `hidMs`, the ms of that the page was
+ *   hidden (or stood still: the hand-off's wait did not count them as shown); `cutMs`, the ms from that ask to the cut where the controls
+ *   were refused the mouse and the cut waited for a click, else 0; each stage the black waits for (`DRIVE_STAGES`, `away.ts`) in ms from
+ *   the card where it stood since this cold open started, a stage not yet standing (or standing only in an earlier, abandoned cold
+ *   open of the page) left out; `bound` (the wait's bound came: the road and the car were enough); `kept` (how the session's town found the one the
  *   cold open kept: `hit`, `miss`, `built`, or `none` where its build had not looked); `drive` (the session is the drive in's, not the
  *   detective's a failed town put in its place); `tier`, `low`, `finger`; the JS heap where the browser says (`heap`, `heapTotal`, as the
  *   engine's own rows carry them).
@@ -21,9 +24,12 @@
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
  * The cold open's rows are sent for every cold open; the card's and the drive's only for the page's first card, since the stages' marks
- * (`AWAY_TIMES`) are each the first in the page's life, and once each. The telemetry is flushed after `cold_start`, `title_card` and
- * `drive_in`, so a page the browser kills on the black has still sent its `title_card`: a `title_card` with no `drive_in`, `drive_failed`
- * or hidden `visibility` after it is a page lost in the black.
+ * (`AWAY_TIMES`) are each the first in the page's life, and once each. The telemetry is flushed after `cold_start`, and sent by beacon
+ * after `title_card` and `drive_in` (a beacon is sent whatever batch is in flight), so a page the browser kills on the black has still sent
+ * its `title_card`: a `title_card` with no `drive_in`, `drive_failed` or hidden `visibility` after it is a page lost in the black.
+ *
+ * Nothing here may stop the game: every call of the tell catches what it throws, and the loading screen's hold is handed back as it came,
+ * the row told beside it.
  *
  * The rows' fields are made by pure functions of the marks and a few flags, and `createOpeningTell` is pure over its dependencies: tested
  * under Node with no page.
@@ -90,19 +96,23 @@ export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built"
   return marks.roadWaitOver === undefined || last === null ? "none" : last.outcome;
 }
 
-/** `drive_in`'s fields at the cut's `engage`, or null where the card or the engage has no mark. */
+/**
+ * `drive_in`'s fields at the cut's first `engage`, or null where the card or the engage has no mark. `hidMs`, the ms since the card the
+ * page was hidden; `from`, when this cold open started (a stage marked before it stood in an earlier one, and is left out); `cutMs` is
+ * added at the cut.
+ */
 export function driveInFields(
   marks: Marks,
   m: Machine,
-  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number } },
+  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number }; hidMs: number; from: number | null },
 ): RowFields | null {
   const card = marks.card;
   const engage = marks.engage;
   if (card === undefined || engage === undefined) return null;
-  const out: RowFields = { black: Math.round(engage - card - CARD_FIXED_MS) };
+  const out: RowFields = { black: Math.round(engage - card - CARD_FIXED_MS), hidMs: Math.max(0, Math.round(flags.hidMs)) };
   for (const stage of DRIVE_STAGES) {
     const at = marks[stage];
-    if (at !== undefined) out[stage] = Math.round(at - card);
+    if (at !== undefined && (flags.from === null || at >= flags.from)) out[stage] = Math.round(at - card);
   }
   out.bound = marks.bound !== undefined;
   out.kept = flags.kept;
@@ -137,7 +147,8 @@ export function driveFailedFields(marks: Marks, why: "start" | "town", now: numb
 export type OpeningTellDeps = {
   /** The engine's telemetry: a row, and a send of what is queued. */
   send(name: string, fields: RowFields): void;
-  flush(): void;
+  /** `beacon`: fire and forget, whatever batch is in flight (`Telemetry.flush({ beacon: true })`). */
+  flush(beacon: boolean): void;
   /** The page's clock (ms, `performance.now`). */
   now(): number;
   marks(): Marks;
@@ -162,8 +173,13 @@ export type OpeningTell = {
   held(more: Promise<void> | null): Promise<void> | null;
   /** The title card is up. */
   card(): void;
-  /** The session's controls ask for the mouse at the cut; `drive` whether that session is the drive in's. */
-  engaging(drive: boolean): void;
+  /**
+   * The session's controls ask for the mouse at the cut; `drive` whether that session is the drive in's, `hidMs` the ms since the card the
+   * page was hidden. The row waits for the cut.
+   */
+  engaging(drive: boolean, hidMs: number): void;
+  /** The cut to the game; `clicked`, it waited for a click after the controls were refused the mouse. */
+  cut(clicked: boolean): void;
   /** The hand-off's session did not come. */
   failed(why: "start" | "town"): void;
 };
@@ -175,12 +191,26 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
   let coldRun: number | null = null;
   let loadedRun = 0;
   let end: LoadEnd = "none";
+  /** When the last cold open started, and when the one whose card is up did. */
+  let coldAt: number | null = null;
+  let cardFrom: number | null = null;
   let cards = 0;
   let driveTold = false;
+  /** `drive_in`'s fields at the first engage, sent at the cut. */
+  let pending: RowFields | null = null;
 
-  const told = (name: string, fields: RowFields, flush: boolean): void => {
+  const told = (name: string, fields: RowFields, flush: "no" | "send" | "beacon"): void => {
     deps.send(name, fields);
-    if (flush) deps.flush();
+    if (flush !== "no") deps.flush(flush === "beacon");
+  };
+
+  /** Runs one call of the tell, whatever it throws kept from the game. */
+  const guard = (fn: () => void): void => {
+    try {
+      fn();
+    } catch {
+      // A row lost; the game goes on.
+    }
   };
 
   /** The first card's rows only, and each once: the marks they read are each the first in the page's life. */
@@ -188,13 +218,18 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
 
   return {
     played() {
-      playedAt = deps.now();
+      guard(() => {
+        playedAt = deps.now();
+      });
     },
     coldStarted(flags) {
-      runs += 1;
-      coldRun = runs;
-      end = "none";
-      told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }), true);
+      guard(() => {
+        runs += 1;
+        coldRun = runs;
+        coldAt = deps.now();
+        end = "none";
+        told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }), "send");
+      });
     },
     coldStopped() {
       coldRun = null;
@@ -204,38 +239,60 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
       else if (name === "loadingEndBound") end = "bound";
     },
     held(more) {
-      if (coldRun === null || loadedRun === coldRun) return more;
-      const ready = deps.now();
-      const run = coldRun;
-      // Told once a run, and still where the session went meanwhile (its hold settles as it goes).
-      const tell = (why: LoadEnd): void => {
-        if (loadedRun === run) return;
-        loadedRun = run;
-        told("cold_loaded", coldLoadedFields({ played: playedAt, ready, gone: deps.now(), end: why, run }), false);
-      };
-      if (more === null) {
-        tell(end);
-        return null;
-      }
-      return more.then(() => tell(end === "none" ? "gone" : end));
+      // The hold is handed back as it came: the screen never waits on the row, nor fails by it.
+      guard(() => {
+        if (coldRun === null || loadedRun === coldRun) return;
+        const ready = deps.now();
+        const run = coldRun;
+        // Told once a run, and still where the session went meanwhile (its hold settles as it goes).
+        const tell = (why: LoadEnd): void =>
+          guard(() => {
+            if (loadedRun === run) return;
+            loadedRun = run;
+            told("cold_loaded", coldLoadedFields({ played: playedAt, ready, gone: deps.now(), end: why, run }), "no");
+          });
+        if (more === null) tell(end);
+        else
+          more.then(
+            () => tell(end === "none" ? "gone" : end),
+            () => undefined,
+          );
+      });
+      return more;
     },
     card() {
-      cards += 1;
-      if (cards !== 1) return;
-      told("title_card", titleCardFields(deps.marks(), deps.machine(), playedAt), true);
+      guard(() => {
+        cards += 1;
+        if (cards !== 1) return;
+        cardFrom = coldAt;
+        told("title_card", titleCardFields(deps.marks(), deps.machine(), playedAt), "beacon");
+      });
     },
-    engaging(drive) {
-      if (!firstCard()) return;
-      const marks = deps.marks();
-      const fields = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap() });
-      if (fields === null) return;
-      driveTold = true;
-      told("drive_in", fields, true);
+    engaging(drive, hidMs) {
+      guard(() => {
+        if (!firstCard() || pending !== null) return;
+        const marks = deps.marks();
+        pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom });
+      });
+    },
+    cut(clicked) {
+      guard(() => {
+        if (!firstCard() || pending === null) return;
+        const fields = pending;
+        pending = null;
+        driveTold = true;
+        const engage = deps.marks().engage;
+        fields.cutMs = clicked && engage !== undefined ? Math.max(0, Math.round(deps.now() - engage)) : 0;
+        told("drive_in", fields, "beacon");
+      });
     },
     failed(why) {
-      if (!firstCard()) return;
-      driveTold = true;
-      told("drive_failed", driveFailedFields(deps.marks(), why, deps.now()), true);
+      guard(() => {
+        if (!firstCard()) return;
+        driveTold = true;
+        pending = null;
+        told("drive_failed", driveFailedFields(deps.marks(), why, deps.now()), "beacon");
+      });
     },
   };
 }

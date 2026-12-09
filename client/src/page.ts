@@ -110,7 +110,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
    */
   const tell = createOpeningTell({
     send: (name, fields) => h.telemetry.event(name, fields),
-    flush: () => h.telemetry.flush(),
+    flush: (beacon) => h.telemetry.flush(beacon ? { beacon: true } : undefined),
     now: () => performance.now(),
     marks: () => AWAY_TIMES,
     machine: () => ({ tier: tierNow, finger: coarsePointer() }),
@@ -243,8 +243,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         music: { play: () => coldAudio.playCard(), stop: () => coldAudio.stopCard() },
         sound: playSound,
         // The cut's row: how long the black was, and where the session under it stood.
-        engaging: (away) => tell.engaging(away),
-        cut: () => {
+        engaging: (away, hidMs) => tell.engaging(away, hidMs),
+        cut: (clicked) => {
+          tell.cut(clicked);
           const begin = beginDrive;
           beginDrive = noDrive;
           begin();
