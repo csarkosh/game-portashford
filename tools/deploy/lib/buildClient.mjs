@@ -1,5 +1,6 @@
 // The production client build: the real `npm run build`, under the production base and with the
 // addresses the bundle bakes in (`buildEnv.mjs`).
+import { fileURLToPath } from 'node:url';
 import { buildArgs, productionEnv } from './buildEnv.mjs';
 import { buildTag, production, runLoud } from './preconditions.mjs';
 
@@ -10,5 +11,22 @@ export function buildClient(mode = null) {
   if (env.VITE_SIGNALING_URL === undefined) console.log('→ no signaling address: this build cannot play, and its title page says so');
   if (env.VITE_TELEMETRY_URL === undefined) console.log('→ no telemetry address: this build sends no rows');
   runLoud('npm', buildArgs(mode), { env: { ...process.env, ...env } });
+  return env;
+}
+
+/** Where the admin page's build lands (`client/vite.admin.config.ts`). */
+export const ADMIN_DIST = fileURLToPath(new URL('../../../client/dist-admin/', import.meta.url)).replace(/\/$/, '');
+
+/**
+ * The admin page's build, for the shared admin host (`tools/deploy/admin.mjs`): the page reads the admin routes on the
+ * telemetry service, whose address it takes from `production.json` as the game's build does, and names the build it is of.
+ * Its base is the host's path for this app, which the config sets; nothing of the game's LFS files is in it.
+ */
+export function buildAdmin() {
+  const all = productionEnv(production(), buildTag());
+  if (all.VITE_TELEMETRY_URL === undefined) throw new Error('tools/deploy/production.json has no telemetry_url: the admin page would have no routes to read.');
+  const env = { VITE_TELEMETRY_URL: all.VITE_TELEMETRY_URL, VITE_BUILD_SHA: all.VITE_BUILD_SHA };
+  for (const [k, v] of Object.entries(env)) console.log(`→ ${k.padEnd(18)} ${v}`);
+  runLoud('npm', ['run', 'build:admin'], { env: { ...process.env, ...env } });
   return env;
 }
