@@ -91,6 +91,8 @@ html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(v
 .walk-hud .menu.look-bar { --mark: rgba(232, 178, 92, 0.18); }
 .walk-hud .menu.look-cafe .page { background: linear-gradient(170deg, #d7b98e, #c4a173); color: #2c2016; font-family: "Segoe Print", "Bradley Hand", "Comic Sans MS", cursive, system-ui; }
 .walk-hud .menu.look-cafe { --mark: rgba(70, 40, 20, 0.14); --ink-soft: 0.8; }
+.walk-hud .menu.look-store .page { background: linear-gradient(170deg, #ece6d2, #d9d0b4); color: #26301f; font-family: Georgia, "Times New Roman", serif; box-shadow: inset 0 0 0 2px #5f7a5c, inset 0 0 0 5px #ece6d2, inset 0 0 0 6px #8aa086; }
+.walk-hud .menu.look-store { --mark: rgba(70, 100, 70, 0.14); }
 .walk-hud .menu.look-restaurant .page { background: linear-gradient(165deg, #faf4e4, #ede2c6); color: #2f2418; font-family: Georgia, "Times New Roman", serif; box-shadow: inset 0 0 0 10px transparent, inset 0 0 0 11px #b9a77f; }
 .walk-hud .menu.look-restaurant h2 { font-style: italic; font-weight: 600; }
 .walk-hud .menu.look-restaurant { --mark: rgba(120, 90, 40, 0.14); }
@@ -495,6 +497,15 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The caption last set and whether it was slurred, so a caption standing for seconds is translated and slurred once.
   let heardLine: string | null = null;
   let heardDrunk = false;
+  // The opacity last written ("" before any), whether a hiding waits for the end of the frame's task, and whether that is queued (`setHeard`).
+  let heardShown = "";
+  let heardHide = false;
+  let heardQueued = false;
+  const hideHeard = (): void => {
+    heardQueued = false;
+    if (heardHide) heard.style.opacity = heardShown = "0";
+    heardHide = false;
+  };
   heard.className = "heard";
   // A second voice's, over it, in one column with it.
   const they = document.createElement("div");
@@ -728,7 +739,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         const text = tr(line);
         heard.textContent = drunk ? slur(text, displayLanguage()) : text;
       }
-      heard.style.opacity = line === null ? "0" : "1";
+      // Shown at once; hidden only once the frame's task is over. A frame may clear the caption and set it again (the room's murmur first, then a line over it: `car/side.ts`, `needs/needsSide.ts`); were the
+      // clearing written, a style flush between the two would start the fade in again from nothing on every frame, and the caption would never be seen.
+      if (line !== null) {
+        heardHide = false;
+        if (heardShown !== "1") heard.style.opacity = heardShown = "1";
+      } else if (heardShown !== "0") {
+        heardHide = true;
+        if (!heardQueued) {
+          heardQueued = true;
+          queueMicrotask(hideHeard);
+        }
+      }
     },
     setHeardThey(line) {
       // Empty, it takes no room in the column and keeps no old words (hers stands where it always does).

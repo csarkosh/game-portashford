@@ -7,11 +7,13 @@ import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { deskAt, lockLineAt } from "../sim/inside/checkIn.js";
-import { GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
+import { BUYING, GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
 import { spotAt } from "../sim/needs/spots.js";
+import { roomOpenAt } from "../sim/inside/storeHours.js";
+import { STORE_CLOCK } from "./needs/storeClock.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
-import { CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP } from "./words.js";
+import { BUY, CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP } from "./words.js";
 
 /**
  * What the line at a door says to a player on foot: to go in at a street door; in a room, in the order the host's press asks (`net.ts`), to check in at the lodging's
@@ -26,12 +28,16 @@ export function doorLine(self: Walker | undefined, seed: number | null, others: 
   if (room === undefined) return null;
   // Sitting: a click with no order waiting gets up, whether or not the room has a list (the list is the HUD's buttons beside this line).
   if (self.inside.phase === SITTING) return GET_UP;
+  // At a store's counter with the menu: its own buttons (and a move away) are the way on, so the line says nothing.
+  if (self.inside.phase === BUYING) return null;
   if (self.inside.phase !== INSIDE) return null;
   // The front desk's line comes first, as the host's press asks the desk first (`checkInPressed`), whatever the key.
   if (deskAt(room, self.pos)) return self.key ? null : CHECK_IN;
   // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` next).
   const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);
-  if (spot !== undefined && spot.kind !== "seat") return spot.kind === "bed" ? SLEEP : SHOWER;
+  // A store that has shut has no counter to press: no line (the host refuses the press too).
+  if (spot !== undefined && spot.kind === "counter" && !Number.isNaN(STORE_CLOCK.hour) && !roomOpenAt(seed, room, STORE_CLOCK.hour)) return roomDoorAt(room, self.pos) ? GO_OUT : null;
+  if (spot !== undefined && spot.kind !== "seat") return spot.kind === "bed" ? SLEEP : spot.kind === "counter" ? BUY : SHOWER;
   if (spot !== undefined && !heldByOther(self, room, spot.id, others)) return SIT;
   // At the player's room's shut door, without the key: why it does not open.
   if (!self.key && lockLineAt(room, self.pos)) return ROOM_LOCKED;
