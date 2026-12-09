@@ -13,6 +13,8 @@ import { EMPTY_GAME, walkRenderer, walkSide } from "../game.js";
 import { PORTASHTON_IDENTITY } from "../identity.js";
 import { createCapeSide } from "../game/car/side.js";
 import { townPartsWith } from "../game/town/townParts.js";
+import { createSceneAir, OPENING_MIST, type AirRenderer } from "../game/sceneAir.js";
+import { AIR_WINDOW_OUT, AIR_WINDOW_RADIUS, AIR_WINDOW_STRENGTH, redWindowLights } from "../game/town/airWindows.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
 import { TITLE_LIGHTNING, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
@@ -20,6 +22,29 @@ import type { FilmLightning } from "@csarkosh/engine/game/lightning";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import type { WindowLight } from "../game/town/townMaterial.js";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
+
+/** What the opening hangs in the air, as the film digests read it: the fog, and a window light's size and strength. A change to any makes recorded frames stale. */
+export const OPENING_AIR = { mist: OPENING_MIST, radius: AIR_WINDOW_RADIUS, out: AIR_WINDOW_OUT, strength: AIR_WINDOW_STRENGTH };
+
+/**
+ * `side` with the opening's fog and the lights of the red windows `windows` lights hung in the air on the host's renderer, set at its first frame
+ * and cleared as the side is disposed (`game/sceneAir.ts`). The films keep no part of the town dark, so no keep and no building left out.
+ */
+export function withOpeningAir<S extends { afterSync(...args: never[]): unknown; dispose?(): void }>(host: { readonly seed: number; readonly renderer: unknown }, side: S, windows: WindowLight): S {
+  const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, windows, null) }));
+  return {
+    ...side,
+    afterSync(...args: never[]) {
+      const out = side.afterSync(...args);
+      air.frame(host.renderer as AirRenderer);
+      return out;
+    },
+    dispose() {
+      air.end();
+      side.dispose?.();
+    },
+  };
+}
 
 /** A short stable hash (FNV-1a, 8 hex digits) of `text`. */
 export function hashOf(text: string): string {
@@ -36,7 +61,7 @@ export const ENGINE_VERSION: string = engine.version;
 
 /** What the film's frames are lit and graded by, as a stable string: a retuned look or window colour, a new town (`TOWN_GEN`) or a new engine refuses frames recorded under the old one. */
 export function titleLookDigest(look: unknown, windows: unknown, town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION, lightning: FilmLightning = TITLE_LIGHTNING): string {
-  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion, lightning }));
+  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion, lightning, air: OPENING_AIR }));
 }
 
 /** The film of `look` and `windows`: the title's frame, length, loop, world and path, with the look's hour, weather and digest. */
@@ -66,7 +91,7 @@ export function gameOf(look: GameLook, windows: WindowLight): typeof EMPTY_GAME 
   return {
     ...EMPTY_GAME,
     look,
-    side: (host) => createCapeSide(host, walkSide(host, true)),
+    side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
     renderer: walkRenderer(townPartsWith({ windowLight: windows, look })),
   };
 }

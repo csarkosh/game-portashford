@@ -6,7 +6,7 @@ import "../../src/terrain.js";
 import { COMFORT, checkPath } from "@csarkosh/engine/game/film/cameraPath";
 import { filmGroundAt } from "@csarkosh/engine/game/film/filmMode";
 import { EMPTY_GAME } from "../../src/game.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "../../src/film/titleLook.js";
+import { TITLE_HOUR, TITLE_LOOK, TITLE_WINDOWS } from "../../src/film/titleLook.js";
 import { TITLE_FILM, titleLookDigest } from "../../src/film/titleFilm.js";
 import { TITLE_SEED, TITLE_TOKEN } from "../../src/film/titlePath.js";
 import { STREET_HOUR, STREET_FILM, STREET_GAME, filmOf, gameOf, streetLookDigest, streetStageOf, tunedOf } from "../../src/film/streetFilm.js";
@@ -22,18 +22,18 @@ import { LAMP_DEFAULT } from "@csarkosh/engine/game/lampParams";
 import type { RenderHost, RenderLamp } from "@csarkosh/engine/game/lite/renderGame";
 
 describe("STREET_FILM", () => {
-  it("is the title's world, frame and weather, held at the owner's dusk, 18:00, with its own name and path", () => {
-    expect(STREET_HOUR).toBe(18);
-    expect(STREET_FILM).toMatchObject({ name: "street", token: TITLE_TOKEN, fps: 24, width: 1280, height: 640, seconds: 30, loop: { blend: 2 }, hour: 18, weather: TITLE_LOOK.weather });
+  it("is the title's world, frame and weather, held at the title's hour, 19:30, with its own name and path", () => {
+    expect(STREET_HOUR).toBe(TITLE_HOUR);
+    expect(STREET_FILM).toMatchObject({ name: "street", token: TITLE_TOKEN, fps: 24, width: 1280, height: 640, seconds: 30, loop: { blend: 2 }, hour: TITLE_HOUR, weather: TITLE_LOOK.weather });
     expect(STREET_FILM.path).not.toEqual(TITLE_FILM.path);
     expect(checkPath(STREET_FILM.path, 24, COMFORT, filmGroundAt(TITLE_SEED))).toEqual([]);
   });
-  it("takes its shot and hour from the address, with twelfth and 18 by default", () => {
-    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: 18, token: TITLE_TOKEN });
+  it("takes its shot and hour from the address, with twelfth and the title's hour by default", () => {
+    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: TITLE_HOUR, token: TITLE_TOKEN });
     expect(tunedOf("?shot=frances&hour=6")).toMatchObject({ shot: "frances", hour: 6 });
-    expect(tunedOf("?shot=nowhere&hour=abc")).toMatchObject({ shot: "twelfth", hour: 18 });
+    expect(tunedOf("?shot=nowhere&hour=abc")).toMatchObject({ shot: "twelfth", hour: TITLE_HOUR });
     expect(tunedOf("?hour=5.5").look.hour).toBe(5.5);
-    expect(tunedOf("?hour=18").look.weather).toEqual(TITLE_LOOK.weather);
+    expect(tunedOf(`?hour=${TITLE_HOUR}`).look.weather).toEqual(TITLE_LOOK.weather);
     expect(tunedOf("").windows).toEqual(TITLE_WINDOWS);
     expect(tunedOf("").look).toEqual(TITLE_LOOK);
   });
@@ -46,7 +46,7 @@ describe("STREET_FILM", () => {
     expect(tunedOf("?at=nowhere&glow=9&tint=red&pool=2")).toMatchObject({ at: STREET_SHOTS.twelfth!.creature, light: DEFAULT_LIGHT });
   });
   it("records the owner's picks by default: the creature in the crossing, a glow of 0.7, cold, and no pool, which ?pool=1 still lights", () => {
-    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: 18, at: 444, light: { glow: 0.7, tint: "cold", pool: false } });
+    expect(tunedOf("")).toMatchObject({ shot: "twelfth", hour: TITLE_HOUR, at: 444, light: { glow: 0.7, tint: "cold", pool: false } });
     expect(tunedOf("?pool=1").light.pool).toBe(true);
     expect(gameOf(tunedOf("?pool=1")).renderer).not.toBe(STREET_GAME.renderer);
   });
@@ -57,17 +57,17 @@ describe("STREET_FILM", () => {
     expect(streetLookDigest(6, "frances", look, TITLE_WINDOWS)).not.toBe(base);
     expect(streetLookDigest(6, "twelfth", look, TITLE_WINDOWS)).not.toBe(base);
     expect(base).not.toBe(titleLookDigest(TITLE_LOOK, TITLE_WINDOWS));
-    const a = tunedOf("?shot=underhill&hour=18");
+    const a = tunedOf(`?shot=underhill&hour=${TITLE_HOUR}`);
     const b = tunedOf("?shot=underhill&hour=6");
     expect(filmOf(a).lookDigest).not.toBe(filmOf(b).lookDigest);
-    expect(filmOf(a).hour).toBe(18);
+    expect(filmOf(a).hour).toBe(TITLE_HOUR);
   });
   it("has a look digest that folds in the creature's geometry, its place and every light setting", () => {
     const { look } = tunedOf("");
     const base = STREET_FILM.lookDigest;
     const stage = streetStageOf(tunedOf(""));
     expect(stage).toMatchObject({ at: STREET_SHOTS.twelfth!.creature, light: DEFAULT_LIGHT, creature: creatureDigest() });
-    expect(streetLookDigest(18, "twelfth", look, TITLE_WINDOWS, stage)).toBe(base);
+    expect(streetLookDigest(TITLE_HOUR, "twelfth", look, TITLE_WINDOWS, stage)).toBe(base);
     const changed = [
       { ...stage, at: -100 },
       { ...stage, light: { ...stage.light, glow: 0.5 } },
@@ -77,14 +77,14 @@ describe("STREET_FILM", () => {
     ];
     const seen = new Set([base]);
     for (const c of changed) {
-      const d = streetLookDigest(18, "twelfth", look, TITLE_WINDOWS, c);
+      const d = streetLookDigest(TITLE_HOUR, "twelfth", look, TITLE_WINDOWS, c);
       expect(seen.has(d)).toBe(false);
       seen.add(d);
     }
     for (const q of ["?at=460", "?glow=0.5", "?glow=1.5", "?tint=amber", "?pool=1"]) expect(filmOf(tunedOf(q)).lookDigest).not.toBe(base);
   });
   it("is the empty game with the film's look and its own renderer", () => {
-    expect(STREET_GAME.look?.hour).toBe(18);
+    expect(STREET_GAME.look?.hour).toBe(TITLE_HOUR);
     expect(STREET_GAME.renderer).not.toBe(EMPTY_GAME.renderer);
     expect(gameOf(tunedOf("")).level).toBe(EMPTY_GAME.level);
   });

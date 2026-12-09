@@ -307,7 +307,7 @@ function fakeHost() {
     debugOn: true,
     seed: SEED,
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
-    renderer: { setView: () => undefined, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
+    renderer: { setView: () => undefined, setMist: () => 0, setAirLights: () => undefined, project: () => null, cameraPosition: () => ({ x: 0, y: 1.6, z: 0 }) },
     hud: { setPrompt: () => undefined, setMap: () => undefined, setLampKind: () => undefined, setReveal: () => undefined, setSpeech: () => undefined, setHeard: () => undefined, setDark: () => undefined, flash: () => undefined },
     input: {
       get engaged() {

@@ -25,7 +25,7 @@ import { HER_LINES } from "./herLines.js";
 import { openingEnds } from "./herVoice.js";
 import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
 import { onStepOf, redInScene } from "../town/windowNight.js";
-import { townGround, townLitWindows } from "../town/townGeometry.js";
+import { townOpenings } from "../town/airWindows.js";
 import { walkGround } from "../../sim/car/start.js";
 import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
 import { townStart } from "../../sim/town/start.js";
@@ -165,7 +165,7 @@ const LIT = new Map<number, readonly LitWindow[]>();
 /**
  * Every window of the town that the evening lights in play by the film's hour (`COLD_WINDOWS.lightsHour`), before any is thinned: the windows
  * the drawing itself lights by their night codes (`townLitWindows`: a home's, the flats and hotel rooms over a home or an open shop, a downtown
- * household's at its later hours, a flank's), read from the plan of the walls it draws; never home's own, which is washed white. Made once
+ * household's at its later hours, a flank's), read from the plan of the walls it draws; never home's own, which is washed white, and never a never-lit window (`dark`: a film lights those by their rank, `windowNight.ts`). Made once
  * for a seed.
  */
 function litWindows(seed: number): readonly LitWindow[] {
@@ -174,8 +174,8 @@ function litWindows(seed: number): readonly LitWindow[] {
   const home = homeFor(seed)?.building ?? -1;
   const lit = { ...COLD_WINDOWS, litSteps: undefined };
   const out: LitWindow[] = [];
-  for (const w of townLitWindows(townGround(seed))) {
-    if (w.building === home || !redInScene(w.code, lit)) continue;
+  for (const w of townOpenings(seed)) {
+    if (w.dark === true || w.building === home || !redInScene(w.code, lit)) continue;
     out.push({ x: w.x + w.nx * RED_OUT, y: w.y, z: w.z + w.nz * RED_OUT, wx: w.x, wz: w.z, code: w.code, street: w.street });
   }
   LIT.set(seed, out);

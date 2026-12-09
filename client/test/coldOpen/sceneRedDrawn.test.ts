@@ -13,7 +13,7 @@ import { isNightCode, nightShare } from "../../src/game/town/hours.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { keptSteps } from "../../src/game/town/townMaterial.js";
 import { drawnBuildings, townGround } from "../../src/game/town/townGeometry.js";
-import { WINDOW_GLOW_MAX, onStepOf } from "../../src/game/town/windowNight.js";
+import { WINDOW_GLOW_MAX, darkGlow, darkRankOf, darkShareAt, onStepOf } from "../../src/game/town/windowNight.js";
 import { walkGround } from "../../src/sim/car/start.js";
 
 /**
@@ -126,6 +126,51 @@ describe("the cold open's red windows near the bar", () => {
       if (scene.counts.near !== drawn || look === null || !(forced || lit)) wrong++;
     }
     expect(wrong, rows.join("; ")).toBe(0);
+  }, timeLimit(600_000));
+
+  it("light the never-lit windows the shader draws red as the CPU counts them: every ranked window is a listed dark opening, and the red ones are the share darkGlow gives", () => {
+    const seed = 20261121;
+    const g = townGround(seed);
+    const keep = sceneRedFor(seed)!.keep;
+    const share = COLD_WINDOWS.darkWindows ?? 0;
+    let listedRed = 0;
+    let drawnRed = 0;
+    let listed = 0;
+    for (const { b, role } of drawnBuildings(g.plan)) {
+      const far = Math.hypot(g.anchor.x + b.centre.x - keep.x, g.anchor.z + b.centre.z - keep.z) - Math.hypot(b.halfAlong, b.halfAcross);
+      if (far > keep.radius + 1) continue;
+      resetLedger();
+      const opens = buildingLitWindows(g, b, role).filter((w) => w.dark === true);
+      resetLedger();
+      const out = new MeshBuilder();
+      buildingGeometry(g, b, role, () => out, "full");
+      const m = out.finish();
+      // The windows drawn with a rank: each a listed opening (its code the opening's), found by nearness; one window counted once.
+      const seen = new Set<number>();
+      for (let v = 0; v < m.positions.length / 3; v++) {
+        const code = Math.floor((m.surface[v * 12 + 10] as number) + 0.5);
+        if (darkRankOf(code) < 0) continue;
+        let best = -1;
+        let bd = 1e9;
+        opens.forEach((o, i) => {
+          const d = Math.hypot((m.positions[v * 3] as number) - o.x, (m.positions[v * 3 + 1] as number) - o.y, (m.positions[v * 3 + 2] as number) - o.z);
+          if (d < bd) { bd = d; best = i; }
+        });
+        expect(bd).toBeLessThan(1.6);
+        expect(code).toBe((opens[best] as { code: number }).code);
+        seen.add(best);
+      }
+      opens.forEach((o, i) => {
+        const glow = darkGlow(o.code, darkShareAt(o.x, o.z, share, keep));
+        listed++;
+        if (glow > 0) listedRed++;
+        if (glow > 0 && seen.has(i)) drawnRed++;
+      });
+    }
+    expect(listed).toBeGreaterThan(50);
+    expect(listedRed).toBeGreaterThan(0);
+    // Every never-lit window the CPU counts red is one the drawing carries its rank on, so the shader lights it.
+    expect(drawnRed).toBe(listedRed);
   }, timeLimit(600_000));
 
   it("are looked at as a person looks: on the worlds where the nearest red flat stands over her, her first look lifts at most 0.35 rad, 12 m or more off, to a window drawn red", () => {

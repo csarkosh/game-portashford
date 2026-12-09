@@ -19,7 +19,7 @@ export const TINTS: Readonly<Record<Tint, Rgb>> = {
 
 /**
  * The card's light (its alpha times its gain) past which the film's grade holds it level, read off the rig's stills of glow 1 and 0.5: the
- * teal pull and the contrast lift a fainter light steeply and then flatten it, so a card whose light stays over this across its middle shows
+ * deep-blue grade's pull and the contrast lift a fainter light steeply and then flatten it, so a card whose light stays over this across its middle shows
  * as a flat patch with a short edge. The falloff keeps only a small core over it and falls away slowly under it.
  */
 export const GRADE_KNEE = 0.25;

@@ -24,6 +24,41 @@ import { hash01, type Rgb } from "./meshBuilder.js";
 /** The code of a window that is never lit. */
 export const NEVER_CODE = nightCode(ON_STEPS - 1, 0);
 
+/** The first code of a never-lit window that carries a rank, and how many ranks there are: 2001 to 2040, under the signs' band. */
+export const DARK_BASE = NIGHT_BASE + ON_STEPS * OFF_STEPS;
+export const DARK_RANKS = 40;
+/** The code of a never-lit window of rank `rank` (0 to `DARK_RANKS - 1`): never lit in play, and the rank is the share a film lights it by (`darkGlow`). */
+export function neverCode(rank: number): number {
+  return DARK_BASE + rank;
+}
+/** A code that is never lit in play: `NEVER_CODE` itself, or a ranked one. */
+export function isNever(code: number): boolean {
+  return code === NEVER_CODE || (code >= DARK_BASE && code < DARK_BASE + DARK_RANKS);
+}
+/** A ranked code's rank, or -1 for `NEVER_CODE` (and any code that is not never-lit: no rank, never lit red by a share). */
+export function darkRankOf(code: number): number {
+  return code >= DARK_BASE && code < DARK_BASE + DARK_RANKS ? code - DARK_BASE : -1;
+}
+/** The metres over which the keep's share falls to the outside share (`townMaterial.ts`, `KEEP_TAPER`; a test holds that the two agree). */
+const KEEP_TAPER_M = 10;
+/** The share of never-lit windows a scene lights at (x, z): the keep's inside share, falling to its outside share over the circle's last `KEEP_TAPER` metres; the plain share with no circle. Mirrors `townDarkWindows.wgsl`. */
+export function darkShareAt(x: number, z: number, share: number, keep: { x: number; z: number; radius: number; darkInside: number } | null): number {
+  if (keep === null || !(keep.radius > 0)) return share;
+  const e0 = keep.radius - KEEP_TAPER_M;
+  const t = Math.min(1, Math.max(0, (Math.hypot(x - keep.x, z - keep.z) - e0) / KEEP_TAPER_M));
+  const s = t * t * (3 - 2 * t);
+  return keep.darkInside + (share - keep.darkInside) * s;
+}
+/** Whether a never-lit window of `code` is lit red at that share, and how bright (the shader's 0.35 + 0.4 * fract(h * 7.31)); 0 for not lit. */
+export function darkGlow(code: number, share: number): number {
+  const rank = darkRankOf(code);
+  if (rank < 0) return 0;
+  const h = (rank + 0.5) / DARK_RANKS;
+  if (!(h < share)) return 0;
+  const f = h * 7.31;
+  return 0.35 + 0.4 * (f - Math.floor(f));
+}
+
 /** The kinds of building people live in (the plan's `Building.kind`). Offices' and shops' upper windows are no home's. */
 const HOME_KINDS: readonly Building["kind"][] = ["house", "apartment", "boarding house", "motel", "hotel"];
 
@@ -108,7 +143,7 @@ export function litKept(code: number, steps: number): boolean {
 
 /** Whether a window whose night code is `code`, past any circle kept whole, is drawn in the film's colour by a scene lit by `w`: lit at the hour its lights are lit by (`hour`, else `w.lightsHour`), and kept. */
 export function redInScene(code: number, w: WindowLight, hour: number = w.lightsHour ?? 18): boolean {
-  return code !== NEVER_CODE && nightShare(code, hour) >= 0.5 && litKept(code, w.litSteps ?? ON_STEPS);
+  return !isNever(code) && nightShare(code, hour) >= 0.5 && litKept(code, w.litSteps ?? ON_STEPS);
 }
 
 /** The top of `windowLight`'s glow: a night-coded surface with a glow above 0 and at most this is a lit window (`shaders/townWindowLight.wgsl`); every lens and porch light glows more. */

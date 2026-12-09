@@ -1,6 +1,6 @@
 /**
  * The street film: a push along a town street, away from the coast, in the title film's world, look, windows and weather, held at an
- * hour (the title's dusk, 18:00, by default), with the creature standing far down the street against a glow of its own (`streetStage.ts`,
+ * hour (the title's 19:30, by default), with the creature standing far down the street against a glow of its own (`streetStage.ts`,
  * `streetParts.ts`). Recorded by the engine's film mode on a rented GPU machine; this page is development only: `street.html` is an input of
  * the film build (`vite build --mode film`) and never of production's. The address picks the shot, the hour, the creature's place and the
  * light: `street.html?shot=<id>&hour=<h>&at=<x>&glow=<0..2>&tint=cold|amber&pool=0|1` (ids in `streetPath.ts`). Its recording is the
@@ -19,16 +19,16 @@ import { townPartsWith } from "../game/town/townParts.js";
 import type { WindowLight } from "../game/town/townMaterial.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { TOWN_GEN } from "../sim/town/version.js";
-import { ENGINE_VERSION, hashOf, merged, TITLE_WIND } from "./titleFilm.js";
-import { TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
+import { ENGINE_VERSION, OPENING_AIR, hashOf, merged, TITLE_WIND, withOpeningAir } from "./titleFilm.js";
+import { TITLE_HOUR, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
 import { TITLE_SEED, TITLE_TOKEN } from "./titlePath.js";
 import { DEFAULT_SHOT, atOf, shotOf, streetPath } from "./streetPath.js";
 import { creatureDigest } from "../game/coldOpen/creature.js";
 import { CARD, DEFAULT_LIGHT, POOL, lightOf, stagingOf, type StreetLight } from "./streetStage.js";
 import { streetPartsWith } from "./streetParts.js";
 
-/** The hour the street film is held at by default: the owner's dusk, the title's 18:00, when there is no glow of the sun's inland and the backlight is the film's own. */
-export const STREET_HOUR = 18;
+/** The hour the street film is held at by default: the owner's dusk, the title's 19:30, when there is no glow of the sun's inland and the backlight is the film's own. */
+export const STREET_HOUR = TITLE_HOUR;
 
 /**
  * What the film is: the look and windows it is drawn with, the shot it is, the hour it is held at, the world it plays, the world x the
@@ -54,7 +54,7 @@ export function streetLookDigest(
   stage: StreetStageKey = streetStageOf({ at: atOf(shot, null), light: DEFAULT_LIGHT }), town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION,
 ): string {
   const { at, light, creature, card = CARD, pool = POOL, cars = "out" } = stage;
-  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion, stage: { at, light: { glow: light.glow, tint: light.tint, pool: light.pool }, creature, card, pool, cars } }));
+  return hashOf(JSON.stringify({ film: "street", look, windows, shot, hour, town, engine: engineVersion, stage: { at, light: { glow: light.glow, tint: light.tint, pool: light.pool }, creature, card, pool, cars }, air: OPENING_AIR }));
 }
 
 /** The film of `tune`: the title's frame, length, loop, world and weather, at the tune's hour, down the tune's street. */
@@ -86,7 +86,7 @@ export function gameOf(tune: StreetTune): typeof EMPTY_GAME {
   return {
     ...EMPTY_GAME,
     look,
-    side: (host) => createCapeSide(host, walkSide(host, true)),
+    side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
     renderer: walkRenderer(streetPartsWith(townPartsWith({ windowLight: windows, look }), staging)),
   };
 }
