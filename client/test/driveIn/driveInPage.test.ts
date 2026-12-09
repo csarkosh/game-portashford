@@ -46,7 +46,7 @@ vi.mock("../../src/game/coldOpen/coldGame.js", async (original) => {
 });
 
 // What the page gives the drive in's game and the hand-off, to call them by hand.
-const drive = vi.hoisted(() => ({ hooks: null as DriveInHooks | null, cut: null as (() => void) | null }));
+const drive = vi.hoisted(() => ({ hooks: null as DriveInHooks | null, cut: null as ((clicked: boolean) => void) | null }));
 vi.mock("../../src/game/driveIn/driveInGame.js", async (original) => {
   const real = await original<typeof import("../../src/game/driveIn/driveInGame.js")>();
   return { ...real, driveInGame: (...args: Parameters<typeof real.driveInGame>) => ((drive.hooks = args[0]), real.driveInGame(...args)) };
@@ -131,7 +131,10 @@ function carded(listen?: (type: string, fn: () => void) => void, during: () => v
   const nextWorld = vi.fn<(ask: NextWorldAsk | null) => boolean>(() => true);
   // And its keep of what a session bakes for the next (`PageHost.keepForNext`).
   const keepForNext = vi.fn<(on: boolean) => boolean>(() => true);
-  const page = createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld, keepForNext, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
+  // The rows the page tells (`game/opening/openingRows.ts`), by name, and its asks to send them.
+  const rows: string[] = [];
+  const telemetry = { event: (name: string) => void rows.push(name), flush: () => void rows.push("flush") };
+  const page = createPortAshtonPage({ telemetry, nextWorld, keepForNext, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
   page.played();
   expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
   const old = PORTASHTON_PAGE.game.audio();
@@ -173,7 +176,7 @@ function carded(listen?: (type: string, fn: () => void) => void, during: () => v
   AWAY.stands = true;
   opening.launched({ ready: Promise.resolve(), cover: () => () => void log.push("uncovered"), engage: () => Promise.resolve((input.engaged = took.mouse)) } as never);
   const card = () => doc.body.querySelector("div.cold-card");
-  return { nextWorld, keepForNext, restart, opening, game, doc, page, side, session, car: session.world.state.cars[0] as Car, bus, input, hud, own, heard, log, frame, took, card, stored, scene: () => scene, contexts: () => contexts };
+  return { nextWorld, keepForNext, restart, opening, game, doc, page, side, session, car: session.world.state.cars[0] as Car, bus, input, hud, own, heard, log, frame, took, card, stored, rows, scene: () => scene, contexts: () => contexts };
 }
 
 describe("the cut from the card to the drive in", () => {
@@ -189,6 +192,8 @@ describe("the cut from the card to the drive in", () => {
     // The card's letting go opens nothing, nor does its own call: the scene's does, in the same call.
     expect(p.log).toEqual(["hold card 0", "hold scene 0", "uncovered", "free card 0", "on card 0", "on scene 1"]);
     expect(p.contexts()).toBe(1);
+    // The cold open's start, the card and the cut were told, each sent at once.
+    expect(p.rows).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "flush"]);
     expect(p.car.speed).toBe(0);
     p.frame();
     expect(Math.abs(p.car.speed - run.speed)).toBeLessThan(0.05);
@@ -226,6 +231,8 @@ describe("the cut from the card to the drive in", () => {
     expect([restart.mock.calls.length, p.card() === null, VIEW_SCRIPT.active()]).toEqual([1, false, false]);
     // The world asked for at the drive in's start is withdrawn before the detective's session is launched in the town.
     expect(p.nextWorld.mock.calls).toEqual([[null]]);
+    // And the drive's failure is told, once.
+    expect(p.rows.filter((name) => name === "drive_failed")).toHaveLength(1);
     // And what the engine kept for the drive in.
     expect(p.keepForNext.mock.calls.at(-1)).toEqual([false]);
     expect(p.nextWorld.mock.invocationCallOrder[0]).toBeLessThan(restart.mock.invocationCallOrder[0]!);
@@ -285,7 +292,7 @@ describe("the scene's begin, as the page keeps it", () => {
       if (way === "the cut") await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
       expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
       out(p);
-      drive.cut!();
+      drive.cut!(false);
       expect(begin.mock.calls.length, way).toBe(way === "the cut" ? 1 : 0);
       p.side.dispose();
       p.bus.dispose();
@@ -307,7 +314,7 @@ describe("the files fetched in the cold open for the session after it", () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     const queue = vi.spyOn(modelsAhead, "queue").mockImplementation(() => undefined);
     queue.mockClear();
-    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
     page.played();
     host.lobby = o.lobby ?? null;
@@ -340,7 +347,7 @@ describe("the files fetched in the cold open for the session after it", () => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     const queue = vi.spyOn(modelsAhead, "queue").mockImplementation(() => undefined);
     queue.mockClear();
-    const page = createPortAshtonPage({ telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
+    const page = createPortAshtonPage({ telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
     page.played();
     runs.asked.clear();
     runs.firsts.length = 0;
@@ -397,7 +404,7 @@ describe("the drive in's world asked for in the cold open", () => {
     vi.stubGlobal("location", { href: `http://localhost:5174${pathname}`, search: "", pathname });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     const asks: (NextWorldAsk | null)[] = [];
-    const host = { telemetry: { event: () => undefined }, nextWorld: (ask: NextWorldAsk | null) => (asks.push(ask), o.answer ?? true), keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: (ask: NextWorldAsk | null) => (asks.push(ask), o.answer ?? true), keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
     page.played();
     host.lobby = o.lobby ?? null;
@@ -444,7 +451,7 @@ describe("the music made ready in the cold open's spare frames", () => {
     const pathname = o.pathname ?? `/game/${TOKEN}`;
     vi.stubGlobal("location", { href: `http://localhost:5174${pathname}`, search: "", pathname });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
     page.played();
     host.lobby = o.lobby ?? null;
@@ -493,7 +500,7 @@ describe("the music made ready in the cold open's spare frames", () => {
       vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
       vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
       const keepForNext = vi.fn(() => true);
-      const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+      const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
       const page = createPortAshtonPage(host as never);
       page.played();
       host.lobby = o.lobby;
@@ -546,7 +553,7 @@ describe("the town's first files and its images decoded ahead, on the page", () 
     vi.stubGlobal("fetch", () => new Promise(() => undefined));
     vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: (o.lobby ?? null) as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: (o.lobby ?? null) as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
     // A follower's or a seen device's Play is the detective's; the first Play alone is the cold open's.
     if (o.skip !== true) page.played();
@@ -604,7 +611,7 @@ describe("the loading screen held for the cold open's own loading, on the page",
     vi.stubGlobal("requestAnimationFrame", () => 0);
     vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
-    const host = { telemetry: { event: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
+    const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
     if (o.cold !== false) page.played();
     const opening = page.openingFor(undefined as never, false)!;

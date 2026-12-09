@@ -1,6 +1,7 @@
 node_modules/
 # Build output: the client's (client/dist) and the site directory a deploy may lay out.
 dist/
+client/dist-admin/
 site/
 .DS_Store
 *.log

@@ -1,6 +1,6 @@
 // What the production client build bakes in, as data: the base it is served under, the address of
 // the site (invites are built on it), the commit it is of and, once the game has a server, the
-// address of its signaling. Pure: `preconditions.mjs` reads the files and git, this decides.
+// address of its signaling, and the address of the telemetry service the page sends its rows to. Pure: `preconditions.mjs` reads the files and git, this decides.
 
 /** Vite's `base` for a site URL: its path with a trailing slash (`https://games.csarko.sh/portashford` is `/portashford/`). */
 export function baseOf(siteUrl) {
@@ -29,11 +29,21 @@ export function signalingWsUrl(signalingUrl) {
 }
 
 /**
+ * The address the page sends its telemetry batches to: the service's, with the route it takes them on (the engine's
+ * `TELEMETRY_PATH`, `/t`).
+ */
+export function telemetryPostUrl(telemetryUrl) {
+  return `${telemetryUrl.replace(/\/+$/, '')}/t`;
+}
+
+/**
  * Every value the bundle bakes in. There is no signaling address until `production.json` has a
  * `signaling_url` (the game has no server deployed): then none is passed, the build cannot play,
- * and its title page says it is in development (`client/src/game/landingModel.ts`).
+ * and its title page says it is in development (`client/src/game/landingModel.ts`). Where `production.json` has a
+ * `telemetry_url`, the page sends its rows there (`VITE_TELEMETRY_URL`, read by the engine's `telemetryUrl`); with none,
+ * its telemetry is off.
  *
- * @param {{ site_url: string, signaling_url?: string }} production
+ * @param {{ site_url: string, signaling_url?: string, telemetry_url?: string }} production
  * @param {string} tag the build tag (`buildTagOf`)
  * @returns {Record<string, string>}
  */
@@ -45,6 +55,7 @@ export function productionEnv(production, tag) {
     VITE_BUILD_SHA: tag,
   };
   if (production.signaling_url) env.VITE_SIGNALING_URL = signalingWsUrl(production.signaling_url);
+  if (production.telemetry_url) env.VITE_TELEMETRY_URL = telemetryPostUrl(production.telemetry_url);
   return env;
 }
 
