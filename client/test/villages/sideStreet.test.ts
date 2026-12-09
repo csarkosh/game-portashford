@@ -22,11 +22,14 @@ import {
   B_HU, B_HV, B_ID, B_KIND, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_STREET_END, ITEM_STREET_MOUTH, ITEM_STRIDE, KIND_HOUSE, PATH_STRIDE, PARK_STRIDE, RECT_STREET, RECT_STRIDE, villageCentreAt, villageId, villagePlaneAt, villageZ,
   type Village,
 } from "../../src/sim/villages/record.js";
+import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
+import { PATH_LIFT, STRIP_LIFT, groundFlat } from "../../src/game/town/villageGeometry.js";
+import { GROUND_RADIUS } from "../../src/game/town/villageParts.js";
 import { digestVillage } from "./digest.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
 import { KS, SEEDS, census, villagesOf } from "./census.js";
 import { Fold } from "./pins.js";
-import { rectGap, pointGap, type Rect } from "./geom.js";
+import { corners, rectGap, pointGap, type Rect } from "./geom.js";
 import pinsJson from "./sideStreetPins.json" with { type: "json" };
 
 const SEED = SEEDS[0] as number;
@@ -233,6 +236,15 @@ describe("the street and its houses", () => {
     }
   });
 
+  it("lies within the village ground item's radius (GROUND_RADIUS) of the village's middle: every corner of the gravel and both lamps", () => {
+    for (const v of WITH) {
+      const mx = v.cx;
+      const mz = v.cz[Math.floor(v.cz.length / 2)] as number;
+      for (const r of streetRects(v)) for (const [x, z] of corners(r)) expect(Math.hypot(x - mx, z - mz), `${v.name} gravel`).toBeLessThan(GROUND_RADIUS);
+      for (let n = 0; n < v.itemCount; n++) expect(Math.hypot((v.items[n * ITEM_STRIDE + 2] as number) - mx, (v.items[n * ITEM_STRIDE + 3] as number) - mz) <= GROUND_RADIUS || n < 2, `${v.name} item ${n}`).toBe(true);
+    }
+  });
+
   it("declares its numbers in the level id (VILLAGE_TUNABLES) and the generation is 3", () => {
     expect(VILLAGE_TUNABLES.VILLAGE_GEN).toBe(3);
     for (const k of ["VG_SALT_STREET", "VG_STREET_W", "VG_STREET_L0", "VG_STREET_LD", "VG_STREET_WIN", "VG_STREET_FLARE", "VG_STREET_TURN_HU", "VG_STREET_PER0", "VG_STREET_FIRST", "VG_MAX_BUILDINGS"]) expect(VILLAGE_TUNABLES[k], k).toBeTypeOf("number");
@@ -245,6 +257,28 @@ function itemInStreet(v: Village, n: number): boolean {
   for (const r of streetRects(v)) if (pointGap(r, x, z) === 0) return true;
   return false;
 }
+
+describe("the street drawn", () => {
+  it("lays gravel over the whole street, flare and turnaround, every vertex on the plane at the parking gravel's lift (or a door path's, at its end)", () => {
+    for (const v of WITH.filter((x) => x.seed === SEED)) {
+      const withStreet = new MeshBuilder();
+      groundFlat(v.seed, v, withStreet);
+      const arrays = withStreet.take();
+      const rects = streetRects(v);
+      let inside = 0;
+      for (let i = 0; i < arrays.positions.length; i += 3) {
+        const x = arrays.positions[i] as number;
+        const y = arrays.positions[i + 1] as number;
+        const z = arrays.positions[i + 2] as number;
+        if (!rects.some((r) => pointGap(r, x, z) < 1e-6)) continue;
+        inside++;
+        const over = y - villagePlaneAt(v, x);
+        expect(Math.min(Math.abs(over - STRIP_LIFT), Math.abs(over - PATH_LIFT)), `${v.name} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.004);
+      }
+      expect(inside, v.name).toBeGreaterThan(20);
+    }
+  });
+});
 
 describe("the street's ground", () => {
   it("is gravel to the car and to villageSurfaceAt along its length, flare and turnaround, and not past its end", () => {

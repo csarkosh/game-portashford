@@ -23,7 +23,7 @@ import {
   B_HV, B_KIND, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_STORE, KIND_CAFE, KIND_BAR,
   PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
-import { VG_PARK, VG_PATH_W } from "../../sim/town/villageTuning.js";
+import { VG_PARK, VG_PATH_W, VG_STREET_FLARE, VG_STREET_FLARE_L, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W } from "../../sim/town/villageTuning.js";
 import { nightCode } from "./hours.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { hoursNightCode } from "./fixtures.js";
@@ -261,6 +261,33 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
   });
 }
 
+/**
+ * A valley village's side street (`v.streetGeo`): its gravel laid in strips 2 m along it at the parking strips' lift and look, so it follows the plane and stands over the ground the same way (nothing overlaps, so nothing fights): the
+ * length from the bed's edge to where the turnaround begins, the turnaround (`VG_STREET_TURN_HU` either side of the street's end, `VG_STREET_TURN_HV` either way across) and, at the mouth, a flare, a triangle each side widening toward the road
+ * by `VG_STREET_FLARE` over `VG_STREET_FLARE_L` m, as an apron meets a road. The simulation's gravel (the three rectangles) holds all of it. The corners run as a strip's do, across `v` = `(uz, -ux)` of the axis.
+ */
+function streetInto(surf: Surface, v: Village, gravel: Over): void {
+  const g = v.streetGeo;
+  const ux = g[3] as number;
+  const uz = g[4] as number;
+  const vx = uz;
+  const vz = -ux;
+  const len = g[7] as number;
+  const at = (s: number, t: number): P2 => [(g[1] as number) + ux * s + vx * t, (g[2] as number) + uz * s + vz * t];
+  const half = VG_STREET_W / 2;
+  const ribbon = (s0: number, s1: number, hv: number): void => {
+    const n = Math.max(1, Math.round((s1 - s0) / STRIP));
+    for (let i = 0; i < n; i++) {
+      const a = s0 + ((s1 - s0) * i) / n;
+      const b = s0 + ((s1 - s0) * (i + 1)) / n;
+      surf.pave([at(a, -hv), at(b, -hv), at(b, hv), at(a, hv)], STRIP_LIFT, GRAVEL, gravel);
+    }
+  };
+  ribbon(0, len - VG_STREET_TURN_HU, half);
+  ribbon(len - VG_STREET_TURN_HU, len + VG_STREET_TURN_HU, VG_STREET_TURN_HV);
+  for (const side of [-1, 1]) surf.pave([at(0, side * half), at(0, side * (half + VG_STREET_FLARE)), at(VG_STREET_FLARE_L, side * half)], STRIP_LIFT, GRAVEL, gravel);
+}
+
 /** The flat layer of a village: the parking gravel and the paths, on the plane. */
 export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
@@ -286,6 +313,7 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
       surf.pave([at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)], STRIP_LIFT, GRAVEL, gravel);
     }
   }
+  if (!highway && v.street) streetInto(surf, v, gravel);
   // The paths.
   const pathOver: Over = { layer: "mud", tint: [1, 0.95, 0.88], wear: 0.35, dirt: 0.4, rank: RANK.mark };
   for (let p = 0; p < v.pathCount; p++) {
