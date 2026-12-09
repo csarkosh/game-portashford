@@ -92,17 +92,20 @@ describe("the session's first files", () => {
 });
 
 describe("the town's images decoded ahead", () => {
-  it("are decoded only where the town is kept for the next session and the cold open is played alone", () => {
-    const cases: [boolean, boolean, boolean, boolean][] = [
-      // low, wanted (the cold open, alone), a finger, decoded
-      [false, true, false, true],
-      [true, true, false, false],
-      [false, true, true, false],
-      [false, false, false, false],
+  it("are decoded only where the keep is in force and the cold open is played alone: on the low tier and a finger too, but for keep=0 and too little memory", () => {
+    const cases: [boolean, boolean, boolean, number | undefined, boolean, boolean][] = [
+      // low, wanted (the cold open, alone), a finger, the memory said, the address's keep=0, decoded
+      [false, true, false, undefined, false, true],
+      [true, true, false, undefined, false, true],
+      [false, true, true, 8, false, true],
+      [true, true, true, 4, false, true],
+      [true, true, true, 2, false, false],
+      [true, true, true, undefined, true, false],
+      [false, false, false, undefined, false, false],
     ];
-    for (const [low, wanted, finger, decoded] of cases) {
+    for (const [low, wanted, finger, memory, off, decoded] of cases) {
       dropKeptTown();
-      expect(townAheadWhere(low, wanted, () => finger), JSON.stringify({ low, wanted, finger })).toBe(decoded);
+      expect(townAheadWhere(low, wanted, { finger, memory, off }), JSON.stringify({ low, wanted, finger, memory, off })).toBe(decoded);
       expect(imagesKeptOrComing()).toBe(decoded);
     }
   });

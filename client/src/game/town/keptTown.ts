@@ -9,8 +9,10 @@
  * one entry, at page level: a new keep replaces the old.
  *
  * - **Only a session asked to keep keeps** (`townPartsWith`'s `keep`: the cold open's game, `coldOpen/coldGame.ts`). An ordinary session never holds
- *   the extra memory. Nor does a machine that may not have it to spare (`keepsHere`): the low tier, or a page whose main pointer is a finger (a phone
- *   or a tablet), where the kept town (about 284 MiB at full detail on the default world) held through the whole cold open could cost the tab.
+ *   the extra memory. The low tier and a page whose main pointer is a finger (a phone or a tablet) keep too, at the tier's own detail and texture
+ *   size (`keepPlan`), so the drive in's black does not build the town again, unless the browser says it has less than 4 GiB (`KEEP_LEAST_MEMORY`)
+ *   or the address says `keep=0`; and there the town is kept only within `KEEP_BUDGET` (the low tier's is about 134 MiB on the default world, the
+ *   full detail's about 284 MiB), its images decoded ahead whatever its size (`keepsTown`).
  * - **Any session's build looks, once** (`townFor`). Where the entry's key is its own (the world seed, the detail, and whether its panes read the frame
  *   behind them, `through`: the only inputs of the arrays but for where the cells are made from, which only orders them), it has the entry, and the
  *   entry is gone from here: it orders the batches by its own start and makes its meshes of them, and lays the kept pixels into its own atlas in place
@@ -76,15 +78,114 @@ function show(): void {
   (globalThis as { __portAshtonTown?: TownDebug }).__portAshtonTown = DEBUG;
 }
 
-/** Keeps `town`, built for `key`, for the next build of the page; it replaces whatever was kept. */
-/** Whether this machine keeps a town for the next session: not on the low tier, and not where the main pointer is a finger. */
-export function keepsHere(low: boolean, coarse: () => boolean = coarsePointer): boolean {
-  return !low && !coarse();
-}
-
 /** Whether the page's main pointer is a finger (a phone or a tablet). */
 export const coarsePointer = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
 
+/**
+ * What decides the keep on this page: whether the main pointer is a finger, the memory the browser says it has (`navigator.deviceMemory`, in GiB,
+ * rounded down and capped at 8; undefined where the browser says none, as iOS's does), and the address's switch (`?keep=0`), which keeps
+ * the behaviour from before phones kept: nothing kept on the low tier or on a finger.
+ */
+export type KeepEnv = { readonly finger: boolean; readonly memory: number | undefined; readonly off: boolean };
+
+/** The least memory a phone keeps on, in GiB: a phone that says less keeps nothing, and builds the town again under the black. */
+export const KEEP_LEAST_MEMORY = 4;
+
+/**
+ * The most a phone keeps of the town's arrays and lettering pixels (`townBytes`), in bytes. The low tier's town on the default world is
+ * 134 MiB (125 of arrays, 8.5 of pixels; `keptTown.test.ts` prints it), so the budget stands a fifth over it: under it, a phone that may keep
+ * (4 GiB and more, `KEEP_LEAST_MEMORY`) holds at most 4 percent of its memory more through the cold open. A town over it (a tablet at full
+ * detail, about 284 MiB) is not kept, and only its images, decoded ahead, are.
+ */
+export const KEEP_BUDGET = 160 * 2 ** 20;
+
+/** Whether the address turns the phone's keep off: `keep=0` in its query. */
+export function keepSwitchOff(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get("keep") === "0";
+  } catch {
+    return false;
+  }
+}
+
+/** This page's `KeepEnv`, read now. Nothing it reads may throw into the game: what cannot be read is taken as absent. */
+export function pageKeepEnv(): KeepEnv {
+  let memory: number | undefined;
+  try {
+    const said = (globalThis.navigator as { deviceMemory?: unknown } | undefined)?.deviceMemory;
+    memory = typeof said === "number" && Number.isFinite(said) ? said : undefined;
+  } catch {
+    memory = undefined;
+  }
+  let off = false;
+  try {
+    off = typeof location !== "undefined" && keepSwitchOff(location.search);
+  } catch {
+    off = false;
+  }
+  let finger = false;
+  try {
+    finger = coarsePointer();
+  } catch {
+    finger = false;
+  }
+  return { finger, memory, off };
+}
+
+/** Why a phone keeps nothing, or not its town: the address's switch, too little memory, a town over the budget, or a party. */
+export type KeepOff = "switch" | "memory" | "budget" | "party";
+
+/**
+ * Whether this machine keeps (`keeps`: the town, where it is within the budget, and its images decoded ahead), whether that is the phone's keep
+ * (`phone`: the low tier or a finger, which kept nothing before), and what turned the phone's keep off (`off`, or null).
+ *
+ * - Neither the low tier nor a finger: kept, as it always was.
+ * - The low tier or a finger: kept at the tier's own detail and texture size, unless the address says `keep=0` (`switch`) or the browser says
+ *   less than `KEEP_LEAST_MEMORY` GiB (`memory`); one that says nothing keeps.
+ */
+export function keepPlan(low: boolean, env: KeepEnv = pageKeepEnv()): { readonly keeps: boolean; readonly phone: boolean; readonly off: KeepOff | null } {
+  if (!low && !env.finger) return { keeps: true, phone: false, off: null };
+  if (env.off) return { keeps: false, phone: false, off: "switch" };
+  if (env.memory !== undefined && env.memory < KEEP_LEAST_MEMORY) return { keeps: false, phone: false, off: "memory" };
+  return { keeps: true, phone: true, off: null };
+}
+
+/** Whether this machine keeps a town and its images for the next session (`keepPlan`). */
+export function keepsHere(low: boolean, env: KeepEnv = pageKeepEnv()): boolean {
+  return keepPlan(low, env).keeps;
+}
+
+/** Whether the last town offered to the keep on a phone was over the budget, and so not kept (its images were). */
+let overBudget = false;
+
+/**
+ * Whether a built town of `bytes` is kept here: where `keepsHere`, and on a phone only within `KEEP_BUDGET`. A phone's town over it is not
+ * kept, and that is remembered for the rows (`keptOverBudget`).
+ */
+export function keepsTown(low: boolean, bytes: number, env: KeepEnv = pageKeepEnv()): boolean {
+  const plan = keepPlan(low, env);
+  overBudget = plan.keeps && plan.phone && bytes > KEEP_BUDGET;
+  return plan.keeps && !overBudget;
+}
+
+/** Whether the last town offered to the keep on a phone was over the budget. */
+export function keptOverBudget(): boolean {
+  return overBudget;
+}
+
+/**
+ * What the rows say of the keep (`openingRows.ts`): `keepPhone`, the phone's keep was in force (the low tier or a finger, and kept), and
+ * `keepOff`, what turned it, or its town, off (`none` where nothing did). `budget` comes only once a town has been offered to the keep, so
+ * the cold open's start never says it.
+ */
+export function keepRow(low: boolean, party: boolean, budgetKnown: boolean, env: KeepEnv = pageKeepEnv()): { keepPhone: boolean; keepOff: KeepOff | "none" } {
+  if (party) return { keepPhone: false, keepOff: "party" };
+  const plan = keepPlan(low, env);
+  if (plan.off !== null) return { keepPhone: false, keepOff: plan.off };
+  return { keepPhone: plan.phone, keepOff: plan.phone && budgetKnown && overBudget ? "budget" : "none" };
+}
+
+/** Keeps `town`, built for `key`, for the next build of the page; it replaces whatever was kept. */
 export function keepTown(key: TownKey, town: BuiltTown): void {
   kept = { key, batches: town.batches.slice(), lettering: town.lettering, pixels: town.pixels };
   show();

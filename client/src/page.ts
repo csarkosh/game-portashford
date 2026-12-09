@@ -200,7 +200,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             playSound.ahead();
             driveModelsQueued = false;
             // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
-            // game keeps its own town for it (`keepsHere`: not where the main pointer is a finger; the engine keeps nothing on the low tier itself), never in a party.
+            // game keeps its own town for it (`keepsHere`: on a finger too, but not where `keep=0` or the memory says no), never in a party.
             if (h.lobby === null && keepsHere(false)) h.keepForNext(true);
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.

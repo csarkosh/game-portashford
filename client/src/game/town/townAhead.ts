@@ -8,8 +8,8 @@
  *   would wait on, and fetched during the scene instead (`modelsAhead.ts`).
  * - **The town's images decoded ahead** (`decodeTownAhead`): once the tier is known, the 44 images decoded at the tier's side by the engine's
  *   ground decoder (in its worker where it has one) into the kept images, so the cold open's renderer claims them as it makes its arrays
- *   (`createTownTextures`) and keeps them again for the drive in. The page asks for it only where the town is kept for the next session
- *   (`keepsHere`: not on the low tier, not where the main pointer is a finger) and only for the cold open, played alone. It is let go by every
+ *   (`createTownTextures`) and keeps them again for the drive in. The page asks for it only where the keep is in force (`keepsHere`: the low
+ *   tier and a finger too, unless `keep=0` or too little memory) and only for the cold open, played alone. It is let go by every
  *   road away with the kept town (`dropKeptTown`, `dropImagesAhead`).
  *
  * Marked for a measuring tool (`away.ts`, `__portAshtonAway()`): `filesAheadAsked`; `imagesAheadBegun`, `imagesAheadFirst` (the first image
@@ -19,7 +19,7 @@ import { modelUrl } from "@csarkosh/engine/game/assetUrls";
 import { forestFilesAhead } from "@csarkosh/engine/game/forestFiles";
 import { CAR_MODEL } from "../car/carParts.js";
 import { awayMark } from "./away.js";
-import { coarsePointer, decodeImagesAhead, imagesKeptOrComing, keepsHere } from "./keptTown.js";
+import { decodeImagesAhead, imagesKeptOrComing, keepsHere, pageKeepEnv, type KeepEnv } from "./keptTown.js";
 import { TOWN_LAYERS } from "./townLayers.js";
 import { decodeLayers, townFiles, townImageUrl, townTextureSize } from "./townTextures.js";
 
@@ -55,11 +55,12 @@ export function decodeTownAhead(low: boolean, decode: typeof decodeLayers = deco
 }
 
 /**
- * The page's rule, once the tier is known (`low`): the images are decoded ahead where they are `wanted` (the launch is the cold open's, played
- * alone) and the town is kept for the next session here (`keepsHere`: not the low tier, not a finger). Whether they are.
+ * The page's rule, once the tier is known (`low`): the images are decoded ahead, at the tier's size, where they are `wanted` (the launch is the
+ * cold open's, played alone) and the keep is in force here (`keepsHere`: on the low tier and a finger too, but for the address's `keep=0` and a
+ * browser that says less than 4 GiB). Whether they are.
  */
-export function townAheadWhere(low: boolean, wanted: boolean, coarse: () => boolean = coarsePointer): boolean {
-  if (!wanted || !keepsHere(low, coarse)) return false;
+export function townAheadWhere(low: boolean, wanted: boolean, env: KeepEnv = pageKeepEnv()): boolean {
+  if (!wanted || !keepsHere(low, env)) return false;
   decodeTownAhead(low);
   return true;
 }

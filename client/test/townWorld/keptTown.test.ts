@@ -9,7 +9,31 @@ import "./world.js";
 import { finish, type Slices } from "@csarkosh/engine/game/syncJobs";
 import type { RenderHost, RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
 import { createForest } from "@csarkosh/engine/sim/forest";
-import { claimTown, dropKeptTown, keepsHere, keepTown, keptTownBytes, lastTownLook, letteringPixels, townBytes, townFor, type BuiltTown, type LetteringPainter, type TownDebug, type TownKey } from "../../src/game/town/keptTown.js";
+import {
+  claimTown,
+  dropKeptTown,
+  KEEP_BUDGET,
+  keepPlan,
+  keepRow,
+  keepsHere,
+  keepSwitchOff,
+  keepsTown,
+  keepTown,
+  keptOverBudget,
+  keptTownBytes,
+  lastTownLook,
+  letteringPixels,
+  pageKeepEnv,
+  townBytes,
+  townFor,
+  type BuiltTown,
+  type KeepEnv,
+  type LetteringPainter,
+  type TownDebug,
+  type TownKey,
+} from "../../src/game/town/keptTown.js";
+import { TOWN_LAYERS } from "../../src/game/town/townLayers.js";
+import { townTextureSize } from "../../src/game/town/townTextures.js";
 import { SignAtlas, type SignRequest } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround, type TownBatch } from "../../src/game/town/townGeometry.js";
 import { boundsOf, townPartsWith } from "../../src/game/town/townParts.js";
@@ -240,11 +264,88 @@ describe("the kept town and the town's part", () => {
   });
 });
 
+/** A page's keep inputs: a finger, the memory the browser says (GiB, or undefined where it says none), and the address's switch. */
+const env = (finger: boolean, memory: number | undefined = undefined, off = false): KeepEnv => ({ finger, memory, off });
+
 describe("where a town is kept", () => {
-  it("is not on the low tier, nor where the main pointer is a finger: the kept town is hundreds of MiB held through the cold open", () => {
-    expect(keepsHere(false, () => false)).toBe(true);
-    expect(keepsHere(true, () => false)).toBe(false);
-    expect(keepsHere(false, () => true)).toBe(false);
-    expect(keepsHere(true, () => true)).toBe(false);
+  it("is everywhere the browser says 4 GiB or more, or says nothing: the low tier and a finger keep at the tier's own detail", () => {
+    for (const low of [false, true])
+      for (const finger of [false, true])
+        for (const memory of [undefined, 4, 8]) expect(keepsHere(low, env(finger, memory)), JSON.stringify({ low, finger, memory })).toBe(true);
+    expect(keepPlan(false, env(false))).toEqual({ keeps: true, phone: false, off: null });
+    expect(keepPlan(true, env(false))).toEqual({ keeps: true, phone: true, off: null });
+    expect(keepPlan(false, env(true, 8))).toEqual({ keeps: true, phone: true, off: null });
+  });
+
+  it("is not on the low tier or a finger where the browser says less than 4 GiB, nor where the address says keep=0", () => {
+    expect(keepPlan(true, env(true, 2))).toEqual({ keeps: false, phone: false, off: "memory" });
+    expect(keepPlan(false, env(true, 0.5))).toEqual({ keeps: false, phone: false, off: "memory" });
+    expect(keepPlan(true, env(false, 8, true))).toEqual({ keeps: false, phone: false, off: "switch" });
+    expect(keepPlan(false, env(true, undefined, true))).toEqual({ keeps: false, phone: false, off: "switch" });
+    // The desktop's keep is as it was: the switch and the memory are the phone's alone.
+    expect(keepPlan(false, env(false, 2, true))).toEqual({ keeps: true, phone: false, off: null });
+  });
+
+  it("reads the switch from the address's query, and only keep=0 turns it off", () => {
+    expect(keepSwitchOff("?keep=0")).toBe(true);
+    expect(keepSwitchOff("?seed=4&keep=0")).toBe(true);
+    for (const search of ["", "?keep=1", "?keep=", "?keeps=0", "?tier=low"]) expect(keepSwitchOff(search), search).toBe(false);
+  });
+
+  it("reads the page's inputs without throwing where there is no page: no finger, no memory said, no switch", () => {
+    expect(pageKeepEnv()).toEqual({ finger: false, memory: undefined, off: false });
+    vi.stubGlobal("location", { search: "?keep=0" });
+    vi.stubGlobal("navigator", { deviceMemory: 2 });
+    try {
+      expect(pageKeepEnv()).toEqual({ finger: false, memory: 2, off: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a phone's town only within the budget, its images whatever the size, and says so to the rows", () => {
+    expect(keepsTown(true, KEEP_BUDGET, env(true))).toBe(true);
+    expect(keptOverBudget()).toBe(false);
+    expect(keepRow(true, false, true, env(true))).toEqual({ keepPhone: true, keepOff: "none" });
+    expect(keepsTown(false, KEEP_BUDGET + 1, env(true))).toBe(false);
+    expect(keptOverBudget()).toBe(true);
+    // The images are still kept: the textures ask `keepsHere`, which knows no budget.
+    expect(keepsHere(false, env(true))).toBe(true);
+    expect(keepRow(false, false, true, env(true))).toEqual({ keepPhone: true, keepOff: "budget" });
+    // Not before a town was offered (the cold open's start).
+    expect(keepRow(false, false, false, env(true))).toEqual({ keepPhone: true, keepOff: "none" });
+    // A desktop keeps its town whatever its size, as it did.
+    expect(keepsTown(false, 284 * 2 ** 20, env(false))).toBe(true);
+    expect(keptOverBudget()).toBe(false);
+    expect(keepsTown(true, 1, env(true, 2))).toBe(false);
+    expect(keptOverBudget()).toBe(false);
+  });
+
+  it("says in the rows which keep was in force and what turned it off", () => {
+    expect(keepRow(false, false, true, env(false))).toEqual({ keepPhone: false, keepOff: "none" });
+    expect(keepRow(true, false, true, env(false, 2))).toEqual({ keepPhone: false, keepOff: "memory" });
+    expect(keepRow(true, false, true, env(true, 8, true))).toEqual({ keepPhone: false, keepOff: "switch" });
+    expect(keepRow(true, true, true, env(true))).toEqual({ keepPhone: false, keepOff: "party" });
+  });
+});
+
+describe("what the low tier keeps", () => {
+  it("is the low detail's town within the phone's budget, and its images at the low tier's size", () => {
+    // The low tier's session (`townParts.ts`): the low detail, and the atlas it places its signs on.
+    const atlas = new SignAtlas(2048, 1152, 36);
+    const start = townStart(SEED);
+    const built = finish(townFor({ seed: SEED, detail: "low", through: false }, start, () => townGeometry(townGround(SEED), "low", start, atlas), atlas));
+    const arrays = townBytes(built);
+    const pixels = built.lettering.width * built.lettering.fittedHeight * 4;
+    const size = townTextureSize(true);
+    const images = size * size * 4 * TOWN_LAYERS.length * 2;
+    const mib = (n: number): string => (n / 2 ** 20).toFixed(1);
+    console.log(
+      `kept town, seed ${SEED} at low detail: ${built.batches.length} batches, ${mib(arrays)} MiB of arrays, ${mib(pixels)} MiB of lettering pixels ` +
+        `(${built.lettering.width} x ${built.lettering.fittedHeight}), ${mib(arrays + pixels)} MiB in all; images at ${size}: ${TOWN_LAYERS.length} layers, colour and data, ${mib(images)} MiB; ` +
+        `budget ${mib(KEEP_BUDGET)} MiB`,
+    );
+    expect(arrays + pixels).toBeLessThanOrEqual(KEEP_BUDGET);
+    expect(keepsTown(true, arrays + pixels, env(true))).toBe(true);
   });
 });
