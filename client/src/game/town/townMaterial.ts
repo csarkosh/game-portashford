@@ -569,7 +569,9 @@ export function roomGlowGain(share: number, day: number): number {
  */
 export function nightShareCode(code: string): string {
   return [
-    `let nk=${code}-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    // The code is whole, but it reaches the pixel interpolated across its triangle, a hair either side of itself: rounded first, or `floor` takes a code
+    // on an exact multiple of the steps one step down for some pixels and not others, and a window's on and off hours flash pixel by pixel as the camera moves.
+    `let nk=round(${code})-${f(NIGHT_BASE)};let non=floor(nk/${f(OFF_STEPS)});let noff=nk-non*${f(OFF_STEPS)};let nh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
     `let nt=select(nh+${f(HOURS_PER_DAY)},nh,nh>=12.0);`,
     `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
     `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
@@ -598,7 +600,8 @@ export const SIGN_SHUT_NIGHT = 0.05;
 function hoursShareCode(code: string): string {
   return [
     `var hsh=1.0;if(${code}<${f(ALWAYS_CODE - 0.5)}){`,
-    `let hk=${code}-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
+    // Rounded first, as the night code is (`nightShareCode`): the interpolated code a hair under a multiple of the stride would take the hour before.
+    `let hk=round(${code})-${f(CODE_BASE)};let ho=floor(hk/${f(CODE_STRIDE)});let hz=hk-ho*${f(CODE_STRIDE)};let hh=select(material.townHour,material.townOtherLight.y,material.townWindowLight.w>0.0&&material.townOtherLight.y>0.0);`,
     "let hin=select((hh>=ho)||(hh<hz),(hh>=ho)&&(hh<hz),ho<hz);",
     `let h1=abs(hh-ho);let h2=abs(hh-hz);let hd=min(min(h1,${f(HOURS_PER_DAY)}-h1),min(h2,${f(HOURS_PER_DAY)}-h2));`,
     `hsh=clamp(0.5+select(-hd,hd,hin)/${f(2 * FADE_HOURS)},0.0,1.0);}`,
