@@ -189,13 +189,13 @@ function clearOfTread(c: Ctx, pts: readonly { x: number; z: number }[], r: numbe
   return true;
 }
 
-/** Whether every point of a line is `TRUNK_AWAY` and more from every trunk's middle (the line's own radius `r` besides). */
-function clearOfTrunks(c: Ctx, pts: readonly { x: number; z: number }[], r: number): boolean {
+/** Whether every point of a line is `TRUNK_AWAY` and more from every trunk's middle, plus `reach`: how far the thing built on the line stands out from it at its widest (its varied rings counted). */
+function clearOfTrunks(c: Ctx, pts: readonly { x: number; z: number }[], reach: number): boolean {
   for (const t of c.trees) {
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i] as { x: number; z: number };
       const q = pts[Math.min(pts.length - 1, i + 1)] as { x: number; z: number };
-      if (segDist(t.x, t.z, p.x, p.z, q.x, q.z) < TRUNK_AWAY + r * 1.25) return false;
+      if (segDist(t.x, t.z, p.x, p.z, q.x, q.z) < TRUNK_AWAY + reach) return false;
     }
   }
   return true;
@@ -425,7 +425,7 @@ function sideItem(c: Ctx, b: BlockS): void {
       const cz = pz + nz * off;
       const rows = Math.ceil(len) + 1;
       const pts = lie(c, cx - dx * len / 2, cz - dz * len / 2, cx + dx * len / 2, cz + dz * len / 2, r, rows, 0.55, 0.92);
-      if (!clearOfTread(c, pts, r, kk, 0.05) || !clearOfTrunks(c, pts, r)) continue;
+      if (!clearOfTread(c, pts, r, kk, 0.05) || !clearOfTrunks(c, pts, r * 1.25)) continue;
       if (!room(c, 120)) break;
       tube(c.b, pts, { n: 7, id: b.id, kind: "bark", moss: 0.7, skipBottom: true, capA: "bark", capB: "cut" });
       c.tally.logs++;
@@ -447,7 +447,7 @@ function sideItem(c: Ctx, b: BlockS): void {
         const bz = az + oz * side * len;
         const pts = lie(c, ax, az, bx, bz, R, Math.ceil(len / 1.2) + 1, 0.5, 0.95);
         // The cut end stands 0.4 m back from the edge; the rest lies farther out still.
-        if (!clearOfTread(c, pts, 0.03, kk, 0.0) || !clearOfTrunks(c, pts, R)) ok = false;
+        if (!clearOfTread(c, pts, 0.03, kk, 0.0) || !clearOfTrunks(c, pts, R * 1.25)) ok = false;
         built.push(pts);
       }
       if (!ok) continue;
@@ -460,7 +460,9 @@ function sideItem(c: Ctx, b: BlockS): void {
     const off = half + 0.4 + R + 0.3 + 1.5 * hash01(b.id, 5) + more;
     const cx = px + nx * off;
     const cz = pz + nz * off;
-    if (!clearOfTread(c, [{ x: cx, z: cz }], R, kk, 0.05) || !clearOfTrunks(c, [{ x: cx, z: cz }], R)) continue;
+    // A stump's foot ring is 1.15 of `R` and varies by 0.18; a boulder's widest ring is 1.05 of half its own size `S` (hash 3, as below) and varies by 0.14. Neither is under the 1.25 of `R` the check always asked.
+    const reach = Math.max(R * 1.25, b.kind === 2 ? R * 1.15 * 1.18 : (0.4 + 0.5 * hash01(b.id, 3)) * 0.5 * 1.05 * 1.14);
+    if (!clearOfTread(c, [{ x: cx, z: cz }], R, kk, 0.05) || !clearOfTrunks(c, [{ x: cx, z: cz }], reach)) continue;
     if (!room(c, 60)) break;
     const gc = c.g(cx, cz);
     const turn = hash01(b.id, 6) * 3.14;
