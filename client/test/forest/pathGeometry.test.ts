@@ -177,7 +177,7 @@ describe("the strip", () => {
         expect((c[1] as number) / (c[0] as number)).toBeCloseTo(EARTH[1] / EARTH[0], 3);
         expect((c[2] as number) / (c[0] as number)).toBeCloseTo(EARTH[2] / EARTH[0], 3);
         const edge = j === 0 || j === QUADS - 1;
-        const share = (c[0] as number) / EARTH[0] / (edge ? 0.8 : 1);
+        const share = (c[0] as number) / EARTH[0] / (edge ? 0.65 : 1);
         if (a.surface[v * 12] === GRAVEL) gravel++;
         else if (share < 0.8) damp++;
         if (!edge) {
@@ -188,9 +188,9 @@ describe("the strip", () => {
         const moss = a.surface[v * 12 + 8] as number;
         if (edge) {
           expect(wear).toBeGreaterThan(0);
-          expect(wear).toBeLessThanOrEqual(0.15 + 1e-6);
+          expect(wear).toBeLessThanOrEqual(0.25 + 1e-6);
           expect(moss).toBeGreaterThan(0);
-          expect(moss).toBeLessThanOrEqual(0.12 + 1e-6);
+          expect(moss).toBeLessThanOrEqual(0.3 + 1e-6);
         } else {
           expect(wear).toBe(0);
           expect(moss).toBe(0);

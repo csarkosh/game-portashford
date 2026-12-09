@@ -29,7 +29,7 @@ export function toneOf(kind: "stone" | "bark" | "cut" | "top" | "tread", id: num
       return { layer: "stone", tint: times(STONE_TINT, k), colour: [STONE_GREY * k, STONE_GREY * k, STONE_GREY * k] };
     }
     case "bark":
-      return { layer: "planks_weathered", tint: times([0.34, 0.25, 0.19], v), colour: times([0.05, 0.032, 0.02], v) };
+      return { layer: "planks_weathered", tint: times([0.38, 0.22, 0.12], v), colour: times([0.055, 0.03, 0.015], v) };
     // A sawn face: a warm pale tan (0.6 of the earlier figure).
     case "cut":
       return { layer: "planks_weathered", tint: times([1.716, 1.344, 1.056], v), colour: times([0.216, 0.162, 0.102], v) };
@@ -180,7 +180,7 @@ export function tube(b: MeshBuilder, pts: readonly TubePt[], o: TubeOpt): void {
       layer: tone.layer,
       tint: tone.tint,
       uv: (i, j) => [(along[i] as number) * k + hash01(o.id, 9) * 3, (j / o.n) * 2 * Math.PI * r0 * k],
-      wear: () => [0.3, "grime"],
+      wear: () => [0.12, "grime"],
       // Moss on the upper half (o.moss at the very top, 0.65 of it at the sides), a little under.
       wear2: (_i, j) => [upside(j) > 0 ? o.moss * (0.65 + 0.35 * upside(j)) : 0.08, "moss"],
     },

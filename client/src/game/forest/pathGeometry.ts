@@ -32,13 +32,13 @@ export const SHOULDER = 0.62;
 export const BERM_MIN = 0.03;
 export const BERM_SPAN = 0.02;
 /** The tread's tint: wet umber, darker than the town's bare soil (1.0, 0.9, 0.8); it drifts by `DRIFT_WAVE` on a 9 m wave and `DRIFT_STATION` from station to station; the fringe is at `FRINGE_TINT` of it. */
-export const EARTH: Rgb = [0.31, 0.25, 0.2];
+export const EARTH: Rgb = [0.28, 0.215, 0.155];
 export const DRIFT_WAVE = 0.15;
 export const DRIFT_STATION = 0.06;
-export const FRINGE_TINT = 0.8;
+export const FRINGE_TINT = 0.65;
 /** The most wear the outermost fringe vertex has: leaf and moss. */
-export const FRINGE_LEAF = 0.15;
-export const FRINGE_MOSS = 0.12;
+export const FRINGE_LEAF = 0.25;
+export const FRINGE_MOSS = 0.3;
 /** A damp quad (one in nine) is at this share of the tint, a gravelly one (one in fourteen, on the gravel layer) at this multiple. The texture's frame is set back by the distance along the piece modulo this, metres. */
 export const DAMP = 0.7;
 export const GRAVEL_LIGHT = 1.25;

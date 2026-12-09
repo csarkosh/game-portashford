@@ -45,7 +45,9 @@ export const CL_STEPS = 1;
 export const CL_STONES = 2;
 export const CL_ROOTS = 4;
 export const CL_SIDE = 8;
-export const CL_ALL = 15;
+/** The litter on the fringe (small stones and lumps, laid last). */
+export const CL_FRINGE = 16;
+export const CL_ALL = 31;
 
 /** What was built, for the tests' and the notes' counts. */
 export type Tally = { steps: number; stones: number; roots: number; logs: number; sawn: number; stumps: number; boulders: number; skipped: number };
@@ -261,7 +263,7 @@ function stepsOf(c: Ctx, list: readonly StepS[]): void {
     const ax = nx * Math.cos(skew) + sp.tx * Math.sin(skew);
     const az = nz * Math.cos(skew) + sp.tz * Math.sin(skew);
     const hl = (2 * sp.half + 0.1 + 0.15 * hash01(st.id, 2)) / 2;
-    const r = (0.1 + 0.06 * hash01(st.id, 3)) / 2;
+    const r = (0.14 + 0.08 * hash01(st.id, 3)) / 2;
     const px = sp.x;
     const pz = sp.z;
     const topAt = (t: number, salt: number): { x: number; z: number; top: number } => {
@@ -279,11 +281,13 @@ function stepsOf(c: Ctx, list: readonly StepS[]): void {
     const inset = 0.1 / (2 * hl);
     const tAt = (t: number): number => (t >= 0 ? (ends[1] as { top: number }).top + ((ends[0] as { top: number }).top - (ends[1] as { top: number }).top) * t : (ends[1] as { top: number }).top + ((ends[2] as { top: number }).top - (ends[1] as { top: number }).top) * -t);
     // 4 cm under the log's top line (the log's top facet is 1 cm under that line): faces that look the same way are 2 cm or more apart.
-    const ya = tAt(1 - 2 * inset) - 0.04;
-    const yb = tAt(-(1 - 2 * inset)) - 0.04;
+    const ya = tAt(1 - 2 * inset) - 0.02;
+    const yb = tAt(-(1 - 2 * inset)) - 0.02;
     const ia = hl - 0.1;
-    const A: Vec3 = [px + ax * ia, ya, pz + az * ia];
-    const B: Vec3 = [px - ax * ia, yb, pz - az * ia];
+    // It starts 0.8 of the log's radius uphill of its middle (so its edge stops short of the log's top line) and runs 30 cm on.
+    const o0 = 0.8 * r;
+    const A: Vec3 = [px + ax * ia + ux * o0, ya, pz + az * ia + uz * o0];
+    const B: Vec3 = [px - ax * ia + ux * o0, yb, pz - az * ia + uz * o0];
     face(c.b, [A, [A[0] + ux * 0.3, ya, A[2] + uz * 0.3], [B[0] + ux * 0.3, yb, B[2] + uz * 0.3], B], [0, 1, 0], toneOf("tread", st.id), 0.1, 0.3);
     // A stone at one end or both, wedging it.
     const want = Math.min(per, hash01(st.id, 7) < 0.4 ? 1 : 2);
@@ -320,20 +324,20 @@ function roots(c: Ctx): void {
     const ps = spotAt(c.f, c.piece, c.near.along, c.spot);
     const base = Math.atan2(ps.z - t.z, ps.x - t.x);
     const tid = Math.round(t.x * 64) + Math.imul(Math.round(t.z * 64), 7919);
-    const count = 1 + (Math.floor(3 * hash01(tid, 1)) % 3);
+    const count = 2 + (Math.floor(3 * hash01(tid, 1)) % 3);
     for (let q = 0; q < count; q++) {
       if (!room(c, 50)) {
         c.tally.skipped++;
         continue;
       }
       const id = tid + q * 13;
-      const cross = edge <= ROOT_CROSS && q === 0;
+      const cross = edge <= ROOT_CROSS && q < 2;
       let heading = base + (cross ? 0.1 * (hash01(id, 2) * 2 - 1) : (q - (count - 1) / 2) * 0.7 + 0.5 * (hash01(id, 3) * 2 - 1));
       const len = cross ? Math.min(3.2, Math.max(0.9, d0 - 0.8 * t.r + 0.35)) : 0.6 + 1.6 * hash01(id, 4);
       const m = 4 + (Math.floor(3 * hash01(id, 5)) % 3);
       // 6 to 12 cm thick, its crest 2 to 5 cm over the ground (or the tread) at every point.
-      const r0 = 0.03 + 0.03 * hash01(id, 6);
-      const proud = 0.02 + 0.03 * hash01(id, 7);
+      const r0 = 0.035 + 0.035 * hash01(id, 6);
+      const proud = 0.03 + 0.04 * hash01(id, 7);
       const bend = cross ? 0.12 : 0.5;
       let x = t.x + Math.cos(heading) * t.r * 0.8;
       let z = t.z + Math.sin(heading) * t.r * 0.8;
@@ -341,7 +345,7 @@ function roots(c: Ctx): void {
       for (let i = 0; i <= m; i++) {
         nearestOnRoute(c.f, c.piece, x, z, seg - 6, seg + 7, c.near);
         const surf = c.g(x, z) + treadLift(c.near.d, c.near.half);
-        const r = r0 * (1 - 0.4 * (i / m)) * (i === m ? 0.6 : 1);
+        const r = Math.max(0.02, r0 * (1 - 0.5 * (i / m))) * (i === m ? 0.8 : 1);
         pts.push({ x, y: surf + proud - r, z, r });
         heading += bend * (hash01(id, 30 + i) * 2 - 1);
         x += (Math.cos(heading) * len) / m;
@@ -349,6 +353,32 @@ function roots(c: Ctx): void {
       }
       tube(c.b, pts, { n: 5, id, kind: "bark", moss: 0.25, skipBottom: true, capA: null, capB: "bark" });
       c.tally.roots++;
+    }
+  }
+}
+
+/** On the fringe, every 2 m or so each side: a fist-sized stone or a dark lump (a cone, a short stick's end), laid last on what the chunk has room for. */
+const FRINGE_GAP = 2;
+function fringeBits(c: Ctx): void {
+  const s0 = c.f.s[c.from] as number;
+  const s1 = c.f.s[c.to] as number;
+  const last = c.to === c.f.n - 1;
+  for (let n = Math.ceil(s0 / FRINGE_GAP); n * FRINGE_GAP <= s1; n++) {
+    const along = n * FRINGE_GAP + 0.8 * (hash01(c.f.key + n, 61) - 0.5);
+    if (along < s0 || along >= s1 + (last ? 1e-9 : 0) || along < CLUTTER_END || along > c.f.total - CLUTTER_END) continue;
+    for (const side of [-1, 1]) {
+      if (c.b.vertices + 25 > CLUTTER_MOST - 300) return;
+      const id = c.f.key + n * 2 + (side > 0 ? 1 : 0);
+      if (hash01(id, 62) < 0.25) continue;
+      const sp = spotAt(c.f, c.piece, along, c.spot);
+      const lat = sp.half + 0.08 + 0.45 * hash01(id, 63);
+      const x = sp.x - sp.tz * lat * side;
+      const z = sp.z + sp.tx * lat * side;
+      const g0 = c.g(x, z);
+      const rr = 0.035 + 0.04 * hash01(id, 64);
+      if (hash01(id, 65) < 0.5) stone(c, x, z, rr, rr * 0.8, hash01(id, 66) * 3.14, id, 5, g0 - 0.03, g0 + 0.015, g0 + 0.04, g0 + 0.05);
+      else lump(c.b, { cx: x, cz: z, n: 5, turn: hash01(id, 67) * 3.14, id, vary: 0.2, kind: "bark", moss: () => 0.2, rings: [{ rx: rr * 1.6, rz: rr * 0.8, y: () => g0 - 0.03 }, { rx: rr * 1.6, rz: rr * 0.8, y: () => g0 + 0.015 }, { rx: rr, rz: rr * 0.5, y: () => g0 + 0.035 }, { rx: 0, rz: 0, y: () => g0 + 0.04 }] });
+      
     }
   }
 }
@@ -509,4 +539,5 @@ export function* clutterSlices(seed: number, piece: PathPiece, from: number, to:
     sideItem(c, blk);
     if (sliceDue()) yield;
   }
+  if ((only & CL_FRINGE) !== 0) fringeBits(c);
 }

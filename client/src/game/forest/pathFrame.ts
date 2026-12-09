@@ -12,8 +12,8 @@ export const TAPER = 3;
 /** The tread's centre stands this far over the ground (the shoulders a berm on top of it). */
 export const PATH_LIFT = 0.02;
 /** The fringe beyond the tread's edge reaches from `FRINGE_MIN` to `FRINGE_MIN + FRINGE_SPAN`, metres, hashed per station and side. */
-export const FRINGE_MIN = 0.05;
-export const FRINGE_SPAN = 0.3;
+export const FRINGE_MIN = 0.1;
+export const FRINGE_SPAN = 0.5;
 
 export type PathFrame = {
   readonly n: number;
