@@ -841,7 +841,6 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         // (At the standing clips' own speed, whatever the body's clip runs at; `own` is that clip, which the body is in alone again at a weight of 0.)
         const put = (k: number, w: number, clip: NonNullable<typeof arm>, ownMixed: boolean): void =>
           writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, ownMixed);
-        const stands = STILL_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
         /** The larger of what the light and the noise ask of a body, and the clip it is: none where neither asks. */
         const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
           const a = shield !== null && arm !== undefined ? shield(key) : 0;
