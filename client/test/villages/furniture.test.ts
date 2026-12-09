@@ -270,7 +270,7 @@ describe("the gravel and the paths (no lawn)", () => {
   it("lay no front yard before a house (the ground round it is the place's grass: the gravel's lift is nowhere in a house's front strip)", () => {
     for (const { seed, v } of drawnVillages()) {
       const flat = new MeshBuilder();
-      groundFlat(seed, v, flat);
+      groundFlat(seed, v, flat, 1); // the far level: the gravel and the paths alone, without the worn band round a street's turnaround (`streetSign.test.ts` measures that)
       const a = flat.take();
       for (let b = 0; b < v.buildingCount; b++) {
         const o = b * BUILDING_STRIDE;
@@ -292,7 +292,7 @@ describe("the gravel and the paths (no lawn)", () => {
   it("lie at their lift over the plane: gravel at 3 cm, paths at 4.5 cm, every vertex, with the parking's rectangle covered and a path for each building", () => {
     for (const { seed, v } of drawnVillages()) {
       const flat = new MeshBuilder();
-      groundFlat(seed, v, flat);
+      groundFlat(seed, v, flat, 1);
       const a = flat.take();
       expect(a.positions.length).toBeGreaterThan(0);
       const lifts = new Set<string>();
