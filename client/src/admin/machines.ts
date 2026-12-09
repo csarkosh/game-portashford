@@ -22,8 +22,11 @@ const isTier = (v: unknown): v is TierName => (TIERS as readonly unknown[]).incl
 
 type Held = { cell: NonNullable<Cell>; counts: [number, number, number, number]; auto: number; loadMs: number | null };
 
-/** The median black before the drive, in seconds, of a row: `black_s`, or `black_s_median`. */
-const blackOf = (row: Row): number | null => present(row.black_s ?? row.black_s_median);
+/** The median black before the drive, in seconds, of a row: `machines.sql`'s `black_ms`, null where none of its sessions got there. */
+const blackOf = (row: Row): number | null => {
+  const ms = present(row.black_ms);
+  return ms === null ? null : ms / 1000;
+};
 
 function titleOf(sessions: number, [good, slow, bad]: [number, number, number, number], loadMs: number | null, auto: number, blackS: number | null): string {
   const marks = [`${good} ${FPS_WORDS.good}`, `${slow} ${FPS_WORDS.slow}`, `${bad} ${FPS_WORDS.bad}`].filter((_, i) => [good, slow, bad][i]! > 0);

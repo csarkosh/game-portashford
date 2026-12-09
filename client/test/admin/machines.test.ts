@@ -23,7 +23,7 @@ describe("machineLines", () => {
   });
 
   it("says the median black before the drive of each tier a chip played, in its cell's title and its column", () => {
-    const lines = machineLines([row({ tier: "high", black_s: 2.04 }), row({ tier: "low", black_s_median: "6.8", sessions: 2, good: 2 }), row({ tier: "medium" })]);
+    const lines = machineLines([row({ tier: "high", black_ms: 2040, drives: 3 }), row({ tier: "low", black_ms: "6800", drives: 2, sessions: 2, good: 2 }), row({ tier: "medium", black_ms: null, drives: 0 })]);
     expect(blackText(lines[0]!)).toBe("High 2.0 s · Low 6.8 s");
     expect(lines[0]!.cells.low?.title).toContain("median black before the drive 6.8 s");
     expect(lines[0]!.cells.medium?.blackS).toBeNull();

@@ -2995,9 +2995,14 @@ uploads it to `admin/portashford/` of the downloads bucket and runs the host's `
 
 It reads the telemetry service's admin routes under the game's name (`<telemetry address>/portashford/admin/...`), with the signed-in
 account's token (`/auth.js` is the host's, left external by the build). Each card is a query or two and a view that shapes its rows
-without a page (`client/test/admin/`): Overview (`funnel`, `places`: landed, Play, loading done, title card, drive, and failed), Players
-(`kpis`, `players`), Machines and tiers (`machines`: each chip and tier with its median black before the drive), Opening and transition
-(`transition`: one number a device, the median black after the title, then the outcomes and each stage), and What went wrong (`errors`).
+without a page (`client/test/admin/`): Overview (`funnel`, `places`: landed, Play, loading done, title card, drive, failed, resumed
+and turned away, the players' line and, under it, "Your sessions"), Players (`kpis`, `players`: who, where, on what machine, how
+often and how far; the query has no load time or frame rate, which are by machine), Machines and tiers (`machines`: each chip and tier
+with its median black before the drive), Opening and transition (`transition`: one number a device, the players' median black after
+the title, read from the device's row over every tier where the query has one; then the outcomes, the drives hidden on the black and
+the click's wait, and each stage, the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
+which the server marks by your home address, are out of the players' numbers and shown on lines of their own (`who` or `whose` is
+`you`).
 The queries are in Day Hike's repository, because one service reads them from one image. There is no world map: it would need a map
 library this package does not carry, so the places are a table. `?preview` shows the page over a small invented data set (`sample.ts`).
 

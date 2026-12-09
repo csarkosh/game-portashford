@@ -1,22 +1,32 @@
 import { describe, it, expect } from "vitest";
 import type { Row } from "../../src/admin/source.js";
-import { fpsVerdict, funnelSentence, gpuName, loadVerdict, osName, placeName, placesSentence, playerVerdict, reachOf } from "../../src/admin/views.js";
+import { fpsVerdict, funnelSentence, gpuName, loadVerdict, osName, placeName, placesSentence, playerVerdict, reachOf, yours } from "../../src/admin/views.js";
 
 
 describe("funnelSentence", () => {
-  const all = { build: "all", landed: 120, pressed_play: 80, loaded: 70, carded: 64, driven: 58, failed: 3, turned_away: 6 };
-  it("walks the stages with each share of the one before, then the failed and the turned away", () => {
-    expect(funnelSentence(all)).toBe("120 landed → 80 pressed Play (67%) → 70 loading done (88%) → 64 title card (91%) → 58 drive (91%) · 3 failed · 6 turned away");
+  // `funnel.sql`'s columns.
+  const all = { who: "players", build: "all", landed: 120, pressed_play: 80, resumed: 5, loaded: 70, carded: 64, drove: 58, drive_failed: 3, turned_away: 6 };
+  it("walks the stages with each share of the one before, then the failed, the resumed and the turned away", () => {
+    expect(funnelSentence(all)).toBe("120 landed → 80 pressed Play (67%) → 70 loading done (88%) → 64 title card (91%) → 58 drive (91%) · 3 failed · 5 resumed · 6 turned away");
   });
-  it("leaves out the failed and the turned away where the query has no such columns", () => {
-    expect(funnelSentence({ build: "all", landed: 10, pressed_play: 5, loaded: 4, carded: 2, driven: 1 })).toBe("10 landed → 5 pressed Play (50%) → 4 loading done (80%) → 2 title card (50%) → 1 drive (50%)");
+  it("leaves out the failed, the resumed and the turned away where there are none", () => {
+    expect(funnelSentence({ build: "all", landed: 10, pressed_play: 5, resumed: 0, loaded: 4, carded: 2, drove: 1, drive_failed: 0, turned_away: 0 })).toBe("10 landed → 5 pressed Play (50%) → 4 loading done (80%) → 2 title card (50%) → 1 drive (50%)");
   });
-  it("reads the stages by their other names, and a stage after an empty one is 0%", () => {
-    expect(funnelSentence({ landed: 4, played: 0, title_card: 2, drive: 1 })).toBe("4 landed → 0 pressed Play (0%) → 0 loading done (0%) → 2 title card (0%) → 1 drive (50%)");
+  it("puts a stage after an empty one at 0%", () => {
+    expect(funnelSentence({ landed: 4, pressed_play: 0, carded: 2, drove: 1 })).toBe("4 landed → 0 pressed Play (0%) → 0 loading done (0%) → 2 title card (0%) → 1 drive (50%)");
   });
   it("says so when nobody landed, and parses string counts", () => {
     expect(funnelSentence({ build: "all", landed: 0 })).toBe("No sessions in this range.");
-    expect(funnelSentence({ build: "all", landed: "120", pressed_play: "80", loaded: "70", carded: "64", driven: "58" })).toContain("80 pressed Play (67%)");
+    expect(funnelSentence({ build: "all", landed: "120", pressed_play: "80", loaded: "70", carded: "64", drove: "58" })).toContain("80 pressed Play (67%)");
+  });
+});
+
+describe("yours", () => {
+  it("tells your own rows from the players' by `who` or `whose`, a row with neither the players'", () => {
+    expect(yours({ who: "you" })).toBe(true);
+    expect(yours({ whose: "you" })).toBe(true);
+    expect(yours({ who: "players" })).toBe(false);
+    expect(yours({})).toBe(false);
   });
 });
 
@@ -70,9 +80,9 @@ describe("a player's load and frame rate", () => {
 
 describe("a player's row", () => {
   it("says how far they got: reached the drive, pressed Play, or only looked", () => {
-    expect(reachOf({ played: 4, driven: 2 })).toBe("drove");
-    expect(reachOf({ played: "1", driven: "0" })).toBe("played");
-    expect(reachOf({ played: 0, driven: 0 })).toBe("looked");
+    expect(reachOf({ played: 4, drove: 2 })).toBe("drove");
+    expect(reachOf({ played: "1", drove: "0" })).toBe("played");
+    expect(reachOf({ played: 0, drove: 0 })).toBe("looked");
   });
 
   it("names the place as people say it, leaving out what the database did not know", () => {

@@ -15,7 +15,7 @@
 import { ago, compact, el, folded, table, tile, type Column } from "./charts.js";
 import { accordion, easeHeight, fadeIn, look, parseDuration, play, rootToken, settled, tokens } from "./motion.js";
 import type { Live, Row } from "./source.js";
-import { fpsVerdict, gpuName, loadVerdict, osName, playerVerdict, present, FPS, LOAD_MS, WORDS, type Verdict } from "./verdicts.js";
+import { fpsVerdict, gpuName, loadVerdict, osName, playerVerdict, FPS, LOAD_MS, type Verdict } from "./verdicts.js";
 
 export { FPS, LOAD_MS, fpsVerdict, gpuName, loadVerdict, osName, playerVerdict, type Verdict };
 import { FPS_WORDS, TIER_WORDS, howItRan, machinesOf, problemsOf, problemsSummary, sizeWords, sourceWords, summaryLine, type Machine, type Problem, type TierRun } from "./profile.js";
@@ -95,38 +95,34 @@ export function nowIndicator(live: Live): HTMLElement {
   return el("span", { class: `now${count > 0 ? " on" : ""}`, role: "status", title }, el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "words" }, words));
 }
 
-/** A column of a row by the first name it has: the queries' names for one figure are not all settled. */
-export function pick(row: Record<string, unknown>, ...names: string[]): unknown {
-  for (const name of names) if (row[name] !== undefined && row[name] !== null) return row[name];
-  return undefined;
-}
-
-/** The opening's stages in the order a session passes them: the funnel row's column(s) for each, and the words that follow its count. */
-export const STAGES: { names: string[]; words: string }[] = [
-  { names: ["pressed_play", "played"], words: "pressed Play" },
-  { names: ["loaded", "loading_done"], words: "loading done" },
-  { names: ["carded", "title_card"], words: "title card" },
-  { names: ["driven", "drive", "cut"], words: "drive" },
+/** The opening's stages in the order a session passes them: `funnel.sql`'s column for each, and the words that follow its count. */
+export const STAGES: { key: string; words: string }[] = [
+  { key: "pressed_play", words: "pressed Play" },
+  { key: "loaded", words: "loading done" },
+  { key: "carded", words: "title card" },
+  { key: "drove", words: "drive" },
 ];
 
+/** Whether a row is of your own sessions (`who` or `whose` is `you`), not the players'. */
+export const yours = (row: Record<string, unknown>): boolean => str(row.who) === "you" || str(row.whose) === "you";
+
 /**
- * The funnel as one line: the `all` row's stages, each with its share of the one before (a stage
- * after an empty one 0%), then how many failed on the way and how many the load check turned away,
- * where the query has the counts.
+ * The funnel as one line: an `all` row's stages, each with its share of the one before (a stage
+ * after an empty one 0%), then how many drives failed, how many Plays were Resume (which never
+ * play the opening) and how many the load check turned away, each where it is more than none.
  */
 export function funnelSentence(all: Row): string {
   const landed = num(all.landed);
   if (landed === 0) return "No sessions in this range.";
   let before = landed;
   const steps = STAGES.map((s) => {
-    const value = num(pick(all, ...s.names));
+    const value = num(all[s.key]);
     const kept = before > 0 ? Math.round((value / before) * 100) : 0;
     before = value;
     return `${value} ${s.words} (${kept}%)`;
   });
-  const failed = pick(all, "failed", "drive_failed");
-  const away = all.turned_away === undefined || all.turned_away === null ? "" : ` · ${num(all.turned_away)} turned away`;
-  return `${landed} landed → ${steps.join(" → ")}${failed === undefined ? "" : ` · ${num(failed)} failed`}${away}`;
+  const extra = (key: string, words: string): string => (num(all[key]) > 0 ? ` · ${num(all[key])} ${words}` : "");
+  return `${landed} landed → ${steps.join(" → ")}${extra("drive_failed", "failed")}${extra("resumed", "resumed")}${extra("turned_away", "turned away")}`;
 }
 
 export function errorsView(rows: Row[]): HTMLElement {
@@ -197,7 +193,7 @@ const REACHES: Reach[] = ["drove", "played", "looked"];
 const REACH_WORDS: Record<Reach, string> = { drove: "Reached the drive", played: "Pressed Play", looked: "Only looked" };
 const REACH_TONE: Record<Reach, string> = { drove: "good", played: "played", looked: "looked" };
 export function reachOf(row: Record<string, unknown>): Reach {
-  return num(pick(row, "driven", "drove", "drive")) > 0 ? "drove" : num(pick(row, "played", "pressed_play")) > 0 ? "played" : "looked";
+  return num(row.drove) > 0 ? "drove" : num(row.played) > 0 ? "played" : "looked";
 }
 
 const mark = (verdict: Verdict | null, text: string): Node =>
@@ -266,12 +262,15 @@ function placesFold(rows: Row[]): HTMLElement {
  * wherever its places are shown, always visible.
  */
 export function overviewView(funnelRows: Row[], placeRows: Row[]): HTMLElement {
-  const all = funnelRows.find((r) => r.build === "all");
+  const all = funnelRows.find((r) => r.build === "all" && !yours(r));
+  // Your own sessions are out of the players' line, and have one of their own under it.
+  const own = funnelRows.find((r) => r.build === "all" && yours(r));
   return card(
     "Overview",
     "",
     "overview",
     el("p", { class: "line" }, all === undefined ? "No sessions in this range." : funnelSentence(all)),
+    ...(own === undefined || num(own.landed) === 0 ? [] : [el("p", { class: "line faint" }, `Your sessions: ${funnelSentence(own)}`)]),
     el("p", { class: "line" }, placesSentence(placeRows)),
     ...(placeRows.length === 0 ? [] : [placesFold(placeRows)]),
     el("p", { class: "attribution" }, "Places by city, never by address: ", el("a", { href: "https://db-ip.com", rel: "noopener" }, "IP Geolocation by DB-IP")),
@@ -294,34 +293,32 @@ function verdictStrip(label: string, parts: { key: string; words: string; tone: 
 }
 
 /**
- * How far a player got: the furthest stage any session of theirs passed (`played`, `loaded`,
- * `carded`, `driven`, each a count of sessions), and the black before the drive (`black_s`, the
- * median in seconds) where they got there. Its title has the counts behind it.
+ * How far a player got: the furthest stage any session of theirs passed (`players.sql`'s `played`,
+ * `loaded`, `carded`, `drove`, each a count of sessions, and `drive_failed`). Its title has the
+ * counts behind it.
  */
 const farColumn: Column = {
-  key: "driven",
+  key: "drove",
   label: "How far",
   render: (_v, row) => {
-    const driven = num(pick(row, "driven", "drove", "drive"));
-    const carded = num(pick(row, "carded", "title_card"));
-    const loaded = num(pick(row, "loaded", "loading_done"));
-    const played = num(pick(row, "played", "pressed_play"));
-    const failed = num(pick(row, "failed", "drive_failed"));
-    const title = `${num(row.sessions)} session${num(row.sessions) === 1 ? "" : "s"}: ${played} pressed Play, ${loaded} finished loading, ${carded} reached the title card, ${driven} the drive, ${failed} failed`;
-    const words = driven > 0 ? "reached the drive" : carded > 0 ? "stopped at the title card" : loaded > 0 ? "stopped after loading" : played > 0 ? "pressed Play" : "only looked";
-    const black = present(pick(row, "black_s", "black_s_median"));
-    return el("span", { title }, words, black === null ? "" : el("span", { class: "faint" }, ` · ${black} s black`), failed > 0 ? el("span", { class: "status error" }, " failed") : "");
+    const drove = num(row.drove);
+    const carded = num(row.carded);
+    const loaded = num(row.loaded);
+    const played = num(row.played);
+    const failed = num(row.drive_failed);
+    const title = `${num(row.sessions)} session${num(row.sessions) === 1 ? "" : "s"}: ${played} pressed Play, ${loaded} finished loading, ${carded} reached the title card, ${drove} the drive, ${failed} failed`;
+    const words = drove > 0 ? "reached the drive" : carded > 0 ? "stopped at the title card" : loaded > 0 ? "stopped after loading" : played > 0 ? "pressed Play" : "only looked";
+    return el("span", { title }, words, failed > 0 ? el("span", { class: "status error" }, " failed") : "");
   },
 };
 
 /**
  * Players: everything the page says of one person, once. Over the range, the players and how
- * many came back (the `kpis` query, its last seven days against the seven before), and two bars:
- * how far they got (reached the drive, played, only looked) and how the game ran for them (good,
- * slow or bad, the worse of their load and frame rate). Then one line a player (`players.sql`),
- * the most recently seen first: who and where, on what machine, how often they came, how far
- * far they got, their load time and their frame rate, each load and frame rate marked good, slow
- * or bad against `LOAD_MS` and `FPS`. The player's link opens every session.
+ * many came back (the `kpis` query, its last seven days against the seven before), and a bar of
+ * how far they got (reached the drive, played, only looked). Then one line a player
+ * (`players.sql`), the most recently seen first: who and where, on what machine, how often they
+ * came and how far they got. How the game ran is by machine, in the Machines and tiers card:
+ * `players.sql` has no load time or frame rate. The player's link opens every session.
  */
 export function playersView(kpis: Row[], players: Row[]): HTMLElement {
   const range = kpis.find((r) => r.kind === "range");
@@ -346,17 +343,11 @@ export function playersView(kpis: Row[], players: Row[]): HTMLElement {
     tile("Sessions a player", unique ? (sessions / unique).toFixed(1) : "0"),
   );
   const reach = { drove: 0, played: 0, looked: 0 } as Record<Reach, number>;
-  const ran = { good: 0, slow: 0, bad: 0 } as Record<Verdict, number>;
-  for (const r of players) {
-    reach[reachOf(r)]++;
-    const v = playerVerdict(r);
-    if (v !== null) ran[v]++;
-  }
+  for (const r of players) reach[reachOf(r)]++;
   const strips = el(
     "div",
     { class: "strips" },
     verdictStrip("How far they got", REACHES.map((k) => ({ key: k, words: REACH_WORDS[k].toLowerCase(), tone: REACH_TONE[k], count: reach[k] }))),
-    verdictStrip("How the game ran for them", (["good", "slow", "bad"] as const).map((k) => ({ key: k, words: WORDS[k].toLowerCase(), tone: k, count: ran[k] }))),
   );
   const cols: Column[] = [
     { key: "vid", label: "Player", render: (v) => vidLink(str(v)) },
@@ -373,32 +364,13 @@ export function playersView(kpis: Row[], players: Row[]): HTMLElement {
       },
     },
     farColumn,
-    {
-      key: "load_ms",
-      label: "Load",
-      num: true,
-      render: (v) => {
-        const ms = present(v);
-        return mark(loadVerdict(ms), ms === null ? "" : `${(ms / 1000).toFixed(1)} s`);
-      },
-    },
-    {
-      key: "fps",
-      label: "Frame rate",
-      num: true,
-      render: (v, row) => {
-        const fps = present(v);
-        const worst = present(row.worst_frame_ms);
-        return el("span", { title: worst === null ? "" : `Worst frame ${worst} ms` }, mark(fpsVerdict(fps), fps === null ? "" : `${Math.round(fps)} fps`));
-      },
-    },
     // How long ago alone, the moment in its title: the line is long enough already.
     { key: "last_seen", label: "Seen", when: true, render: (v) => el("span", { title: fullWhen(Date.parse(str(v))) }, ago(Date.parse(str(v)))) },
   ];
   const shown = players.slice(0, 20);
   return card(
     "Players",
-    `Each person in this range (a browser), how far they got and how the game ran for them; load ${LOAD_MS.good / 1000} s or less is good and past ${LOAD_MS.slow / 1000} s bad, ${FPS.good} fps or more good and under ${FPS.slow} bad; returning is seen on more than one day (${zoneName()}) in the last ninety`,
+    `Each person in this range (a browser) and how far they got; returning is seen on more than one day (${zoneName()}) in the last ninety`,
     "",
     tiles,
     ...(players.length > 0 ? [strips] : []),
