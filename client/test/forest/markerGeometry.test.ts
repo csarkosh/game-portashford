@@ -5,6 +5,7 @@ import { LINK_EAST, LINK_NORTH, linkIn } from "../../src/sim/forest/path.js";
 import { RETRO_BASE, RETRO_SPAN, SURFACE_FLOATS, MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { BAND_FLARE, BAND_SIDES, MARKER_SHEETING, markerInto } from "../../src/game/forest/markerGeometry.js";
 import { markersOf, type Marker } from "../../src/game/forest/markers.js";
+import { clutterSlices } from "../../src/game/forest/pathClutter.js";
 import { pathArrays, pathChunks } from "../../src/game/forest/pathGeometry.js";
 import { routeLink, type PathPiece } from "../../src/game/forest/pathRoute.js";
 
@@ -104,6 +105,14 @@ describe("a tape marker", () => {
   });
 });
 
+/** The vertices of a chunk's clutter alone (the tape is laid after it into the same mesh). */
+function clutterVertices(p: PathPiece, from: number, to: number): number {
+  const b = new MeshBuilder();
+  const it = clutterSlices(SEED, p, from, to, b);
+  for (;;) if (it.next().done === true) break;
+  return b.vertices;
+}
+
 describe("the markers in a path's chunks", () => {
   it("are all kept and none drawn twice: the chunks' vertices add up to the piece's markers", () => {
     let total = 0;
@@ -114,7 +123,8 @@ describe("the markers in a path's chunks", () => {
       for (const m of markersOf(SEED, p)) expected += build(m).positions.length / 3;
       for (let c = 0; c + 1 < at.length; c++) {
         const s = pathArrays(SEED, p, at[c] as number, at[c + 1] as number).solid;
-        verts += s === null ? 0 : s.positions.length / 3;
+        // The solid mesh holds the chunk's clutter (`pathClutter.ts`) as well as its tape: take the clutter away.
+        verts += (s === null ? 0 : s.positions.length / 3) - clutterVertices(p, at[c] as number, at[c + 1] as number);
       }
       expect(verts).toBe(expected);
       total += markersOf(SEED, p).length;
@@ -130,7 +140,8 @@ describe("the markers in a path's chunks", () => {
       for (let c = 0; c + 1 < at.length; c++) {
         const r = pathArrays(SEED, p, at[c] as number, at[c + 1] as number);
         const has = ms.some((m) => m.station >= (at[c] as number) && m.station < (at[c + 1] as number));
-        expect(r.solid === null).toBe(!has);
+        if (!has && clutterVertices(p, at[c] as number, at[c + 1] as number) === 0) expect(r.solid).toBeNull();
+        if (has) expect(r.solid).not.toBeNull();
         expect(r.flat).not.toBeNull();
         if (!has) nulls++;
       }

@@ -19,6 +19,7 @@ import { gladeNear } from "./cells.js";
 import { minePlan } from "./mine.js";
 import { MINE_CELL, mineNear } from "./mineSite.js";
 import { mineSteps } from "./mineSteps.js";
+import { shelterStepsNear } from "./shelterSteps.js";
 import { tablePlan } from "./table.js";
 import { tableSteps } from "./tableSteps.js";
 import { towerPlan } from "./tower.js";
@@ -262,7 +263,7 @@ export function mineStepsNear(seed: number, x: number, z: number): Steps | null 
 
 /** The steps of the cabin whose glade holds (x, z), or null: no glade near, no cabin in it, or the point beyond the cabin's reach. Made on the first ask per cell and kept. */
 export function forestStepsNear(seed: number, x: number, z: number): Steps | null {
-  if (!gladeNear(seed, x, z)) return towerStepsNear(seed, x, z) ?? mineStepsNear(seed, x, z);
+  if (!gladeNear(seed, x, z)) return towerStepsNear(seed, x, z) ?? mineStepsNear(seed, x, z) ?? shelterStepsNear(seed, x, z);
   const i = floor((x - FOREST_ORIGIN_X) / FOREST_CELL);
   const j = floor(z / FOREST_CELL);
   // A key a small integer (never boxed): a column is never negative, and two rows 2,048 apart (a million metres) share a key, which the entry's own cell tells apart.
