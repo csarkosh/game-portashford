@@ -9,6 +9,7 @@
  */
 import type { CoastOverlay } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
+import { FOOT_GROUND_R, FOOT_TUNABLES, footGroundInto, footKeepD } from "./foothill.js";
 import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js";
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
 import { GROUND_R, GROUND_TUNABLES, townGroundInto } from "./ground.js";
@@ -43,8 +44,13 @@ import { townWildlifeGround } from "./wildlifeGround.js";
  * one record made is the one returned; where no stage changes the ground it is `base` itself.
  */
 export function shapeD(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample): TerrainSample {
+  return shapeDOf(seed, x, z, u, uDz, base, true);
+}
+
+/** `shapeD` with the foothill stage asked or not (`foot`): the one way to put the coast back as it was, for a measurement that compares the two. */
+export function shapeDOf(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample, foot: boolean): TerrainSample {
   // Beyond the town's reach (`townReachOf`) the made ground and the streets leave the ground as it is: only the railroad's bed, which runs the whole coast.
-  if (!beyondTown(seed, x, z)) return shapeDFull(seed, x, z, u, uDz, base);
+  if (!beyondTown(seed, x, z)) return shapeDFullOf(seed, x, z, u, uDz, base, foot);
   let h = base.h;
   let dx = base.dx;
   let dz = base.dz;
@@ -53,6 +59,13 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
     h = RAIL_GROUND_R[0];
     dx = RAIL_GROUND_R[1];
     dz = RAIL_GROUND_R[2];
+    changed = true;
+  }
+  // TRIAL, the mixed coast: in a foothill stretch the land inland of the highway lowered to a gentle ramp (`foothill.ts`), over the railroad's bed, under a pull-off's pad.
+  if (foot && footGroundInto(seed, z, u, uDz, h, dx, dz)) {
+    h = FOOT_GROUND_R[0];
+    dx = FOOT_GROUND_R[1];
+    dz = FOOT_GROUND_R[2];
     changed = true;
   }
   // A pull-off's pad and its bank (`roadside/groundStop.ts`), over the ground the rest leaves, under the highway's own corridor.
@@ -84,6 +97,11 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
 
 /** `shapeD` with no early answer: every stage asked at every point. */
 export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample): TerrainSample {
+  return shapeDFullOf(seed, x, z, u, uDz, base, true);
+}
+
+/** `shapeDFull` with the foothill stage asked or not. */
+export function shapeDFullOf(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample, foot: boolean): TerrainSample {
   let h = base.h;
   let dx = base.dx;
   let dz = base.dz;
@@ -120,6 +138,13 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     dz = DRIVE_GROUND_R[2];
     changed = true;
   }
+  // TRIAL, the mixed coast: in a foothill stretch the land inland of the highway lowered to a gentle ramp (`foothill.ts`), over the railroad's bed, under a pull-off's pad.
+  if (foot && footGroundInto(seed, z, u, uDz, h, dx, dz)) {
+    h = FOOT_GROUND_R[0];
+    dx = FOOT_GROUND_R[1];
+    dz = FOOT_GROUND_R[2];
+    changed = true;
+  }
   // A pull-off's pad, where its bank reaches into the town's reach (none stands in it: the walk keeps clear of it, a bank is at most 30 m).
   const stops = roadsideHooks();
   if (stops !== null && stops.ground(seed, z, u, uDz, h, dx, dz)) {
@@ -129,6 +154,17 @@ export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: n
     changed = true;
   }
   return changed ? { h, dx, dz } : base;
+}
+
+/** The cliff bands' keep: the stops' or the town's, with the foothill stage's (`foot`) over it. */
+export function cliffKeepOf(u: number, uDz: number, z: number, seed: number, foot: boolean): { readonly v: number; readonly dx: number; readonly dz: number } {
+  const stops = roadsideHooks();
+  if (stops !== null) {
+    const keep = stops.keep(seed, u, uDz, z);
+    if (keep !== null) return foot ? footKeepD(seed, u, uDz, z, keep) : keep;
+  }
+  const town = townKeepD(u, uDz, z, seed);
+  return foot ? footKeepD(seed, u, uDz, z, town) : town;
 }
 
 export const PORTASHTON_PLACE: CoastOverlay = {
@@ -151,6 +187,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...VALLEY_STOP_TUNABLES,
     ...VILLAGE_TUNABLES,
     ...FOREST_TUNABLES,
+    ...FOOT_TUNABLES,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,
@@ -163,14 +200,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   valleys: {},
   blend: { end: townBlendEnd, windowD: townBlendWindowD },
   // The town's keep, and the cliff bands kept off a gas station's far side (`roadside/groundStop.ts`, `stopKeepD`): the stops stand outside the town's reach, where the town's keep is all kept.
-  cliffKeepD: (u: number, uDz: number, z: number, seed: number) => {
-    const stops = roadsideHooks();
-    if (stops !== null) {
-      const keep = stops.keep(seed, u, uDz, z);
-      if (keep !== null) return keep;
-    }
-    return townKeepD(u, uDz, z, seed);
-  },
+  cliffKeepD: (u: number, uDz: number, z: number, seed: number) => cliffKeepOf(u, uDz, z, seed, true),
   // The town's made ground, with the streets cut into it, then the railroad's bed laid over it, under the highway's own corridor (`shapeD` above).
   shapeD,
   // The town's mask, with the railroad's corridor shut in it (`railClearing.ts`).
