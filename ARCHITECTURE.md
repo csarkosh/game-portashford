@@ -2983,8 +2983,9 @@ telemetry is flushed after `cold_start` and sent by beacon after `title_card`, `
 whatever batch is in flight, where a plain flush waits for it): a page the browser kills on the black has sent its
 `title_card`, so a `title_card` with no `drive_in`, `drive_failed` or hidden `visibility` after it is a page lost in the black.
 Nothing of the rows may stop the game: every call of the tell catches what it throws, and the loading screen's hold is handed
-back as it came, its row told beside it. `tools/telemetry/queries/transition.sql` reads them: the median and 90th percentile of
-the black and of each stage, phone against desktop, and the pages lost in the black.
+back as it came, its row told beside it. The telemetry service's query `transition` reads them (its file lives with the service's other queries, in Day Hike's
+`tools/telemetry/queries/portashford/`): the median and 90th percentile of the black and of each stage, phone against
+desktop, the drives hidden on the black, and the pages lost in it.
 
 ## The admin page
 
