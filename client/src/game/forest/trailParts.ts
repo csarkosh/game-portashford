@@ -295,9 +295,13 @@ export function makeStartRecords(seed: number, x: number, z: number): void {
   }
 }
 
+const NO_POSE: { readonly x: number; readonly z: number } = { x: 0, z: 0 };
+
 /** The trail parts as one: the ahead part first (it makes every record), then the warm part (the kit, near) that makes what the others name. */
 export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number, low: boolean): StreamedPart {
-  makeStartRecords(seed, host.pose.x, host.pose.z);
+  // A test's stand-in host may have no pose (other parts' tests build the whole stream on a bare host): the eye is then the origin.
+  const eye = (): { readonly x: number; readonly z: number } => (host as { pose?: { readonly x: number; readonly z: number } }).pose ?? NO_POSE;
+  makeStartRecords(seed, eye().x, eye().z);
   let aheadItem: AheadItem | null = null;
   const aheadNear: AheadItem[] = [];
   const ahead = createStreamedPart<AheadItem>(host, draw, {
@@ -306,7 +310,7 @@ export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number,
     // Named while a held window has a record to make: one item for each run of the job (made once a run, not a frame), at no distance; let go (infinitely far) when its run has ended, and named anew if more work stands by then.
     near: () => {
       aheadNear.length = 0;
-      if (nextRecord(seed, host.pose.x, host.pose.z) !== null) {
+      if (nextRecord(seed, eye().x, eye().z) !== null) {
         if (aheadItem === null || aheadItem.done) aheadItem = { seed, done: false };
         aheadNear.push(aheadItem);
       }
@@ -314,7 +318,7 @@ export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number,
     },
     distance: (item) => (item.done ? Infinity : 0),
     *build(item) {
-      const made = yield* trailAhead(seed, host.pose);
+      const made = yield* trailAhead(seed, eye());
       item.done = true;
       return made;
     },
