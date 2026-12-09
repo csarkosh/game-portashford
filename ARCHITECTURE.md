@@ -2977,7 +2977,8 @@ The game's own rows say what only it knows: how the opening went, from the cold 
 `game/town/away.ts`, and a few flags, and the calls are in `page.ts`):
 
 - `cold_start`, as the cold open's session starts: `tier`, `low`, `finger` (the main pointer is a finger), `keeps` (the town is
-  kept for the drive in, `keepsHere`), `alone`, `run`.
+  kept for the drive in, `keepsHere`), `alone`, `run`, and the keep's two (`keepRow`): `keepPhone` (the low tier's or a finger's
+  keep is in force) and `keepOff` (what turned it off: `switch`, `memory`, `party`, or `none`).
 - `cold_loaded`, as the loading screen goes: `ms` from Play, `held` (how long it stood past the engine's ready for the cold
   open's own loading, `loadHold.ts`), `end` (`items`, `bound`, `gone` or `none`), `run`.
 - `title_card`, as the card is cut in: `ms` from Play, and the machine's three.
@@ -2991,8 +2992,9 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   `imagesKept`, which come before it), a stage that had not stood left out, and so is one marked before this cold open started (an
   earlier one on the page, left before its catch for the title and Play pressed again); `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
   found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
-  not the detective's a failed town put in its place); the machine's three; and the JS heap (`heap`, `heapTotal`) where the
-  browser says it.
+  not the detective's a failed town put in its place); the machine's three; `keepPhone` and `keepOff` as `cold_start` says them,
+  `keepOff` also `budget` where the phone's town was over its budget and only its images were kept; and the JS heap (`heap`,
+  `heapTotal`) where the browser says it.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 

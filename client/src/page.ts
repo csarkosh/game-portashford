@@ -45,7 +45,7 @@ import { createOpeningTell } from "./game/opening/openingRows.js";
 import { memoryFields, readHeap } from "@csarkosh/engine/game/memoryRead";
 import { playSound } from "./game/playSound.js";
 import { AWAY, AWAY_TIMES, CARD, awayMark } from "./game/town/away.js";
-import { coarsePointer, dropImagesAhead, dropKeptTown, keepsHere, lastTownLook } from "./game/town/keptTown.js";
+import { coarsePointer, dropImagesAhead, dropKeptTown, keepRow, keepsHere, lastTownLook } from "./game/town/keptTown.js";
 import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -116,6 +116,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     machine: () => ({ tier: tierNow, finger: coarsePointer() }),
     lastLook: lastTownLook,
     heap: () => memoryFields(readHeap(performance), null),
+    // Whether the low tier's or a finger's keep was in force, and what turned it off (`keepRow`); the budget is said once a town has been offered to the keep.
+    keep: (built) => keepRow(tierNow === "low", h.lobby !== null, built),
   });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
