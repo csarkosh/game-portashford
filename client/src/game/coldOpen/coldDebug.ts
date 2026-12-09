@@ -44,6 +44,9 @@
  *   Kept only while asked: `sounds(true)` starts it (empty), `sounds()` reads it, `sounds(false)` stops it and gives what it kept;
  *   nothing is made or kept otherwise. Null where there is no scare. Read it after the scare, not during it: a read copies all 300
  *   entries on the page's main thread (about half a second on a slow machine, measured), which stalls the scene it is measuring.
+ * - `air(on?)`: the scene's fog and the red windows' light in the air (`../sceneAir.ts`), to time what they cost the GPU within one
+ *   session (`?gpuTime`'s post chain, with them and without): `air(false)` clears them from the renderer as Play has it, `air(true)` sets
+ *   them again from the next frame, and either, or `air()`, gives whether they are on. Null where the scene sets none.
  * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
  *   `stream`: the session's bus after its master, and the title card's music): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
@@ -114,6 +117,7 @@ export type ColdDebug = {
   scare(score?: unknown): ScareScore | { refused: string[] };
   picture(on?: boolean): MediaStream | null;
   sounds(on?: boolean): ColdSoundEntry[] | null;
+  air(on?: boolean): boolean | null;
 };
 
 /** One screen frame of the scare's sound, as the hook's `sounds()` logs it. */
@@ -156,6 +160,8 @@ export type ColdDebugSource = {
   picture?(on: boolean): MediaStream | null;
   /** The scare's sound log: started, stopped, read; absent where the scene has no scare. */
   sounds?(on?: boolean): ColdSoundEntry[];
+  /** The scene's fog and red light in the air, read or switched (`sceneAir.ts`); absent where the scene sets none. */
+  air?(on?: boolean): boolean;
 };
 
 /** A plain copy of a score, so nothing a tool does reaches the one in use. */
@@ -218,6 +224,9 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     },
     sounds(on) {
       return source.sounds?.(on) ?? null;
+    },
+    air(on) {
+      return source.air?.(on) ?? null;
     },
   };
 }

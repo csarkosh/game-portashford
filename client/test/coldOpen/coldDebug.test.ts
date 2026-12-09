@@ -178,6 +178,25 @@ describe("the cold open's measuring hook", () => {
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).audio()).toBeNull();
   });
 
+  it("reads and switches the scene's air by air(): what the source says, and null where the scene sets none", () => {
+    let on = true;
+    const handed: unknown[] = [];
+    const hook = coldDebug({
+      director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null,
+      air: (v) => {
+        handed.push(v);
+        if (v !== undefined) on = v;
+        return on;
+      },
+    });
+    expect(hook.air()).toBe(true);
+    expect(hook.air(false)).toBe(false);
+    expect(hook.air()).toBe(false);
+    expect(hook.air(true)).toBe(true);
+    expect(handed).toEqual([undefined, false, undefined, true]);
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).air()).toBeNull();
+  });
+
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {
     const a = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });
     const b = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });

@@ -365,6 +365,8 @@ export function createColdOpenSide(
   const twitch = createTwitch(host.seed);
   /** The scene's fog and the red windows' light in the air, set on the renderer at the first frame with a player and cleared with the scene (`sceneAir.ts`); home's own building left out, as it is washed white. */
   const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, COLD_WINDOWS, sceneRedFor(host.seed)?.keep ?? null, homeFor(host.seed)?.building) }));
+  /** Whether the air is set: a measuring tool's `air(false)` (`coldDebug.ts`) clears it to time it, and `air(true)` has it set again. */
+  let airOn = true;
   let twitchOn = 0;
   let twitchCalm: boolean | null = null;
   /** The figure the shake was last stepped for: another (a visit cut and the next stood in one frame) starts it over. */
@@ -461,6 +463,13 @@ export function createColdOpenSide(
           route: () => routeOf(host.seed),
           look: () => scene.look ?? "built",
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
+          air: (on?: boolean) => {
+            if (on !== undefined && on !== airOn) {
+              airOn = on;
+              if (!on) air.end();
+            }
+            return airOn;
+          },
           ...(sound === null ? {} : { mix: (values?: Partial<ColdMix>) => sound.coldMix(values), audio: () => page?.stream(sound.coldMaster()) ?? null }),
           ...(scare === null ? {} : { scare: () => scare.readout(), picture: (on: boolean) => scare.picture(on), sounds }),
         }),
@@ -740,7 +749,7 @@ export function createColdOpenSide(
     afterSync(world, state, localId, self, cmd) {
       base.afterSync(world, state, localId, self, cmd);
       if (!left && !caught.begun && self !== undefined) {
-        air.frame(host.renderer);
+        if (airOn) air.frame(host.renderer);
         director ??= scene.director();
         if (opening === undefined) {
           opening = scene.opening?.() ?? null;
