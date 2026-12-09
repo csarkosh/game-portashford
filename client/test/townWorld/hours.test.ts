@@ -14,6 +14,7 @@ import { NO_LAYER } from "../../src/game/town/townLayers.js";
 import { SignAtlas } from "../../src/game/town/signAtlas.js";
 import { townGeometry, townGround } from "../../src/game/town/townGeometry.js";
 import { HOURS_CODE, townSurfaceCode } from "../../src/game/town/townMaterial.js";
+import { DARK_RANKS, isNever, neverCode } from "../../src/game/town/windowNight.js";
 import type { Trade } from "../../src/sim/town/types.js";
 
 const at = (trade: Trade, hour: number, seed = 1): boolean => isOpen(hoursOf(trade, "storefront", seed) as Hours, hour);
@@ -200,6 +201,8 @@ describe("opening hours", () => {
     const valid = new Set<number>([0, ALWAYS_CODE]);
     for (let o = 0; o < 24; o++) for (let c = 0; c < 24; c++) valid.add(hoursCode({ open: o, close: c }));
     for (let o = 0; o < ON_STEPS; o++) for (let c = 0; c < OFF_STEPS; c++) valid.add(nightCode(o, c));
+    // A never-lit window that carries the rank a film lights it by (`windowNight.ts`, `neverCode`).
+    for (let r = 0; r < DARK_RANKS; r++) valid.add(neverCode(r));
     const codes = new Map<number, number>();
     let layered = 0;
     let negative = 0;
@@ -243,7 +246,7 @@ describe("opening hours", () => {
     for (const c of want) expect(codes.has(c), `code ${c}`).toBe(true);
     // And no code that no unit has.
     // (The night codes of lamps and windows are no unit's.)
-    for (const c of codes.keys()) if (!isNightCode(c)) expect(want.has(c), `code ${c}`).toBe(true);
+    for (const c of codes.keys()) if (!isNightCode(c) && !isNever(c)) expect(want.has(c), `code ${c}`).toBe(true);
   });
 
   it("lays a lit shop sign's hours on the flat vertices of the sign layer, and a sign of a unit shut for the day has no glow", () => {

@@ -14,6 +14,9 @@
  *   the bed, where the ground is the road's embankment).
  * - **The lamps** are a pole with a shaded lamp, 5.6 m tall, round their item (a pole 12 cm thick, the shade within the 25 cm the vertex stage turns), under `withKnock`, a sodium lens under the shade lit at night by the same night
  *   code as the lamp the lamp list holds (`villageLamps.ts`).
+ * - **The side street's ends** (`villageRoadside.ts`): at the mouth a street-name sign, a post with a green blade lying along the street so that its faces look along the valley road, lettered both sides in white capitals 21 to 22 cm tall, standing at the corner away from the mouth lamp,
+ *   outside the road's bed and the gravel and clear of every apron, strip, lamp and sign (not solid); at the turnaround a worn band of thin gravel and bare earth 0.6 to 1.4 m wide round the gravel's edge, its outer edge jittered by a hash, laid 4 mm under the gravel and a rank
+ *   under it, and three low timber posts across the far end (the band and the posts on the near level only; not solid).
  * - **The junction sign** is a guide sign beside the valley road 45 m past its start (past the bridge and the join's deck), on the driver's right, each post buried 0.3 m in the ground under it: a green plate on two posts, the village's name over its distance ("6.5 KM", or in miles for a player whose units are miles: `game/units.ts`), in white capitals 20 cm
  *   tall and more, facing the traffic that goes inland, with a plain back. Not solid, not knocked.
  */
@@ -23,7 +26,7 @@ import {
   B_HV, B_KIND, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_STORE, KIND_CAFE, KIND_BAR,
   PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
-import { VG_PARK, VG_PATH_W } from "../../sim/town/villageTuning.js";
+import { VG_PARK, VG_PATH_W, VG_STREET_FLARE, VG_STREET_FLARE_L, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W } from "../../sim/town/villageTuning.js";
 import { nightCode } from "./hours.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { hoursNightCode } from "./fixtures.js";
@@ -36,6 +39,7 @@ import { GLYPH_H, textPixels, textRuns, type TextRun } from "./signFont.js";
 import { Surface, type P2 } from "./surface.js";
 import { TURNOUT_LIFT } from "./turnoutKinds.js";
 import { laneInto } from "./villageHighway.js";
+import { endPosts, featherInto, streetSign } from "./villageRoadside.js";
 import { buildingInto, doorOffsetOf, planeGround, villageFar, type VillageLevel } from "./villageBuildings.js";
 
 /** What a village's flat layers lie at over the plane: the gravel at the turnouts' 3 cm, a path 1.5 cm over them (a rank of its own). */
@@ -261,8 +265,51 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
   });
 }
 
+/**
+ * How far the street's drawn gravel runs back under the road's shoulder (m): the shoulder is the road's own gravel out to the bed's edge (`highwayLook.ts`, its lift 4 mm under the roadway's), and a ribbon that began exactly at the edge left the
+ * terrain showing in a line between the two, so the ribbon begins this far inside the bed (the gravel's lift is over the shoulder's).
+ */
+export const STREET_UNDER = 0.4;
+/** How much the turnaround's corners are cut (m, along each side): its four outer corners and the two where it meets the street. */
+export const TURN_CHAMFER = 2.5;
+
+/**
+ * A valley village's side street (`v.streetGeo`): its gravel laid in strips 2 m along it at the parking strips' lift and look, so it follows the plane and stands over the ground the same way (nothing overlaps, so nothing fights): the
+ * length from `STREET_UNDER` m inside the road's bed to where the turnaround begins, the turnaround (`VG_STREET_TURN_HU` either side of the street's end, `VG_STREET_TURN_HV` either way across, its corners cut `TURN_CHAMFER` m: a drawn shape
+ * inside the simulation's rectangle) and, at the mouth, a flare, a triangle each side widening toward the road by `VG_STREET_FLARE` over `VG_STREET_FLARE_L` m, as an apron meets a road. The corners run as a strip's do, across `v` = `(uz, -ux)`
+ * of the axis.
+ */
+export function streetInto(surf: Surface, v: Village, gravel: Over): void {
+  const g = v.streetGeo;
+  const ux = g[3] as number;
+  const uz = g[4] as number;
+  const vx = uz;
+  const vz = -ux;
+  const len = g[7] as number;
+  const at = (s: number, t: number): P2 => [(g[1] as number) + ux * s + vx * t, (g[2] as number) + uz * s + vz * t];
+  const half = VG_STREET_W / 2;
+  const wide = VG_STREET_TURN_HV;
+  const s0 = len - VG_STREET_TURN_HU;
+  const s3 = len + VG_STREET_TURN_HU;
+  // The shape as breakpoints (s, half width): the street, then the turnaround widening, full, and narrowing to the street's width at its end.
+  const marks: [number, number][] = [[-STREET_UNDER, half], [s0, half], [s0 + TURN_CHAMFER, wide], [s3 - TURN_CHAMFER, wide], [s3, half]];
+  for (let m = 0; m + 1 < marks.length; m++) {
+    const [a0, h0] = marks[m] as [number, number];
+    const [a1, h1] = marks[m + 1] as [number, number];
+    const n = Math.max(1, Math.round((a1 - a0) / STRIP));
+    for (let i = 0; i < n; i++) {
+      const sa = a0 + ((a1 - a0) * i) / n;
+      const sb = a0 + ((a1 - a0) * (i + 1)) / n;
+      const ha = h0 + ((h1 - h0) * i) / n;
+      const hb = h0 + ((h1 - h0) * (i + 1)) / n;
+      surf.pave([at(sa, -ha), at(sb, -hb), at(sb, hb), at(sa, ha)], STRIP_LIFT, GRAVEL, gravel);
+    }
+  }
+  for (const side of [-1, 1]) surf.pave([at(-STREET_UNDER, side * half), at(-STREET_UNDER, side * (half + VG_STREET_FLARE)), at(VG_STREET_FLARE_L, side * half)], STRIP_LIFT, GRAVEL, gravel);
+}
+
 /** The flat layer of a village: the parking gravel and the paths, on the plane. */
-export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
+export function groundFlat(seed: number, v: Village, flat: MeshBuilder, lod: 0 | 1 = 0): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
   const gravel: Over = { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 };
   // A highway village's lane and shoulder are laid as ribbons along the highway (`villageHighway.ts`): its strips overlap by design, which a ribbon cannot.
@@ -285,6 +332,10 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
       const s1 = -1 + (2 * (i + 1)) / n;
       surf.pave([at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)], STRIP_LIFT, GRAVEL, gravel);
     }
+  }
+  if (!highway && v.street) {
+    streetInto(surf, v, gravel);
+    if (lod === 0) featherInto(surf, v, STRIP_LIFT);
   }
   // The paths.
   const pathOver: Over = { layer: "mud", tint: [1, 0.95, 0.88], wear: 0.35, dirt: 0.4, rank: RANK.mark };
@@ -330,15 +381,19 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   }
 }
 
-/** The standing layer of a village at its ground level: its end signs and lamps. */
+/** The standing layer of a village at its ground level: its end signs and lamps, and a side street's name sign and (near) the posts at its end. */
 export function groundSolid(seed: number, v: Village, solid: MeshBuilder, lod: 0 | 1): void {
   itemsInto(solid, seed, v, lod);
+  if (v.street && v.site !== SITE_HIGHWAY) {
+    streetSign(solid, seed, v, lod);
+    if (lod === 0) endPosts(solid, seed, v);
+  }
 }
 
 /** One village's ground at a level (0 near, 1 far), in slices: the flat layer and the standing one. */
 export function* villageGroundSlices(seed: number, v: Village, lod: 0 | 1): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const flat = new MeshBuilder();
-  groundFlat(seed, v, flat);
+  groundFlat(seed, v, flat, lod);
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   groundSolid(seed, v, solid, lod);

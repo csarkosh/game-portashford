@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BOAT_GLOW } from "../../src/game/town/boatGeometry.js";
 import { LENS_GLOW } from "../../src/game/town/props/lamps.js";
 import { DARK_WINDOWS_CODE, ROOM_LIGHT_CODE, WINDOW_LIGHT_CODE, emptyTownReady, otherLightUniform, windowLightUniform, TOWN_COMPOSE_CODE, hoursCodeFor } from "../../src/game/town/townMaterial.js";
-import { NEVER_CODE, PORCH_GLOW, WINDOW_GLOW_MAX, windowLight } from "../../src/game/town/windowNight.js";
+import { DARK_BASE, DARK_RANKS, PORCH_GLOW, WINDOW_GLOW_MAX, windowLight } from "../../src/game/town/windowNight.js";
 import { townParts, townPartsWith } from "../../src/game/town/townParts.js";
 
 describe("the film's window light", () => {
@@ -52,10 +52,8 @@ describe("the film's window light", () => {
     expect(otherLightUniform({ colour: [1, 0, 0], gain: 3, darkWindows: 0.45 })).toEqual([1, 0, 0, 0.45]);
     // The never-lit windows are lit only with the film's gain on and a share above 0, on the never-lit code, and never on a sign.
     expect(DARK_WINDOWS_CODE).toContain("material.townWindowLight.w>0.0&&material.townOtherLight.w>0.0");
-    expect(DARK_WINDOWS_CODE).toContain(`abs(tsWearV.z-${NEVER_CODE}`);
-    // Each window is lit whole: chosen by its own tint and the 40 m stretch of wall it stands in, never by a finer cell of the wall.
-    expect(DARK_WINDOWS_CODE).toContain("floor(input.vTownTint.rgb*vec3<f32>(251.0,163.0,97.0))");
-    expect(DARK_WINDOWS_CODE).toContain("floor(input.worldPos/vec3<f32>(40.0,1.0e6,40.0))");
+    expect(DARK_WINDOWS_CODE).toContain(`tsWearV.z>${DARK_BASE - 0.5}&&tsWearV.z<${DARK_BASE + DARK_RANKS - 0.5}`);
+    // Each window is lit whole: chosen by the rank its own night code carries.
     // The rooms' red is gated on the film's gain and its share, and is spliced into every surface's hours decode but a sign's.
     expect(ROOM_LIGHT_CODE).toContain("material.townWindowLight.w>0.0&&material.townOtherLight.z>0.0");
     expect(hoursCodeFor(false)).toContain(ROOM_LIGHT_CODE);

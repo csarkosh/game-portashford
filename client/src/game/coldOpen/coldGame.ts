@@ -1,6 +1,6 @@
 /**
  * The cold-open game: the session a device's first Play starts (`coldOpen.ts` chooses it). It is the empty game in the title's look, at
- * 18:00 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town dark but for a third of the title's red windows and home,
+ * 19:30 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town dark but for a third of the title's red windows and home,
  * washed whole in a soft white light (`coldLight.ts`), and no people, with the creature, its glow and the bar's door's leaf added (`creatureParts.ts`), its world with no car, its wire acting on no
  * press, its walker started in the bar's doorway facing out (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none
  * of the detective's things and runs the scene: the opening out of the bar (`openingFor`, `barExit.ts`), her lines (`herVoice.ts`), the
@@ -49,7 +49,7 @@ import { createVisits } from "./visits.js";
  */
 export const COLD_RAIN: LookRain = {
   ...(TITLE_LOOK.rain as LookRain),
-  /** More opaque (the title's 0.42), wider (0.4) and paler (0.25): a streak that reads against the teal at a glance. */
+  /** More opaque (the title's 0.42), wider (0.4) and paler (0.25): a streak that reads against the deep blue at a glance. */
   alpha: 0.7,
   width: 0.6,
   light: 0.4,
