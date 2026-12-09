@@ -2980,6 +2980,21 @@ the telemetry is flushed after `cold_start`, `title_card` and `drive_in`: a page
 `tools/telemetry/queries/transition.sql` reads them: the median and 90th percentile of the black and of each stage, phone
 against desktop, and the pages lost in the black.
 
+## The admin page
+
+The page that shows what the game's rows say is not part of the game: it is built apart (`client/vite.admin.config.ts`, base
+`/game-portashford/`, to `client/dist-admin/`), served from `admin.csarko.sh/game-portashford/` by the csarko.sh repository, and nothing
+of the game's bundle imports it. `npm run deploy:admin` builds it against the telemetry address in `tools/deploy/production.json`,
+uploads it to `admin/portashford/` of the downloads bucket and runs the host's `admin/deploy.sh`.
+
+It reads the telemetry service's admin routes under the game's name (`<telemetry address>/portashford/admin/...`), with the signed-in
+account's token (`/auth.js` is the host's, left external by the build). Each card is a query or two and a view that shapes its rows
+without a page (`client/test/admin/`): Overview (`funnel`, `places`: landed, Play, loading done, title card, drive, and failed), Players
+(`kpis`, `players`), Machines and tiers (`machines`: each chip and tier with its median black before the drive), Opening and transition
+(`transition`: one number a device, the median black after the title, then the outcomes and each stage), and What went wrong (`errors`).
+The queries are in Day Hike's repository, because one service reads them from one image. There is no world map: it would need a map
+library this package does not carry, so the places are a table. `?preview` shows the page over a small invented data set (`sample.ts`).
+
 ## Hosting
 
 The client is a static Vite build under the base `/portashford/` (`PORTASHTON_BASE`), published to its path on the shared
