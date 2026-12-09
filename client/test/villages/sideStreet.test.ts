@@ -262,7 +262,7 @@ describe("the street drawn", () => {
   it("lays gravel over the whole street, flare and turnaround, every vertex on the plane at the parking gravel's lift (or a door path's, at its end)", () => {
     for (const v of WITH.filter((x) => x.seed === SEED)) {
       const withStreet = new MeshBuilder();
-      groundFlat(v.seed, v, withStreet);
+      groundFlat(v.seed, v, withStreet, 1);
       const arrays = withStreet.take();
       const rects = streetRects(v);
       let inside = 0;
@@ -284,7 +284,7 @@ describe("the street's mouth and turnaround drawn", () => {
   it("begins inside the road's bed, under the shoulder's outer edge (which is the bed's edge, s = 0), so no terrain shows between them, and not under the asphalt", () => {
     for (const v of WITH.filter((x) => x.seed === SEED)) {
       const flat = new MeshBuilder();
-      groundFlat(v.seed, v, flat);
+      groundFlat(v.seed, v, flat, 1);
       const a = flat.take();
       const g = v.streetGeo;
       let least = Infinity;
@@ -303,7 +303,7 @@ describe("the street's mouth and turnaround drawn", () => {
   it("cuts the turnaround's corners: no gravel vertex at the rectangle's four outer corners, and none at the two where it meets the street", () => {
     for (const v of WITH.filter((x) => x.seed === SEED)) {
       const flat = new MeshBuilder();
-      groundFlat(v.seed, v, flat);
+      groundFlat(v.seed, v, flat, 1);
       const a = flat.take();
       const len = v.streetGeo[7] as number;
       for (const [s, w] of [[len + 5, 5.5], [len + 5, -5.5], [len - 5, 5.5], [len - 5, -5.5]] as const) {
