@@ -67,6 +67,11 @@ const DEBUG: TownDebug = {
   held: () => (kept === null ? null : { key: { ...kept.key }, bytes: townBytes(kept) }),
 };
 
+/** How the last build that looked found the keep (`TownDebug.last`'s outcome), or null where none has looked: for the page's rows. */
+export function lastTownLook(): { outcome: "hit" | "miss" | "built" } | null {
+  return last === null ? null : { outcome: last.outcome };
+}
+
 function show(): void {
   (globalThis as { __portAshtonTown?: TownDebug }).__portAshtonTown = DEBUG;
 }

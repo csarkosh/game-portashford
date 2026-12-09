@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { buildArgs, baseOf, buildTagOf, productionEnv, signalingWsUrl, sitePathOf } from '../lib/buildEnv.mjs';
+import { readFileSync } from 'node:fs';
+import { buildArgs, baseOf, buildTagOf, productionEnv, signalingWsUrl, sitePathOf, telemetryPostUrl } from '../lib/buildEnv.mjs';
 
 const SITE = 'https://games.csarko.sh/portashford';
 
@@ -26,11 +27,20 @@ describe('signalingWsUrl', () => {
   });
 });
 
+describe('telemetryPostUrl', () => {
+  it("is the service's address with the route it takes batches on", () => {
+    expect(telemetryPostUrl('https://telemetry.example.invalid')).toBe('https://telemetry.example.invalid/t');
+    expect(telemetryPostUrl('https://telemetry.example.invalid/')).toBe('https://telemetry.example.invalid/t');
+  });
+});
+
 describe('productionEnv', () => {
-  it('builds under the game\'s path, names the site and the commit, and passes NO signaling address while there is none', () => {
+  it('builds under the game\'s path, names the site and the commit, and passes NO signaling or telemetry address while there is none', () => {
     const env = productionEnv({ site_url: SITE }, 'abc1234');
     expect(env).toEqual({ PORTASHTON_BASE: '/portashford/', VITE_WEB_BASE: SITE, VITE_BUILD_SHA: 'abc1234' });
     expect('VITE_SIGNALING_URL' in env).toBe(false);
+    expect('VITE_TELEMETRY_URL' in env).toBe(false);
+    expect(productionEnv({ site_url: SITE, telemetry_url: '' }, 'abc1234').VITE_TELEMETRY_URL).toBeUndefined();
     expect(productionEnv({ site_url: SITE, signaling_url: '' }, 'abc1234').VITE_SIGNALING_URL).toBeUndefined();
   });
 
@@ -42,6 +52,23 @@ describe('productionEnv', () => {
       VITE_BUILD_SHA: 'abc1234-dirty',
       VITE_SIGNALING_URL: 'wss://signal.example.invalid/ws',
     });
+  });
+});
+
+describe('the telemetry address', () => {
+  it("is passed with its route where production.json has one, beside whatever else the build is given", () => {
+    const env = productionEnv({ site_url: SITE, telemetry_url: 'https://telemetry.example.invalid' }, 'abc1234');
+    expect(env).toEqual({
+      PORTASHTON_BASE: '/portashford/',
+      VITE_WEB_BASE: SITE,
+      VITE_BUILD_SHA: 'abc1234',
+      VITE_TELEMETRY_URL: 'https://telemetry.example.invalid/t',
+    });
+  });
+
+  it('is the committed file\'s service, so a production build sends its rows', () => {
+    const file = JSON.parse(readFileSync(new URL('../production.json', import.meta.url), 'utf8'));
+    expect(productionEnv(file, 'abc1234').VITE_TELEMETRY_URL).toBe(`${file.telemetry_url}/t`);
   });
 });
 

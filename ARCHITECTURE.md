@@ -2952,6 +2952,71 @@ pattern and faded over the black, and the card's music) to the ending's own meas
   and gives the bus's scene back whole (no hole and no silence); the scare's own way out gives a duck back at once (but
   never raises the silence) and sets the roar's level to nothing.
 
+## What the page tells
+
+The production build sends the engine's page telemetry (`@csarkosh/engine/net/telemetry`) to Day Hike's telemetry service, in the
+same Google project, which admits a batch by the shared site's origin (and its preview channels') rather than by game:
+`tools/deploy/production.json`'s `telemetry_url`, baked in as `VITE_TELEMETRY_URL` with the service's route, `/t`
+(`tools/deploy/lib/buildEnv.mjs`). A build with no such setting sends nothing. Each batch's envelope says the page: its path
+(`/portashford/...`), its build, its machine (`gpu`, `cores`, `mem`, `mobile`, the heap's limit, `os`, `browser`, `ua`, `touch`,
+the viewport, the language and the zone) and whether a robot or a tester's browser sends it, and the service adds a `geo` row a
+session (its city, region and country, never the address). The engine's own rows are the same as Day Hike's: `page`, `play`,
+`load`, `ready`, `pace`, `match_start` and its heartbeats, `tier_fallback` and `tier_change`, `visibility`, `settings`, the errors
+and `end`. Its page also loads csarko.sh's visit analytics (`client/index.html`, `client/public/libs/visits/`), as Day Hike's does.
+
+The game's own rows say what only it knows: how the opening went, from the cold open to the cut to the drive in
+(`client/src/game/opening/openingRows.ts`: their fields are made by pure functions of the stages' marks, `AWAY_TIMES` in
+`game/town/away.ts`, and a few flags, and the calls are in `page.ts`):
+
+- `cold_start`, as the cold open's session starts: `tier`, `low`, `finger` (the main pointer is a finger), `keeps` (the town is
+  kept for the drive in, `keepsHere`), `alone`, `run`.
+- `cold_loaded`, as the loading screen goes: `ms` from Play, `held` (how long it stood past the engine's ready for the cold
+  open's own loading, `loadHold.ts`), `end` (`items`, `bound`, `gone` or `none`), `run`.
+- `title_card`, as the card is cut in: `ms` from Play, and the machine's three.
+- `drive_in`, sent at the cut to the game (`handOff.ts`'s `cut`) with its fields as they stood when the session's controls first
+  asked for the mouse at it (`engaging`): `black`, the black from the card to that ask past the card's own time (`CARD_FIXED_MS`,
+  the title's `CARD_MS` and the least of black after it, `CARD_BLACK_MS`: 7,050 ms), by the wall clock; `hidMs`, how much of that
+  the page was hidden or stood still (the time the hand-off's wait did not count as shown), so a black stretched by an app switch
+  can be told from one stretched by loading; `cutMs`, from that ask to the cut where the controls were refused the mouse and the
+  cut waited for a click, else 0; each stage the black waits for in ms from the card (`launched`, `engineReady`, `roadWaitOver`,
+  `built`, `meshes`, `town`, `textures`, `carMade`, `car`, `models`, `stands`, and the images decoded ahead, `imagesAheadIn` and
+  `imagesKept`, which come before it), a stage that had not stood left out, and so is one marked before this cold open started (an
+  earlier one on the page, left before its catch for the title and Play pressed again); `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
+  found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
+  not the detective's a failed town put in its place); the machine's three; and the JS heap (`heap`, `heapTotal`) where the
+  browser says it.
+- `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
+  from the card.
+
+The card's and the drive's rows are sent for the page's first card only, since each mark is the first of the page's life. The
+telemetry is flushed after `cold_start` and sent by beacon after `title_card`, `drive_in` and `drive_failed` (a beacon goes
+whatever batch is in flight, where a plain flush waits for it): a page the browser kills on the black has sent its
+`title_card`, so a `title_card` with no `drive_in`, `drive_failed` or hidden `visibility` after it is a page lost in the black.
+Nothing of the rows may stop the game: every call of the tell catches what it throws, and the loading screen's hold is handed
+back as it came, its row told beside it. The telemetry service's query `transition` reads them (its file lives with the service's other queries, in Day Hike's
+`tools/telemetry/queries/portashford/`): the median and 90th percentile of the black and of each stage, phone against
+desktop, the drives hidden on the black, and the pages lost in it.
+
+## The admin page
+
+The page that shows what the game's rows say is not part of the game: it is built apart (`client/vite.admin.config.ts`, base
+`/game-portashford/`, to `client/dist-admin/`), served from `admin.csarko.sh/game-portashford/` by the csarko.sh repository, and nothing
+of the game's bundle imports it. `npm run deploy:admin` builds it against the telemetry address in `tools/deploy/production.json`,
+uploads it to `admin/portashford/` of the downloads bucket and runs the host's `admin/deploy.sh`.
+
+It reads the telemetry service's admin routes under the game's name (`<telemetry address>/portashford/admin/...`), with the signed-in
+account's token (`/auth.js` is the host's, left external by the build). Each card is a query or two and a view that shapes its rows
+without a page (`client/test/admin/`): Overview (`funnel`, `places`: landed, Play, loading done, title card, drive, failed, resumed
+and turned away, the players' line and, under it, "Your sessions"), Players (`kpis`, `players`: who, where, on what machine, how
+often and how far; the query has no load time or frame rate, which are by machine), Machines and tiers (`machines`: each chip and tier
+with its median black before the drive), Opening and transition (`transition`: one number a device, the players' median black after
+the title, read from the device's row over every tier where the query has one; then the outcomes, the drives hidden on the black and
+the click's wait, and each stage, the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
+which the server marks by your home address, are out of the players' numbers and shown on lines of their own (`who` or `whose` is
+`you`).
+The queries are in Day Hike's repository, because one service reads them from one image. There is no world map: it would need a map
+library this package does not carry, so the places are a table. `?preview` shows the page over a small invented data set (`sample.ts`).
+
 ## Hosting
 
 The client is a static Vite build under the base `/portashford/` (`PORTASHTON_BASE`), published to its path on the shared

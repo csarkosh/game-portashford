@@ -430,6 +430,37 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(log).toEqual(["card", "music", "cover", "cut", "engage", "music stop", "uncover", "removed"]);
   });
 
+  it("tells the page each time the session's controls ask for the mouse at the cut, before their answer, and whether that session is on the highway", async () => {
+    const log: string[] = [];
+    const time = clockTimers();
+    const away = { models: "load" as const, bound: false, stands: true, failed: false, renderers: 1 };
+    const handOff = createHandOff({
+      card: fakeCard(log),
+      pointer: fakePointer(true),
+      later: time.later,
+      away: () => away,
+      engaging: (onHighway) => void log.push(`engaging, ${onHighway}`),
+    });
+    handOff.begin();
+    const { handle, ready } = fakeHandle(log, () => true);
+    handOff.launched(handle);
+    ready();
+    await settle();
+    time.advance(CARD_MS + CARD_BLACK_MS + 200);
+    await settle();
+    expect(log.slice(log.indexOf("engaging, true"), log.indexOf("engaging, true") + 2)).toEqual(["engaging, true", "engage"]);
+    const plain: string[] = [];
+    const other = createHandOff({ card: fakeCard(plain), pointer: fakePointer(true), later: time.later, engaging: (onHighway) => void plain.push(`engaging, ${onHighway}`) });
+    other.begin();
+    const second = fakeHandle(plain, () => true);
+    other.launched(second.handle);
+    second.ready();
+    await settle();
+    time.advance(CARD_MS + CARD_BLACK_MS);
+    await settle();
+    expect(plain).toContain("engaging, false");
+  });
+
   it("never asks for a click as the session's controls take the lock from it", async () => {
     const log: string[] = [];
     const card = fakeCard(log);
@@ -547,8 +578,9 @@ describe("the wait on the black", () => {
     const relaunched = vi.fn(() => true);
     const cut = vi.fn();
     const timeUp = vi.fn();
+    const engaging = vi.fn();
     const state = { away: drive ? away : null, took: true };
-    const handOff = createHandOff({ card, pointer: fakePointer(true), later: time.later, now: time.now, hidden: () => page.hidden, away: () => state.away, townFailed: relaunched, timeUp, cut });
+    const handOff = createHandOff({ card, pointer: fakePointer(true), later: time.later, now: time.now, hidden: () => page.hidden, away: () => state.away, townFailed: relaunched, timeUp, cut, engaging });
     handOff.begin();
     const launch = () => {
       const made = fakeHandle(log, () => state.took);
@@ -557,9 +589,50 @@ describe("the wait on the black", () => {
     };
     const first = launch();
     const go = async (ms: number) => { time.advance(ms); await settle(); };
-    return { timeUp, log, card, time, page, away, state, relaunched, cut, handOff, launch, ready: first.ready, go };
+    return { timeUp, log, card, time, page, away, state, relaunched, cut, engaging, handOff, launch, ready: first.ready, go };
   }
   const BLACK = CARD_MS + CARD_BLACK_MS;
+
+  it("tells the page at the engage how long the page was hidden on the black, and nothing where it was shown", async () => {
+    const shown = waiting();
+    shown.away.stands = true;
+    shown.ready();
+    await settle();
+    await shown.go(BLACK + 200);
+    expect(shown.engaging).toHaveBeenCalledTimes(1);
+    expect(shown.engaging.mock.calls[0]).toEqual([true, 0]);
+    expect(shown.cut).toHaveBeenCalledWith(false);
+
+    const w = waiting();
+    await w.go(CARD_MS + 1_000);
+    w.page.hidden = true;
+    await w.go(4_000);
+    w.page.hidden = false;
+    w.away.stands = true;
+    w.ready();
+    await settle();
+    await w.go(300);
+    expect(w.engaging).toHaveBeenCalledTimes(1);
+    const hid = w.engaging.mock.calls[0]![1] as number;
+    // Four seconds hidden, within a look of the watch.
+    expect(hid).toBeGreaterThanOrEqual(3_900);
+    expect(hid).toBeLessThanOrEqual(4_100);
+  });
+
+  it("says at the cut that it waited for a click where the controls were refused the mouse", async () => {
+    const w = waiting();
+    w.away.stands = true;
+    w.state.took = false;
+    w.ready();
+    await settle();
+    await w.go(BLACK + 200);
+    expect(w.cut).not.toHaveBeenCalled();
+    w.state.took = true;
+    w.card.click();
+    await settle();
+    expect(w.cut).toHaveBeenCalledWith(true);
+    expect(w.engaging).toHaveBeenCalledTimes(2);
+  });
 
   it("is bare for three seconds past the card's own, and then has the quiet line, which goes with it at the cut", async () => {
     expect([WAIT_LINE_MS, READY_BOUND_S, STILL_LOADING]).toEqual([3000, 25, "Almost there..."]);
