@@ -47,7 +47,7 @@ export function shapeD(seed: number, x: number, z: number, u: number, uDz: numbe
   return shapeDOf(seed, x, z, u, uDz, base, true);
 }
 
-/** `shapeD` with the foothill stage asked or not (`foot`): the one way to put the coast back as it was, for a measurement that compares the two. */
+/** `shapeD` with the foothill stage asked or not (`foot`): the coast as it was without it, for the tests and the measuring script that compare the two. The game asks `shapeD`, which is always `foot = true`. */
 export function shapeDOf(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample, foot: boolean): TerrainSample {
   // Beyond the town's reach (`townReachOf`) the made ground and the streets leave the ground as it is: only the railroad's bed, which runs the whole coast.
   if (!beyondTown(seed, x, z)) return shapeDFullOf(seed, x, z, u, uDz, base, foot);
@@ -61,7 +61,7 @@ export function shapeDOf(seed: number, x: number, z: number, u: number, uDz: num
     dz = RAIL_GROUND_R[2];
     changed = true;
   }
-  // TRIAL, the mixed coast: in a foothill stretch the land inland of the highway lowered to a gentle ramp (`foothill.ts`), over the railroad's bed, under a pull-off's pad.
+  // The mixed coast: in a foothill stretch the land inland of the highway cut down to a benched slope (`foothill.ts`), over the railroad's bed, under a pull-off's pad and the valleys' own stages.
   if (foot && footGroundInto(seed, z, u, uDz, h, dx, dz)) {
     h = FOOT_GROUND_R[0];
     dx = FOOT_GROUND_R[1];
@@ -138,7 +138,7 @@ export function shapeDFullOf(seed: number, x: number, z: number, u: number, uDz:
     dz = DRIVE_GROUND_R[2];
     changed = true;
   }
-  // TRIAL, the mixed coast: in a foothill stretch the land inland of the highway lowered to a gentle ramp (`foothill.ts`), over the railroad's bed, under a pull-off's pad.
+  // The mixed coast: in a foothill stretch the land inland of the highway cut down to a benched slope (`foothill.ts`), over the railroad's bed, under a pull-off's pad and the valleys' own stages.
   if (foot && footGroundInto(seed, z, u, uDz, h, dx, dz)) {
     h = FOOT_GROUND_R[0];
     dx = FOOT_GROUND_R[1];

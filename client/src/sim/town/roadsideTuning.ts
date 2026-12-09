@@ -12,12 +12,14 @@
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
-export const ROADSIDE_GEN = 4;
+/** 5: the mixed coast (`foothill.ts`): in a foothill stretch the land inland of the highway is cut to a benched slope, so the ground the walk reads there, and the stops it lays, are not the wall's. */
+export const ROADSIDE_GEN = 5;
 /**
  * The version of the far windows' stops (`sim/roadside/farWalk.ts`): raised whenever the same world gives different stops beyond the home stretch (the window's length, the lattice, the pacing, the share left out, the hash salts), so that
  * peers whose far stops differ do not meet (the level id carries it). The far windows' own numbers, ids and keys are the `FAR_*` below.
  */
-export const ROADSIDE_FAR_GEN = 1;
+/** 2: the mixed coast, as `ROADSIDE_GEN` 5. */
+export const ROADSIDE_FAR_GEN = 2;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
 export const ROADSIDE_GROUND = 3;
 
