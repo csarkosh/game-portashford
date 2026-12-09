@@ -23,7 +23,7 @@ import { unitHours, type Hours } from "./hours.js";
 import { BACKDROP_AT } from "./roomLight.js";
 import { hash01, scaled, type MeshBuilder, type Rgb } from "./meshBuilder.js";
 import { NEVER_CODE, inDowntown, isHome, looseWindowCode, upperLit, windowCodes } from "./windowNight.js";
-import { drawWindow, frameColour, isMasonry, litOpening, SILL_OUT, type LitOpening, type WinCtx } from "./windowGeometry.js";
+import { drawWindow, frameColour, isMasonry, litOpening, SILL_OUT, type LitOpening, windowSeed, type WinCtx } from "./windowGeometry.js";
 import type { Surface } from "./townSurface.js";
 import type { Detail, TownGround } from "./townTypes.js";
 
@@ -474,7 +474,7 @@ export function drawFlank(i: FlankIn, f: FlankWall, d: FlankDraw, layout: FlankL
     } else if (q.kind === "window") {
       const k = n++;
       const look = looks[k] as { state: WindowTreatment; night: number };
-      const on = litOpening(b.id, w, h.s0, h.s1, h.y0, h.y1, look.state, look.night, true);
+      const on = litOpening(b.id, w, h.s0, h.s1, h.y0, h.y1, look.state, look.night, true, windowSeed(winCtx.id, f.i * 50 + k));
       if (on !== null) lit.push(on);
       draws.push(() => {
         const replaced = hash01(b.id * 41 + k * 5 + f.i, 435) < (old ? 0.35 : 0.1);

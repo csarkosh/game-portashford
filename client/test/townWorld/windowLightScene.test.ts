@@ -5,7 +5,7 @@ import type { Lamp } from "../../src/game/town/lampLight.js";
 import {
   DAY_GLOW_CODE, DARK_WINDOWS_CODE, FORCED_GLOW, FORCED_OUT, FORCED_RED_CODE, HOME_WASH_CODE, KEEP_TAPER, LIT_SPREAD, MAX_FORCED, inForced, keptSteps, SHUT_LIGHT, WASH_FADE, WASH_FLOOR, WASH_GROUND, WASH_TOP, WINDOW_LIGHT_CODE, emptyTownReady, hoursCodeFor, townAlphaCode, keepLightUniform, lampsLitBy, townSurfaceCode, writeSceneKeep, writeWash, type HomeWash,
 } from "../../src/game/town/townMaterial.js";
-import { NEVER_CODE, WINDOW_GLOW_MAX, litKept, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
+import { DARK_BASE, DARK_RANKS, NEVER_CODE, WINDOW_GLOW_MAX, litKept, neverCode, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
 import { TITLE_WINDOWS } from "../../src/titleLook.js";
 
 /**
@@ -106,6 +106,13 @@ describe("the scene's keep of the town's light", () => {
     // The never-lit windows the film lights: the full share in the circle, the scene's own past it.
     expect(DARK_WINDOWS_CODE).toContain("let dsh=select(material.townOtherLight.w,mix(material.townKeepAt.w,");
     expect(DARK_WINDOWS_CODE).toContain("if(dwh<dsh){");
+    // Each window is chosen by the rank its code carries (`darkGlow` is the CPU's own reading of it), and the other shaders that test for a never-lit window test the ranked codes too.
+    expect(DARK_WINDOWS_CODE).toContain(`tsWearV.z>${(DARK_BASE - 0.5).toFixed(1)}&&tsWearV.z<${(DARK_BASE + DARK_RANKS - 0.5).toFixed(1)}`);
+    expect(DARK_WINDOWS_CODE).toContain(`let dwh=(tsWearV.z-${DARK_BASE.toFixed(1)}+0.5)/${DARK_RANKS.toFixed(1)};`);
+    expect(DARK_WINDOWS_CODE).not.toContain("sin(");
+    for (const code of [FORCED_RED_CODE, HOME_WASH_CODE]) expect(code).toContain(`tsWearV.z>${(DARK_BASE - 0.5).toFixed(1)}&&tsWearV.z<${(DARK_BASE + DARK_RANKS - 0.5).toFixed(1)}`);
+    // A ranked code is no pair: the night decode gives it no light.
+    expect(hoursCodeFor(false)).toContain(`select(1.0,0.0,tsWearV.z>${(DARK_BASE - 0.5).toFixed(1)})`);
   });
 
   it("chooses the windows kept by their on-step, the same as the shader's, from the windows lit in play", () => {
@@ -121,6 +128,7 @@ describe("the scene's keep of the town's light", () => {
     expect(redInScene(nightCode(3, 12), w)).toBe(true);
     expect(redInScene(nightCode(14, 12), w)).toBe(false);
     expect(redInScene(NEVER_CODE, w)).toBe(false);
+    for (let r = 0; r < DARK_RANKS; r++) expect(redInScene(neverCode(r), { ...w, litSteps: undefined }), `rank ${r}`).toBe(false);
     // Off before the hour (an off-step at 20:00): dark.
     expect(redInScene(nightCode(3, 0), w)).toBe(false);
     expect(redInScene(nightCode(14, 12), { ...w, litSteps: undefined })).toBe(true);

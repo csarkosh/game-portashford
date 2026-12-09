@@ -80,7 +80,7 @@ import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engin
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS, RETRO_BASE, RETRO_SPAN } from "./meshBuilder.js";
 import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
-import { NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
+import { DARK_BASE, DARK_RANKS, NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
@@ -289,7 +289,10 @@ export const FORCED_OUT = 0.3;
 /** The film's dark windows as WGSL (`shaders/townDarkWindows.wgsl`, comments stripped, the never-lit code filled in), spliced after the glow decode of every surface but a sign's; off (and not run) while `townWindowLight.w` is 0, which is play. */
 export const DARK_WINDOWS_CODE = darkWindowsSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
-  .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replace("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replace("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
+  .replace("__DARK_BASE__", f(DARK_BASE))
+  .replace("__DARK_RANKS__", f(DARK_RANKS))
   .replace("__TINT__", TOWN_TINT_VARYING)
   .replace("__KEEP_TAPER__", f(KEEP_TAPER))
   .replace(/\s*\n\s*/g, "")
@@ -308,6 +311,8 @@ export const FORCED_GLOW = 0.55;
 export const FORCED_RED_CODE = forcedRedSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replaceAll("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replaceAll("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
   .replaceAll("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__FORCED_GLOW__", f(FORCED_GLOW))
@@ -328,6 +333,8 @@ export const HOME_WASH_CODE = homeWashSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replaceAll("__WASH_FADE__", f(WASH_FADE))
   .replace("__NEVER_CODE__", f(NEVER_CODE))
+  .replaceAll("__DARK_FROM__", f(DARK_BASE - 0.5))
+  .replaceAll("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
   .replace("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__WASH_FLOOR__", f(WASH_FLOOR))
@@ -567,7 +574,7 @@ export function nightShareCode(code: string): string {
     `let non_t=${f(DUSK_HOUR - NIGHT_LEAD_HOURS)}+non*${f(ON_STEP_HOURS)};`,
     `let noff_t=select(${f(OFF_FIRST_HOUR)}+noff*${f(OFF_STEP_HOURS)},${f(DAWN_HOUR + HOURS_PER_DAY)},noff>${f(UNTIL_DAWN - 0.5)});`,
     `let nin=(nt>=non_t)&&(nt<noff_t);let nd=min(abs(nt-non_t),abs(nt-noff_t));`,
-    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t);`,
+    `let nsh=clamp(0.5+select(-nd,nd,nin)/${f(2 * NIGHT_FADE_HOURS)},0.0,1.0)*select(0.0,1.0,noff_t>non_t)*select(1.0,0.0,${code}>${f(DARK_BASE - 0.5)});`,
   ].join("");
 }
 

@@ -1732,8 +1732,8 @@ rented GPU machine and committed as `client/assets/video/title.mp4` with a still
 settings that make it, and none of them changes play.
 
 - **The look and the windows are settings.** `client/src/titleLook.ts` (the title's, which the cold open is played in too, with its own plainer rain;
-  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashford's look held at one hour a little
-  after sunset (the sun at -0.07), with one palette and no grades, a glow, and teal ridges that grow paler with distance.
+  `client/src/film/titleLook.ts` hands it on to the films) is Port Ashford's look held at one hour,
+  19:30 (`TITLE_HOUR`, the sun well down: no sunset), with one palette and no grades (a deep-blue pull: midtones 0.05, 0.14, 0.38, exposure 2.4), a glow, and blue ridges that grow paler with distance.
   `TITLE_WINDOWS` is the lit windows' light: red, and the only warm colour in the frame. The town draws it through
   `townPartsWith({ windowLight, look })` (`client/src/game/town/townParts.ts`); `townParts`, which play uses, is
   `townPartsWith({})`. The window light is a branch in `shaders/townWindowLight.wgsl`, gated on the gain in the
@@ -1759,7 +1759,7 @@ settings that make it, and none of them changes play.
 - **The street film** is a second film page, `client/street.html` (`src/film/streetFilm.ts`, `streetPath.ts`), an input of the
   film build only, in the title's world, look, windows and weather. A push of about 8 m along a town street away from the
   coast, at an hour from the address: `street.html?shot=<id>&hour=<h>` (shots `twelfth`, `frances`, `thirteenth`,
-  `underhill`; defaults `twelfth` and 18, the title's dusk). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
+  `underhill`; defaults `twelfth` and `TITLE_HOUR`, 19:30). Every key is the ground's height plus a 2.4 m eye, over the engine's 2 m
   clearance.
 - **The creature in the street film** stands still far down the street, facing the camera (`src/game/coldOpen/creature.ts`, shared with the cold open): an
   original figure about 9.9 m tall, thin, with a stoop, a lower left shoulder, arms that hang past its knees, a small head
@@ -1788,6 +1788,14 @@ settings that make it, and none of them changes play.
   still and the video (`client/src/game/titleAssets.ts` finds them by glob; with no files it adds nothing). The video is
   fetched after the page has loaded, never on save-data, a slow connection or reduced motion, and it stops at Play and
   when a visitor is turned away.
+
+## Fog and light in the air
+
+The opening scene (the live cold open, and the recorded title and street films) turns on the engine's ground fog and hangs its red windows' light in the air; normal play gets neither.
+
+- **Who sets it.** `client/src/game/sceneAir.ts` (`createSceneAir`) applies `setMist(OPENING_MIST)` and `setAirLights(lights)` to the host's renderer at a scene's first frame, and again if the host's renderer is a new object. The lights are `redWindowLights` (`client/src/game/town/airWindows.ts`) for exactly the windows the scene draws red. The cold open's side does it in `afterSync` (its keep, home's building left out); the films' sides do it through `withOpeningAir` (`client/src/film/titleFilm.ts`). `TITLE_LOOK.air` gives the air its scatter, fog and lobe.
+- **Who clears it.** The scene's side, first in `dispose()`, through `end()`.
+- **Play has none.** `EMPTY_GAME.look.air` is absent and `client/src/game.ts` names neither call. The film digests fold in `OPENING_AIR`, so a change to the fog or a light's size or strength makes recorded frames stale.
 
 ## The cold open
 

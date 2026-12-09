@@ -1,3 +1,4 @@
+import "../../src/terrain.js";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
@@ -79,6 +80,8 @@ function sideOn(director: SceneDirector, opts: { opening?: ColdOpening | null; p
     canvas: { clientWidth: 1280, clientHeight: 720, width: 1280, height: 720 },
     renderer: {
       setView: no,
+      setMist: () => 0,
+      setAirLights: no,
       cameraPosition: eye,
       // The camera's projection, as a pinhole at her eye facing her look (the engine's pitch, positive down).
       project: (p: { x: number; y: number; z: number }) => {

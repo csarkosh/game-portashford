@@ -123,12 +123,12 @@ describe("the cold open's measuring hook", () => {
     const hook = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null, light: (v) => homeLight(knob, v) });
     const read = hook.light()!;
     expect(read).toMatchObject(HOME_WASH);
-    expect(HOME_WASH).toEqual({ r: 1, g: 0.395, b: 0.39, gain: 5.3, nearGain: 1, windows: 3.95, nearWindows: 1.45, from: 200, near: 40 });
+    expect(HOME_WASH).toEqual({ r: 1, g: 0.5036, b: 0.1234, gain: 2.2083, nearGain: 0.4167, windows: 1.6458, nearWindows: 0.6042, from: 200, near: 40 });
     expect(Object.keys(read).sort()).toEqual(["b", "drawnGain", "drawnWindows", "from", "g", "gain", "near", "nearGain", "nearWindows", "r", "tapStep", "thresholdGain", "windows"]);
     // Before a frame is drawn, the wash as it is drawn from `from` out.
     expect([read.drawnGain, read.drawnWindows]).toEqual([HOME_WASH.gain, HOME_WASH.windows]);
-    // The look's glow threshold (0.5) over this colour's glow measure (red over the rest, 0.605) and the exposure (1.0906).
-    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.605 * 1.090625), 6);
+    // The look's glow threshold (0.5) over this colour's glow measure (its luminance, 0.5817) and the exposure (1.0906 times the look's 2.4).
+    expect(read.thresholdGain).toBeCloseTo(0.5 / (0.581684 * 1.090625 * 2.4), 6);
     expect(read.tapStep).toBeCloseTo(23.8, 1);
     // Set: any of its numbers, the rest kept; what is not a finite number of its kind is not accepted.
     const set = hook.light({ gain: 8, minSpan: 0, windows: -1, near: Number.NaN, bogus: 3 } as never)!;
@@ -138,7 +138,7 @@ describe("the cold open's measuring hook", () => {
     set.gain = 99;
     expect(hook.light()!.gain).toBe(8);
     // The threshold as a gain follows the colour.
-    expect(hook.light({ r: 1, g: 1, b: 1 })!.thresholdGain).toBeCloseTo(0.5 / 1.090625, 6);
+    expect(hook.light({ r: 1, g: 1, b: 1 })!.thresholdGain).toBeCloseTo(0.5 / (1.090625 * 2.4), 6);
     expect(JSON.parse(JSON.stringify(hook.light()))).toEqual(hook.light());
     // Without a light to set (play's part, or none made yet), it answers null.
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).light()).toBeNull();
@@ -176,6 +176,25 @@ describe("the cold open's measuring hook", () => {
     expect(hook.audio()).toBe(stream);
     expect(hook.audio()).toBe(hook.audio());
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).audio()).toBeNull();
+  });
+
+  it("reads and switches the scene's air by air(): what the source says, and null where the scene sets none", () => {
+    let on = true;
+    const handed: unknown[] = [];
+    const hook = coldDebug({
+      director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null,
+      air: (v) => {
+        handed.push(v);
+        if (v !== undefined) on = v;
+        return on;
+      },
+    });
+    expect(hook.air()).toBe(true);
+    expect(hook.air(false)).toBe(false);
+    expect(hook.air()).toBe(false);
+    expect(hook.air(true)).toBe(true);
+    expect(handed).toEqual([undefined, false, undefined, true]);
+    expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).air()).toBeNull();
   });
 
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {
