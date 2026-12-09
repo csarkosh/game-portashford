@@ -153,8 +153,9 @@ There is no `_infra/` here, and there will not be until the game has a resource 
 The server is not deployed. A client built without a signaling address is played alone: the public page offers
 Play (`client/src/game/landingModel.ts`), and the engine's shell shows no party
 box. When the game has a server, `production.json` gains a `signaling_url`, and the deploy bakes it into the build as
-`VITE_SIGNALING_URL`. The `deploy-production` skill has the
-steps.
+`VITE_SIGNALING_URL`. The page's telemetry goes to Day Hike's telemetry service, which admits a batch by the shared site's
+origin: `production.json`'s `telemetry_url`, baked in as `VITE_TELEMETRY_URL` (ARCHITECTURE.md, "What the page tells").
+The `deploy-production` skill has the steps.
 
 ## Docs
 

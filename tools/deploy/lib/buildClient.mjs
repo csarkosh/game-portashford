@@ -8,6 +8,7 @@ export function buildClient(mode = null) {
   const env = productionEnv(production(), buildTag());
   for (const [k, v] of Object.entries(env)) console.log(`→ ${k.padEnd(18)} ${v}`);
   if (env.VITE_SIGNALING_URL === undefined) console.log('→ no signaling address: this build cannot play, and its title page says so');
+  if (env.VITE_TELEMETRY_URL === undefined) console.log('→ no telemetry address: this build sends no rows');
   runLoud('npm', buildArgs(mode), { env: { ...process.env, ...env } });
   return env;
 }

@@ -60,9 +60,10 @@ describe('deployRefusal', () => {
 
 describe('checkProduction', () => {
   const good = { gcp_project_id: 'fps-csarko', hosting_site_id: 'fps-csarko', site_url: 'https://games.csarko.sh/portashford' };
-  it('accepts the file as it is, with or without a signaling address', () => {
+  it('accepts the file as it is, with or without a signaling address and a telemetry address', () => {
     expect(checkProduction(good)).toEqual({ ok: true, production: good });
     expect(checkProduction({ ...good, signaling_url: 'https://signal.example.invalid' }).ok).toBe(true);
+    expect(checkProduction({ ...good, telemetry_url: 'https://telemetry.example.invalid' }).ok).toBe(true);
   });
   it('says what is wrong with a file that is not', () => {
     expect(checkProduction(null)).toEqual({ ok: false, error: 'is not a JSON object' });
@@ -72,5 +73,7 @@ describe('checkProduction', () => {
     expect(checkProduction({ ...good, site_url: 'https://games.csarko.sh/' }).ok).toBe(false);
     expect(checkProduction({ ...good, site_url: 'http://games.csarko.sh/portashford' }).ok).toBe(false);
     expect(checkProduction({ ...good, signaling_url: 'ws://x' }).ok).toBe(false);
+    expect(checkProduction({ ...good, telemetry_url: 'http://telemetry.example.invalid' })).toEqual({ ok: false, error: '`telemetry_url` must be an https address' });
+    expect(checkProduction({ ...good, telemetry_url: 7 }).ok).toBe(false);
   });
 });
