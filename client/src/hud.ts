@@ -497,6 +497,15 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The caption last set and whether it was slurred, so a caption standing for seconds is translated and slurred once.
   let heardLine: string | null = null;
   let heardDrunk = false;
+  // The opacity last written ("" before any), whether a hiding waits for the end of the frame's task, and whether that is queued (`setHeard`).
+  let heardShown = "";
+  let heardHide = false;
+  let heardQueued = false;
+  const hideHeard = (): void => {
+    heardQueued = false;
+    if (heardHide) heard.style.opacity = heardShown = "0";
+    heardHide = false;
+  };
   heard.className = "heard";
   // A second voice's, over it, in one column with it.
   const they = document.createElement("div");
@@ -730,7 +739,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         const text = tr(line);
         heard.textContent = drunk ? slur(text, displayLanguage()) : text;
       }
-      heard.style.opacity = line === null ? "0" : "1";
+      // Shown at once; hidden only once the frame's task is over. A frame may clear the caption and set it again (the room's murmur first, then a line over it: `car/side.ts`, `needs/needsSide.ts`); were the
+      // clearing written, a style flush between the two would start the fade in again from nothing on every frame, and the caption would never be seen.
+      if (line !== null) {
+        heardHide = false;
+        if (heardShown !== "1") heard.style.opacity = heardShown = "1";
+      } else if (heardShown !== "0") {
+        heardHide = true;
+        if (!heardQueued) {
+          heardQueued = true;
+          queueMicrotask(hideHeard);
+        }
+      }
     },
     setHeardThey(line) {
       // Empty, it takes no room in the column and keeps no old words (hers stands where it always does).
