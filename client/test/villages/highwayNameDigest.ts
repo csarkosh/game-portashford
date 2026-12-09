@@ -1,4 +1,4 @@
-/** A highway village's record folded into 64 bits by every number it holds but its name (the digests of `highwayNamePins.json` were taken before names were unique). */
+/** A highway village's record folded into 64 bits by every number it holds but its name (the digests of `highwayNamePins.json` were taken before names were unique, re-taken at VILLAGE_GEN 4). */
 import type { Village } from "../../src/sim/villages/record.js";
 
 const f64 = new Float64Array(1);
