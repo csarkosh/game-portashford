@@ -41,7 +41,7 @@ const rects = (v: Village, kind: number): Rect[] => {
 const gapAll = (v: Village, x: number, z: number): number => {
   let best = Infinity;
   // Each kind is graded `pad` m beyond its rectangle: 3 m round a building, 0.8 m beside a path, none for a strip.
-  for (const k of [0, 1, 2]) for (const r of rects(v, k)) best = Math.min(best, Math.max(0, pointGap(r, x, z) - (k === 0 ? 3 : k === 2 ? 0.8 : 0)));
+  for (const k of [0, 1, 2, 3]) for (const r of rects(v, k)) best = Math.min(best, Math.max(0, pointGap(r, x, z) - (k === 0 ? 3 : k === 2 ? 0.8 : 0)));
   return best;
 };
 
@@ -180,7 +180,8 @@ describe("a village's mask", () => {
         expect(mid.tree).toBe(0);
         for (const d of [0.5, 1.9]) expect(villageFeatureMask(v.seed, cx - nx * (hv + d), cz - nz * (hv + d), open).clutter, `${v.name} building ${i} at ${d} m behind`).toBe(0);
         expect(villageFeatureMask(v.seed, cx - nx * (hv + 7.9), cz - nz * (hv + 7.9), open).tree, "trees shut within 8 m").toBe(0);
-        // Behind the building (nothing else stands there), 12.5 m out: open.
+        // Behind a building (nothing else stands there; a village with a street has more near), 12.5 m out: open.
+        if (v.street) continue;
         const far = villageFeatureMask(v.seed, cx - nx * (hv + 12.5), cz - nz * (hv + 12.5), open);
         expect(far.tree).toBe(1);
         expect(far.clutter).toBe(1);

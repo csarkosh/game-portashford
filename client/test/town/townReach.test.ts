@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import "../../src/terrain.js";
 import { setForestHooks } from "../../src/sim/town/forestHooks.js";
+import { setVillageHooks } from "../../src/sim/town/villageHooks.js";
 import { COVE_Z, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { UNIT_KEEP } from "@csarkosh/engine/sim/cliffs";
 import { CLUTTER_CLASS_COUNT } from "@csarkosh/engine/sim/clutter";
@@ -27,6 +28,8 @@ import { bridgeMask, madeWeight, madeWeightFull, vergeMask, vergeWeightAtFull, v
 
 // The forest's glades are shut in the place's mask through a door of their own (`sim/town/forestHooks.ts`; held by `test/forest/placeMask.test.ts`): this file holds the town's stages to their oracles, so the door is shut here.
 setForestHooks(null);
+// Nor does the oracle know a valley's village (its grading and mask: `test/villages/`): a random point that falls on its side street would differ by design, so its door is shut here too.
+setVillageHooks(null);
 
 /** The game's own world first, then two more coasts. */
 const SEEDS = [20261121, 1, 7];
