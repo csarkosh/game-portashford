@@ -21,27 +21,33 @@ import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
 import { restaurantDesign } from "./designs/restaurant.js";
-import { VILLAGE_PLACE, villageDoorAt, villageRoomOf } from "./villageRooms.js";
+import { VILLAGE_PLACE, isVillagePlaceId, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
 export { FRONT_WALL };
 export { VILLAGE_PLACE, isVillagePlace } from "./villageRooms.js";
+export { PLACE_MAKES_MAX, PLACE_WINDOW_MAX, isVillagePlaceId, villageRoomCount } from "./villageRooms.js";
 
 const { abs, floor } = Math;
 
 /** Where a player is by a room: in the street, held at the street door while the screen goes dark, in the room, held at the room's door. */
 export const OUTSIDE = 0, GOING_IN = 1, INSIDE = 2, GOING_OUT = 3;
-/** Phases in the room that the needs add: sitting at a seat, asleep in a bed, washing at a shower. The player is in the room and holds a `spot`. */
-export const SITTING = 4, ASLEEP = 5, WASHING = 6;
+/** Phases in the room that the needs add: sitting at a seat, asleep in a bed, washing at a shower, and (`BUYING`) standing at a village store's counter with its menu. The player is in the room and holds a `spot`. */
+export const SITTING = 4, ASLEEP = 5, WASHING = 6, BUYING = 7;
 /** A player's place by the rooms: the room's id (0 in the street), the phase, the ticks left of a hold, and the spot held while sitting, asleep or washing (0 none; ids from `needs/spots.ts`). */
-export type Inside = { place: number; phase: 0 | 1 | 2 | 3 | 4 | 5 | 6; ticks: number; spot: number };
+export type Inside = { place: number; phase: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; ticks: number; spot: number };
 export const newInside = (): Inside => ({ place: 0, phase: OUTSIDE, ticks: 0, spot: 0 });
 /** Whether a player is in their room's place: standing (`INSIDE`) or on a seat, the bed or the shower (the phases the needs add). Not on their way in or out. */
 export function isInRoom(inside: Inside): boolean {
-  return inside.phase === INSIDE || inside.phase === SITTING || inside.phase === ASLEEP || inside.phase === WASHING;
+  return inside.phase === INSIDE || inside.phase === SITTING || inside.phase === ASLEEP || inside.phase === WASHING || inside.phase === BUYING;
 }
 
 /** How far over its street door's ground a room's floor is: clear of every roof and tree of the town, and within the reach of the engine's rain cover (100 m), which a roof there stops. */
 export const LIFT = 60;
+/**
+ * How far over its street a village's room is built: over every tree (a giant is at most 17.46 m x 5.13 = 90 m tall, on ground that rises at most a few tens of metres within the 27 m a crown reaches) and over all the ground
+ * about it, so the forest, which the game cannot hide, never stands through the walls (`test/inside/villageLift.test.ts` holds the census). The town's rooms stay `LIFT` over theirs: nothing of the town is near that.
+ */
+export const VILLAGE_LIFT = 160;
 /** The ticks a player is held at a door while the screen goes dark, each way (at 60 a second). */
 export const DOOR_TICKS = 27;
 /** How near a door a player presses to go through: metres along the wall past the door's edge, and metres off the wall. */
@@ -59,7 +65,7 @@ export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: n
 export type InsideRoom = {
   /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
   readonly id: number;
-  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant";
+  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "store";
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
@@ -99,6 +105,14 @@ export function insideRooms(seed: number): readonly InsideRoom[] {
     ROOMS.set(seed, rooms);
   }
   return rooms;
+}
+
+/** How many rooms the town has: its ids are 1 to this (`insideRooms`). */
+export const TOWN_ROOMS = 5;
+
+/** Whether a number can be a room id: 0 (the street), a town room's, or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
+export function isPlaceId(place: number): boolean {
+  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place);
 }
 
 /** The room of an id, or undefined. */

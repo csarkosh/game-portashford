@@ -79,7 +79,8 @@ export type ScareDeps = {
 };
 
 /** What the measuring hook says of it. */
-export type ScareReadout = { section: string | null; frame: number | null; ready: boolean; decoded: number; frames: number; pictureLit: boolean | null };
+/** `failed`, present only where it is so: the clip's file failed, and nothing more of it will be decoded. */
+export type ScareReadout = { section: string | null; frame: number | null; ready: boolean; decoded: number; frames: number; pictureLit: boolean | null; failed?: true };
 
 export type Scare = {
   step(engaged: boolean): void;
@@ -361,7 +362,7 @@ export function createScare(deps: ScareDeps): Scare {
     },
     readout() {
       const n = frames.count;
-      return { section: player.section, frame: player.at, ready: n > 0 && frames.decoded >= n, decoded: frames.decoded, frames: n, pictureLit: picture?.lit ?? null };
+      return { section: player.section, frame: player.at, ready: n > 0 && frames.decoded >= n, decoded: frames.decoded, frames: n, pictureLit: picture?.lit ?? null, ...(frames.failed ? { failed: true as const } : {}) };
     },
     picture(on) {
       if (gone || !on) {

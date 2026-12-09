@@ -21,7 +21,7 @@
  * game: at the arrival the engine's controls take it (`engage`). Let go meanwhile (Escape, a tab switch), the next
  * click on the page takes it again; the arrival goes on without it all the same.
  */
-import type { FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
+import type { FilmFrames, FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
 import type { GameWorkerLink } from "@csarkosh/engine/game/gameWorkerLink";
 import type { LoadManifest } from "@csarkosh/engine/game/loadManifest";
 import { createDownloadMeter, loadPlan, type DownloadMeter } from "@csarkosh/engine/game/loadPlan";
@@ -44,7 +44,10 @@ import { filmTurn, type FilmTurn, type Turnable } from "../filmTurn.js";
 import { OPENING_STYLE } from "../landing.js";
 import { notPlaying, type Footage } from "./footage.js";
 import { openingNextTick, openingStart, openingStep, openingWantsMouse, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
-import { createReadoutView } from "./readoutView.js";
+import { createReadoutView, type ShownLine } from "./readoutView.js";
+
+/** While the screen holds past the engine's ready, the bar stands short of its end: the load is not done. */
+export const HOLD_BAR = 0.94;
 
 /**
  * PLACEHOLDER, to be measured on a rig: about how many pipelines a first visit's load makes at each tier. It moves the
@@ -173,8 +176,11 @@ export function domPointer(doc: Document = document): PointerHold {
 }
 
 export type OpeningDeps = {
-  /** The game's words: the download step's label, the short name for the building step, the word for a step yet to start. */
-  words: { downloadLabel: string; name: string; waiting: string };
+  /**
+   * The game's words: the download step's label, the short name for the building step, the word for a step yet to start, and the step shown
+   * while the screen holds past the engine's ready (`hold`).
+   */
+  words: { downloadLabel: string; name: string; waiting: string; settling: string };
   /** The load list and the worker, as the title page started them. */
   check: LoadCheck;
   footage: Footage | null;
@@ -194,6 +200,17 @@ export type OpeningDeps = {
   turn?: FilmTurn;
   /** Told once, as the opening ends (by any road), so its holder can let go of it. */
   ended?: () => void;
+  /**
+   * Asked at the engine's ready: what the screen still waits for past it (`loadHold.ts`: the cold open's own loading, bounded), or null where
+   * nothing is. None: the screen goes at the engine's ready.
+   */
+  hold?: () => Promise<void> | null;
+  /**
+   * The page's main pointer is a finger (a phone or a tablet): the hidden load stays paced by the footage for as long as the screen stands, since
+   * drawn at full pace it uses the graphics chip the footage needs (`coveredDraw.ts`). Elsewhere it runs at full pace once the footage has
+   * played through.
+   */
+  finger?: boolean;
 };
 
 /** The handle the shell launches the session with, as the opening holds it. */
@@ -382,6 +399,20 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   let settled = false;
   let built: { done: number; total: number } | null = null;
   let readout: ((input: ReadoutInput) => Readout) | null = null;
+  /** The screen's hold past the engine's ready (`deps.hold`): none, under way, or over. Its own step is shown from its start. */
+  let holding: "none" | "now" | "over" = "none";
+  /** Where the session may hold the screen past the engine's ready, the bar stays short of its end until it is known whether it does, so
+   * that a bar the engine has already filled never runs back to {@link HOLD_BAR} when the hold begins. */
+  let capBar = deps.hold !== undefined;
+
+  /** The engine's readout with the hold's own step after its lines, and the bar short of its end while the hold stands. */
+  const withHold = (r: Readout | null): { lines: readonly ShownLine[]; bar: number } => {
+    const lines: ShownLine[] = [...(r?.lines ?? [])];
+    const earlier = lines.some((l) => l.state === "now");
+    lines.push({ step: "settle", label: deps.words.settling, detail: "", state: holding === "over" ? "done" : earlier ? "waiting" : "now" });
+    const bar = r?.bar ?? 0;
+    return { lines, bar: holding === "over" ? bar : Math.min(bar, HOLD_BAR) };
+  };
 
   const input = (): ReadoutInput => ({
     name: deps.words.name,
@@ -395,8 +426,13 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
 
   const paintReadout = (): void => {
     if (ended) return;
+    if (holding !== "none") {
+      painter.paint(withHold(readout === null ? null : readout(input())));
+      return;
+    }
     if (readout !== null) {
-      painter.paint(readout(input()));
+      const r = readout(input());
+      painter.paint(capBar ? { ...r, bar: Math.min(r.bar, HOLD_BAR) } : r);
       return;
     }
     // Before the totals are known only the check can be shown, and only once it has run long enough to be worth a
@@ -530,14 +566,47 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     launched(h) {
       if (ended) return;
       handle = h;
-      // Always a film to read: with no footage, one that does not play, so the hidden load runs at full pace.
-      const probe: FilmFramesProbe = footage?.probe ?? (() => notPlaying());
+      // Always a film to read: with no footage, one that does not play, so the hidden load runs at full pace. And once the footage has played
+      // through, the same where the main pointer is not a finger: the footage plays on, but the load is no longer held to the pace it affords.
+      // What it reads then stands where the footage was last read, so no frame it misses after counts against the pace.
+      let last: FilmFrames | null = null;
+      const film = footage?.probe ?? null;
+      const probe: FilmFramesProbe = () => {
+        if (film === null) return notPlaying();
+        if (deps.finger !== true && footage?.playedThrough() === true) return notPlaying(last);
+        last = film();
+        return last;
+      };
       release = h.cover(probe);
+      const arrive = (): void => {
+        loaded = true;
+        prune();
+        send("ready");
+      };
       h.ready.then(
         () => {
-          loaded = true;
-          prune();
-          send("ready");
+          if (ended) {
+            // Nothing to arrive into; the worker's keep is still pruned to the list.
+            loaded = true;
+            prune();
+            return;
+          }
+          // The session's own loading, where it has one still under way (the cold open's), held under the screen up to its bound: shown as a
+          // step of its own, still under way, with the bar short of its end, so the screen never reads as done and standing.
+          const more = deps.hold?.() ?? null;
+          if (more === null) {
+            capBar = false;
+            paintReadout();
+            arrive();
+            return;
+          }
+          holding = "now";
+          paintReadout();
+          void more.then(() => {
+            holding = "over";
+            paintReadout();
+            arrive();
+          });
         },
         () => undefined,
       );

@@ -1,5 +1,5 @@
 /**
- * A village's ground, mask and gravel. Under every building and a `VG_APRON` m apron round it, under each parking strip and each front path (and its pad) the ground is the road's own plane (the engine's grade line at x, level
+ * A village's ground, mask and gravel. Under every building and a `VG_APRON` m apron round it, under each parking strip, the side street's gravel and each front path (and its pad) the ground is the road's own plane (the engine's grade line at x, level
  * across: `villagePlaneAt`) laid over the place's ground with a cubic ease to the natural ground over `VG_BLEND` m, as a turnout's lot is (`valleyStops/ground.ts`, which explains why this is exact: the engine lays the road's corridor
  * last, `w g + (1 - w) S`, so with `S = staged + k (g - staged)` the final ground is exactly `g` where `k` is 1 and the natural ground beyond the blend). The weight is taken over the euclidean distance in the world to the nearest of the
  * village's oriented rectangles (each expanded by its own pad), so the partials are the distance's unit direction and the grade's slope along x.
@@ -16,7 +16,7 @@ import {
 } from "../town/villageTuning.js";
 import { readingWithoutStops } from "../roadside/reading.js";
 import { ASK, heldVillage } from "./lookup.js";
-import { NODES, RECT_BUILDING, RECT_PARKING, RECT_PATH, RECT_STRIDE, SITE_HIGHWAY, type Village } from "./record.js";
+import { NODES, RECT_BUILDING, RECT_PARKING, RECT_PATH, RECT_STREET, RECT_STRIDE, SITE_HIGHWAY, type Village } from "./record.js";
 
 const abs = Math.abs;
 const floor = Math.floor;
@@ -208,7 +208,7 @@ export function villageFeatureMask(seed: number, x: number, z: number, mask: Fea
     if (kind === RECT_BUILDING) {
       if (d < VG_TREE_SHUT + VG_TREE_RAMP) tree *= ease(d, VG_TREE_SHUT, VG_TREE_RAMP);
       if (d < VG_CLUTTER_SHUT + VG_CLUTTER_RAMP) clutter *= ease(d, VG_CLUTTER_SHUT, VG_CLUTTER_RAMP);
-    } else if (kind === RECT_PARKING) {
+    } else if (kind === RECT_PARKING || kind === RECT_STREET) {
       if (d < VG_PARK_TREE_SHUT + VG_TREE_RAMP) tree *= ease(d, VG_PARK_TREE_SHUT, VG_TREE_RAMP);
       if (d < VG_CLUTTER_RAMP) clutter *= ease(d, 0, VG_CLUTTER_RAMP);
     } else if (d < (VG_PATH_BAND - VG_PATH_W) / 2 + VG_PATH_RAMP) clutter *= ease(d, (VG_PATH_BAND - VG_PATH_W) / 2, VG_PATH_RAMP);
@@ -222,7 +222,7 @@ export function villageFeatureMask(seed: number, x: number, z: number, mask: Fea
   return { tree: mask.tree * tree, clutter: mask.clutter * clutter, meadow: mask.meadow * clutter, bare: mask.bare, loose: (mask.loose ?? 1) * tree };
 }
 
-/** Whether (x, z) is on a village's gravel: inside a parking strip. Makes nothing once the village is made. */
+/** Whether (x, z) is on a village's gravel: inside a parking strip or the side street's gravel. Makes nothing once the village is made. */
 export function villageSurfaceAt(seed: number, x: number, z: number): boolean {
   ASK[0] = x;
   ASK[1] = z;
@@ -231,7 +231,8 @@ export function villageSurfaceAt(seed: number, x: number, z: number): boolean {
   if (x < v.xLo || x > v.xHi || z < v.zLo || z > v.zHi) return false;
   for (let i = 0; i < v.rectCount; i++) {
     const o = i * RECT_STRIDE;
-    if ((v.rects[o + 6] as number) !== RECT_PARKING) continue;
+    const kind = v.rects[o + 6] as number;
+    if (kind !== RECT_PARKING && kind !== RECT_STREET) continue;
     const dx = x - (v.rects[o] as number);
     const dz = z - (v.rects[o + 1] as number);
     const ux = v.rects[o + 2] as number;

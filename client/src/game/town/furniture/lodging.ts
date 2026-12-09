@@ -116,11 +116,14 @@ export function shelfWall(g: Geo, it: Item): void {
   }
   for (const y of [0.0, 0.7, 1.4, 2.17]) L.box(-0.2, 0.2, -h, h, y, y + 0.03, "oak", frame);
   // The television in the middle box, and objects in the others.
-  const tv = Math.floor(cols / 2);
+  // `p1` 1 is a shelf with no television (a shop's): every box holds goods.
+  const tv = it.p[1] === 1 ? -1 : Math.floor(cols / 2);
   const r0 = -h + (tv * len) / cols;
   const w = len / cols;
-  L.box(-0.05, 0.0, r0 + 0.08, r0 + w - 0.08, 0.95, 1.38, "steel", { tint: [0.1, 0.1, 0.1] });
-  L.poly([[0.005, r0 + 0.11, 0.98], [0.005, r0 + w - 0.11, 0.98], [0.005, r0 + w - 0.11, 1.35], [0.005, r0 + 0.11, 1.35]], [1, 0, 0], "painted", { glow: 0.9, tint: [0.1, 0.22, 0.3] });
+  if (tv >= 0) {
+    L.box(-0.05, 0.0, r0 + 0.08, r0 + w - 0.08, 0.95, 1.38, "steel", { tint: [0.1, 0.1, 0.1] });
+    L.poly([[0.005, r0 + 0.11, 0.98], [0.005, r0 + w - 0.11, 0.98], [0.005, r0 + w - 0.11, 1.35], [0.005, r0 + 0.11, 1.35]], [1, 0, 0], "painted", { glow: 0.9, tint: [0.1, 0.22, 0.3] });
+  }
   for (let i = 0; i < cols; i++) {
     if (i === tv || hash01(it.id * 7 + i + g.seed, 73) < 0.25) continue;
     const r = -h + ((i + 0.5) * len) / cols;

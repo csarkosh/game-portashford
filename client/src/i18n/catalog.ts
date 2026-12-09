@@ -44,7 +44,7 @@ const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
 /** Which words of `words.ts` are lines a person says, shown as captions over a head. */
-const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID"]);
+const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID", "STORE_WAIT_SAID", "STORE_DONE_SAID"]);
 
 const WORD_CONTEXT: Record<string, string> = {
   CHECK_IN: "Shown at a hotel's front desk; clicking checks the player in and gets the room's key. Short.",
@@ -84,6 +84,10 @@ const WORD_CONTEXT: Record<string, string> = {
   MAP_BAR_NAME: "A bar's name on the map when it has no name of its own.",
   MAP_CAFE_NAME: "A cafe's name on the map when it has no name of its own.",
   MAP_LODGING_NAME: "A hotel's name on the map when it has no name of its own.",
+  BUY: "Line at a village general store's counter: clicking opens the menu to buy a drink or a bite (no money). Short.",
+  STORE_WAIT_SAID: "A village general store's clerk (friendly, brief) saying that the order is coming, while the player waits at the counter. A caption.",
+  STORE_DONE_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, first person, after the food or drink bought at the store: that was what he needed. A caption.",
+  MAP_STORE_NAME: "The name on the menu card of a village's general store (it has no name of its own).",
   MAP_OFFICE_NAME: "The town hall's name on the map when it has no name of its own.",
   ITEM_SALMON: "A dish on the restaurant's menu card (a Pacific Northwest salmon house): salmon smoked on a cedar plank. Keep it short, a dish's name.",
   MENU_NOT_NOW: "Button on the paper menu a waiter hands the player: puts the menu away (the player stays seated). Short.",
@@ -276,6 +280,7 @@ function wordEntries(): Entry[] {
   }
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });
+  out.push({ text: OPENING_WORDS.settling, kind: "ui", context: "The last step of the loading screen, shown while the game finishes loading the opening scene before it starts. A short step name, like \"Downloading the town\"." });
   return out;
 }
 

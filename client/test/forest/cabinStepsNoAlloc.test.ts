@@ -12,6 +12,7 @@ import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { cabinPlan } from "../../src/sim/forest/cabin.js";
 import { campPlan } from "../../src/sim/forest/camp.js";
+import { tablePlan } from "../../src/sim/forest/table.js";
 import { towerPlan, type TowerPlan } from "../../src/sim/forest/tower.js";
 import { sixteenTowers } from "./towers.js";
 import { roomPlan } from "../../src/sim/forest/cabinRoom.js";
@@ -33,7 +34,7 @@ function bodyOf(source: string, name: string): string {
 }
 
 const OFFENDERS: readonly RegExp[] = [/(=|return|\(|,|:|\?)\s*\{/, /(=|return|\(|,|:|\?)\s*\[/, /\bnew\b/, /=>/, /\bfunction\b/, /\.\.\./, /`/, /\.(set|has|add|map|filter|slice|concat|push|keys|values|entries|forEach|assign|delete)\(|\b(Map|Set|Object|Array|JSON)\b/];
-const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor", "towerStepsNear"]);
+const CALLABLE = new Set(["gladeNear", "floor", "ENTRIES.get", "entryFor", "towerStepsNear", "mineStepsNear"]);
 const TOWER_CALLABLE = new Set(["towerNear", "floor", "TOWERS.get", "entryForTower"]);
 
 describe("the cabin steps' ask, in source", () => {
@@ -222,10 +223,13 @@ describe("the cabin steps' heap", () => {
 function campPlaces(): { xs: Int32Array; zs: Int32Array; near: number } {
   const xs: number[] = [];
   const zs: number[] = [];
-  for (let i = 1; i < 8; i++) {
-    for (let j = -6; j < 6; j++) {
+  // The first sixteen camps (the steps cache holds 32 cells): one in four of the cells that were camps is a table now, so a smaller window held too few.
+  let found = 0;
+  for (let i = 1; i < 40 && found < 16; i++) {
+    for (let j = -20; j < 20 && found < 16; j++) {
       const plan = campPlan(SEED, i, j);
       if (plan === null) continue;
+      found++;
       for (const [dx, dz] of [[0, 0], [2, 1], [-3, 2], [4, -4], [6, 0], [0, 7], [-5, -5], [12, 12]] as const) {
         xs.push(Math.round(plan.x + dx));
         zs.push(Math.round(plan.z + dz));
@@ -262,6 +266,120 @@ describe("the camp steps' heap (the same ask, in a warmed camp's glade)", () => 
     console.log(`camp steps heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors`);
     expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
     expect(asked.grew, "the asks").toBeLessThan(0.5e6);
+  }, 120_000);
+});
+
+/** Integer places inside the glades of tables (made on the first ask here): at the centre and out to 5 m, where the table's bar answers, and 12 m, beyond its reach. */
+function tablePlaces(): { xs: Int32Array; zs: Int32Array } {
+  const xs: number[] = [];
+  const zs: number[] = [];
+  let found = 0;
+  for (let i = 1; i < 40 && found < 16; i++) {
+    for (let j = -20; j < 20 && found < 16; j++) {
+      const plan = tablePlan(SEED, i, j);
+      if (plan === null) continue;
+      found++;
+      for (const [dx, dz] of [[0, 0], [1, 1], [-2, 1], [3, -2], [5, 0], [0, -5], [-4, 4], [12, 12]] as const) {
+        xs.push(Math.round(plan.x + dx));
+        zs.push(Math.round(plan.z + dz));
+      }
+    }
+  }
+  return { xs: Int32Array.from(xs), zs: Int32Array.from(zs) };
+}
+
+describe("the table steps' heap (the same ask, in a warmed table's glade)", () => {
+  it("answers with a table's steps at the table and null past its reach", () => {
+    const { xs, zs } = tablePlaces();
+    expect(xs.length).toBeGreaterThan(40);
+    let hit = 0;
+    for (let i = 0; i < xs.length; i++) if (forestStepsNear(SEED, xs[i] as number, zs[i] as number) !== null) hit++;
+    expect(hit).toBeGreaterThan(xs.length / 2);
+    expect(hit).toBeLessThan(xs.length);
+  });
+
+  it("grows the heap by under 0.5 MB and makes no minor collection in 300,000 asks", async () => {
+    const { xs, zs } = tablePlaces();
+    const m = xs.length;
+    for (let i = 0; i < m; i++) forestStepsNear(SEED, xs[i] as number, zs[i] as number);
+    const ask = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        if (forestStepsNear(SEED, xs[j] as number, zs[j] as number) !== null) sink += 1;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(ask, 100_000);
+    const asked = await cost(ask, 300_000);
+    console.log(`table steps heap: asks grew ${(asked.grew / 1e6).toFixed(3)} MB, ${asked.minors} minors`);
+    expect(asked.minors, `the asks: grew ${(asked.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(asked.grew, "the asks").toBeLessThan(0.5e6);
+  }, 120_000);
+
+  it("would see an allocation: the same loop over an ask that makes an object or an array in a table's glade fails it", async () => {
+    const { xs, zs } = tablePlaces();
+    const m = xs.length;
+    for (let i = 0; i < m; i++) forestStepsNear(SEED, xs[i] as number, zs[i] as number);
+    const made = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        const s = forestStepsNear(SEED, xs[j] as number, zs[j] as number);
+        KEEP[i & 63] = { s, at: j * 1.5 };
+        sink += s !== null ? 1 : 0;
+      }
+      return sink;
+    };
+    const arr = (n: number): number => {
+      let sink = 0;
+      for (let i = 0; i < n; i++) {
+        const j = i % m;
+        const s = forestStepsNear(SEED, xs[j] as number, zs[j] as number);
+        KEEP[i & 63] = [s, j * 1.5];
+        sink += s !== null ? 1 : 0;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 4; r++) {
+      await cost(made, 100_000);
+      await cost(arr, 100_000);
+    }
+    const o = await cost(made, 300_000);
+    const a = await cost(arr, 300_000);
+    expect(o.grew >= 0.5e6 || o.minors > 0, `an object: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors`).toBe(true);
+    expect(a.grew >= 0.5e6 || a.minors > 0, `an array: grew ${(a.grew / 1e6).toFixed(3)} MB, ${a.minors} minors`).toBe(true);
+  }, 120_000);
+
+  it("is held by a hull pushed by the table's bar at 300,000 pushes with no allocation", async () => {
+    const plans: NonNullable<ReturnType<typeof tablePlan>>[] = [];
+    for (let i = 1; i < 40 && plans.length < 12; i++) for (let j = -20; j < 20 && plans.length < 12; j++) {
+      const t = tablePlan(SEED, i, j);
+      if (t !== null) plans.push(t);
+    }
+    const m = plans.length;
+    expect(m).toBe(12);
+    const pos = { x: 0.5, y: 0.5, z: 0.5 };
+    const vel = { x: 0.5, y: 0.5, z: 0.5 };
+    for (const t of plans) forestStepsNear(SEED, t.x, t.z);
+    const push = (n: number): number => {
+      let sink = 0;
+      for (let k = 0; k < n; k++) {
+        const t = plans[k % m] as NonNullable<ReturnType<typeof tablePlan>>;
+        // Whole metres, within 2 m of the glade's centre, over the table.
+        pos.x = Math.round(t.x) + ((k >> 3) % 5) - 2;
+        pos.z = Math.round(t.z) + ((k >> 5) % 5) - 2;
+        pos.y = t.top + 0.8;
+        constrainSteps(SEED, null, pos, vel);
+        sink += pos.x > pos.z ? 1 : 0;
+      }
+      return sink;
+    };
+    for (let r = 0; r < 6; r++) await cost(push, 100_000);
+    const pushed = await cost(push, 300_000);
+    process.stderr.write(`table push heap: pushes grew ${(pushed.grew / 1e6).toFixed(3)} MB, ${pushed.minors} minors\n`);
+    expect(pushed.minors, `the pushes: grew ${(pushed.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(pushed.grew, "the pushes").toBeLessThan(0.5e6);
   }, 120_000);
 });
 

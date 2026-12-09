@@ -7,7 +7,7 @@ import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/si
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { beyondTown } from "../town/clearing.js";
 import { cellHash, GLADE_R, gladeInto } from "./cells.js";
-import { KIND_CABIN, KIND_CAMP, KIND_NONE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
+import { KIND_CABIN, KIND_CAMP, KIND_NONE, KIND_TABLE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "./kinds.js";
 
 /** The steepest a glade's ground may be (rise over run), measured over `SLOPE_REACH` metres either side of the centre. */
 export const SLOPE_MAX = 0.22;
@@ -23,6 +23,8 @@ export const VALLEY_OVER = 14;
 export const TOWN_MARGIN = 150;
 /** Past this x no cell is a place, and no valley function is asked (the engine's valley sample throws near 250 km). */
 export const FOREST_MAX_X = 200000;
+/** The salt ("TABL") of the hash that turns one in four of the cells that would be camps into tables. */
+export const TABLE_SALT = 0x5441424c;
 /** The pool's slots. */
 export const POOL = 16;
 
@@ -135,7 +137,8 @@ function make(seed: number, i: number, j: number): number {
   }
   PLACE_WHY[s] = WHY_PLACE;
   const parity = (i + j) & 1;
-  PLACE_KIND[s] = parity === 0 ? KIND_CABIN : KIND_CAMP;
+  // A cabin on the cells of one parity; on the others a camp, or, by a hash of its own that moves no cabin, a table (one in four).
+  PLACE_KIND[s] = parity === 0 ? KIND_CABIN : ((cellHash(seed ^ TABLE_SALT, i, j) >>> 5) & 3) === 0 ? KIND_TABLE : KIND_CAMP;
   PLACE_VARIANT[s] = (i + 2 * j) & 3;
   PLACE_FACING[s] = (cellHash(seed, i, j) >>> 4) & 15;
   return s;

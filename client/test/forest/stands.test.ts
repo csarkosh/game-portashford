@@ -16,12 +16,12 @@ describe("the versions and the level id", () => {
     expect(TOWN_GEN).toBe(44);
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
-    expect(WALK_PROTOCOL).toBe(10);
+    expect(WALK_PROTOCOL).toBe(12);
     expect(ROADSIDE_GEN).toBe(4);
   });
 
   it("spreads the forest's tunables into the place's, each with its own value", () => {
-    expect(FOREST_GEN).toBe(6);
+    expect(FOREST_GEN).toBe(7);
     const placed = PORTASHTON_PLACE.tunables ?? {};
     for (const [key, v] of Object.entries(FOREST_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
     for (const key of ["PATH_STEP", "PATH_WOBBLE", "PATH_WAVE", "PATH_END", "PATH_EASE", "PATH_SALT", "PATH_BAND_COVER", "PATH_BAND_COVER_RAMP", "PATH_BAND_TREE", "PATH_BAND_TREE_RAMP", "VALLEY_KEEP"]) expect(Object.keys(placed), key).toContain(key);

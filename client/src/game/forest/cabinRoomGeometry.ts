@@ -45,9 +45,9 @@ export function frameOf(c: Cx, it: RoomItem, index: number, onTop: boolean): Fr 
   return { c, os: it.s, of: it.f, ds: d[0], df: d[1], rs: d[1], rf: -d[0], y: c.floor + (onTop ? it.state / 100 : 0), id: index * 131 + it.kind };
 }
 
-const TOP5: readonly boolean[] = [true, true, true, true, true, false];
-const SIDES: readonly boolean[] = [true, true, true, true, false, false];
-const ALL: readonly boolean[] = [true, true, true, true, true, true];
+export const TOP5: readonly boolean[] = [true, true, true, true, true, false];
+export const SIDES: readonly boolean[] = [true, true, true, true, false, false];
+export const ALL: readonly boolean[] = [true, true, true, true, true, true];
 
 /** A box in the item's frame from `x0..x1`, `z0..z1`, `y0..y1` over its base. */
 export function bx(f: Fr, x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, look: Look | Rgb, faces: readonly boolean[] = TOP5): void {

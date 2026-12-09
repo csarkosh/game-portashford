@@ -13,8 +13,9 @@ import { facingYaw } from "@csarkosh/engine/sim/facing";
 import { FOOT } from "../car/types.js";
 import { INTERACT_BIT, ORDER_BIT } from "../car/tuning.js";
 import { groundAt } from "../inside/designWalk.js";
-import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, type Inside, type InsideRoom } from "../inside/rooms.js";
+import { fitsInRoom, fromRoom, INSIDE, roomOf, SITTING, ASLEEP, WASHING, BUYING, type Inside, type InsideRoom } from "../inside/rooms.js";
 import { ALCOHOL, HOUR_TICKS, hoursAt, type ClockBase, consume, drinksNow, night, rest, startNeeds, wash, type Needs } from "./needs.js";
+import { roomOpenAt } from "../inside/storeHours.js";
 import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
 
 /**
@@ -22,6 +23,8 @@ import { menuOf, servesOf, spotAt, spotsOf, type Spot } from "./spots.js";
  * (`game/needs/sips.ts`). What it does to the needs counts when it lands on the table, so getting up before the sip still counts it.
  */
 export const SERVE_TICKS = 240, EAT_TICKS = 240;
+/** Ticks from an order at a store's counter to its being eaten or drunk where the player stands: the same 4 s as the plate to the table, and the effect lands at the end. */
+export const BUY_TICKS = 240;
 /** Ticks a shower takes: 12 s, the water running and the player humming (`game/needs/showerSound.ts`). */
 export const WASH_TICKS = 720;
 /** The drinks at which the bar refuses alcohol. */
@@ -46,7 +49,7 @@ export type NeedsWorld = { forest: { seed: number }; state: { tick: number; cloc
 
 /** Whether a phase is one the player is kept in place in. */
 function placed(phase: number): boolean {
-  return phase === SITTING || phase === ASLEEP || phase === WASHING;
+  return phase === SITTING || phase === ASLEEP || phase === WASHING || phase === BUYING;
 }
 
 function spotById(room: InsideRoom, id: number): Spot | undefined {
@@ -123,6 +126,11 @@ export function needsMove(world: NeedsWorld, p: NeedsPlayer, cmd: InputCommand):
   }
   const moving = cmd.moveX !== 0 || cmd.moveZ !== 0;
   if (p.inside.phase === SITTING && moving) getUp(room, p);
+  else if (p.inside.phase === BUYING && moving) {
+    // At a counter nothing is sat on: a move walks away from it, the hull where it stands.
+    stand(p);
+    return false;
+  }
   else if (p.inside.phase === ASLEEP && moving) wakeEarly(room, p, world.state.tick);
   else p.vel = { x: 0, y: 0, z: 0 };
   return true;
@@ -139,6 +147,16 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   if (phase !== INSIDE && !placed(phase)) return false;
   const room = roomOf(world.forest.seed, p.inside.place);
   if (room === undefined) return false;
+  if (phase === BUYING) {
+    // At the counter: an order from its menu (the list is the room's), or the interact bit puts the menu away when no order is in progress. The press is always taken.
+    if ((bits & ORDER_BIT) !== 0) {
+      // A store that has shut sells nothing more (an order in progress finishes: `needsStep`).
+      if (shut(world, room)) stand(p);
+      else order(room, p, (bits >> 5) & 3, world.state.tick, BUY_TICKS);
+    }
+    else if ((bits & INTERACT_BIT) !== 0 && p.order.item === -1) stand(p);
+    return true;
+  }
   if (phase === SITTING) {
     if ((bits & ORDER_BIT) !== 0) {
       order(room, p, (bits >> 5) & 3, world.state.tick);
@@ -152,12 +170,20 @@ export function needsPressed(world: NeedsWorld, p: NeedsPlayer, bits: number, pl
   if (phase !== INSIDE) return true;
   if ((bits & INTERACT_BIT) === 0) return false;
   const sp = spotAt(room, p.pos.x, p.pos.z, p.pos.y - PLAYER_HALF.y);
+  // A shut store's counter is no place to press.
+  if (sp !== undefined && sp.kind === "counter" && shut(world, room)) return false;
   // Only a seat is held by one; a bed takes any number of sleepers, so a night can come with every player in the one room.
   if (sp === undefined || (sp.kind === "seat" && taken(room, sp.id, p, players))) return false;
-  putOn(room, p, sp);
+  // A counter is stood at where the player is (they are within reach of it); every other spot puts them on it.
+  if (sp.kind !== "counter") putOn(room, p, sp);
   p.order = { item: -1, ticks: 0 };
-  p.inside = { place: room.id, phase: sp.kind === "seat" ? SITTING : sp.kind === "bed" ? ASLEEP : WASHING, ticks: sp.kind === "shower" ? WASH_TICKS : 0, spot: sp.id };
+  p.inside = { place: room.id, phase: sp.kind === "seat" ? SITTING : sp.kind === "bed" ? ASLEEP : sp.kind === "counter" ? BUYING : WASHING, ticks: sp.kind === "shower" ? WASH_TICKS : 0, spot: sp.id };
   return true;
+}
+
+/** Whether a room is one that keeps hours and is shut now (the shared clock's hour, as every machine has it). */
+function shut(world: NeedsWorld, room: InsideRoom): boolean {
+  return !roomOpenAt(world.forest.seed, room, hoursAt(world.clockBase, world.state.tick, world.state.clockShift));
 }
 
 /** Getting up from the bed before the night's jump: sleep is met, drinks and the other needs unchanged. */
@@ -192,14 +218,14 @@ export function nightStep(world: NeedsWorld, players: readonly NeedsPlayer[]): v
   }
 }
 
-/** An order from the seat: refused with no counter, an index off the list, one already in progress, or alcohol past the cut-off. */
-function order(room: InsideRoom, p: NeedsPlayer, index: number, tick: number): void {
+/** An order from the seat or the counter: refused with no counter, an index off the list, one already in progress, or alcohol past the cut-off. */
+function order(room: InsideRoom, p: NeedsPlayer, index: number, tick: number, ticks: number = SERVE_TICKS + EAT_TICKS): void {
   if (p.order.item !== -1) return;
   const menu = menuOf(servesOf(room));
   const item = menu[index];
   if (item === undefined) return;
   if (ALCOHOL.includes(item) && drinksNow(p.needs, tick) >= CUT_OFF) return;
-  p.order = { item: index, ticks: SERVE_TICKS + EAT_TICKS };
+  p.order = { item: index, ticks };
 }
 
 /** The host's step for one player, every tick: the needs started, an order counted down and consumed as it lands on the table, a wash counted down. */
@@ -207,12 +233,20 @@ export function needsStep(world: NeedsWorld, p: NeedsPlayer): void {
   const tick = world.state.tick;
   startNeeds(p.needs, tick);
   if (p.order.item !== -1) {
-    const room = p.inside.phase === SITTING ? roomOf(world.forest.seed, p.inside.place) : undefined;
+    const room = p.inside.phase === SITTING || p.inside.phase === BUYING ? roomOf(world.forest.seed, p.inside.place) : undefined;
     if (room === undefined) {
       p.order = { item: -1, ticks: 0 };
     } else {
       p.order.ticks--;
-      if (p.order.ticks === EAT_TICKS) {
+      if (p.inside.phase === BUYING) {
+        // At a counter it is eaten or drunk where the player stands, as the ticks run out.
+        if (p.order.ticks <= 0) {
+          const item = menuOf(servesOf(room))[p.order.item];
+          if (item !== undefined) consume(p.needs, item, tick);
+          // Done: the player is standing at the counter again, with no menu (the press at it is "Click to buy" once more).
+          stand(p);
+        }
+      } else if (p.order.ticks === EAT_TICKS) {
         const item = menuOf(servesOf(room))[p.order.item];
         if (item !== undefined) consume(p.needs, item, tick);
       }

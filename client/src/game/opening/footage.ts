@@ -69,6 +69,11 @@ export type Footage = {
    * a video followed has told nothing of its frames yet.
    */
   readonly probe: FilmFramesProbe;
+  /**
+   * Whether the footage has played through: the drift has looped back to its start once (or the move ended with no drift to follow), or there is
+   * no moving footage to play at all. From then the load may run at full pace under it (`opening.ts`).
+   */
+  playedThrough(): boolean;
   /** Stops every piece and drops what it was still fetching. */
   stop(): void;
 };
@@ -146,6 +151,8 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
     return last;
   };
 
+  // Whether the footage has played through once (`playedThrough`).
+  let through = move === null && drift === null;
   // The drift's loop: which element plays, and whether the next is already fading in over it.
   let current = 0;
   let handing = false;
@@ -154,6 +161,7 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
   const handOff = (remain: number): void => {
     if (drift === null) return;
     handing = true;
+    through = true;
     const playing = drift[current] as HTMLVideoElement;
     const next = drift[1 - current] as HTMLVideoElement;
     next.currentTime = 0;
@@ -214,6 +222,7 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
     playMove(ended) {
       if (move === null || stopped) return;
       move.addEventListener("ended", () => {
+        if (drift === null) through = true;
         if (!stopped) ended();
       });
       play(move);
@@ -248,6 +257,7 @@ export function createFootage(urls: FootageUrls, stillOnly: boolean, doc: Docume
       if (video !== null && watch === null) follow(video);
     },
     probe,
+    playedThrough: () => through,
     stop() {
       if (stopped) return;
       stopped = true;

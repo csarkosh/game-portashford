@@ -72,6 +72,8 @@ export type ColdOpenDeps<G> = {
 export type ColdOpen<G> = {
   /** The game the shell's next launch is of. */
   game(): G;
+  /** Whether the next launch, or the one now running, is the cold open's (played alone): read with no change to what is due. */
+  coldNext(): boolean;
   /** Play was pressed: whether it starts the cold open, known inside the click (the page makes Play's sound for every other Play). */
   played(): boolean;
   /** The page went back to the title page (or turned the visitor away): a scene not ended plays again at the next Play. */
@@ -195,6 +197,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       if (due) return coldGame();
       return driving ? deps.driveIn : deps.detective;
     },
+    coldNext: () => due && !deps.party(),
     played() {
       ending = false;
       look = null;

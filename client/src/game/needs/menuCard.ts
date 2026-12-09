@@ -9,7 +9,7 @@ import type { ItemId } from "../../sim/needs/needs.js";
 import { menuOf, servesOf } from "../../sim/needs/spots.js";
 import * as W from "../words.js";
 
-export type MenuLook = "bar" | "cafe" | "restaurant";
+export type MenuLook = "bar" | "cafe" | "restaurant" | "store";
 /** One line of the card: the item, the key that picks it, its name and the line under it. */
 export type MenuLine = { readonly item: ItemId; readonly key: string; readonly name: string; readonly blurb: string };
 /** The card of a place: its look, its title and its lines, in the order of the order list (so line `i` is the pick `i`). */
@@ -18,10 +18,11 @@ export type MenuModel = { readonly look: MenuLook; readonly title: string; reado
 const BLURBS: Readonly<Record<MenuLook, Readonly<Partial<Record<ItemId, string>>>>> = {
   bar: { beer: W.MENU_LINE_BAR_BEER, whiskey: W.MENU_LINE_BAR_WHISKEY, water: W.MENU_LINE_BAR_WATER, pretzels: W.MENU_LINE_BAR_PRETZELS },
   cafe: { coffee: W.MENU_LINE_CAFE_COFFEE, pastry: W.MENU_LINE_CAFE_PASTRY, sandwich: W.MENU_LINE_CAFE_SANDWICH, water: W.MENU_LINE_CAFE_WATER },
+  store: { water: W.MENU_LINE_CAFE_WATER, pretzels: W.MENU_LINE_BAR_PRETZELS, pastry: W.MENU_LINE_CAFE_PASTRY, sandwich: W.MENU_LINE_CAFE_SANDWICH },
   restaurant: { meal: W.MENU_LINE_RESTAURANT_SALMON, wine: W.MENU_LINE_RESTAURANT_WINE, water: W.MENU_LINE_RESTAURANT_WATER },
 };
 
-const FALLBACK_NAME: Readonly<Record<MenuLook, string>> = { bar: W.MAP_BAR_NAME, cafe: W.MAP_CAFE_NAME, restaurant: W.MAP_RESTAURANT_NAME };
+const FALLBACK_NAME: Readonly<Record<MenuLook, string>> = { bar: W.MAP_BAR_NAME, cafe: W.MAP_CAFE_NAME, restaurant: W.MAP_RESTAURANT_NAME, store: W.MAP_STORE_NAME };
 
 /** What an item is called on a place's card: the order list's name, but for the restaurant's meal. */
 export function itemName(look: MenuLook, item: ItemId): string {

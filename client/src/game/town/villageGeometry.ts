@@ -23,7 +23,7 @@ import {
   B_HV, B_KIND, B_NX, B_NZ, B_UX, B_UZ, B_X, B_Z, BUILDING_STRIDE, ITEM_LAMP0, ITEM_SIGN_HIGH, ITEM_SIGN_LOW, ITEM_STRIDE, KIND_STORE, KIND_CAFE, KIND_BAR,
   PARK_STRIDE, PATH_STRIDE, SITE_HIGHWAY, villagePlaneAt, type Village,
 } from "../../sim/villages/record.js";
-import { VG_PARK, VG_PATH_W } from "../../sim/town/villageTuning.js";
+import { VG_PARK, VG_PATH_W, VG_STREET_FLARE, VG_STREET_FLARE_L, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W } from "../../sim/town/villageTuning.js";
 import { nightCode } from "./hours.js";
 import { RANK, type Over } from "./groundSurfaces.js";
 import { hoursNightCode } from "./fixtures.js";
@@ -261,6 +261,49 @@ export function junctionSign(m: MeshBuilder, seed: number, v: Village, unit: Dis
   });
 }
 
+/**
+ * How far the street's drawn gravel runs back under the road's shoulder (m): the shoulder is the road's own gravel out to the bed's edge (`highwayLook.ts`, its lift 4 mm under the roadway's), and a ribbon that began exactly at the edge left the
+ * terrain showing in a line between the two, so the ribbon begins this far inside the bed (the gravel's lift is over the shoulder's).
+ */
+export const STREET_UNDER = 0.4;
+/** How much the turnaround's corners are cut (m, along each side): its four outer corners and the two where it meets the street. */
+export const TURN_CHAMFER = 2.5;
+
+/**
+ * A valley village's side street (`v.streetGeo`): its gravel laid in strips 2 m along it at the parking strips' lift and look, so it follows the plane and stands over the ground the same way (nothing overlaps, so nothing fights): the
+ * length from `STREET_UNDER` m inside the road's bed to where the turnaround begins, the turnaround (`VG_STREET_TURN_HU` either side of the street's end, `VG_STREET_TURN_HV` either way across, its corners cut `TURN_CHAMFER` m: a drawn shape
+ * inside the simulation's rectangle) and, at the mouth, a flare, a triangle each side widening toward the road by `VG_STREET_FLARE` over `VG_STREET_FLARE_L` m, as an apron meets a road. The corners run as a strip's do, across `v` = `(uz, -ux)`
+ * of the axis.
+ */
+export function streetInto(surf: Surface, v: Village, gravel: Over): void {
+  const g = v.streetGeo;
+  const ux = g[3] as number;
+  const uz = g[4] as number;
+  const vx = uz;
+  const vz = -ux;
+  const len = g[7] as number;
+  const at = (s: number, t: number): P2 => [(g[1] as number) + ux * s + vx * t, (g[2] as number) + uz * s + vz * t];
+  const half = VG_STREET_W / 2;
+  const wide = VG_STREET_TURN_HV;
+  const s0 = len - VG_STREET_TURN_HU;
+  const s3 = len + VG_STREET_TURN_HU;
+  // The shape as breakpoints (s, half width): the street, then the turnaround widening, full, and narrowing to the street's width at its end.
+  const marks: [number, number][] = [[-STREET_UNDER, half], [s0, half], [s0 + TURN_CHAMFER, wide], [s3 - TURN_CHAMFER, wide], [s3, half]];
+  for (let m = 0; m + 1 < marks.length; m++) {
+    const [a0, h0] = marks[m] as [number, number];
+    const [a1, h1] = marks[m + 1] as [number, number];
+    const n = Math.max(1, Math.round((a1 - a0) / STRIP));
+    for (let i = 0; i < n; i++) {
+      const sa = a0 + ((a1 - a0) * i) / n;
+      const sb = a0 + ((a1 - a0) * (i + 1)) / n;
+      const ha = h0 + ((h1 - h0) * i) / n;
+      const hb = h0 + ((h1 - h0) * (i + 1)) / n;
+      surf.pave([at(sa, -ha), at(sb, -hb), at(sb, hb), at(sa, ha)], STRIP_LIFT, GRAVEL, gravel);
+    }
+  }
+  for (const side of [-1, 1]) surf.pave([at(-STREET_UNDER, side * half), at(-STREET_UNDER, side * (half + VG_STREET_FLARE)), at(VG_STREET_FLARE_L, side * half)], STRIP_LIFT, GRAVEL, gravel);
+}
+
 /** The flat layer of a village: the parking gravel and the paths, on the plane. */
 export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
   const surf = new Surface(planeGround(seed, v), () => flat);
@@ -286,6 +329,7 @@ export function groundFlat(seed: number, v: Village, flat: MeshBuilder): void {
       surf.pave([at(s0, -1), at(s1, -1), at(s1, 1), at(s0, 1)], STRIP_LIFT, GRAVEL, gravel);
     }
   }
+  if (!highway && v.street) streetInto(surf, v, gravel);
   // The paths.
   const pathOver: Over = { layer: "mud", tint: [1, 0.95, 0.88], wear: 0.35, dirt: 0.4, rank: RANK.mark };
   for (let p = 0; p < v.pathCount; p++) {
