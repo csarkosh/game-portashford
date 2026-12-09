@@ -29,7 +29,7 @@ import {
   VG_BACK0, VG_BACK_D, VG_BACK_SHOP, VG_CANDIDATES, VG_FROM, VG_HALF, VG_BAR_DL, VG_BAR_DW, VG_BAR_L0, VG_BAR_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_ID_BASE, VG_JUNCTION_A,
   VG_JUNCTION_OUT, VG_K_BIAS, VG_LAMP_OUT, VG_LAMP_R, VG_LAMP_SPAN, VG_LAMPS0, VG_LOT_DEEP, VG_LOT_DW, VG_LOT_W0, VG_LOTS0, VG_MAX_CURVE, VG_MAX_SLOPE, VG_OUT0, VG_OUT1, VG_OUT2, VG_PARK, VG_PATH_W, VG_REACH,
   VG_RIVER_CLEAR, VG_DRY, VG_SALT_LAYOUT, VG_SALT_PLACE, VG_SALT_STREET, VG_MAX_BUILDINGS, VG_STREET_BACK0, VG_STREET_BACK_D, VG_STREET_CLEAR, VG_STREET_FIRST, VG_STREET_FLARE, VG_STREET_FLARE_L, VG_STREET_L0,
-  VG_STREET_LAMP_IN, VG_STREET_LAMP_OUT, VG_STREET_LD, VG_STREET_PAST, VG_STREET_PER0, VG_STREET_STEP, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W, VG_STREET_WIN, VG_APRON, VG_PATH_PAD, VG_SHARE, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0, VG_SIDE_GAP, VG_SIGN_A, VG_SIGN_HU, VG_SIGN_HV, VG_SIGN_OUT, VG_SPAN, VG_STEP, VG_TO, VG_TOL,
+  VG_STREET_LAMP_IN, VG_STREET_LAMP_OUT, VG_STREET_LD, VG_STREET_PAST, VG_STREET_PER0, VG_STREET_STEP, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W, VG_STREET_WIN, VG_STREET_YARD, VG_APRON, VG_PATH_PAD, VG_SHARE, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0, VG_SIDE_GAP, VG_SIGN_A, VG_SIGN_HU, VG_SIGN_HV, VG_SIGN_OUT, VG_SPAN, VG_STEP, VG_TO, VG_TOL,
 } from "../town/villageTuning.js";
 import { villageEnter, villageLeave, villageMaking } from "./guard.js";
 import { villageNameFor } from "./names.js";
@@ -632,7 +632,7 @@ function placeHouse(v: Village, st: Street, boxes: Box[], placed: House[], sigma
       const other: Box = { cx: v.rects[o] as number, cz: v.rects[o + 1] as number, ux: v.rects[o + 2] as number, uz: v.rects[o + 3] as number, hu: v.rects[o + 4] as number, hv: v.rects[o + 5] as number };
       if (boxesTouch(box, other, VG_APRON + padOf(kind)) || boxesTouch(path, other, VG_PATH_PAD + padOf(kind))) clear = false;
     }
-    for (const b of boxes) if (clear && boxesTouch(box, b, 1)) clear = false;
+    for (const b of boxes) if (clear && boxesTouch(box, b, VG_STREET_YARD)) clear = false;
     for (const h of placed) {
       if (!clear) break;
       if (boxesTouch(box, h.box, 2 * VG_APRON) || boxesTouch(box, h.path, VG_APRON + VG_PATH_PAD) || boxesTouch(path, h.box, VG_APRON + VG_PATH_PAD)) clear = false;

@@ -15,7 +15,7 @@ import { surfaceAt } from "../../src/sim/car/surface.js";
 import type { Car, CarControls } from "../../src/sim/car/types.js";
 import { GRAVEL } from "../../src/sim/car/types.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
-import { VG_APRON, VG_DRY, VG_ID_BASE, VG_K_BIAS, VG_MAX_BUILDINGS, VG_RIVER_CLEAR, VG_STREET_L0, VG_STREET_LD, VG_STREET_W, VG_STREET_WIN, VG_TOL, VILLAGE_TUNABLES } from "../../src/sim/town/villageTuning.js";
+import { VG_APRON, VG_DRY, VG_ID_BASE, VG_K_BIAS, VG_MAX_BUILDINGS, VG_RIVER_CLEAR, VG_STREET_L0, VG_STREET_LD, VG_STREET_W, VG_STREET_WIN, VG_STREET_YARD, VG_TOL, VILLAGE_TUNABLES } from "../../src/sim/town/villageTuning.js";
 import { VILLAGE_GROUND_R, villageFeatureMask, villageGroundInto, villageSurfaceAt } from "../../src/sim/villages/ground.js";
 import { dropVillages, villageOf } from "../../src/sim/villages/lookup.js";
 import {
@@ -170,7 +170,7 @@ describe("the street and its houses", () => {
     }
   });
 
-  it("keeps clear of the row's buildings and their aprons (6 m between footprints), the strips (3 m) and each other, and the street's own gravel", () => {
+  it("keeps clear of the row's buildings and their aprons (6 m between footprints), the strips (3 m) and each other, and the street's own gravel (3.5 m)", () => {
     for (const v of WITH) {
       const strips: Rect[] = [];
       for (let p = 0; p < v.parkingCount; p++) {
@@ -181,7 +181,7 @@ describe("the street and its houses", () => {
         const r = rectOf(v, b);
         for (let o = 0; o < v.buildingCount; o++) if (o !== b) expect(rectGap(r, rectOf(v, o)), `${v.name} house ${b} against building ${o}`).toBeGreaterThanOrEqual(2 * VG_APRON - 1e-9);
         for (const s of strips) expect(rectGap(r, s), `${v.name} house ${b} against a strip`).toBeGreaterThanOrEqual(VG_APRON - 1e-9);
-        for (const s of streetRects(v)) expect(rectGap(r, s), `${v.name} house ${b} against the street`).toBeGreaterThan(0.9);
+        for (const s of streetRects(v)) expect(rectGap(r, s), `${v.name} house ${b} against the street`).toBeGreaterThanOrEqual(VG_STREET_YARD - 1e-9);
       }
     }
   });
@@ -284,7 +284,7 @@ describe("the street's ground", () => {
   it("is gravel to the car and to villageSurfaceAt along its length, flare and turnaround, and not past its end", () => {
     for (const v of WITH) {
       const len = v.streetGeo[7] as number;
-      for (const [s, w] of [[1, 0], [2, 5], [10, 0], [len / 2, 3], [len - 1, -3], [len + 3, 6], [len, 0]] as const) {
+      for (const [s, w] of [[1, 0], [2, 5], [10, 0], [len / 2, 3], [len - 1, -3], [len + 3, 5], [len, 0]] as const) {
         const [x, z] = at(v, s, w);
         expect(villageSurfaceAt(v.seed, x, z), `${v.name} s=${s} w=${w}`).toBe(true);
         expect(surfaceAt(v.seed, x, z), `${v.name} s=${s} w=${w}`).toBe(GRAVEL);

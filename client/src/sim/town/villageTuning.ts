@@ -126,11 +126,13 @@ export const VG_STREET_FLARE = 2.5;
 export const VG_STREET_FLARE_L = 3;
 export const VG_STREET_CLEAR = 1.5;
 export const VG_STREET_TURN_HU = 5;
-export const VG_STREET_TURN_HV = 6.5;
+export const VG_STREET_TURN_HV = 5.5;
 export const VG_STREET_PER0 = 2;
 export const VG_STREET_BACK0 = 6;
 export const VG_STREET_BACK_D = 4;
 export const VG_STREET_FIRST = 9;
+/** A house's footprint keeps this far (m) from the street's gravel, so that its front strip (3 m) has none. */
+export const VG_STREET_YARD = 3.5;
 export const VG_STREET_PAST = 8;
 export const VG_STREET_STEP = 2;
 export const VG_STREET_LAMP_IN = 2;
@@ -285,6 +287,7 @@ export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VG_STREET_BACK0,
   VG_STREET_BACK_D,
   VG_STREET_FIRST,
+  VG_STREET_YARD,
   VG_STREET_PAST,
   VG_STREET_STEP,
   VG_STREET_LAMP_IN,
