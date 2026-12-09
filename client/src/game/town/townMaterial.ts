@@ -610,8 +610,12 @@ function hoursShareCode(code: string): string {
  * open the unit is at the hour, and the rest of it is lit by the scene (`SHUT_LIGHT`) (`material.townHour`): the arithmetic of `openShare`, written from `hours.ts`'s own constants.
  * A room's glow is also lifted at night (`ROOM_NIGHT_GAIN`). A lit sign's (`sign`: the flat vertices of the sign layer) has a band of its own above the night codes
  * (`SIGN_NIGHT_BASE`): the unit's hours, in the dark alone, and by day the face is the unlit sign it always was (what is handed back to the scene is all of it, not `SHUT_LIGHT`'s share).
+ *
+ * The night lift (the gain, `ROOM_CONTRAST`, `ROOM_AMBER`, `ROOM_FILL` and its mottle) is for a room seen from the street through its glass. The room a player stands in (`walkIn`: the
+ * materials that draw a designed room with its night colours, `townSurfaceCode`'s `night`) is lit by its own bake, which already holds its night (`ROOM_NIGHT_CODE`): it keeps its glow by the
+ * unit's hours alone. With the lift on top it was a tan wash, black blotches and red furniture.
  */
-export function hoursCodeFor(sign: boolean): string {
+export function hoursCodeFor(sign: boolean, walkIn = false): string {
   const z = sign ? "hzc" : "tsWearV.z";
   return [
     `if(${sign ? "" : "tsLayer>=0&&"}tsWearV.z>0.5){`,
@@ -639,7 +643,9 @@ export function hoursCodeFor(sign: boolean): string {
           `townGlowC=mix(hown,(tsBase0+vec3<f32>(${f(BOARD_FLOOR)}))*vec3<f32>(${BOARD_COLOUR.map(f).join(",")})*(${f(BOARD_GAIN)}*(1.0-${f(BOARD_FALL)}*clamp(tsWearV.x,0.0,1.0))),hboard)*hsh;`,
           `baseColor=baseColor+hown*mix(vec3<f32>(${f(SIGN_SHUT_NIGHT)}),vec3<f32>(1.0,1.0,1.0),material.townDay)*(1.0-hsh);`,
         ]
-      : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+      : walkIn
+        ? [`let hown=townGlowC;townGlowC=hown*hsh;${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]
+        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
     "}",
     "}",
     // A lit sign with no unit's hours glows at every hour: a scene's dark storefronts darken it by the same share, its face lit by the scene.
@@ -902,7 +908,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     ...(night ? [ROOM_NIGHT_CODE] : []),
     // The glow: the colour as it stands (flat or textured) lights itself by `tsSurf.w`, and the scene lights what is left.
     "let tsBase0=baseColor;",
-    `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : HOURS_CODE}}`,
+    `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : night ? hoursCodeFor(false, true) : HOURS_CODE}}`,
     sign ? "" : DARK_WINDOWS_CODE,
     sign ? "" : FORCED_RED_CODE,
     DAY_GLOW_CODE,
