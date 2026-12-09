@@ -6,7 +6,7 @@
  * are the solid layer of the same chunk (`pathClutter.ts`), with the survey tape on the trees. A piece is cut into chunks of about `PATH_CHUNK` metres that share their end station, so that the chunks are built apart and no gap shows
  * between them: what a station gives (its width, its vertices' heights, tints and wear) is a function of the station alone (and the piece's), so both chunks give the same bits.
  *
- * What the flat layer can carry per vertex, and does: a tint and two wears (leaf litter rising toward the fringe, and moss over it). Not carried: a third wear kind (the damp of the middle: the wet umber tint stands for it), and a depth rank
+ * What the flat layer can carry per vertex, and does: a tint and two wears (leaf and moss, on the outermost fringe vertices only). Not carried: the damp of the middle (the wet umber tint stands for it), and a depth rank
  * (the grid has none; the whole layer is drawn `FLAT_AHEAD_UNITS` = 120 steps of the depth buffer ahead of the terrain, 1.4e-4 d^2 metres: 1.4 cm at 10 m, 5.7 cm at 20 m, 36 cm at 50 m, so the 2 cm of lift is what holds at close range).
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
@@ -35,6 +35,9 @@ export const EARTH: Rgb = [0.62, 0.52, 0.42];
 export const DRIFT_WAVE = 0.15;
 export const DRIFT_STATION = 0.06;
 export const FRINGE_TINT = 0.8;
+/** The most wear the outermost fringe vertex has: leaf and moss. */
+export const FRINGE_LEAF = 0.15;
+export const FRINGE_MOSS = 0.12;
 
 /** The stations at which the piece's chunks begin and end: each chunk runs from one to the next, so a chunk's last cross-section is the next one's first. At least two entries for a piece of two stations or more. */
 export function pathChunks(piece: PathPiece): number[] {
@@ -103,8 +106,6 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     reach.push([stationHash(piece, k, 6), stationHash(piece, k, 7)]);
     if (sliceDue()) yield;
   }
-  // How far toward the fringe a vertex is: 0 in the middle, 1 at the outer corners.
-  const out = [1, 0.75, 0.3, 0, 0.3, 0.75, 1];
   const b = new MeshBuilder();
   b.grid(rows, insides, {
     colour: (i, j) => {
@@ -115,8 +116,9 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     layer: "mud",
     // True scale: U along the path (metres from the piece's start), V across (metres from the centre line).
     uv: (i, j) => [f.s[from + i] as number, (lats[i] as number[])[j] as number],
-    wear: (i, j) => [Math.min(1, (0.1 + 0.25 * (out[j] as number)) * (0.8 + 0.4 * ((reach[i] as number[])[0] as number))), "leaf"],
-    wear2: (i, j) => [Math.min(1, 0.3 * (out[j] as number) * (0.7 + 0.6 * ((reach[i] as number[])[1] as number))), "moss"],
+    // Earth, as the log steps' wedge is: no wear on the five middle vertices; on the outermost fringe vertex of each side only, leaf (at most 0.15) and moss (at most 0.12).
+    wear: (i, j) => [j === 0 || j === PATH_COLUMNS - 1 ? FRINGE_LEAF * (0.7 + 0.3 * ((reach[i] as number[])[0] as number)) : 0, "leaf"],
+    wear2: (i, j) => [j === 0 || j === PATH_COLUMNS - 1 ? FRINGE_MOSS * (0.7 + 0.3 * ((reach[i] as number[])[1] as number)) : 0, "moss"],
   });
   const flat = b.vertices > 0 ? b.take() : null;
   // The solid layer: stones, roots, log steps and what lies beside, then the survey tape on the trees beside the path: the markers whose station lies in [from, to), so that neighbouring chunks never draw one twice.

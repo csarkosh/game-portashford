@@ -13,20 +13,29 @@ type Tone = { readonly layer: LayerName; readonly tint: Rgb; readonly colour: Rg
 
 const times = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
 
-/** The tones: each varied by `id` (0.8 to 1.1 of itself). */
-export function toneOf(kind: "stone" | "bark" | "rot" | "cut" | "top" | "tread", id: number): Tone {
+/**
+ * The stone layer's own picture is warm (its mean, linear: 0.077, 0.059, 0.029), and a tint multiplies it, so a tint near the shelter's `[1.9, 1.9, 1.85]` came out terracotta. The tint here is the grey the terrain's rock is (`ROCK` of the engine's
+ * `terrainSurface.ts`, 0.081 on every channel; 0.085 here) divided by that mean, so the result is neutral.
+ */
+export const STONE_GREY = 0.085;
+export const STONE_TINT: Rgb = [STONE_GREY / 0.0767, STONE_GREY / 0.0585, STONE_GREY / 0.0293];
+
+/** The tones: each varied by `id`. Bark is the shelter's log colour (`LOG_COL` [0.3, 0.22, 0.14], tint [2.2, 1.95, 1.7]) at 0.55 of its brightness, a little redder, colour AND tint together (a dark colour with a pale tint renders pale). */
+export function toneOf(kind: "stone" | "bark" | "cut" | "top" | "tread", id: number): Tone {
   const v = 0.8 + 0.3 * hash01(id, 41);
   switch (kind) {
-    case "stone":
-      return { layer: "stone", tint: times([1.9, 1.9, 1.85], v), colour: times([0.3, 0.29, 0.26], v) };
+    case "stone": {
+      const k = 0.9 + 0.2 * hash01(id, 41);
+      return { layer: "stone", tint: times(STONE_TINT, k), colour: [STONE_GREY * k, STONE_GREY * k, STONE_GREY * k] };
+    }
     case "bark":
-      return { layer: "planks_weathered", tint: times([2.1, 1.8, 1.55], v), colour: times([0.22, 0.17, 0.12], v) };
-    case "rot":
-      return { layer: "planks_weathered", tint: times([2.2, 1.55, 1.15], v), colour: times([0.3, 0.17, 0.11], v) };
+      return { layer: "planks_weathered", tint: times([1.3, 1.02, 0.8], v), colour: times([0.18, 0.12, 0.075], v) };
+    // A sawn face: a warm pale tan, 2.2 times the bark's brightness.
     case "cut":
-      return { layer: "planks_weathered", tint: times([3.0, 2.7, 2.35], v), colour: times([0.5, 0.42, 0.3], v) };
+      return { layer: "planks_weathered", tint: times([2.86, 2.24, 1.76], v), colour: times([0.36, 0.27, 0.17], v) };
+    // A rotting stump's crumbled top: today's red-brown at half the brightness and half the saturation.
     case "top":
-      return { layer: "planks_weathered", tint: times([2.6, 1.5, 1.0], v), colour: times([0.38, 0.2, 0.12], v) };
+      return { layer: "planks_weathered", tint: times([1.075, 0.8, 0.675], v), colour: times([0.153, 0.108, 0.088], v) };
     case "tread":
       return { layer: "mud", tint: [0.62, 0.52, 0.42], colour: [0.3, 0.25, 0.2] };
   }
@@ -60,7 +69,7 @@ export type LumpOpt = {
   readonly id: number;
   /** How far each corner's radius is varied, a share. */
   readonly vary: number;
-  readonly kind: "stone" | "rot";
+  readonly kind: "stone" | "bark";
   /** Moss at ring i, corner j (0 to 1). */
   readonly moss: (i: number, j: number, angle: number) => number;
   readonly rings: readonly Ring[];
@@ -109,7 +118,7 @@ export type TubePt = { readonly x: number; readonly y: number; readonly z: numbe
 export type TubeOpt = {
   readonly n: number;
   readonly id: number;
-  readonly kind: "bark" | "rot";
+  readonly kind: "bark";
   /** Moss on the upper side (0 to 1), and a little all round. */
   readonly moss: number;
   /** The bottom quads (the buried side) are left out. */
@@ -162,7 +171,7 @@ export function tube(b: MeshBuilder, pts: readonly TubePt[], o: TubeOpt): void {
   }
   const r0 = (pts[0] as TubePt).r;
   const k = 2;
-  const upside = (j: number): number => Math.max(0, Math.sin(((j % o.n) / o.n) * Math.PI * 2));
+  const upside = (j: number): number => Math.sin(((j % o.n) / o.n) * Math.PI * 2);
   b.grid(
     rows,
     pts.map((p): Vec3 => [p.x, p.y, p.z]),
@@ -172,7 +181,8 @@ export function tube(b: MeshBuilder, pts: readonly TubePt[], o: TubeOpt): void {
       tint: tone.tint,
       uv: (i, j) => [(along[i] as number) * k + hash01(o.id, 9) * 3, (j / o.n) * 2 * Math.PI * r0 * k],
       wear: () => [0.3, "grime"],
-      wear2: (_i, j) => [o.moss * (0.3 + 0.7 * upside(j)), "moss"],
+      // Moss on the upper half (o.moss at the very top, 0.65 of it at the sides), a little under.
+      wear2: (_i, j) => [upside(j) > 0 ? o.moss * (0.65 + 0.35 * upside(j)) : 0.08, "moss"],
     },
     o.skipBottom ? (_i, j) => Math.sin((((j + 0.5) % o.n) / o.n) * Math.PI * 2) < -0.35 : undefined,
   );
@@ -181,7 +191,7 @@ export function tube(b: MeshBuilder, pts: readonly TubePt[], o: TubeOpt): void {
     const a = pts[Math.max(0, i - 1)] as TubePt;
     const c = pts[Math.min(pts.length - 1, i + 1)] as TubePt;
     const t = unit([c.x - a.x, c.y - a.y, c.z - a.z]);
-    face(b, sign > 0 ? ring : ring.slice().reverse(), [t[0] * sign, t[1] * sign, t[2] * sign], toneOf(kind === "cut" ? "cut" : o.kind, o.id + 5), kind === "cut" ? 0.05 : 0.2);
+    face(b, sign > 0 ? ring : ring.slice().reverse(), [t[0] * sign, t[1] * sign, t[2] * sign], toneOf(kind === "cut" ? "cut" : "bark", o.id + 5), kind === "cut" ? 0.05 : 0.2);
   };
   if (o.capA !== null) capOf(0, o.capA, -1);
   if (o.capB !== null) capOf(pts.length - 1, o.capB, 1);

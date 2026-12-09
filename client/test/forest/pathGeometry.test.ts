@@ -140,7 +140,7 @@ describe("the strip", () => {
     }
   });
 
-  it("is wet umber, drifting from station to station and along the path, darker toward the fringe, with leaf and moss rising toward it", () => {
+  it("is wet umber, drifting from station to station and along the path, darker toward the fringe, with leaf and moss on the outermost fringe vertices only", () => {
     const p = LONG[0] as PathPiece;
     const at = pathChunks(p);
     const a = pathArrays(SEED, p, at[0] as number, at[1] as number).flat;
@@ -159,8 +159,17 @@ describe("the strip", () => {
       expect((tint(r * PATH_COLUMNS)[0] as number) / (c[0] as number)).toBeCloseTo(0.8, 3);
       const wear = (j: number): number => a.surface[(r * PATH_COLUMNS + j) * 12 + 1] as number;
       const moss = (j: number): number => a.surface[(r * PATH_COLUMNS + j) * 12 + 8] as number;
-      expect(wear(0)).toBeGreaterThan(wear(3));
-      expect(moss(0)).toBeGreaterThan(moss(3));
+      // Earth: no wear on the five middle vertices; leaf (to 0.15) and moss (to 0.12) on the outermost fringe vertex of each side only.
+      for (let j = 1; j <= 5; j++) {
+        expect(wear(j)).toBe(0);
+        expect(moss(j)).toBe(0);
+      }
+      for (const j of [0, 6]) {
+        expect(wear(j)).toBeGreaterThan(0);
+        expect(wear(j)).toBeLessThanOrEqual(0.15 + 1e-6);
+        expect(moss(j)).toBeGreaterThan(0);
+        expect(moss(j)).toBeLessThanOrEqual(0.12 + 1e-6);
+      }
     }
     expect(lo).toBeGreaterThan(1 - 0.15 - 0.06 - 1e-6);
     expect(hi).toBeLessThan(1 + 0.15 + 0.06 + 1e-6);

@@ -36,9 +36,9 @@ export const BLOCK_CHANCE = 2 / 3;
 export const SAWN_APART = 60;
 /** The least a side item stands from a trunk's middle. */
 export const TRUNK_AWAY = 1.2;
-/** Roots start from trunks whose middle is within this of the tread's edge, and those within `ROOT_CROSS` cross it. */
+/** Roots start from trunks whose middle is within this of the tread's edge, and a root of each within `ROOT_CROSS` crosses at least half of it (to the centre line and a little past). */
 export const ROOT_NEAR = 3;
-export const ROOT_CROSS = 1.5;
+export const ROOT_CROSS = 2;
 
 /** The classes of clutter, for a builder that lays only some (the tests'). */
 export const CL_STEPS = 1;
@@ -205,7 +205,7 @@ function clearOfTrunks(c: Ctx, pts: readonly { x: number; z: number }[], r: numb
 function stone(c: Ctx, cx: number, cz: number, rx: number, rz: number, turn: number, id: number, n: number, yFoot: number, yWide: number, yCrown: number, yTop: number): void {
   lump(c.b, {
     cx, cz, n, turn, id, vary: 0.15, kind: "stone",
-    moss: (i) => 0.12 + 0.12 * i,
+    moss: () => 0.2,
     rings: [
       { rx: rx * 0.8, rz: rz * 0.8, y: () => yFoot },
       { rx, rz, y: () => yWide },
@@ -230,10 +230,10 @@ function treadStones(c: Ctx, sched: Sched, steps: readonly StepS[]): void {
     const lat = (hash01(st.id, 1) * 2 - 1) * 0.8 * sp.half;
     const x = sp.x - sp.tz * lat;
     const z = sp.z + sp.tx * lat;
-    const d = 0.08 + 0.22 * hash01(st.id, 2);
+    const d = 0.12 + 0.23 * hash01(st.id, 2);
     const asp = 0.7 + 0.3 * hash01(st.id, 3);
     const h = d * (0.6 + 0.2 * hash01(st.id, 4));
-    const sunk = 0.5 + 0.1667 * hash01(st.id, 5);
+    const sunk = 0.3333 + 0.1667 * hash01(st.id, 5);
     const surf = c.g(x, z) + PATH_LIFT;
     const e = (1 - sunk) * h;
     stone(c, x, z, d / 2, (d / 2) * asp, hash01(st.id, 6) * 3.14, st.id, 7, surf - sunk * h, surf + 0.35 * e, surf + 0.85 * e, surf + e);
@@ -274,7 +274,7 @@ function stepsOf(c: Ctx, list: readonly StepS[]): void {
     };
     const ends = [topAt(1, 4), topAt(0, 5), topAt(-1, 6)];
     const pts: TubePt[] = ends.map((p) => ({ x: p.x, y: p.top - r, z: p.z, r }));
-    tube(c.b, pts, { n: 6, id: st.id, kind: "bark", moss: 0.55, skipBottom: true, capA: "cut", capB: "cut" });
+    tube(c.b, pts, { n: 6, id: st.id, kind: "bark", moss: 0.3, skipBottom: true, capA: "cut", capB: "cut" });
     // The earth behind it, level with its top (4 cm under it) for 30 cm.
     const inset = 0.1 / (2 * hl);
     const tAt = (t: number): number => (t >= 0 ? (ends[1] as { top: number }).top + ((ends[0] as { top: number }).top - (ends[1] as { top: number }).top) * t : (ends[1] as { top: number }).top + ((ends[2] as { top: number }).top - (ends[1] as { top: number }).top) * -t);
@@ -316,6 +316,7 @@ function roots(c: Ctx): void {
     const edge = c.near.d - c.near.half;
     if (edge > ROOT_NEAR || c.near.along < CLUTTER_END || c.near.along > c.f.total - CLUTTER_END) continue;
     // The route's point nearest the trunk, for the heading.
+    const d0 = c.near.d;
     const ps = spotAt(c.f, c.piece, c.near.along, c.spot);
     const base = Math.atan2(ps.z - t.z, ps.x - t.x);
     const tid = Math.round(t.x * 64) + Math.imul(Math.round(t.z * 64), 7919);
@@ -327,19 +328,22 @@ function roots(c: Ctx): void {
       }
       const id = tid + q * 13;
       const cross = edge <= ROOT_CROSS && q === 0;
-      let heading = base + (cross ? 0.25 * (hash01(id, 2) * 2 - 1) : (q - (count - 1) / 2) * 0.7 + 0.5 * (hash01(id, 3) * 2 - 1));
-      const len = cross ? Math.min(2.2, Math.max(0.9, edge - t.r + 2 * c.near.half * 0.9 + 0.15)) : 0.6 + 1.6 * hash01(id, 4);
+      let heading = base + (cross ? 0.1 * (hash01(id, 2) * 2 - 1) : (q - (count - 1) / 2) * 0.7 + 0.5 * (hash01(id, 3) * 2 - 1));
+      const len = cross ? Math.min(3.2, Math.max(0.9, d0 - 0.8 * t.r + 0.35)) : 0.6 + 1.6 * hash01(id, 4);
       const m = 4 + (Math.floor(3 * hash01(id, 5)) % 3);
-      const r0 = (cross ? 0.03 : 0.02) + 0.015 * hash01(id, 6);
+      // 6 to 12 cm thick, its crest 2 to 5 cm over the ground (or the tread) at every point.
+      const r0 = 0.03 + 0.03 * hash01(id, 6);
+      const proud = 0.02 + 0.03 * hash01(id, 7);
+      const bend = cross ? 0.12 : 0.5;
       let x = t.x + Math.cos(heading) * t.r * 0.8;
       let z = t.z + Math.sin(heading) * t.r * 0.8;
       const pts: TubePt[] = [];
       for (let i = 0; i <= m; i++) {
         nearestOnRoute(c.f, c.piece, x, z, seg - 6, seg + 7, c.near);
         const surf = c.g(x, z) + treadLift(c.near.d, c.near.half);
-        const r = r0 * (i === 0 ? 1.2 : 1 - 0.55 * (i / m)) * (i === m ? 0.6 : 1);
-        pts.push({ x, y: surf - 0.02 * hash01(id, 20 + i), z, r });
-        heading += 0.5 * (hash01(id, 30 + i) * 2 - 1);
+        const r = r0 * (1 - 0.4 * (i / m)) * (i === m ? 0.6 : 1);
+        pts.push({ x, y: surf + proud - r, z, r });
+        heading += bend * (hash01(id, 30 + i) * 2 - 1);
         x += (Math.cos(heading) * len) / m;
         z += (Math.sin(heading) * len) / m;
       }
@@ -393,7 +397,7 @@ function sideItem(c: Ctx, b: BlockS): void {
       const pts = lie(c, cx - dx * len / 2, cz - dz * len / 2, cx + dx * len / 2, cz + dz * len / 2, r, rows, 0.55, 0.92);
       if (!clearOfTread(c, pts, r, kk, 0.05) || !clearOfTrunks(c, pts, r)) continue;
       if (!room(c, 120)) break;
-      tube(c.b, pts, { n: 7, id: b.id, kind: "bark", moss: 0.85, skipBottom: true, capA: "bark", capB: "cut" });
+      tube(c.b, pts, { n: 7, id: b.id, kind: "bark", moss: 0.7, skipBottom: true, capA: "bark", capB: "cut" });
       c.tally.logs++;
       return;
     }
@@ -418,7 +422,7 @@ function sideItem(c: Ctx, b: BlockS): void {
       }
       if (!ok) continue;
       if (!room(c, 200)) break;
-      for (const pts of built) tube(c.b, pts, { n: 8, id: b.id + (pts === built[0] ? 0 : 3), kind: "bark", moss: 0.45, skipBottom: true, capA: "cut", capB: "bark" });
+      for (const pts of built) tube(c.b, pts, { n: 8, id: b.id + (pts === built[0] ? 0 : 3), kind: "bark", moss: 0.6, skipBottom: true, capA: "cut", capB: "bark" });
       c.tally.sawn++;
       return;
     }
@@ -437,8 +441,8 @@ function sideItem(c: Ctx, b: BlockS): void {
       const psi = hash01(b.id, 7) * 6.28;
       const rim = (x: number, z: number): number => gmax + H * (0.92 + 0.14 * hash01(Math.round(x * 100), Math.round(z * 100)));
       const o = {
-        cx, cz, n: 8, turn, id: b.id, vary: 0.12, kind: "rot" as const,
-        moss: (_i: number, _j: number, a: number) => 0.08 + 0.7 * Math.max(0, Math.cos(a - psi)),
+        cx, cz, n: 8, turn, id: b.id, vary: 0.18, kind: "bark" as const,
+        moss: (_i: number, _j: number, a: number) => 0.05 + 0.45 * Math.max(0, Math.cos(a - psi)),
         rings: [
           { rx: R * 1.15, rz: R * 1.15, y: (x: number, z: number) => c.g(x, z) - 0.1 },
           { rx: R * 1.02, rz: R * 1.02, y: () => gmax + 0.4 * H },
@@ -462,7 +466,7 @@ function sideItem(c: Ctx, b: BlockS): void {
       const R2 = S / 2;
       lump(c.b, {
         cx, cz, n: 8, turn, id: b.id, vary: 0.14, kind: "stone",
-        moss: (i) => (i >= 2 ? 0.75 : 0.4),
+        moss: (i) => (i >= 2 ? 0.35 + 0.25 * hash01(b.id, 8) : 0.15),
         rings: [
           { rx: R2 * 0.9, rz: R2 * 0.9 * (0.75 + 0.25 * hash01(b.id, 4)), y: (x: number, z: number) => c.g(x, z) - 0.12 },
           { rx: R2 * 1.05, rz: R2 * 1.05 * (0.75 + 0.25 * hash01(b.id, 4)), y: () => gc + 0.22 * S },

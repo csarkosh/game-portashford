@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { CL_ALL, CL_ROOTS, CL_SIDE, CL_STEPS, CL_STONES, CLUTTER_MEAN, CLUTTER_MOST, STEP_GRADE, STEP_OVER, clutterSchedule, clutterSlices, newTally, type Tally } from "../../src/game/forest/pathClutter.js";
 import { pathArrays } from "../../src/game/forest/pathGeometry.js";
 import { FRINGE_MIN, FRINGE_SPAN, PATH_LIFT, frameOf, nearestOnRoute, type Near } from "../../src/game/forest/pathFrame.js";
+import { toneOf } from "../../src/game/forest/pathShapes.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { layerIndex } from "../../src/game/town/townLayers.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
@@ -46,7 +47,7 @@ function treeNear(seed: number, x: number, z: number): number {
 }
 
 describe("the stones in the tread", () => {
-  it("are 8 to 30 cm, half to two thirds sunk, in the stone layer with moss, in the tread", () => {
+  it("are 12 to 35 cm, a third to a half sunk, in the stone layer with moss, in the tread", () => {
     let n = 0;
     const near: Near = { d: 0, half: 0, along: 0, seg: 0 };
     for (const c of SAMPLE.slice(0, 120)) {
@@ -66,14 +67,14 @@ describe("the stones in the tread", () => {
         }
         let wide = 0;
         for (let p = 8; p < 15; p++) for (let q = p + 1; q < 15; q++) wide = Math.max(wide, Math.hypot(at(a, s + p)[0] - at(a, s + q)[0], at(a, s + p)[2] - at(a, s + q)[2]));
-        expect(wide).toBeGreaterThan(0.06);
-        expect(wide).toBeLessThan(0.36);
+        expect(wide).toBeGreaterThan(0.1);
+        expect(wide).toBeLessThan(0.42);
         const surf = g(c.seed, cx, cz) + PATH_LIFT;
         const bottom = at(a, s)[1];
         const top = at(a, s + 24)[1];
         const sunk = (surf - bottom) / (top - bottom);
-        expect(sunk).toBeGreaterThanOrEqual(0.48);
-        expect(sunk).toBeLessThanOrEqual(0.69);
+        expect(sunk).toBeGreaterThanOrEqual(0.31);
+        expect(sunk).toBeLessThanOrEqual(0.52);
         nearestOnRoute(f, c.piece, cx, cz, c.from - 2, c.to + 2, near);
         expect(near.d).toBeLessThanOrEqual(near.half + 0.01);
         n++;
@@ -108,7 +109,7 @@ describe("the stones in the tread", () => {
 });
 
 describe("the roots", () => {
-  it("run from real trunks (every vertex within 2.75 m of one) and never float (within 12 cm of the ground at their place)", () => {
+  it("run from real trunks (every vertex within 3.4 m of one) and never float (within 12 cm of the ground at their place)", () => {
     let roots = 0;
     let verts = 0;
     let crossing = 0;
@@ -122,7 +123,7 @@ describe("the roots", () => {
       for (let v = 0; v < a.positions.length / 3; v++) {
         const [x, y, z] = at(a, v);
         expect(Math.abs(y - g(c.seed, x, z))).toBeLessThanOrEqual(0.12);
-        expect(treeNear(c.seed, x, z)).toBeLessThanOrEqual(2.75);
+        expect(treeNear(c.seed, x, z)).toBeLessThanOrEqual(3.4);
         expect(layerOf(a, v)).toBe(PLANKS);
         nearestOnRoute(f, c.piece, x, z, c.from - 4, c.to + 4, near);
         if (near.d < near.half * 0.8) crossing++;
@@ -154,6 +155,52 @@ function riseBetween(c: PathChunk, a: number, b: number): number {
   }
   return total + Math.abs(h(b) - prev);
 }
+
+describe("the roots' size and crossing", () => {
+  it("are 6 to 12 cm thick and stand 2 to 5 cm over the ground at their highest; a tree within 2 m of the edge has a root to the tread's centre line", () => {
+    let trees = 0;
+    let crossed = 0;
+    let highest = 0;
+    const near: Near = { d: 0, half: 0, along: 0, seg: 0 };
+    for (const c of SAMPLE) {
+      const a = build(c, CL_ROOTS);
+      if (a === null) continue;
+      const f = frameOf(c.piece);
+      const verts: { x: number; y: number; z: number }[] = [];
+      for (let v = 0; v < a.positions.length / 3; v++) verts.push({ x: at(a, v)[0], y: at(a, v)[1], z: at(a, v)[2] });
+      // Highest point of any root over the ground at its place (the tread's lift counted: it is the ground the root lies in).
+      for (const q of verts) {
+        nearestOnRoute(f, c.piece, q.x, q.z, c.from - 4, c.to + 4, near);
+        // Over bare ground (past the fringe): the crest's height over the ground at its place.
+        if (near.d > near.half + 0.4) highest = Math.max(highest, q.y - g(c.seed, q.x, q.z));
+      }
+      // Trees within 2 m of the edge: some root vertex reaches the centre line.
+      const seen = new Set<number>();
+      for (const q of verts) {
+        for (let cx = Math.floor((q.x - 4) / TREE_CELL); cx <= Math.floor((q.x + 4) / TREE_CELL); cx++) for (let cz = Math.floor((q.z - 4) / TREE_CELL); cz <= Math.floor((q.z + 4) / TREE_CELL); cz++) {
+          const t = treeInCell(c.seed, cx, cz);
+          if (t === null || seen.has(cx * 100003 + cz)) continue;
+          if (Math.hypot(t.x - q.x, t.z - q.z) > 1.0) continue;
+          seen.add(cx * 100003 + cz);
+          nearestOnRoute(f, c.piece, t.x, t.z, c.from - 4, c.to + 4, near);
+          if (near.d - near.half > 2) continue;
+          trees++;
+          let best = Infinity;
+          for (const w of verts) if (Math.hypot(w.x - t.x, w.z - t.z) < 3.4) {
+            nearestOnRoute(f, c.piece, w.x, w.z, c.from - 4, c.to + 4, near);
+            best = Math.min(best, near.d);
+          }
+          if (best <= 0.25) crossed++;
+        }
+      }
+    }
+    process.stderr.write(`roots: ${trees} trees within 2 m of the edge with a root, ${crossed} reach the centre line; highest crest over bare ground ${(highest * 100).toFixed(1)} cm\n`);
+    expect(trees).toBeGreaterThan(20);
+    expect(crossed / trees).toBeGreaterThan(0.85);
+    expect(highest).toBeLessThanOrEqual(0.075);
+    expect(highest).toBeGreaterThan(0.02);
+  }, 280_000);
+});
 
 describe("the check steps", () => {
   it("lie only where the route's gradient over three stations is over 0.22, a rise of 0.18 to 0.22 m apart", () => {
@@ -367,4 +414,24 @@ describe("the OBJ files", () => {
       if (existsSync(dir)) writeFileSync(`${dir}/${name}.obj`, text);
     }
   }, 280_000);
+});
+
+describe("the colours", () => {
+  it("make stone a neutral grey within 15 percent of the terrain's rock (0.081), bark a dark red-brown at 0.55 of the shelter's, and the cut face 2.2 times the bark", () => {
+    const mean = [0.0767, 0.0585, 0.0293];
+    for (let id = 0; id < 50; id++) {
+      const t = toneOf("stone", id).tint;
+      for (let k = 0; k < 3; k++) {
+        expect(t[k]! * mean[k]!).toBeGreaterThan(0.081 * 0.85);
+        expect(t[k]! * mean[k]!).toBeLessThan(0.081 * 1.15 * 1.1);
+      }
+      const b = toneOf("bark", id);
+      const shelter = [2.2, 1.95, 1.7];
+      const v = b.tint[0]! / 1.3;
+      expect(b.tint[0]! + b.tint[1]! + b.tint[2]!).toBeCloseTo(0.55 * (shelter[0]! + shelter[1]! + shelter[2]!) * v * 0.97, 0);
+      expect(b.tint[0]!).toBeGreaterThan(b.tint[2]!);
+      const c = toneOf("cut", id);
+      expect(c.tint[1]! / b.tint[1]!).toBeCloseTo(2.2, 1);
+    }
+  });
 });
