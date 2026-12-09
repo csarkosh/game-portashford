@@ -1,5 +1,5 @@
 /**
- * The places a player presses to sit, lie down or wash in the walk-in rooms: a seat, the bed, the shower, found by the kind of the room's items, and what a room serves.
+ * The places a player presses to sit, lie down, wash or buy in the walk-in rooms: a seat, the bed, the shower, a village store's counter, found by the kind of the room's items, and what a room serves.
  * A spot's `s` and `d` are the design's own (`s` from the room's `s0`, like an item's); its place in the world is `o + t * s - n * d` of the room's frame (`fromRoom`).
  * Ids are `item.id * 2 + 1`, and a booth's second side `item.id * 2 + 2`, so 0 never names a spot.
  */
@@ -14,6 +14,8 @@ export const SPOT_REACH = 1.2;
 /** How near (metres on the floor) a player must be to the edge of a bed or a shower to press it: a hull's half width and an arm. */
 export const EDGE_REACH = 0.75;
 const SPOT_HEIGHT = 1.2;
+/** How far in front of a store counter's customer face a customer's place is, and how far short of each end of the counter's length it stops. */
+const COUNTER_STAND = 0.55, COUNTER_END = 0.3;
 /** How far from a booth's middle each of its seats is (along the item's right), in its bench. */
 const BOOTH_SIDE = 0.67;
 
@@ -21,7 +23,7 @@ const BOOTH_SIDE = 0.67;
  * A place to press: the item's id (see above), where in the room (`s`, `d`, and `y` in the world over the room's floor), the way a player on it faces in the world, and,
  * for a bed or a shower, the half length along that way and half width across it of what it stands on (0 for a seat): a bed is pressed from beside it, never its middle.
  */
-export type Spot = { kind: "seat" | "bed" | "shower"; id: number; s: number; d: number; y: number; fx: number; fz: number; ha: number; hb: number };
+export type Spot = { kind: "seat" | "bed" | "shower" | "counter"; id: number; s: number; d: number; y: number; fx: number; fz: number; ha: number; hb: number };
 
 const SPOTS = new Map<InsideRoom, readonly Spot[]>();
 
@@ -52,6 +54,11 @@ function make(room: InsideRoom): readonly Spot[] {
       out.push({ kind: "seat", id: it.id * 2 + 2, s: it.s - rs * BOOTH_SIDE, d: it.d - rd * BOOTH_SIDE, y, ...b, ha: 0, hb: 0 });
     } else if (SEAT_KINDS.includes(it.kind)) {
       out.push({ kind: "seat", id: it.id * 2 + 1, s: it.s, d: it.d, y, ...world(it.face.s, it.face.d), ha: 0, hb: 0 });
+    } else if (room.name === "store" && it.kind === "cafe_counter") {
+      // A village store's counter: pressed from anywhere along its customers' side, never from behind. The spot is the place in front of its middle, facing it (`ha` along the way it faces: none; `hb` across it: the counter's own length, less an end each).
+      const foot = footOf(it.kind, it.p);
+      const reach = (foot?.ha ?? 0.325) + COUNTER_STAND;
+      out.push({ kind: "counter", id: it.id * 2 + 1, s: it.s + it.face.s * reach, d: it.d + it.face.d * reach, y, ...world(-it.face.s, -it.face.d), ha: 0, hb: Math.max(0, (foot?.hb ?? 1) - COUNTER_END) });
     } else if (it.kind === "bed" || it.kind === "shower") {
       const foot = footOf(it.kind, it.p);
       // In the shower a player faces the head on its back wall, the way the stall's front looks reversed.
@@ -91,11 +98,11 @@ export function spotAt(room: InsideRoom, x: number, z: number, y: number): Spot 
 }
 
 /** What a room serves from its counter. */
-export type Serves = "bar" | "cafe" | "restaurant" | null;
+export type Serves = "bar" | "cafe" | "restaurant" | "store" | null;
 
 export function servesOf(room: InsideRoom): Serves {
   const name: string = room.name;
-  return name === "bar" ? "bar" : name === "cafe" ? "cafe" : name === "restaurant" ? "restaurant" : null;
+  return name === "bar" ? "bar" : name === "cafe" ? "cafe" : name === "restaurant" ? "restaurant" : name === "store" ? "store" : null;
 }
 
 /** What each kind of room serves, in the order it is listed to a player. */
@@ -104,6 +111,7 @@ export function menuOf(serves: Serves): readonly ItemId[] {
     case "bar": return ["beer", "whiskey", "water", "pretzels"];
     case "cafe": return ["coffee", "pastry", "sandwich", "water"];
     case "restaurant": return ["meal", "wine", "water"];
+    case "store": return ["water", "pretzels", "pastry", "sandwich"];
     default: return [];
   }
 }

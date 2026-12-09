@@ -14,7 +14,8 @@ import type { WalkHud } from "../../hud.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { FOOT } from "../../sim/car/types.js";
 import { ASLEEP, WASHING } from "../../sim/inside/rooms.js";
-import { drinksNow, levelOf } from "../../sim/needs/needs.js";
+import { drinksNow, hoursAt, levelOf } from "../../sim/needs/needs.js";
+import { STORE_CLOCK, STORE_LINE } from "./storeClock.js";
 import { THOUGHTS, THOUGHT_IDS } from "../peopleWords.js";
 import { promptShown } from "../car/side.js";
 import type { GameSoundApi } from "../sound.js";
@@ -79,6 +80,23 @@ export function createNeedsSide(
       caption.drunk = drunk;
       caption.until = clock() + THOUGHT_SECONDS;
     });
+  // The local player and the tick as the last frame had them, for the console's reading (`__portAshtonNeeds`, development only): references, nothing allocated per frame.
+  const seen: { self: Walker | undefined; tick: number } = { self: undefined, tick: 0 };
+  if (import.meta.env.DEV) {
+    (globalThis as { __portAshtonNeeds?: unknown }).__portAshtonNeeds = {
+      /** The local player's needs as the last frame had them, with the levels (0 fine, 1 due, 2 strong), the drinks now, the order and the place, or null before a frame. A copy. */
+      needs() {
+        const me = seen.self;
+        if (me === undefined) return null;
+        const n = me.needs;
+        return {
+          tick: seen.tick, drankAt: n.drankAt, ateAt: n.ateAt, sleptAt: n.sleptAt, washedAt: n.washedAt, drinks: drinksNow(n, seen.tick),
+          thirst: levelOf(n, "thirst", seen.tick), hunger: levelOf(n, "hunger", seen.tick), sleep: levelOf(n, "sleep", seen.tick), smell: levelOf(n, "smell", seen.tick),
+          order: { item: me.order.item, ticks: me.order.ticks }, inside: { place: me.inside.place, phase: me.inside.phase, spot: me.inside.spot },
+        };
+      },
+    };
+  }
   // Whether the waiting line stands over the door's line.
   let waiting = false;
   // Whether the state stands at its start (no local player seen since a reset), so a frame with none does no work.
@@ -133,6 +151,10 @@ export function createNeedsSide(
       }
       clean = false;
       const tick = state.tick;
+      // (A world may not be handed yet: a frame before it is has no hour.)
+      if ((world as WalkWorld | undefined)?.clockBase !== undefined) STORE_CLOCK.hour = hoursAt(world.clockBase, tick, state.clockShift);
+      seen.self = self;
+      seen.tick = tick;
       levels.thirst = levelOf(self.needs, "thirst", tick);
       levels.hunger = levelOf(self.needs, "hunger", tick);
       levels.sleep = levelOf(self.needs, "sleep", tick);
@@ -152,6 +174,8 @@ export function createNeedsSide(
           sayThought((THOUGHT_IDS[t.need][key][i]) as string, table[i] as string, drunk);
         }
       }
+      // The counter's line ("Coming right up.", "That hit the spot."), over the room's murmur.
+      if (STORE_LINE.text !== null) host.hud.setHeard(STORE_LINE.text);
       // The caption stands over what the room's murmur set, until it is time for it to go.
       if (now < caption.until) host.hud.setHeard(caption.text, caption.drunk);
 

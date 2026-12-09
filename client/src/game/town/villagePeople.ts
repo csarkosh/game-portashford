@@ -1,5 +1,5 @@
 /**
- * The few people of a village's bar or cafe, drawn. A village is thinly peopled, so its room is nearly empty: one server (the design's staff person) while the shop is open, and 0, 1 or 2 patrons, by a hash of the room and the
+ * The few people of a village's bar, cafe or general store, drawn. A village is thinly peopled, so its room is nearly empty: one server (the design's staff person: a store's clerk) while the shop is open, and 0, 1 or 2 patrons (a store's: 0 or 1, standing), by a hash of the room and the
  * hour of day (about 40, 40 and 20 percent), each on a seat the design offers its people; never more.
  *
  * - **A pure choice.** `villageVisit` is a function of the room's id, the hour and the design's people alone: every peer, and every visit in the same hour, draws the same room. It sends nothing and holds nothing. Drawn people do not
@@ -25,6 +25,8 @@ export const VILLAGE_PATRONS_MAX = 2;
 /** The share of rooms-and-hours with no patron, and with at most one. */
 export const NO_PATRON = 0.4;
 export const ONE_PATRON = 0.8;
+/** The share of a store's hours with nobody in it but the clerk; the rest have one patron. */
+export const STORE_NO_PATRON = 0.5;
 /** Which models serve and which sit. */
 const STAFF_MODELS: readonly PersonModel[] = [PERSON_MODELS[2], PERSON_MODELS[5]];
 const PATRON_MODELS: readonly PersonModel[] = [PERSON_MODELS[0], PERSON_MODELS[1], PERSON_MODELS[3], PERSON_MODELS[4]];
@@ -46,14 +48,15 @@ export function villageHoursOf(seed: number, room: InsideRoom): Hours | "shut" |
 }
 
 /** Who is in the room of `place` at `hour` of the day, out of the design's `people`: pure. Nobody where the shop's `hours` have it shut. */
-export function villageVisit(place: number, hour: number, people: readonly DesignPerson[], hours: Hours | "shut" | null): Visit {
+export function villageVisit(place: number, hour: number, people: readonly DesignPerson[], hours: Hours | "shut" | null, store = false): Visit {
   if (hours === "shut" || (hours !== null && !isOpen(hours, hour))) return { server: -1, patrons: [] };
   const h = Math.floor(hour);
   const server = people.findIndex((p) => p.role === "staff");
   const roll = hashN(place, h, 9101);
-  const want = roll < NO_PATRON ? 0 : roll < ONE_PATRON ? 1 : VILLAGE_PATRONS_MAX;
+  // A store has no seats: its patron (none or one, never two) is one who stands browsing, and the bar's and cafe's are the seated.
+  const want = store ? (roll < STORE_NO_PATRON ? 0 : 1) : roll < NO_PATRON ? 0 : roll < ONE_PATRON ? 1 : VILLAGE_PATRONS_MAX;
   const pool: number[] = [];
-  people.forEach((p, i) => { if (p.role === "customer" && p.sits !== null) pool.push(i); });
+  people.forEach((p, i) => { if (p.role === "customer" && (p.sits !== null) !== store) pool.push(i); });
   const patrons: number[] = [];
   const at: DesignPerson[] = [];
   for (let k = 0; patrons.length < want && pool.length > 0 && k < 8; k++) {
@@ -103,7 +106,7 @@ export function createVillageSpares(): VillageSpares {
     s.person.seat = p.sits === null ? null : { furnishing: 0, top: p.sits, family: p.family };
     s.person.scale = 0.97 + 0.02 * (i % 3);
     s.person.rate = 0.95 + 0.05 * (i % 3);
-    s.venue = room.name === "cafe" ? "cafe" : "bar";
+    s.venue = room.name === "cafe" ? "cafe" : room.name === "store" ? "shop" : "bar";
     s.room = room.id;
   };
   return {
@@ -120,7 +123,7 @@ export function createVillageSpares(): VillageSpares {
         lastPlace = 0;
         return;
       }
-      const v = villageVisit(place, hour, room.design.people, villageHoursOf(seed, room));
+      const v = villageVisit(place, hour, room.design.people, villageHoursOf(seed, room), room.name === "store");
       if (v.server >= 0) pose(staff[Math.floor(hashN(place, 9300) * staff.length)] as Spare, room, room.design.people[v.server] as DesignPerson, v.server);
       const first = Math.floor(hashN(place, 9301) * sitters.length);
       v.patrons.forEach((i, k) => pose(sitters[(first + k) % sitters.length] as Spare, room, room.design.people[i] as DesignPerson, i));

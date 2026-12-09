@@ -34,7 +34,7 @@ export function newService(): Service {
 }
 
 /** What is read each frame. `ordered` and `ticks` are the player's order (`Walker.order`); `staff` whether a server is drawn to come; `near` whether they stand beside the seat. */
-export type ServiceIn = { sitting: boolean; ordered: boolean; ticks: number; staff: boolean; near: boolean; dt: number };
+export type ServiceIn = { sitting: boolean; ordered: boolean; ticks: number; staff: boolean; near: boolean; dt: number; /** Standing at a store's counter: the menu is offered at once, and nobody is sent over. */ counter?: boolean };
 
 function to(s: Service, phase: ServicePhase, go: ServiceGo): void {
   s.phase = phase;
@@ -59,11 +59,12 @@ export function stepService(s: Service, i: ServiceIn): void {
         to(s, i.ticks <= EAT_TICKS ? "eating" : "waiting", "none");
         s.offered = false;
       } else {
-        to(s, "coming", i.staff ? "seat" : "none");
+        to(s, "coming", i.staff && i.counter !== true ? "seat" : "none");
       }
       break;
     case "coming":
       if (i.ordered) to(s, "waiting", "home");
+      else if (i.counter === true) offer(s, "none");
       else if (i.staff && i.near) offer(s, "seat");
       else if ((!i.staff && s.t >= FALLBACK_SECONDS) || s.t >= REACH_SECONDS) offer(s, i.staff ? "home" : "none");
       else s.go = i.staff ? "seat" : "none";

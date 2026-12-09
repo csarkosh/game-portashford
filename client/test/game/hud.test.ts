@@ -386,6 +386,32 @@ describe("the HUD's captions of what is heard", () => {
       for (const d of rule(sel).split(";").map((x) => x.trim())) expect(d, sel).not.toMatch(/^(width|height):/);
     }
   });
+
+  it("a frame that clears the caption and sets it again never writes it hidden: the fade in would start over each frame and the caption never be seen", async () => {
+    const { container, hud } = made();
+    const hers = (container.querySelector("div.heards") as StandInElement).querySelectorAll("div.heard")[1] as StandInElement;
+    hud.setHeard("Coming right up.");
+    await Promise.resolve();
+    expect(hers.style.opacity).toBe("1");
+    // Every later frame: the room's murmur (nothing) first, then the line over it. No hidden value is ever written.
+    const written: string[] = [];
+    let now = hers.style.opacity;
+    Object.defineProperty(hers.style, "opacity", { get: () => now, set: (v: string) => { written.push(v); now = v; }, configurable: true });
+    for (let frame = 0; frame < 3; frame++) {
+      hud.setHeard(null);
+      hud.setHeard("Coming right up.");
+      await Promise.resolve();
+    }
+    expect(written).toEqual([]);
+    // Cleared and not set again, it is hidden once the frame's task is over, and once only.
+    hud.setHeard(null);
+    expect(now).toBe("1");
+    await Promise.resolve();
+    hud.setHeard(null);
+    await Promise.resolve();
+    expect(written).toEqual(["0"]);
+    hud.dispose();
+  });
 });
 
 describe("the paper menu card", () => {
