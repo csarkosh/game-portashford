@@ -23,7 +23,7 @@ import {
   type Village,
 } from "../../src/sim/villages/record.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
-import { PATH_LIFT, STRIP_LIFT, groundFlat } from "../../src/game/town/villageGeometry.js";
+import { PATH_LIFT, STREET_UNDER, STRIP_LIFT, groundFlat } from "../../src/game/town/villageGeometry.js";
 import { GROUND_RADIUS } from "../../src/game/town/villageParts.js";
 import { digestVillage } from "./digest.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
@@ -276,6 +276,40 @@ describe("the street drawn", () => {
         expect(Math.min(Math.abs(over - STRIP_LIFT), Math.abs(over - PATH_LIFT)), `${v.name} at ${x.toFixed(1)}, ${z.toFixed(1)}`).toBeLessThan(0.004);
       }
       expect(inside, v.name).toBeGreaterThan(20);
+    }
+  });
+});
+
+describe("the street's mouth and turnaround drawn", () => {
+  it("begins inside the road's bed, under the shoulder's outer edge (which is the bed's edge, s = 0), so no terrain shows between them, and not under the asphalt", () => {
+    for (const v of WITH.filter((x) => x.seed === SEED)) {
+      const flat = new MeshBuilder();
+      groundFlat(v.seed, v, flat);
+      const a = flat.take();
+      const g = v.streetGeo;
+      let least = Infinity;
+      for (let i = 0; i < a.positions.length; i += 3) {
+        const dx = (a.positions[i] as number) - (g[1] as number);
+        const dz = (a.positions[i + 2] as number) - (g[2] as number);
+        const s = dx * (g[3] as number) + dz * (g[4] as number);
+        const w = dx * (g[5] as number) + dz * (g[6] as number);
+        if (Math.abs(w) <= 6 && s > -2 && s < 2) least = Math.min(least, s);
+      }
+      expect(least, `${v.name}: the ribbon's first edge`).toBeLessThanOrEqual(-STREET_UNDER + 1e-6);
+      expect(least).toBeGreaterThan(-STREET_UNDER - 0.2);
+    }
+  });
+
+  it("cuts the turnaround's corners: no gravel vertex at the rectangle's four outer corners, and none at the two where it meets the street", () => {
+    for (const v of WITH.filter((x) => x.seed === SEED)) {
+      const flat = new MeshBuilder();
+      groundFlat(v.seed, v, flat);
+      const a = flat.take();
+      const len = v.streetGeo[7] as number;
+      for (const [s, w] of [[len + 5, 5.5], [len + 5, -5.5], [len - 5, 5.5], [len - 5, -5.5]] as const) {
+        const [cx, cz] = at(v, s, w);
+        for (let i = 0; i < a.positions.length; i += 3) expect(Math.hypot((a.positions[i] as number) - cx, (a.positions[i + 2] as number) - cz), `${v.name} corner ${s - len}, ${w}`).toBeGreaterThan(0.5);
+      }
     }
   });
 });
