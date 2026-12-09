@@ -409,6 +409,12 @@ let lastHeld: Held | null = null;
 
 const HELD: Held[] = [];
 
+/** How many records `trailheadOf` has had to search for itself (not found made, by the scheduler's slices or by the start's making) since the thread began: a register, so that counting allocates nothing. The game's main thread keeps it at 0 once its stops are warmed ahead. */
+const SYNC_MAKES = new Float64Array(1);
+export function trailSyncMakes(): number {
+  return SYNC_MAKES[0] as number;
+}
+
 onDrop((w) => {
   if (lastWindow === w) {
     lastSeed = NaN;
@@ -467,6 +473,7 @@ export function trailheadOf(w: StopWindow, i: number): Trailhead | null {
   const h = heldOf(w);
   if (h.ok[i] !== 1) return null;
   if (h.made[i] === 1) return h.recs[i] as Trailhead | null;
+  SYNC_MAKES[0] = (SYNC_MAKES[0] as number) + 1;
   const rec = trailheadFor(w, i);
   h.recs[i] = rec;
   h.made[i] = 1;

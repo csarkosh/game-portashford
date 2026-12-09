@@ -101,6 +101,10 @@ export type TrailJob = {
   readonly rivals: Float64Array;
   heapN: number;
   pops: number;
+  /** The scan for any site at all, before the search (`trailWork`): the next lattice node's grid coordinates, and whether it is over (a site was met, or none stands in the grid and the job is finished). */
+  scanX: number;
+  scanZ: number;
+  scanned: boolean;
   /** The node the search ended at, or -1 (none yet, or none found). */
   found: number;
   finished: boolean;
@@ -212,6 +216,9 @@ export function trailJob(w: StopWindow, i: number): TrailJob | null {
     rivals,
     heapN: 0,
     pops: 0,
+    scanX: 3 * floor((gx0 + 2) / 3),
+    scanZ: 3 * floor((gz0 + 2) / 3),
+    scanned: false,
     found: -1,
     finished: false,
   };
@@ -416,6 +423,24 @@ export function trailWork(job: TrailJob, budget: number): boolean {
   makingBegin();
   try {
     let left = budget;
+    // A stop with no site in its grid is finished at once (its search would visit every node it can reach, and end with nothing): the lattice is judged first, to the first site, each judgement costing a pop of the budget. The judgement is
+    // the same one the search makes at a node (kept in `site`), so a stop with a site loses nothing but the nodes judged ahead, and no record changes.
+    while (!job.scanned) {
+      if (left <= 0) return false;
+      if (job.scanZ - job.gz0 >= job.nz) {
+        job.scanned = true;
+        job.finished = true;
+        return true;
+      }
+      left--;
+      const n = (job.scanZ - job.gz0) * job.nx + (job.scanX - job.gx0);
+      if (isSite(job, n)) job.scanned = true;
+      job.scanX += 3;
+      if (job.scanX - job.gx0 >= job.nx) {
+        job.scanX = 3 * floor((job.gx0 + 2) / 3);
+        job.scanZ += 3;
+      }
+    }
     while (left > 0) {
       if (job.heapN === 0) {
         job.finished = true;

@@ -226,7 +226,8 @@ describe("the trail items", () => {
 
 describe("the parts in the forest's stream", () => {
   it("begins the warm job for a stop within 1,500 m of the eye and none beyond 1,700, and the others once it has run", () => {
-    const e = trailEntriesOf(WIN).find((q) => q.state !== 1) ?? trailEntriesOf(WIN)[0]!;
+    // A stop with a trail (one without has no kit for the others to be named of); the stream's creation makes the near records at the start, so only the kit's warm job is left to begin.
+    const e = trailEntriesOf(WIN).find((q) => q.state === 1) ?? trailEntriesOf(WIN)[0]!;
     // Back to unmade, for the stream to find.
     trailheadsForget();
     e.state = 0;

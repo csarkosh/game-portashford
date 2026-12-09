@@ -14,9 +14,9 @@ import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
-import { KIND_POST, KIND_SHELTER, KIND_STRIP, KIND_WARM, trailEntriesOf, trailItemsNear, trailWarm, type TrailItem } from "../../src/game/forest/trailParts.js";
+import { KIND_POST, KIND_SHELTER, KIND_STRIP, KIND_WARM, nextRecord, trailEntriesOf, trailItemsNear, trailWarm, type TrailItem } from "../../src/game/forest/trailParts.js";
 import { heldWindows } from "../../src/sim/roadside/lookup.js";
-import { trailheadsOfWindow } from "../../src/sim/forest/trailhead.js";
+import { trailheadsForget, trailheadsOfWindow } from "../../src/sim/forest/trailhead.js";
 import { trailWorlds } from "./trails.js";
 
 const SOURCE = readFileSync(new URL("../../src/game/forest/trailParts.ts", import.meta.url), "utf8");
@@ -130,4 +130,47 @@ describe("the trail listing, in the heap", () => {
     process.stderr.write(`mutant: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors\n`);
     expect(o.grew >= 0.5e6 || o.minors > 0).toBe(true);
   }, 120_000);
+});
+
+describe("the ahead queue's per-frame look (`nextRecord`), in source and in the heap", () => {
+  it("nextRecord and pending make nothing and call only what is listed", () => {
+    for (const name of ["nextRecord", "pending"]) {
+      const body = bodyOf(SOURCE, name);
+      expect(body.length, name).toBeGreaterThan(60);
+      for (const re of OFFENDERS) expect(body, `${name} ${String(re)}`).not.toMatch(re);
+      expect((body.match(/(=|return|\(|,|:|\?)\s*\{/g) ?? []).length, `${name}: an object literal`).toBe(0);
+      const allowed = new Set(["heldWindows", "trailEntriesOf", "pending", "trailheadHeld", "if", "for"]);
+      for (const m of body.matchAll(/\b([A-Za-z_][\w.]*)\(/g)) expect(allowed.has(m[1] as string), `${name} calls ${m[1]}`).toBe(true);
+    }
+  });
+
+  // With every record forgotten, each ask meets stops waiting and picks the nearest. Proven able to fail by the mutant below (a number boxed per ask in the loop), and by the same line added by hand to `nextRecord`'s source (it grew the heap by MB and made minor collections).
+  const ahead = (mutant: boolean) => (n: number): number => {
+    let sink = 0;
+    const m = px.length;
+    for (let i = 0; i < n; i++) {
+      const j = i % m;
+      const x = px[j] as number;
+      if (nextRecord(W.seed, x, pz[j] as number) !== null) sink++;
+      if (mutant) KEEP[i & 63] = x + 0.5;
+    }
+    return sink;
+  };
+
+  it("allocates nothing in 300,000 looks while stops wait, and a mutant is seen", async () => {
+    trailheadsForget();
+    for (const e of trailEntriesOf(WIN)) e.recorded = false;
+    expect(nextRecord(W.seed, 0, 0)).not.toBeNull();
+    const run = ahead(false);
+    for (let r = 0; r < 12; r++) await cost(run, 100_000);
+    const o = await cost(run, 300_000);
+    process.stderr.write(`nextRecord: grew ${(o.grew / 1e6).toFixed(3)} MB, ${o.minors} minors\n`);
+    expect(o.minors, `grew ${(o.grew / 1e6).toFixed(3)} MB`).toBe(0);
+    expect(o.grew).toBeLessThan(0.5e6);
+    const bad = ahead(true);
+    for (let r = 0; r < 4; r++) await cost(bad, 100_000);
+    const m = await cost(bad, 300_000);
+    process.stderr.write(`nextRecord mutant: grew ${(m.grew / 1e6).toFixed(3)} MB, ${m.minors} minors\n`);
+    expect(m.grew >= 0.5e6 || m.minors > 0).toBe(true);
+  }, 600_000);
 });
