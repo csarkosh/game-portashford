@@ -246,7 +246,7 @@ describe("the street and its houses", () => {
   });
 
   it("declares its numbers in the level id (VILLAGE_TUNABLES) and the generation is 3", () => {
-    expect(VILLAGE_TUNABLES.VILLAGE_GEN).toBe(3);
+    expect(VILLAGE_TUNABLES.VILLAGE_GEN).toBe(4);
     for (const k of ["VG_SALT_STREET", "VG_STREET_W", "VG_STREET_L0", "VG_STREET_LD", "VG_STREET_WIN", "VG_STREET_FLARE", "VG_STREET_TURN_HU", "VG_STREET_PER0", "VG_STREET_FIRST", "VG_MAX_BUILDINGS"]) expect(VILLAGE_TUNABLES[k], k).toBeTypeOf("number");
   });
 });

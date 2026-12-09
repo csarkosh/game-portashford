@@ -21,12 +21,12 @@ describe("holdStops", () => {
     expect(lookup.held(SEED)).toBe(false);
     // Before: a sample sees no pad and the ask is counted.
     const before = lookup.missed();
-    expect(lookup.padAtU(SEED, 14, 2470)).toBe(-1);
+    expect(lookup.padAtU(SEED, 14, 1910)).toBe(-1);
     expect(lookup.missed()).toBe(before + 1);
     expect(holdStops({ seed: SEED })).toBe(true);
     expect(walks.n).toBe(1);
     const asked = lookup.missed();
-    expect(lookup.padAtU(SEED, 14, 2470), "the pad of the played world's stop at z 2,470").toBeGreaterThanOrEqual(0);
+    expect(lookup.padAtU(SEED, 14, 1910), "the pad of the played world's stop at z 1,910").toBeGreaterThanOrEqual(0);
     expect(lookup.missed(), "no ask missed after").toBe(asked);
     expect(holdStops({ seed: SEED }), "a no-op where it is held").toBe(false);
     expect(walks.n).toBe(1);

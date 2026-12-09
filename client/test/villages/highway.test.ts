@@ -50,11 +50,11 @@ const rectOf = (v: Village, i: number): Rect => {
 };
 
 describe("the versions", () => {
-  it("VILLAGE_GEN is 3 and ROADSIDE_FURNITURE_GEN 4; no other version constant moved", () => {
-    expect(VILLAGE_GEN).toBe(3);
+  it("VILLAGE_GEN is 4 and ROADSIDE_FURNITURE_GEN 4; no other version constant moved", () => {
+    expect(VILLAGE_GEN).toBe(4);
     expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(4);
-    expect(ROADSIDE_GEN).toBe(4);
-    expect(ROADSIDE_FAR_GEN).toBe(1);
+    expect(ROADSIDE_GEN).toBe(5);
+    expect(ROADSIDE_FAR_GEN).toBe(2);
     expect(ROADSIDE_GROUND).toBe(3);
     expect(VALLEY_STOP_GEN).toBe(3);
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);

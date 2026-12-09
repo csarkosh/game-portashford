@@ -17,58 +17,58 @@ import {
 import { WORLDS, walked } from "./worlds.js";
 
 /**
- * Pinned: the count of stops of each kind (pull-off, beach access, gas station) and the digest of the table, per world, at the default cut (20 m). Restated at `ROADSIDE_GEN` 4 (the cut allowed went from 10 m to 20 m): the table is the stops
+ * Pinned: the count of stops of each kind (pull-off, beach access, gas station) and the digest of the table, per world, at the default cut (20 m). Restated at `ROADSIDE_GEN` 5 (the mixed coast: in a foothill stretch the ground behind the highway is cut to a benched slope, so there are far more candidates within the cut allowed, and the rare kinds and the pacing that follow them move) and, before it, at `ROADSIDE_GEN` 4 (the cut allowed went from 10 m to 20 m): the table is the stops
  * the pacing chooses from the candidates (gas stations and beach accesses first, then pull-offs about every 1 to 2.2 km), not every slot that can hold one, and the rule that chooses moved again.
  */
 const PINS: Record<number, { kinds: readonly [number, number, number]; digest: string }> = {
-  20261121: { kinds: [17, 3, 5], digest: "3e1ef438" },
-  424242: { kinds: [14, 4, 5], digest: "c6d646c0" },
-  123: { kinds: [15, 3, 6], digest: "634fa847" },
-  99: { kinds: [17, 2, 5], digest: "0773c58b" },
-  1: { kinds: [16, 4, 4], digest: "41141d14" },
-  2: { kinds: [16, 3, 5], digest: "c67baba3" },
-  3: { kinds: [15, 3, 5], digest: "7dd3f388" },
-  4: { kinds: [18, 2, 3], digest: "5dd006da" },
-  5: { kinds: [15, 5, 6], digest: "eb1cd581" },
-  6: { kinds: [15, 3, 5], digest: "da91b50f" },
-  7: { kinds: [19, 3, 3], digest: "62f3835c" },
-  8: { kinds: [14, 5, 4], digest: "1ffbfda8" },
-  9: { kinds: [14, 5, 5], digest: "4a8f2463" },
-  10: { kinds: [18, 2, 5], digest: "9ceee5aa" },
-  11: { kinds: [15, 4, 6], digest: "e08470db" },
-  12: { kinds: [18, 4, 4], digest: "0caf3fb1" },
-  13: { kinds: [12, 6, 4], digest: "00e5fb73" },
-  14: { kinds: [18, 4, 5], digest: "200daa4b" },
-  15: { kinds: [16, 5, 5], digest: "75d51a28" },
-  16: { kinds: [14, 3, 6], digest: "5078aaaa" },
-  17: { kinds: [17, 4, 6], digest: "e5222443" },
-  18: { kinds: [18, 3, 4], digest: "e0a5a157" },
-  19: { kinds: [17, 3, 5], digest: "6f2af4a0" },
-  20: { kinds: [16, 3, 3], digest: "6d988d70" },
-  21: { kinds: [18, 3, 4], digest: "d2729013" },
-  22: { kinds: [14, 5, 5], digest: "339a2853" },
-  23: { kinds: [16, 4, 4], digest: "d5361364" },
-  24: { kinds: [18, 3, 4], digest: "b2013582" },
-  25: { kinds: [18, 3, 4], digest: "02dc4a59" },
-  26: { kinds: [18, 2, 4], digest: "22196f11" },
-  27: { kinds: [16, 4, 5], digest: "accca5ac" },
-  28: { kinds: [13, 5, 6], digest: "b2f1a17f" },
-  29: { kinds: [18, 3, 5], digest: "70dec75e" },
-  30: { kinds: [16, 3, 6], digest: "6739c0d2" },
-  31: { kinds: [18, 4, 5], digest: "53aa53d5" },
-  32: { kinds: [15, 4, 6], digest: "a6940ac0" },
-  33: { kinds: [18, 3, 5], digest: "55e0fce0" },
-  34: { kinds: [15, 4, 5], digest: "7e774c11" },
-  35: { kinds: [17, 1, 6], digest: "fb84a59a" },
-  36: { kinds: [11, 8, 5], digest: "6d34ec90" },
-  2234311469: { kinds: [16, 3, 5], digest: "2129fe9b" },
+  1: { kinds: [16, 4, 6], digest: "49f1c7e6" },
+  2: { kinds: [14, 5, 6], digest: "2d8f0ebb" },
+  3: { kinds: [12, 6, 6], digest: "24afd978" },
+  4: { kinds: [18, 2, 6], digest: "9f26dbe3" },
+  5: { kinds: [17, 6, 6], digest: "534efad9" },
+  6: { kinds: [15, 6, 6], digest: "2f622162" },
+  7: { kinds: [16, 5, 5], digest: "e81aac5a" },
+  8: { kinds: [12, 6, 6], digest: "8a4e3f8c" },
+  9: { kinds: [14, 5, 6], digest: "3cd6cca0" },
+  10: { kinds: [19, 4, 6], digest: "f2effb8d" },
+  11: { kinds: [15, 5, 6], digest: "5725006d" },
+  12: { kinds: [13, 5, 6], digest: "34012ad5" },
+  13: { kinds: [14, 8, 5], digest: "3ab02001" },
+  14: { kinds: [17, 6, 5], digest: "fa99d4d8" },
+  15: { kinds: [16, 5, 6], digest: "29c9650e" },
+  16: { kinds: [17, 4, 5], digest: "4fba6018" },
+  17: { kinds: [16, 5, 6], digest: "58d80f89" },
+  18: { kinds: [15, 4, 5], digest: "89f09c26" },
+  19: { kinds: [18, 5, 6], digest: "e28def8f" },
+  20: { kinds: [16, 3, 6], digest: "da7f88f9" },
+  21: { kinds: [17, 3, 6], digest: "4e03bd5f" },
+  22: { kinds: [13, 7, 6], digest: "ad3113bf" },
+  23: { kinds: [18, 4, 6], digest: "69f213e3" },
+  24: { kinds: [17, 6, 5], digest: "4f020f57" },
+  25: { kinds: [15, 5, 6], digest: "6e82e1aa" },
+  26: { kinds: [16, 2, 6], digest: "0e81cec0" },
+  27: { kinds: [15, 4, 5], digest: "d870b19d" },
+  28: { kinds: [14, 5, 6], digest: "1246019a" },
+  29: { kinds: [15, 5, 6], digest: "bcb168b6" },
+  30: { kinds: [16, 4, 6], digest: "a48f30c7" },
+  31: { kinds: [17, 6, 5], digest: "a466a8ba" },
+  32: { kinds: [15, 5, 5], digest: "bdf4a6ee" },
+  33: { kinds: [18, 6, 6], digest: "d6d569dc" },
+  34: { kinds: [14, 5, 6], digest: "346ffce8" },
+  35: { kinds: [18, 3, 6], digest: "76828871" },
+  36: { kinds: [14, 8, 5], digest: "0f890c92" },
+  99: { kinds: [18, 3, 6], digest: "d19158a7" },
+  123: { kinds: [16, 5, 6], digest: "a60a6c7d" },
+  424242: { kinds: [13, 6, 5], digest: "c2297449" },
+  20261121: { kinds: [16, 4, 6], digest: "828216f1" },
+  2234311469: { kinds: [16, 5, 6], digest: "659e089a" },
 };
 
 /** Pinned: over the 41 worlds at each cut limit, the stops chosen by kind, the slots that can hold each kind (the candidates') and the slots that can hold any. */
 const TOTALS: Record<number, { stops: number[]; candidates: number[]; slots: number }> = {
-  6: { stops: [189, 2, 14], candidates: [282, 52, 56], slots: 333 },
-  10: { stops: [585, 15, 78], candidates: [1245, 193, 220], slots: 1430 },
-  20: { stops: [659, 148, 198], candidates: [2958, 935, 1204], slots: 3909 },
+  6: { stops: [292, 125, 205], candidates: [1157, 808, 1933], slots: 2126 },
+  10: { stops: [550, 141, 211], candidates: [2383, 913, 2662], slots: 3381 },
+  20: { stops: [641, 200, 235], candidates: [3449, 1295, 3357], slots: 4801 },
 };
 
 describe("the table over 41 worlds", () => {
@@ -391,11 +391,13 @@ describe("the pacing of the stops", () => {
   it("has a gas station on a walk unless the walk has no gas-capable candidate at the window's start or more from it, and a beach access likewise (at the floor or more from every gas station)", () => {
     let noGas = 0;
     let noBeach = 0;
-    // At the default cut (20 m) every walk of the 41 worlds holds both; the rule is also held at the 10 m cut, where some do not.
+    // At the default cut (20 m) every walk of the 41 worlds holds both; the rule is also held at the 10, 6 and 1 m cuts, where some walks do not (with the foothills' gentler ground the 10 m and 6 m cuts leave every walk both).
     const tables: { seed: number; w: { table: StopTable; candidates: Candidates } }[] = [];
     for (const seed of WORLDS) {
       const r = buildStops(walked(seed).drafts, { maxCut: 10 });
-      tables.push({ seed, w: walked(seed) }, { seed, w: { table: r.table, candidates: r.candidates } });
+      const r6 = buildStops(walked(seed).drafts, { maxCut: 6 });
+      const r1 = buildStops(walked(seed).drafts, { maxCut: 1 });
+      tables.push({ seed, w: walked(seed) }, { seed, w: { table: r.table, candidates: r.candidates } }, { seed, w: { table: r6.table, candidates: r6.candidates } }, { seed, w: { table: r1.table, candidates: r1.candidates } });
     }
     for (const { seed, w } of tables) {
       const t = w.table;

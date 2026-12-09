@@ -1,10 +1,15 @@
 /**
- * TRIAL measurement for the mixed coast (not part of the game): one world, one setting, in a fresh process.
- *   tsx measure/mixed.ts <seed> <on|off> <outDir> [--far]
- * Writes raw-<seed>-<setting>.json and grid-<seed>-<setting>.f32 to outDir. The setting "off" registers the same place with the foothill stage and its keep skipped (`shapeDOf`, `cliffKeepOf`).
+ * Measurement for the mixed coast (not part of the game): one world, one setting, in a fresh process.
+ *   tsx measure/mixed.ts <seed> <on|off> <outDir> [label]
+ * Writes raw-B-<seed>-<label>.json and grid-B-<seed>-<label>.f32 (and valley-B-...f32) to outDir. The setting "off" registers the same place with the foothill stage skipped (`shapeDOf`).
+ * The label names the valley keep in use ("none", "wide", "narrow": the constants `FOOT_VALLEY_KEEP`, `FOOT_VALLEY_EASE` of the build measured).
  */
 import "@csarkosh/engine/sim/montane";
 import { registerOlympic, roadCenterXAt, roadGradeAt, valleyZAt, bridgeSpansIn, COVE_Z } from "./olympicShim.js";
+import { inlandRoadAt } from "@csarkosh/engine/sim/olympic";
+import { eligibleStops, spotsBehind } from "../test/townGround/footBench.js";
+import { roadStartOf } from "../src/sim/town/valleyRoad.js";
+import { holdFarWindow } from "../src/sim/roadside/farWalk.js";
 import "@csarkosh/engine/sim/passes/elevation";
 import "@csarkosh/engine/sim/passes/trees";
 import "@csarkosh/engine/sim/passes/clutter";
@@ -26,8 +31,9 @@ const seed = Number(process.argv[2]);
 const mode = process.argv[3] as string;
 const foot = mode !== "off";
 const outDir = process.argv[4] as string;
-const far = process.argv.includes("--far");
-const tag = `${seed}-${mode}`;
+const label = process.argv[5] ?? "x";
+const far = true;
+const tag = `B-${seed}-${mode}-${label}`;
 
 registerRoadsideHooks();
 registerForestHooks();
@@ -100,6 +106,9 @@ ensureStops(seed);
     vals.push(...row);
   }
   out.townDigest = digest(vals);
+  const near: number[] = [];
+  for (let z = COVE_Z - 2100, r = 0; z <= COVE_Z + 2100; z += 40, r++) { const i0 = (z - (COVE_Z - 2600)) / 40; for (let k = 0; k < 51 * 3; k++) near.push(vals[i0 * 51 * 3 + k] as number); void r; }
+  out.townDigestInner = digest(near);
   out.townRows = rows;
 }
 
@@ -125,6 +134,24 @@ ensureStops(seed);
   out.rock10 = g10;
 }
 
+// (c2) shares in foothill stretches: 400 to 1200 m (over 0.35 and 0.5), the belt 110 to 205 m (no steeper than 0.10 and 0.08), pooled over z every 40 m with u every 4 m.
+{
+  const far4 = { n: 0, o35: 0, o50: 0 };
+  const belt = { n: 0, le10: 0, le08: 0 };
+  const farGrid: number[] = [];
+  for (let z = -20000; z <= 20000; z += 40) {
+    if (cls(z) !== 0) continue;
+    for (let u = 404; u <= 1200; u += 8) { const sm = at(u, z); const g = grad(sm); farGrid.push(sm.h, g); far4.n++; if (g > 0.35) far4.o35++; if (g > 0.5) far4.o50++; }
+    for (let u = 110; u <= 205; u += 4) { const g = grad(at(u, z)); belt.n++; if (g <= 0.1) belt.le10++; if (g <= 0.08) belt.le08++; }
+  }
+  out.far4 = far4;
+  writeFileSync(`${outDir}/far-${tag}.f32`, Buffer.from(new Float32Array(farGrid).buffer));
+  out.belt = belt;
+  let cover = 0, total = 0;
+  for (let z = -20000; z <= 20000; z += 20) { total++; cover += foothillD(z, seed).v; }
+  out.coverage = cover / total;
+}
+
 // (d) a profile straight inland from the road at the middle of the longest foothill stretch.
 {
   let best = 0, bestLo = 0, runLo = NaN;
@@ -136,7 +163,7 @@ ensureStops(seed);
   const zc = seed === -140166046 ? 18120 : bestLo + best / 2;
   const us: number[] = [];
   for (let u = 0; u <= 100; u += 20) us.push(u);
-  for (let u = 200; u <= 2000; u += 100) us.push(u);
+  for (let u = 200; u <= 2200; u += 100) us.push(u);
   for (const u of [110, 150, 205]) us.push(u);
   us.sort((a, b) => a - b);
   out.profile = { z: zc, run: [bestLo, bestLo + best], rows: us.map((u) => { const s = at(u, zc); return { u, h: s.h, g: grad(s) }; }) };
@@ -186,11 +213,16 @@ if (far) {
   out.padProfiles = pads;
 }
 
-// (g) highway villages, valley villages, valleys and bridges.
+// (g) highway villages (the real builders, the stops' tables held first), valley villages, valleys and bridges.
 {
   const hv: Record<string, unknown> = {};
-  for (let w = -3; w <= 2; w++) {
-    try { const v = highwayVillageOf(seed, w); hv[String(w)] = v === null ? null : { digest: digestAny(v), zLo: (v as { zLo: number }).zLo, zHi: (v as { zHi: number }).zHi, f: foothillD(((v as { zA: number }).zA + (v as { zB: number }).zB) / 2, seed).v }; } catch (e) { hv[String(w)] = String(e); }
+  stopsFor(seed);
+  for (let w = -6; w <= 6; w++) {
+    try {
+      for (let q = w - 1; q <= w + 1; q++) holdFarWindow(seed, q);
+      const v = highwayVillageOf(seed, w) as unknown as { zLo: number; zHi: number; name: string } | null;
+      hv[String(w)] = v === null ? null : { digest: digestAny(v), zLo: v.zLo, zHi: v.zHi, name: v.name, f: foothillD((v.zLo + v.zHi) / 2, seed).v };
+    } catch (e) { hv[String(w)] = String(e); }
   }
   out.highwayVillages = hv;
   const vv: Record<string, unknown> = {};
@@ -205,25 +237,50 @@ if (far) {
   } catch (e) { out.bridges = String(e); }
 }
 
-// (h) time: microseconds per ground sample in a foothill stretch (indicative only).
+// (g2) item 3: the valley road's centre, grade and ground along its first 3,000 m, and the valley's floor grid (z within 1,800 m of the mouth, u 0 to 2,400 m), for each valley within 20 km.
 {
-  const prof = out.profile as { z: number };
-  const zc = prof.z;
-  const runs: number[] = [];
-  for (let rep = 0; rep < 3; rep++) {
-    const N = 100000;
-    let acc = 0;
-    const t0 = performance.now();
-    for (let i = 0; i < N; i++) {
-      const z = zc - 400 + ((i * 7) % 800);
-      const u = ((i * 13) % 900) + 1;
-      acc += elevationSampleAt(seed, roadX(zc) + u, z).h;
+  const roads: Record<string, unknown> = {};
+  const floors: number[] = [];
+  for (let k = -6; k <= 6; k++) {
+    const zk = valleyZAt(seed, k);
+    if (zk === null || Math.abs(zk) > 20000) continue;
+    const st = roadStartOf(seed, k);
+    const hs: number[] = [];
+    let fMax = 0;
+    if (st !== null) {
+      for (let x = st.x; x <= st.x + 3000; x += 20) {
+        const r = inlandRoadAt(seed, k, x);
+        if (r === null) continue;
+        const s2 = elevationSampleAt(seed, x, r.centreZ);
+        hs.push(s2.h, s2.dx, s2.dz, r.grade, r.centreZ);
+        fMax = Math.max(fMax, foothillD(r.centreZ, seed).v);
+      }
     }
-    const t1 = performance.now();
-    runs.push(((t1 - t0) * 1000) / N);
-    if (acc === 12345.678) console.log(acc);
+    roads[String(k)] = { z: zk, n: hs.length / 5, digest: digest(hs), fAlongRoadMax: fMax, fAtMouth: foothillD(zk, seed).v };
+    for (let z = zk - 1800; z <= zk + 1800; z += 40) for (let u = 0; u <= 2400; u += 40) floors.push(elevationSampleAt(seed, roadX(z) + u, z).h);
   }
-  out.microsPerSample = runs;
+  out.valleyRoads = roads;
+  out.floorN = floors.length;
+  writeFileSync(`${outDir}/valley-${tag}.f32`, Buffer.from(new Float32Array(floors).buffer));
+}
+
+// (i) item 7: the height at u = 150 every 20 m of z across the first transition (f crossing 0.5) beyond 3 km of the cove.
+{
+  let zt = NaN;
+  for (let z = 3000; z < 19000; z += 10) { const a = foothillD(z, seed).v, b = foothillD(z + 10, seed).v; if ((a - 0.5) * (b - 0.5) <= 0 && a !== b) { zt = z; break; } }
+  const rows: { z: number; f: number; h: number; hg: number }[] = [];
+  if (zt === zt) for (let z = zt - 400; z <= zt + 400; z += 20) rows.push({ z, f: foothillD(z, seed).v, h: at(150, z).h, hg: roadGradeAt(seed, z).h });
+  out.transition = { zt, rows };
+}
+
+// (j) item 1: the spots behind each eligible land pull-off in a foothill stretch (4 m grid), the home table.
+if (foot) {
+  const res: unknown[] = [];
+  for (const i of eligibleStops(home, seed)) {
+    const r = spotsBehind(seed, home, i, 4);
+    res.push({ i, z: home.z[i], ok: r.ok, spots: r.spots.length, reached: r.reached, level: r.level, why: r.why });
+  }
+  out.spotRows = res;
 }
 
 writeFileSync(`${outDir}/raw-${tag}.json`, JSON.stringify(out));

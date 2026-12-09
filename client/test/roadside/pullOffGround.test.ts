@@ -9,6 +9,7 @@
  * - the feature mask is shut on the pad and the drive;
  * - the partials are exact (finite differences).
  */
+import { foothillD } from "../../src/sim/town/foothill.js";
 import "../../src/terrain.js";
 import { COVE_Z, coastGround, roadCenterX, roadFrameAt, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt, terrainVariant } from "@csarkosh/engine/sim/terrain";
@@ -150,7 +151,8 @@ describe("a lot's ground (a pull-off's and a beach access's)", () => {
             const a = row(u, z);
             samples++;
             // (A gas station's lot is 60 m long and 40 across: past 30 m the engine's cliff bands, which its keep takes off the far side, add up to a centimetre to the land's own height where their mask has its tail, and within 100 m of a bridge's span the engine's approach grade stands up to 8 cm from the grade line the pad is laid at, the walk keeping 60 m clear of the span.)
-            const slack = t.kind[i] === GAS ? 0.08 : 1e-6;
+            // (In a foothill stretch the same: the stage's smooth minimum is taken of the ground with the bands kept off by the stop, and the test's land is read without the stop's keep, so the two differ by what the bands add, under a centimetre.)
+            const slack = t.kind[i] === GAS ? 0.08 : foothillD(z, seed).v > 0 ? 0.02 : 1e-6;
             const lo = Math.min(a.n, a.p) - slack;
             const hi = Math.max(a.n, a.p) + slack;
             expect(a.h, `a pit or a hump at world ${seed} stop ${i} u ${u} z ${z - zc}`).toBeGreaterThanOrEqual(lo);

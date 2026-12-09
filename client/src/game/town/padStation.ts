@@ -198,7 +198,8 @@ function curb(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gro
 function islands(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, ground: (x: number, z: number) => number): void {
   const colour = CANOPY_COLOURS[Math.floor(h01(t.hash[st.stop] as number, 0xca) * CANOPY_COLOURS.length)] as Rgb;
   withMat("concrete", () => {
-    for (const isle of st.islands) standBox(m, t, isle, -0.05, PUMP.island + 0.05, [0.5, 0.5, 0.48], WALK_CONCRETE, ground);
+    // (Drawn 12 cm longer than the island's wall: a column stands 0.45 m in from each end by z, which on a leaning road is further along the road's tangent, and its end face then fell within 2 cm of the island's end face: at a lean of 21 degrees, the same plane.)
+    for (const isle of st.islands) standBox(m, t, { ...isle, hz: isle.hz + 0.12 }, -0.05, PUMP.island + 0.05, [0.5, 0.5, 0.48], WALK_CONCRETE, ground);
   });
   if (st.state === STATE_LONG_DEAD) return;
   const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
@@ -317,7 +318,8 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
         const tn = tangentOf(t, z);
         const y = ground(x, z);
         // (The column runs down into the island, its foot 35 cm under the ground: its bottom is nowhere near the island's.)
-        m.box(x, z, y - 0.35, tn[0], tn[1], 0.2, 0.2, CANOPY_UNDER + 0.37, dead ? COLUMN_DEAD : COLUMN, dead ? COLUMN_DEAD : COLUMN);
+        // (On a terrace's tilted ground the top is the deck's, whatever the ground under the column: `y - yMid` is 0 on a level pad.)
+        m.box(x, z, y - 0.35, tn[0], tn[1], 0.2, 0.2, CANOPY_UNDER + 0.37 - (y - yMid), dead ? COLUMN_DEAD : COLUMN, dead ? COLUMN_DEAD : COLUMN);
       }
     }
   });
@@ -376,7 +378,8 @@ function poleSign(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod,
   const hash = t.hash[st.stop] as number;
   const dead = st.state === STATE_LONG_DEAD;
   const lit = st.state === STATE_OPEN_ROUND_THE_CLOCK;
-  withMat("painted", () => m.cylinder(x, s.z, y - 0.1, 0.2, s.low + 0.2, lod === 0 ? 8 : 5, POST_GALV, STEEL_DARK));
+  // (The post ends at the sign's underside: it ran 20 cm up into the box, and on some roads' lean one of its five far-level facets lay within 2 cm of the box's face.)
+  withMat("painted", () => m.cylinder(x, s.z, y - 0.1, 0.2, s.low + 0.1, lod === 0 ? 8 : 5, POST_GALV, STEEL_DARK));
   const body: Rgb = dead ? DEAD_FACE : lit ? SIGN_WHITE : [0.7, 0.7, 0.68];
   const draw = (): void => withMat("painted", () => m.box(x, s.z, y + s.low, tan[0], tan[1], SIGN_THICK, SIGN_HALF, s.high, body, body, true, STEEL_DARK));
   if (lit) m.withHours(hoursNightCode("always", hash, 50), () => m.withGlow(0.9, draw));

@@ -4,7 +4,7 @@
  *
  * **The stretches.** One boundary per lattice cell of `FOOT_CELL` m, each jittered by up to `FOOT_JITTER` m by a hash of the seed and the cell (so a stretch is 2,600 to 5,600 m between boundaries); the stretches alternate (the
  * stretch that holds the cove is always a wall) and each boundary is eased over `FOOT_EASE` m by a smootherstep. The weight `f` is held at 0 within `FOOT_GUARD` m of the cove and eased in over `FOOT_GUARD_EASE`, and
- * taken down by `vk` round each valley: 0 within `FOOT_VALLEY_KEEP` m of the valley's mouth along z (the valley's own floor, river and road lie there), eased in over `FOOT_VALLEY_EASE`.
+ * taken down by `vk` round each valley: 0 within `FOOT_VALLEY_KEEP` (400) m of the valley's mouth along z, eased in over `FOOT_VALLEY_EASE` (300): the valley's axis wanders 350 m at most, so its river and the first 3 km of its road lie inside it. Without the keep the roads inland of three of the four test worlds' valleys read different ground; with 200 + 200 and with this they read exactly main's.
  * `foothillD(z, seed)` is pure in z and the seed: no pass over the coast.
  *
  * **The frame.** `u` (and its slope `uDz`) is what the engine hands `shapeD`: the signed offset from the highway's centre line, `d - d_r`, positive INLAND (`du/dx` = 1; the railroad stands at `u = -16`). The slope is measured
@@ -34,9 +34,9 @@ export const FOOT_EASE = 600;
 export const FOOT_GUARD = 1500;
 export const FOOT_GUARD_EASE = 600;
 export const FOOT_TAG = 0x666f6f74;
-/** The valley's own ground is left alone within this many metres of z of its mouth (the valley reaches 1,790 m at most; its floor, river and road inland are in the first of it), and the stage is eased in over `FOOT_VALLEY_EASE`. */
-export const FOOT_VALLEY_KEEP = 1300;
-export const FOOT_VALLEY_EASE = 500;
+/** The valley's own ground (its river, its road inland: the axis wanders 350 m at most) is left alone within this many metres of z of its mouth, and the stage is eased in over `FOOT_VALLEY_EASE`. */
+export const FOOT_VALLEY_KEEP = 400;
+export const FOOT_VALLEY_EASE = 300;
 /** How far inland of the road's centre line the stage reaches, and how much of that, at the far end, is the ease back into the mountain. */
 export const FOOT_REACH = 2200;
 export const FOOT_FADE = 600;

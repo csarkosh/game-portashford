@@ -16,7 +16,7 @@ describe("the versions and the level id", () => {
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
     expect(WALK_PROTOCOL).toBe(12);
-    expect(ROADSIDE_GEN).toBe(4);
+    expect(ROADSIDE_GEN).toBe(5);
   });
 
   it("spreads the stops' tunables into the place's, each with its own value, so the level id moves with them", () => {
@@ -25,10 +25,10 @@ describe("the versions and the level id", () => {
     expect(placed.ROADSIDE_GROUND).toBe(3);
     expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(3);
     for (const v of Object.values(ROADSIDE_TUNABLES)) expect(Number.isFinite(v)).toBe(true);
-    expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(4);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(5);
     // The far windows' own: the version, the window, the lattice, the pacing, the share and the salts, in the level id.
-    expect(ROADSIDE_TUNABLES.ROADSIDE_FAR_GEN).toBe(1);
-    expect(placed.ROADSIDE_FAR_GEN).toBe(1);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_FAR_GEN).toBe(2);
+    expect(placed.ROADSIDE_FAR_GEN).toBe(2);
     expect([ROADSIDE_TUNABLES.FAR_LENGTH, ROADSIDE_TUNABLES.FAR_EDGE, ROADSIDE_TUNABLES.FAR_PACE_FLOOR]).toEqual([8192, 512, 600]);
     expect([0, 1, 2, 3, 4, 5, 6].map((q) => ROADSIDE_TUNABLES[`FAR_LO_${q}`])).toEqual([512, 1536, 2560, 3072, 5120, 5632, 6656]);
     expect([0, 1, 2, 3, 4, 5, 6].map((q) => ROADSIDE_TUNABLES[`FAR_HI_${q}`])).toEqual([1536, 2560, 3072, 5120, 5632, 6656, 7680]);

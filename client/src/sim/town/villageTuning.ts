@@ -10,8 +10,9 @@
  * The frame is the road's own, as the turnouts' (`valleyStopTuning.ts`): `a` along the road in metres of world x from the village's centre (x grows inland), `b` out from the bed's edge (`ROAD_BED_HALF`) on a side (+1 at the road's +z
  * side, -1 at its -z side). The street is the road itself; lots stand on both sides of it.
  * - `VILLAGE_GEN` 3: a valley village's side street (`VG_STREET_*` below, `villages/record.ts` `sideStreet`): a dead-end gravel street off the road with 4 to 6 houses and two lamps, where the ground allows it.
+ * - `VILLAGE_GEN` 4: the mixed coast (`foothill.ts`): a highway village's site reads the ground and the stops' tables, which change in a foothill stretch, so a window gains a village, loses one or has one standing elsewhere or laid differently. A valley village is as it was.
  */
-export const VILLAGE_GEN = 3;
+export const VILLAGE_GEN = 4;
 
 /** Which valleys: a valley other than the cove's (0) has a village when its hash is under `VG_SHARE`. */
 export const VG_SHARE = 0.5;

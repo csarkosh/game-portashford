@@ -265,7 +265,7 @@ describe("the lookups", () => {
     expect(villagesNear(SEED, v.cx, (v.zLo + v.zHi) / 2, 10, out)).toBe(1);
     expect(digestVillage(out[0] as Village)).toBe(digestVillage(v));
     expect(villagesNear(SEED, v.cx + 5000, (v.zLo + v.zHi) / 2, 10, out)).toBe(0);
-    expect(VILLAGE_GEN).toBe(3);
+    expect(VILLAGE_GEN).toBe(4);
   });
 });
 void B_ID;

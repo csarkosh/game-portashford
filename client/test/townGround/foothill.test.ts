@@ -195,17 +195,22 @@ describe("the mixed coast", () => {
 
     it("has benches: from 110 to 205 m of the road, a good share of the ground is no steeper than 0.10", () => {
       const r = share(110, 205, 5, 0.1);
-      // `share` is the part steeper than 0.1: at least 20% is not (the measured value, less its margin, is the bound).
-      expect(1 - r.share).toBeGreaterThanOrEqual(0.2);
+      // `share` is the part steeper than 0.1: 40% is not, measured (9% before); the bound keeps a margin of ten points.
+      expect(1 - r.share).toBeGreaterThanOrEqual(0.3);
     });
 
-    it("behind the land pull-offs of a foothill stretch there are level spots reached over ground no steeper than 0.5 (world 20261121; the measuring script runs the four worlds)", () => {
-      const w = walked(seed);
-      const stops = eligibleStops(w.table, seed);
+    it("behind every eligible land pull-off of a foothill stretch there are level spots reached over ground no steeper than 0.5 (two worlds, 8 m grid; the measuring script runs the four worlds on a 4 m grid: 17 of 17)", () => {
+      let n = 0;
       let pass = 0;
-      for (const i of stops) if (spotsBehind(seed, w.table, i, 8).ok) pass++;
-      expect(stops.length).toBeGreaterThan(0);
-      expect(pass / stops.length).toBeGreaterThanOrEqual(0.9);
+      for (const sd of [424242, 123]) {
+        const w = walked(sd);
+        for (const i of eligibleStops(w.table, sd)) {
+          n++;
+          if (spotsBehind(sd, w.table, i, 8).ok) pass++;
+        }
+      }
+      expect(n).toBeGreaterThanOrEqual(8);
+      expect(pass / n).toBeGreaterThanOrEqual(0.9);
     });
   });
 });

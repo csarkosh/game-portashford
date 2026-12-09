@@ -41,7 +41,7 @@ import type { StopTable } from "../../src/sim/roadside/stops.js";
 /** The offsets the walk reads across the road at a station. */
 const OFFSETS_READ = (SEA_REACH + LAND_REACH) / OFFSET_STEP + 1;
 /** The most ground samples the ways down of a world's beach candidates may read (measured: 144,000 in the world of this test). */
-const WAYS_SAMPLES_MOST = 250_000;
+const WAYS_SAMPLES_MOST = 1_100_000;
 
 const SEEDS = [20261121, 1, 7];
 
@@ -188,7 +188,7 @@ describe("what a sample costs, counted", () => {
     calls.centre = calls.grade = calls.ground = 0;
     const t = stopsFor(seed);
     expect(t.cx.length).toBeGreaterThan(3900);
-    // The strip, and what the walk reads to find a way down for each beach candidate that would win a draft (`stair.ts`): a few hundred thousand at most.
+    // The strip, and what the walk reads to find a way down for each beach candidate that would win a draft (`stair.ts`): about a million at most (a few hundred thousand before the mixed coast: in a foothill stretch many more beach candidates have ground behind them gentle enough to win a draft and so to be planned a way down).
     expect(calls.ground, "ground samples").toBeLessThanOrEqual(t.cx.length * OFFSETS_READ + WAYS_SAMPLES_MOST);
     expect(calls.ground, "ground samples").toBeGreaterThan(100 * OFFSETS_READ);
     const before = { ...calls };
