@@ -3,8 +3,8 @@
  * can read them without reading the forest's code (the layering is `test/town/banned.test.ts`'s). `sim/forest/tunables.ts` re-exports them.
  */
 
-/** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. At 7 one in four of the cells that were camps is a table (`sim/forest/table.ts`): a bar over its top, and the cabins stand as they did. */
-export const FOREST_GEN = 7;
+/** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. At 7 one in four of the cells that were camps is a table (`sim/forest/table.ts`): a bar over its top, and the cabins stand as they did. At 8 a highway pull-off with a usable trail has a worn strip to a log shelter 150 to 300 m in (`sim/forest/trailhead.ts`, `shelter.ts`): the feature mask shuts the trees along the trail and about the shelter, and the shelter's floor, walls and bench are walked ground and solids. */
+export const FOREST_GEN = 8;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;
@@ -43,9 +43,9 @@ export const PATH_EASE = 20;
 /** The curve's own constant, hashed with the world's seed for its noise. Never renumbered. */
 export const PATH_SALT = 0x50415448;
 /** Ground cover is shut within this of a path's curve, metres. */
-export const PATH_BAND_COVER = 0.5;
+export const PATH_BAND_COVER = 0.4;
 /** And back to full this much further out. */
-export const PATH_BAND_COVER_RAMP = 0.9;
+export const PATH_BAND_COVER_RAMP = 0.35;
 /** No tree stands within this of a path's curve, metres. */
 export const PATH_BAND_TREE = 1.0;
 /** And the trees are back to full this much further out. */
@@ -54,7 +54,25 @@ export const PATH_BAND_TREE_RAMP = 1.0;
 /** No glade stands, and so no path, place or band, where its centre is within this of the axis of a valley (in z, metres): the valleys' roads and floors are another system's. */
 export const VALLEY_KEEP = 1000;
 
+/**
+ * A trailhead's numbers (stage 14a): the deepest cut a pull-off may have to have a trail, the search grid's spacing, the steepest step (rise over run) a trail may climb, and the belt about the highway a shelter's site stands in (a belt
+ * of its own, which places, 250 m and more from the road, can never enter).
+ */
+export const TRAIL_CUT_MOST = 6;
+export const TRAIL_GRID = 4;
+export const TRAIL_CLIMB = 0.7;
+/** A step's cost is its run times `1 + TRAIL_STEEP g g`, g being rise over run: a steep step costs far more than a long level one, so routes traverse and switch back. */
+export const TRAIL_STEEP = 14;
+export const TRAIL_BELT_NEAR = 110;
+export const TRAIL_BELT_FAR = 205;
+/** No tree stands within this of a shelter's site (the floor, its fire ring and the cleared ground about them), and the trees are back to full this much further out. */
+export const SHELTER_CLEAR = 9;
+export const SHELTER_RAMP = 6;
+/** Ground cover is thinned (to `GLADE_COVER`, and shut within `GLADE_CORE`) within this of a shelter's site, and back to full at `SHELTER_CLEAR`. */
+export const SHELTER_COVER = 6;
+
 export const FOREST_TUNABLES = {
   FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,
   PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP, VALLEY_KEEP,
+  TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_CLIMB, TRAIL_STEEP, TRAIL_BELT_NEAR, TRAIL_BELT_FAR, SHELTER_CLEAR, SHELTER_RAMP, SHELTER_COVER,
 } as const;

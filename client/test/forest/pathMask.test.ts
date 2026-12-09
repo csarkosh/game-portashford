@@ -5,6 +5,8 @@ import "../../src/terrain.js";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { LINK_EAST, LINK_NORTH, PATH_R, linkBase, linkIn, linkStationInto, linkStations } from "../../src/sim/forest/path.js";
 import { PATH_REACH, pathDistance } from "../../src/sim/forest/pathMask.js";
+import { PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP } from "../../src/sim/town/forestTuning.js";
+import { HALF_MIN } from "../../src/game/forest/pathFrame.js";
 
 const SEEDS = [20261121, 1, 7];
 
@@ -169,5 +171,16 @@ describe("pathDistance at the edges", () => {
     expect(PATH_REACH).toBe(2);
     expect(gladeInto(20261121, 0, 0) || true).toBe(true);
     void GLADE_R;
+  });
+});
+
+describe("the band's numbers after the tread was redrawn", () => {
+  it("lets ground cover reach the tread's fringe: shut 0.1 m inside the least half width, back to full 0.35 m on, trees as before", () => {
+    expect(PATH_BAND_COVER).toBe(0.4);
+    expect(PATH_BAND_COVER).toBeCloseTo(HALF_MIN - 0.1, 9);
+    expect(PATH_BAND_COVER_RAMP).toBe(0.35);
+    expect(PATH_BAND_TREE).toBe(1.0);
+    expect(PATH_BAND_TREE_RAMP).toBe(1.0);
+    expect(PATH_REACH).toBe(2);
   });
 });
