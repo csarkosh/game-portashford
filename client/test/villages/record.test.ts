@@ -104,16 +104,16 @@ describe("where a village stands and the fit's rules", () => {
 describe("the layout", () => {
   it("has 10 to 16 buildings, one store, one cafe and one bar, one or two lots empty, houses of 1 or 2 storeys with a roof, era and a 32-bit seed, and the footprints' sizes", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
-      expect(v.buildingCount).toBeGreaterThanOrEqual(10);
-      expect(v.buildingCount).toBeLessThanOrEqual(16);
+      expect(v.rowCount).toBeGreaterThanOrEqual(10);
+      expect(v.rowCount).toBeLessThanOrEqual(16);
       expect(v.kinds[KIND_STORE]).toBe(1);
       expect(v.kinds[KIND_CAFE]).toBe(1);
       expect(v.kinds[KIND_BAR]).toBe(1);
       expect(v.kinds[KIND_HOUSE]).toBe(v.buildingCount - 3);
-      const empty = v.lotCount - v.buildingCount;
+      const empty = v.lotCount - v.rowCount;
       expect(empty === 1 || empty === 2).toBe(true);
       let sides = 0;
-      for (let i = 0; i < v.buildingCount; i++) {
+      for (let i = 0; i < v.rowCount; i++) {
         const o = i * BUILDING_STRIDE;
         const kind = v.buildings[o + B_KIND] as number;
         const len = 2 * (v.buildings[o + B_HU] as number);
@@ -146,7 +146,7 @@ describe("the layout", () => {
         sides += v.buildings[o + B_SIDE] === 1 ? 1 : 0;
       }
       expect(sides, "both sides have buildings").toBeGreaterThan(2);
-      expect(sides).toBeLessThan(v.buildingCount - 2);
+      expect(sides).toBeLessThan(v.rowCount - 2);
       for (let l = 0; l < v.lotCount; l++) {
         const w = (v.lots[l * 13 + 2] as number) - (v.lots[l * 13 + 1] as number);
         expect(w).toBeGreaterThanOrEqual(VG_LOT_W0 - 1e-9);
@@ -158,7 +158,7 @@ describe("the layout", () => {
   it("puts the store and the cafe near the centre, on opposite sides or adjacent", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
       const at = (kind: number): number => {
-        for (let i = 0; i < v.buildingCount; i++) if (v.buildings[i * BUILDING_STRIDE + B_KIND] === kind) return i;
+        for (let i = 0; i < v.rowCount; i++) if (v.buildings[i * BUILDING_STRIDE + B_KIND] === kind) return i;
         return -1;
       };
       const s = at(KIND_STORE);
@@ -175,8 +175,8 @@ describe("the layout", () => {
   it("keeps every building 4 m from every other, 5 m from the road's bed and clear of the river", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
       let least = Infinity;
-      for (let i = 0; i < v.buildingCount; i++) {
-        for (let j = i + 1; j < v.buildingCount; j++) least = Math.min(least, rectGap(rectOf(v, i), rectOf(v, j)));
+      for (let i = 0; i < v.rowCount; i++) {
+        for (let j = i + 1; j < v.rowCount; j++) least = Math.min(least, rectGap(rectOf(v, i), rectOf(v, j)));
         for (const [x, z] of corners(rectOf(v, i))) {
           const road = inlandRoadAt(seed, v.k, x) as NonNullable<ReturnType<typeof inlandRoadAt>>;
           const q = 1 / Math.sqrt(1 + road.centreDz * road.centreDz);
@@ -202,9 +202,9 @@ describe("the layout", () => {
         expect([KIND_STORE, KIND_CAFE, KIND_BAR]).toContain(v.buildings[b * BUILDING_STRIDE + B_KIND]);
         // Clear of every building.
         const strip: Rect = { cx: v.parking[o + 1] as number, cz: v.parking[o + 2] as number, ux: v.parking[o + 3] as number, uz: v.parking[o + 4] as number, hu: v.parking[o + 5] as number, hv: 3 };
-        for (let i = 0; i < v.buildingCount; i++) expect(rectGap(strip, rectOf(v, i)), `${v.name} strip ${p} against building ${i}`).toBeGreaterThan(0.5);
+        for (let i = 0; i < v.rowCount; i++) expect(rectGap(strip, rectOf(v, i)), `${v.name} strip ${p} against building ${i}`).toBeGreaterThan(0.5);
       }
-      for (let i = 0; i < v.pathCount; i++) {
+      for (let i = 0; i < v.rowCount; i++) {
         const o = i * 5;
         const b = v.paths[o] as number;
         const door = { x: v.paths[o + 1] as number, z: v.paths[o + 2] as number };
@@ -220,8 +220,9 @@ describe("the layout", () => {
 describe("the signs, the lamps and the junction", () => {
   it("has the two end signs at a = -170 and +170 on the right of a driver entering, 4 to 6 lamps alternating sides 3 m out, and the junction sign 30 to 60 m past the start with its distance", () => {
     for (const seed of SEEDS) for (const v of villagesOf(seed)) {
-      expect(v.itemCount).toBeGreaterThanOrEqual(6);
-      expect(v.itemCount).toBeLessThanOrEqual(8);
+      const rowItems = v.itemCount - (v.street ? 2 : 0);
+      expect(rowItems).toBeGreaterThanOrEqual(6);
+      expect(rowItems).toBeLessThanOrEqual(8);
       const side = (n: number): number => {
         const x = v.items[n * ITEM_STRIDE + 2] as number;
         const road = inlandRoadAt(seed, v.k, x) as NonNullable<ReturnType<typeof inlandRoadAt>>;
@@ -231,8 +232,8 @@ describe("the signs, the lamps and the junction", () => {
       expect((v.items[ITEM_STRIDE + 2] as number) - v.cx).toBeCloseTo(170, 9);
       expect(side(0)).toBe(-1);
       expect(side(1)).toBe(1);
-      for (let n = 2; n < v.itemCount - 1; n++) expect(side(n)).toBe(-side(n + 1));
-      for (let n = 2; n < v.itemCount; n++) {
+      for (let n = 2; n < rowItems - 1; n++) expect(side(n)).toBe(-side(n + 1));
+      for (let n = 2; n < rowItems; n++) {
         const x = v.items[n * ITEM_STRIDE + 2] as number;
         const road = inlandRoadAt(seed, v.k, x) as NonNullable<ReturnType<typeof inlandRoadAt>>;
         const q = 1 / Math.sqrt(1 + road.centreDz * road.centreDz);
@@ -264,7 +265,7 @@ describe("the lookups", () => {
     expect(villagesNear(SEED, v.cx, (v.zLo + v.zHi) / 2, 10, out)).toBe(1);
     expect(digestVillage(out[0] as Village)).toBe(digestVillage(v));
     expect(villagesNear(SEED, v.cx + 5000, (v.zLo + v.zHi) / 2, 10, out)).toBe(0);
-    expect(VILLAGE_GEN).toBe(2);
+    expect(VILLAGE_GEN).toBe(3);
   });
 });
 void B_ID;
