@@ -107,7 +107,7 @@ describe("createVillageSpares", () => {
 
 describe("the shop's real hours", () => {
   const cafe = roomOf(SEED, 33587459)!;
-  const bar = roomOf(SEED, 33587457)!;
+  const bar = roomOf(SEED, 33587458)!;
   it("follows the drawn room's own hours: the cooper valley cafe is shut at 23, its bar has its server", () => {
     expect(cafe).toBeDefined();
     expect(bar).toBeDefined();

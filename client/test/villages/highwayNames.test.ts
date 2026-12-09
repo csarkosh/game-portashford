@@ -1,6 +1,6 @@
 /**
  * The highway villages' names (`villages/names.ts` `highwayVillageName`): no name of a valley's village within ten valleys, none shared with a highway village four windows either side, no word shared within two windows (16 km), the same names
- * whatever the order the windows are asked in, and nothing of a record but its name changed from before names were unique (`highwayNamePins.json`: digests taken before the change, windows -8 to 8 of seeds 20261121, 1 and 7).
+ * whatever the order the windows are asked in, and nothing of a record but its name changed from before names were unique (`highwayNamePins.json`: digests of windows -8 to 8 of seeds 20261121, 1 and 7, taken before the change and re-taken at VILLAGE_GEN 4 because the mixed coast moved the stop tables the villages are made from).
  */
 import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
@@ -53,7 +53,7 @@ describe("highway villages' names", () => {
   });
 
   it("the played world's villages are named as pinned, windows -6 to 6", () => {
-    const want: Record<number, string> = { [-6]: "COOPER MEADOWS", [-4]: "TUCKER LANDING", [-3]: "RANSOM BRIDGE", [-1]: "PARKER MEADOWS", 0: "COOPER VALLEY", 6: "RANSOM HOLLOW" };
+    const want: Record<number, string> = { [-6]: "COOPER MEADOWS", [-5]: "MASON HOLLOW", [-4]: "TUCKER LANDING", [-3]: "RANSOM BRIDGE", [-2]: "JARVIS CREEK", [-1]: "PARKER MEADOWS", 0: "COOPER VALLEY", 1: "RIDLEY PRAIRIE", 2: "NELSON LANDING", 3: "TALBOT FALLS", 4: "ELKHORN SPRINGS", 5: "MORLEY LANDING", 6: "RANSOM HOLLOW" };
     for (let w = -6; w <= 6; w++) {
       hold(20261121, w - 1, w + 1);
       const v = highwayVillageOf(20261121, w);
@@ -61,7 +61,7 @@ describe("highway villages' names", () => {
     }
   });
 
-  it("changed nothing of a record but its name (windows -8 to 8 of three seeds, against digests taken before)", () => {
+  it("changed nothing of a record but its name (windows -8 to 8 of three seeds, against digests re-taken at VILLAGE_GEN 4)", () => {
     for (const seed of [20261121, 1, 7]) {
       hold(seed, -9, 9);
       for (let w = -8; w <= 8; w++) {
