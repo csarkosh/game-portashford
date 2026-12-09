@@ -138,12 +138,12 @@ describe("the street-name sign's post", () => {
 });
 
 describe("the street-name sign's blade", () => {
-  it("is at most 1.2 m long with letters 14 to 16 cm tall for every name of the table", () => {
+  it("is at most 1.7 m long with letters 20 to 23 cm tall for every name of the table", () => {
     for (const name of STREET_NAMES) {
       const b = bladeSizeOf(name);
       expect(b.length, name).toBeLessThanOrEqual(SIGN_LONG_MAX + 1e-9);
       expect(b.pixel * GLYPH_H, name).toBeLessThanOrEqual(SIGN_PIXEL_MAX * GLYPH_H + 1e-9);
-      expect(b.pixel * GLYPH_H, name).toBeGreaterThanOrEqual(0.14);
+      expect(b.pixel * GLYPH_H, name).toBeGreaterThanOrEqual(0.2);
       expect(b.length, name).toBeGreaterThanOrEqual(0.9);
     }
   });

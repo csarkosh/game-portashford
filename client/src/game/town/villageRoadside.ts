@@ -2,7 +2,7 @@
  * What a valley village's side street has at its two ends, drawn (the street itself is `streetInto` in `villageGeometry.ts`; where it lies is `sideStreet` in `sim/villages/record.ts`). Everything here is the screen's: none of it is in
  * the simulation, no version moves for it, and nothing in it is solid.
  *
- * - **The street-name sign** stands at the street's mouth, at the corner away from the mouth lamp: a post with a green blade on it, a metre long and a quarter of a metre tall, lettered in white capitals 14 to 16 cm tall on both faces. The blade
+ * - **The street-name sign** stands at the street's mouth, at the corner away from the mouth lamp: a post with a green blade on it, about a metre and a half long and a third of a metre tall, lettered in white capitals 21 to 22 cm tall on both faces. The blade
  *   lies along the street, so its faces look along the valley road and a driver coming from either way reads it from 40 m. The name is one of `STREET_NAMES`, chosen by the village's hash, never the village's own word. The post is outside the
  *   road's bed, the street's gravel and its flare, and clear of every building's apron, strip and path and of every lamp and end sign (`streetSignSpot` tries a few corners and takes the first that clears them all by `SIGN_CLEAR`). Not solid,
  *   not knocked, like the junction sign.
@@ -32,9 +32,9 @@ export const STREET_NAMES: readonly string[] = [
 export const SIGN_SALT = 0x5ec7a11d;
 export const FEATHER_SALT = 0x3f1d9a6b;
 
-/** The blade: letters at most 0.0225 m a pixel (15.75 cm tall), at least 0.0205 (14.3 cm); the blade's length at most 1.2 m; the margin of the blade round its letters; its half thickness; its bottom over the ground. */
-export const SIGN_PIXEL_MAX = 0.0225;
-export const SIGN_LONG_MAX = 1.2;
+/** The blade: letters at most 0.032 m a pixel (22.4 cm tall), at least 0.0298 (20.9 cm), to be read from the road; the blade's length at most 1.7 m; the margin of the blade round its letters; its half thickness; its bottom over the ground. */
+export const SIGN_PIXEL_MAX = 0.032;
+export const SIGN_LONG_MAX = 1.7;
 export const BLADE_MARGIN = 0.05;
 export const BLADE_SLAB = 0.03;
 export const BLADE_FACE = BLADE_SLAB + 0.014;

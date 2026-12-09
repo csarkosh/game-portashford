@@ -14,7 +14,7 @@
  *   the bed, where the ground is the road's embankment).
  * - **The lamps** are a pole with a shaded lamp, 5.6 m tall, round their item (a pole 12 cm thick, the shade within the 25 cm the vertex stage turns), under `withKnock`, a sodium lens under the shade lit at night by the same night
  *   code as the lamp the lamp list holds (`villageLamps.ts`).
- * - **The side street's ends** (`villageRoadside.ts`): at the mouth a street-name sign, a post with a green blade lying along the street so that its faces look along the valley road, lettered both sides in white capitals 14 to 16 cm tall, standing at the corner away from the mouth lamp,
+ * - **The side street's ends** (`villageRoadside.ts`): at the mouth a street-name sign, a post with a green blade lying along the street so that its faces look along the valley road, lettered both sides in white capitals 21 to 22 cm tall, standing at the corner away from the mouth lamp,
  *   outside the road's bed and the gravel and clear of every apron, strip, lamp and sign (not solid); at the turnaround a worn band of thin gravel and bare earth 0.6 to 1.4 m wide round the gravel's edge, its outer edge jittered by a hash, laid 4 mm under the gravel and a rank
  *   under it, and three low timber posts across the far end (the band and the posts on the near level only; not solid).
  * - **The junction sign** is a guide sign beside the valley road 45 m past its start (past the bridge and the join's deck), on the driver's right, each post buried 0.3 m in the ground under it: a green plate on two posts, the village's name over its distance ("6.5 KM", or in miles for a player whose units are miles: `game/units.ts`), in white capitals 20 cm
