@@ -4,13 +4,13 @@
   {
    "id": "person.f-rainjacket",
    "file": "person.f-rainjacket.glb",
-   "bytes": 6071464,
-   "sha256": "be140a3d000249bd803e228301e3c6cf4c9282f7398ec148c215f3dc35aceb32",
+   "bytes": 6036036,
+   "sha256": "9e62508ffceafcd4ea4212412e628778c074db5dd9840cff50a49ce2f45750f2",
    "sex": "f",
    "height": 1.694,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.1885,
     "stored": 1
    },
    "dive": {
@@ -546,21 +546,21 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   },
   {
    "id": "person.f-parka",
    "file": "person.f-parka.glb",
-   "bytes": 5973136,
-   "sha256": "bad8e76b3bb67245ffcf9105a5df3e2650bb133bfdf820e6db5c7013e07ff7ec",
+   "bytes": 5937704,
+   "sha256": "406c42a97577b889c703dd48d4dcf2e48790a78c2663dfc2b5dd31b6ab96ccc0",
    "sex": "f",
    "height": 1.663,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.174,
     "stored": 1
    },
    "dive": {
@@ -1096,21 +1096,21 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   },
   {
    "id": "person.f-fleece",
    "file": "person.f-fleece.glb",
-   "bytes": 5820296,
-   "sha256": "928ae2033456fe6aaf2c88497dcec479967b1c3a0a6fbec08df0d9cd531498c0",
+   "bytes": 5784864,
+   "sha256": "60e11a3e506cfe13a6c29eb92bc69c831e9ffcd8e9f1a2440fd71fbc0960b5fd",
    "sex": "f",
    "height": 1.686,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.2365,
     "stored": 1
    },
    "dive": {
@@ -1646,21 +1646,21 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   },
   {
    "id": "person.m-puffer",
    "file": "person.m-puffer.glb",
-   "bytes": 6261596,
-   "sha256": "0aaa949b201bff2e409a9f34f5a4e08acc714795a064fd9c4f2d9566242b945a",
+   "bytes": 6226196,
+   "sha256": "3bd6ced381cfc5c3d95c64a5c164900d136ec3bb5399706786991132ca885198",
    "sex": "m",
    "height": 1.779,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.2967,
     "stored": 1
    },
    "dive": {
@@ -2197,21 +2197,21 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   },
   {
    "id": "person.m-hoodie",
    "file": "person.m-hoodie.glb",
-   "bytes": 6169320,
-   "sha256": "00e719fb939f12967db7f3db09525a2f3fe0297083905f6fdb54a4782ee9c91b",
+   "bytes": 6133940,
+   "sha256": "a4621f7b4deb2f880e4a3b38b996d27ff683a384e9b67f60e23b56d071f288e4",
    "sex": "m",
    "height": 1.757,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.2762,
     "stored": 1
    },
    "dive": {
@@ -2748,21 +2748,21 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   },
   {
    "id": "person.m-workjacket",
    "file": "person.m-workjacket.glb",
-   "bytes": 5891564,
-   "sha256": "2a750f14508faaea387833ca7944e0c974032de66b76bd23790b8f267bb32595",
+   "bytes": 5856172,
+   "sha256": "fc5173a442cf2c5c91e4f0fdeb1967ddfed70d8c28bd9f4d9f797f547fcf6bba",
    "sex": "m",
    "height": 1.74,
    "walk": {
-    "cycle_s": 1.0,
-    "stride_m": 1.25,
+    "cycle_s": 1.1333,
+    "stride_m": 1.2306,
     "stored": 1
    },
    "dive": {
@@ -3299,8 +3299,8 @@
     }
    },
    "run": {
-    "cycle_s": 0.7,
-    "stride_m": 2.24,
+    "cycle_s": 0.7333,
+    "stride_m": 2.324,
     "stored": 1
    }
   }
@@ -3697,7 +3697,7 @@
    }
   }
  ],
- "total_bytes": 36187376,
+ "total_bytes": 35974912,
  "clips": [
   "idle",
   "browse",

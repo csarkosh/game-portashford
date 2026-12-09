@@ -1,6 +1,6 @@
 # Credits
 
-The works of others that Port Ashford itself carries: the town's texture sets (`town.`) and the seven more that only the rooms use (`interior.`: marble, carpet, oak, dark wood, cloth, glazed tile and cane, loaded when a player first walks into a building) under `client/assets/textures/`, which `tools/textures/build.py` resizes and re-encodes (the paintable ones are made into neutral detail for the game's paint colours to multiply; the rooms' set also holds four of the town's layers, which keep their `town.` credits), and the parked vehicles' models under `client/assets/models/`, which `tools/models/build.py` bakes, joins and shrinks (the eleven under Creative Commons Attribution are credited with what was changed in each), and the cup and the phone that the people who stand in the shops and the street hold, whose small shared picture is cut from three CC0 photo textures (the people themselves, the bodies and heads under `client/assets/models/` listed in `people.json`, are the game's own work and are not listed). One section to a work, each under its licence, in the shape the Credits screen reads (`client/src/game/credits.ts`). What the game ships of other people's besides comes with the engine it is built on: models, textures and sounds published on Sketchfab, Poly Haven, ambientCG and Freesound, and the libraries the engine draws with. The engine credits each of them in its own `CREDITS.md`, and the game's Credits screen shows that list and this one as one. The asphalt shingle layer is original work, made by the build script, and is not listed.
+The works of others that Port Ashford itself carries: the town's texture sets (`town.`) and the seven more that only the rooms use (`interior.`: marble, carpet, oak, dark wood, cloth, glazed tile and cane, loaded when a player first walks into a building) under `client/assets/textures/`, which `tools/textures/build.py` resizes and re-encodes (the paintable ones are made into neutral detail for the game's paint colours to multiply; the rooms' set also holds four of the town's layers, which keep their `town.` credits), and the parked vehicles' models under `client/assets/models/`, which `tools/models/build.py` bakes, joins and shrinks (the eleven under Creative Commons Attribution are credited with what was changed in each), and the cup and the phone that the people who stand in the shops and the street hold, whose small shared picture is cut from three CC0 photo textures (the people themselves, the bodies and heads under `client/assets/models/` listed in `people.json`, are the game's own work and are not listed, but for the motion capture their walk, run and standing idles are made from, credited last). One section to a work, each under its licence, in the shape the Credits screen reads (`client/src/game/credits.ts`). What the game ships of other people's besides comes with the engine it is built on: models, textures and sounds published on Sketchfab, Poly Haven, ambientCG and Freesound, and the libraries the engine draws with. The engine credits each of them in its own `CREDITS.md`, and the game's Credits screen shows that list and this one as one. The asphalt shingle layer is original work, made by the build script, and is not listed.
 
 ## town.Bricks097
 
@@ -341,3 +341,19 @@ The works of others that Port Ashford itself carries: the town's texture sets (`
 - **Licence:** CC-BY-4.0
 - **URL:** https://sketchfab.com/3d-models/wrist-watch-smartwatch-c896964ab7274bff810ac5ae9165cf8c
 - **Modified:** the analogue hands, the hour markers and the metal bracelet removed, the face made a plain black screen for the game to draw on, the case enlarged against the arm, the textures dropped for plain materials, and a brown leather strap of our own put on in place of the bracelet
+
+## people.walk_run
+
+- **Source:** CMU Graphics Lab Motion Capture Database: subject 35, trials 11 (walk) and 20 (run)
+- **Author:** Carnegie Mellon University Graphics Lab
+- **Licence:** Free for all uses (the database's own terms: may be copied, modified or redistributed without permission)
+- **URL:** http://mocap.cs.cmu.edu/search.php?subjectnumber=35
+- **Modified:** one stride cut from each and looped, fitted to the people's skeleton, the forward travel taken out of the hips, keyed at 30 a second. The data used in this project was obtained from mocap.cs.cmu.edu; the database was created with funding from NSF EIA-0196217
+
+## people.idle_wait
+
+- **Source:** 100STYLE dataset: Neutral idle (Neutral_ID)
+- **Author:** Ian Mason
+- **Licence:** CC-BY-4.0
+- **URL:** https://ianxmason.github.io/100style
+- **Modified:** two still stretches cut and looped, fitted to the people's skeleton, stored two and a half times faster as the people's standing clips are
