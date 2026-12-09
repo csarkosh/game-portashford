@@ -35,10 +35,11 @@ import { DRAW_ORDER, createDrawOrders } from "@csarkosh/engine/game/lite/drawOrd
 import { loadSkinnedModel, type PartBodies, type SkinClock, type SkinnedModel, type SkinnedPart } from "@csarkosh/engine/game/lite/skinnedModels";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
 import { CLIP_FLOATS, SKIN_CLOCK_FOLD, writeBodyMatrix, writeClipBlend, writeClipParams, type BakedClip } from "@csarkosh/engine/game/skinInstances";
+import { changeClip, fading, newFades, noteMixed, stepFades, type Fades } from "./clipFade.js";
 import manifest from "../../../assets/models/people.json" with { type: "json" };
 import { isOpen, wrapHour, type Hours } from "./hours.js";
 import type { Held } from "./handHeld.js";
-import { clipBake } from "./peopleClips.js";
+import { clipBake, walkRate } from "./peopleClips.js";
 import { HOUR_S } from "../dayClock.js";
 import { PERSON_MODELS, type Activity, type PersonModel, type PersonSeat, type PersonWorld } from "./people.js";
 import { alongAt, pathSpeed, type Walker } from "./walkers.js";
@@ -252,6 +253,12 @@ type Batch = {
   /** For each person and each walker, the weight of the shielding clip mixed into their clip at the last step (`setShield`). */
   shielded: Float32Array;
   wshielded: Float32Array;
+  /** For each person and each walker, a change of clip fading in, and whether the clip they play has its rows mixed (`clipFade.ts`): kept by the body, through changes of the set shown. */
+  fades: Fades;
+  wfades: Fades;
+  /** The frame the set is written afresh, what each person and walker played before it (so a body re-given what it played is not faded); null otherwise. */
+  dived: Uint8Array | null;
+  wdived: Uint8Array | null;
   /**
    * The things in the hand: the primitive, the bodies of its own it is drawn with (`SkinnedPart.own`: only those who hold it), and for each body of
    * the model shown, which of the thing's bodies is theirs (-1 for one who does not hold it).
@@ -320,6 +327,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         worn, weights: worn.map((h) => h.weight), heads: [], head: new Int8Array(people.length).fill(-1), whead: new Int8Array(0),
         id, people, model: null, shown: [], on: new Uint8Array(people.length), decided: new Uint8Array(people.length), walkers: [], walking: [], wplaces: [], nudged: new Uint8Array(people.length), diving: new Uint8Array(people.length), wdiving: new Uint8Array(0), looks: null, wide: new Float32Array(people.length).fill(1), wwide: new Float32Array(0),
         wphase: new Float64Array(0), wat: new Float64Array(0), wrate: new Float64Array(0), wbin: new Float64Array(0), shielded: new Float32Array(people.length), wshielded: new Float32Array(0), things: [],
+        fades: newFades(people.length), wfades: newFades(0), dived: null, wdived: null,
       });
     }
   }
@@ -503,9 +511,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const hourNow = (): number => wrapHour(hour + ((runNow() - hourRun) / HOUR_S));
   // The walkers: the real seconds of a clip cycle and the metres of a stride the file says, for a model.
   // `stored` is the seconds of the file's walk clip to a second of the movement it holds: 1 where the other clips hold their movement at `CLIP_STORED`.
-  const walkSpec = (id: PersonModel): { stride: number; stored: number } => {
+  const walkSpec = (id: PersonModel): { stride: number; cycle: number; stored: number } => {
     const entry = manifest.people.find((p) => p.id === id);
-    return { stride: entry?.walk.stride_m ?? 1.25, stored: entry?.walk.stored ?? 1 };
+    return { stride: entry?.walk.stride_m ?? 1.25, cycle: entry?.walk.cycle_s ?? 1, stored: entry?.walk.stored ?? 1 };
   };
   // Once the walkers have been made, each model's are taken from the list.
   let walkersMade = walk.cap === 0;
@@ -515,11 +523,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
   const alongOf = (w: Walker, hour: number): number => (walk.along === undefined ? alongAt(w, hour) : walk.along(w, hour));
 
   /** Writes a walker's clip floats at the rate that matches their ground speed now (speed x the path's, over the stride and size), from where in the clip they are. */
-  function writeWalker(batch: Batch, model: SkinnedModel, i: number, k: number, clip: BakedClip, spec: { stride: number; stored: number }, now: number): void {
+  function writeWalker(batch: Batch, model: SkinnedModel, i: number, k: number, clip: BakedClip, spec: { stride: number; cycle: number; stored: number }, now: number): void {
     const w = batch.walkers[i] as Walker;
     const run = runNow();
     const bin = Math.round(pathSpeed(w, Math.max(alongOf(w, now), 0)) * 20) / 20;
-    const rate = (w.speed * bin * spec.stored) / (spec.stride * w.scale);
+    const rate = walkRate(w.speed * bin, spec, w.scale);
     // Where they are in the clip now: from the start (their own offset) at the rate they had until now.
     const phase = batch.wat[i] === -1 ? w.offset * spec.stored : (batch.wphase[i] as number) + (run - (batch.wat[i] as number)) * (batch.wrate[i] as number);
     const at = ((phase % clip.seconds) + clip.seconds) % clip.seconds;
@@ -568,7 +576,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     if (plays === WALKS) {
       // The walkers' own clip and stride, at the pace a server walks (`waiter.ts`): from its start, looped.
       const spec = walkSpec(batch.id);
-      writeClipParams(model.clipParams, k, model.clips.get("walk") as BakedClip, 0, (WAITER_PACE * spec.stored) / spec.stride, host.clock.seconds, true);
+      writeClipParams(model.clipParams, k, model.clips.get("walk") as BakedClip, 0, walkRate(WAITER_PACE, spec, 1), host.clock.seconds, true);
       return;
     }
     if (plays === STILL) {
@@ -610,6 +618,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           batch.wbin = new Float64Array(batch.walkers.length).fill(-1);
           batch.wshielded = new Float32Array(batch.walkers.length);
           batch.wdiving = new Uint8Array(batch.walkers.length);
+          batch.wfades = newFades(batch.walkers.length);
           batch.wwide = Float32Array.from(batch.walkers, (w) => (lookRegions(batch.id) !== null ? lookOf(WALKER_KEY + w.id, lookTraits(batch.id)).wide : 1));
           batch.whead = Int8Array.from(batch.walkers, (w) => headFor(WALKER_KEY + w.id, batch.weights));
         }
@@ -685,9 +694,13 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean, batch.worn[batch.head[i] as number] === undefined ? undefined : SKIN_LIFT);
           batch.nudged[i] = 0;
           // (One in the middle of a dive is given their own clip here with everyone, and the dive again below, from where in it they are.)
+          (batch.dived ??= batch.diving.slice())[i] = batch.diving[i] as number;
           batch.diving[i] = 0;
           writeOwnClip(model, k, person, clip);
+          noteMixed(batch.fades, i, model.clipParams, k);
         }
+        // (What each walker played, so one re-given it below is not faded; a fade under way goes on in the body's new slot.)
+        batch.wdived = batch.wdiving.slice();
         batch.wdiving.fill(0);
         // The walkers follow the standers: their clip floats are written once, with a rate that makes the feet keep to the ground (speed = stride x size x rate).
         const spec = walkSpec(batch.id);
@@ -698,6 +711,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         }
         for (const [q, i] of wnext.entries()) {
           writeWalker(batch, model, i, next.length + q, walkClip ?? idle, spec, now);
+          noteMixed(batch.wfades, i, model.clipParams, next.length + q);
           if (batch.looks !== null && regions !== null) writeLook(batch.looks, next.length + q, lookFor(batch, WALKER_KEY + (batch.walkers[i] as Walker).id, batch.whead[i] as number), regions, batch.worn[batch.whead[i] as number]?.regions?.skin.mean, batch.worn[batch.whead[i] as number] === undefined ? undefined : SKIN_LIFT);
         }
         // The heads: a body of the head's own for each body that wears it, stander and walker, with that person's look on it.
@@ -760,8 +774,12 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           // The dive's clip (or a fall's, a shove's, the run) from the frame it begins, and their own again the frame it is over.
           const plays = playing(model, off, moved);
           if (plays !== batch.diving[i]) {
-            if (plays !== 0) writePlayed(batch, model, k, plays, moved);
-            else writeOwnClip(model, k, person, model.clips.get(person.activity) ?? idle);
+            // Faded in from the pose they were in, unless the set written afresh is only giving them back what they played, or an arm is up against a light (it stays up).
+            const fade = (batch.dived === null || batch.dived[i] !== plays) && (batch.shielded[i] as number) === 0;
+            changeClip(batch.fades, i, model.clipParams, k, host.clock.seconds, runNow(), () => {
+              if (plays !== 0) writePlayed(batch, model, k, plays, moved);
+              else writeOwnClip(model, k, person, model.clips.get(person.activity) ?? idle);
+            }, fade);
             batch.diving[i] = plays;
             reclipped = true;
           }
@@ -802,8 +820,11 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         const acts = playing(model, off, moved);
         const plays = acts === 0 && walk.still !== undefined && walk.still(w) ? STILL : acts;
         if (plays !== batch.wdiving[i]) {
-          if (plays !== 0) writePlayed(batch, model, slot, plays, moved);
-          else writeWalker(batch, model, i, slot, walkClip2, spec2, now);
+          const fade = (batch.wdived === null || batch.wdived[i] !== plays) && (batch.wshielded[i] as number) === 0;
+          changeClip(batch.wfades, i, model.clipParams, slot, host.clock.seconds, runNow(), () => {
+            if (plays !== 0) writePlayed(batch, model, slot, plays, moved);
+            else writeWalker(batch, model, i, slot, walkClip2, spec2, now);
+          }, fade);
           batch.wdiving[i] = plays;
           reclipped = true;
         } else if (plays === 0 && !changed && Math.abs(Math.round(pathSpeed(w, alongOf(w, now)) * 20) / 20 - (batch.wbin[i] as number)) > 1e-6) {
@@ -818,8 +839,8 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       const earHeld = cover === null ? undefined : COVER_HELD_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
       if (arm !== undefined || ear !== undefined || pinch !== undefined) {
         // (At the standing clips' own speed, whatever the body's clip runs at; `own` is that clip, which the body is in alone again at a weight of 0.)
-        const put = (k: number, w: number, clip: NonNullable<typeof arm>, own: BakedClip | undefined): void =>
-          writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, own?.mixed === true);
+        const put = (k: number, w: number, clip: NonNullable<typeof arm>, ownMixed: boolean): void =>
+          writeClipBlend(model.clipParams, k, clip, w, CLIP_STORED, ownMixed);
         const stands = STILL_CLIPS.map((name) => model.clips.get(name)).find((c) => c !== undefined);
         /** The larger of what the light and the noise ask of a body, and the clip it is: none where neither asks. */
         const asked = (key: number, holds: boolean): { w: number; clip: NonNullable<typeof arm> | undefined } => {
@@ -836,7 +857,9 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(k, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.diving[i] !== 0 ? undefined : (model.clips.get(person.person.activity) ?? idle));
+          // (Not while a change of clip fades in: the fade has the second clip, and the weight is written the frame after.)
+          if (fading(batch.fades, i)) continue;
+          put(k, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.fades.mixed[i] === 1);
           batch.shielded[i] = w;
           reclipped = true;
         }
@@ -845,11 +868,19 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const w = ask.w;
           const was = batch.wshielded[i] as number;
           if (w === 0 && was === 0) continue;
-          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.wdiving[i] === STILL ? stands : batch.wdiving[i] === 0 ? walkClip2 : undefined);
+          if (fading(batch.wfades, i)) continue;
+          put(batch.shown.length + q, w, (ask.clip ?? arm ?? ear ?? pinch) as NonNullable<typeof arm>, batch.wfades.mixed[i] === 1);
           batch.wshielded[i] = w;
           reclipped = true;
         }
       }
+      // The changes of clip fading in: each one's held pose written again at its share, every frame until it is over.
+      // (An arm asked for while one faded was not written, so the frame after the fade it is, as a change from what was written before.)
+      const run = runNow();
+      if (stepFades(batch.fades, batch.shown.entries(), model.clipParams, run)) reclipped = true;
+      if (stepFades(batch.wfades, wnext.map((i, q) => [batch.shown.length + q, i] as const), model.clipParams, run)) reclipped = true;
+      batch.dived = null;
+      batch.wdived = null;
       batch.wplaces = places;
       if (changed || restood || reclipped || wnext.length > 0) {
         // A head goes where its body went, and is where in the clip its body is.

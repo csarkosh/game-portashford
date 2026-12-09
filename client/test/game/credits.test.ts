@@ -26,8 +26,8 @@ describe("the game's own CREDITS.md", () => {
     expect(OWN_FILE.startsWith("# Credits\n")).toBe(true);
     expect(OWN_FILE).toMatch(/engine/);
     expect(OWN_FILE).toMatch(/Credits screen/);
-    // 46 works: the 22 layers of the town's textures, less the shingles the build script makes (21), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch.
-    expect(own.length).toBe(46);
+    // 46 works: the 22 layers of the town's textures, less the shingles the build script makes (21), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch, and the 2 motion captures the people's walk, run and standing idles are made from.
+    expect(own.length).toBe(48);
     const textures = own.filter((e) => e.id.startsWith("town."));
     expect(textures.length).toBe(21);
     for (const e of textures) {
@@ -71,7 +71,15 @@ describe("the game's own CREDITS.md", () => {
       expect(e.author.length, e.id).toBeGreaterThan(0);
       expect(e.url, e.id).toMatch(/^https:\/\//);
     }
-    expect(own.length).toBe(textures.length + interiors.length + models.length + hands.length + arms.length);
+    // The motion capture: CMU's walk and run (free for all uses) and 100STYLE's idles (CC-BY), each saying what was changed.
+    const motion = own.filter((e) => e.id.startsWith("people."));
+    expect(motion.map((e) => [e.id, e.license])).toEqual([["people.walk_run", "Free for all uses (the database's own terms: may be copied, modified or redistributed without permission)"], ["people.idle_wait", "CC-BY-4.0"]]);
+    for (const e of motion) {
+      expect(e.author.length, e.id).toBeGreaterThan(0);
+      expect(e.url, e.id).toMatch(/^https?:\/\//);
+      expect(e.modified, e.id).toBe(true);
+    }
+    expect(own.length).toBe(textures.length + interiors.length + models.length + hands.length + arms.length + motion.length);
     expect(new Set(own.map((e) => e.id)).size).toBe(own.length);
   });
 
