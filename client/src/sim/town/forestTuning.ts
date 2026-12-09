@@ -43,9 +43,9 @@ export const PATH_EASE = 20;
 /** The curve's own constant, hashed with the world's seed for its noise. Never renumbered. */
 export const PATH_SALT = 0x50415448;
 /** Ground cover is shut within this of a path's curve, metres. */
-export const PATH_BAND_COVER = 0.5;
+export const PATH_BAND_COVER = 0.4;
 /** And back to full this much further out. */
-export const PATH_BAND_COVER_RAMP = 0.9;
+export const PATH_BAND_COVER_RAMP = 0.35;
 /** No tree stands within this of a path's curve, metres. */
 export const PATH_BAND_TREE = 1.0;
 /** And the trees are back to full this much further out. */
