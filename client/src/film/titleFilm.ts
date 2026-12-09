@@ -86,13 +86,13 @@ export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = 
   };
 }
 
-/** The empty game with `look`, its renderer's town drawing its windows by `windows`, and a side that holds the hour (the day's clock would flash later hours into a sequential take). */
+/** The empty game with `look`, its renderer's town drawing its windows by `windows` and no people in it (none outside, in the rooms or walking: the films show the town empty), and a side that holds the hour (the day's clock would flash later hours into a sequential take). */
 export function gameOf(look: GameLook, windows: WindowLight): typeof EMPTY_GAME {
   return {
     ...EMPTY_GAME,
     look,
     side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
-    renderer: walkRenderer(townPartsWith({ windowLight: windows, look })),
+    renderer: walkRenderer(townPartsWith({ windowLight: windows, look, people: false })),
   };
 }
 
