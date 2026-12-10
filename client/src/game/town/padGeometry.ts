@@ -587,7 +587,8 @@ function stair(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: (x:
       if (!long && k % TREAD.postEvery !== 0) return;
       for (const s of long ? [tr.from + 0.12, tr.to - 0.12] : [(tr.from + tr.to) / 2]) {
         for (const side of [-1, 1]) {
-          const c = at(s, side * 0.92, 0);
+          // (At 0.8 of the half width: at 0.92 the post's outer face fell within 2 mm of the tread's side face where the half width is 0.625 m.)
+          const c = at(s, side * 0.8, 0);
           const lo = ground(c[0], c[2]);
           if (tr.top - TREAD.thick - lo < 0.15) continue;
           m.box(c[0], c[2], lo - 0.1, ux, uz, TREAD.post, TREAD.post, tr.top - TREAD.thick - lo + 0.1, TIMBER, TIMBER, true, null);

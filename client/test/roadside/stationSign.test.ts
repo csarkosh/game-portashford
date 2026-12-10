@@ -137,10 +137,10 @@ describe("the pole sign and the power line", () => {
         expect(lowestWireAt(seed, sg.z) - foot - SIGN_WIRE_CLEAR + 1e-6).toBeGreaterThanOrEqual(sg.low + sg.high);
       }
     }
-    expect(stations).toBe(198);
+    expect(stations).toBe(230);
     expect(oldFails, "the first stage's sign passes through or near a wire at most stations").toBeGreaterThan(stations * 0.8);
     expect(worst).toBeGreaterThanOrEqual(1);
     // (The worst clearances over the 41 worlds are reported in the stage's notes.)
-    expect(`${worst.toFixed(2)} ${worstArm.toFixed(2)} ${worstPole.toFixed(2)} ${lowest.toFixed(2)} ${highest.toFixed(2)}`).toMatchInlineSnapshot(`"1.03 4.44 4.23 6.74 7.50"`);
+    expect(`${worst.toFixed(2)} ${worstArm.toFixed(2)} ${worstPole.toFixed(2)} ${lowest.toFixed(2)} ${highest.toFixed(2)}`).toMatchInlineSnapshot(`"1.03 4.58 4.34 6.74 7.65"`);
   }, 600_000);
 });

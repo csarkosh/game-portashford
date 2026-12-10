@@ -462,6 +462,25 @@ function certificates(c: Ctx, wall: WallName, a: number, seed: number): void {
   });
 }
 
+/** The thickness of a recessed entry's returns, either side of the door's opening (as `people.ts` keeps people out of the nook). */
+export const NOOK_RETURN = 0.1;
+
+/**
+ * The stretch of a party wall at `wallS` that a recessed entry's nook takes, in `d` (metres behind the glass), or null where the nook does
+ * not meet that wall. A door at the end of the frontage has its nook's return lying in the party wall's own plane, from the front to the
+ * back of the recess: anything hung there lies a few millimetres off the return's face, and the depth buffer cannot tell the two apart (a
+ * television's picture flashed through the return as the camera moved, the title film's window, 2026-12-09). So the wall is kept clear
+ * there, as it is kept clear where a tall piece of furniture stands against it.
+ */
+export function nookStretch(door: RoomIn["door"], wallS: number): [number, number] | null {
+  const recess = door.recess ?? 0;
+  if (recess <= 0) return null;
+  const a = door.s - door.width / 2 - NOOK_RETURN;
+  const b = door.s + door.width / 2 + NOOK_RETURN;
+  if (wallS < a - NOOK_RETURN || wallS > b + NOOK_RETURN) return null;
+  return [-1, recess + NOOK_RETURN];
+}
+
 /**
  * The party walls: a run of things from near the front to the partition, one after another with a gap between, chosen by the trade and the
  * unit's own rolls, and left out where a tall piece of furniture stands against the wall or the partition's jog meets it. The menu board
@@ -487,6 +506,9 @@ function sideWalls(c: Ctx, r: RoomIn, seed: number): void {
       for (const f of fs) if (f.kind === "partition" && near(f)) end = Math.min(end, span(f)[0] - 0.3);
       const taken: [number, number][] = [];
       for (const f of fs) if (near(f) && (f.h > 1.25 || f.kind === "partition")) taken.push(span(f));
+      // A recessed entry's nook that meets this wall: its return lies in the wall's plane (`nookStretch`).
+      const nook = nookStretch(r.door, wallS);
+      if (nook !== null) taken.push(nook);
       // The menu board over the service counter on this wall.
       if (food || bar) {
         const cn = fs.find((f) => f.kind === "counter" && Math.abs(f.dir.z) > 0.7 && near(f) && f.sx >= 1.8);

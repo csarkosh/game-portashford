@@ -33,6 +33,7 @@ import { mineSlices } from "./mineGeometry.js";
 import { towerSlices } from "./towerGeometry.js";
 import { routeLink, type PathPiece } from "./pathRoute.js";
 import type { RailDraw } from "../town/railParts.js";
+import { createTrailParts } from "./trailParts.js";
 import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "../town/streamedPart.js";
 
 /**
@@ -602,6 +603,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
     full: FOREST_FULL,
     low: FOREST_LOW,
   }, low);
+  const trails = createTrailParts(host, draw, seed, low);
   const lightItems: ForestItem[] = [];
   const lightTowers: ForestLight[] = [];
   const lightNear: ForestLight[] = [];
@@ -629,6 +631,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       paths.seen(planes);
       towers.seen(planes);
       mines.seen(planes);
+      trails.seen(planes);
       // After the towers, whose ask learns the tower cells the lights read.
       lights.seen(planes);
     },
@@ -638,7 +641,9 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       const c = towers.stats();
       const d = lights.stats();
       const e = doors.stats();
-      const g = mines.stats();
+      const g0 = mines.stats();
+      const h = trails.stats();
+      const g: PartStats = { items: g0.items + h.items, meshes: g0.meshes + h.meshes, vertices: g0.vertices + h.vertices, triangles: g0.triangles + h.triangles, bytes: g0.bytes + h.bytes, pending: g0.pending + h.pending, byLod: [g0.byLod[0] + h.byLod[0], g0.byLod[1] + h.byLod[1]] };
       const sum: PartStats = {
         items: a.items + b.items + c.items + d.items + e.items + g.items, meshes: a.meshes + b.meshes + c.meshes + d.meshes + e.meshes + g.meshes, vertices: a.vertices + b.vertices + c.vertices + d.vertices + e.vertices + g.vertices, triangles: a.triangles + b.triangles + c.triangles + d.triangles + e.triangles + g.triangles,
         bytes: a.bytes + b.bytes + c.bytes + d.bytes + e.bytes + g.bytes, pending: a.pending + b.pending + c.pending + d.pending + e.pending + g.pending, byLod: [a.byLod[0] + b.byLod[0] + c.byLod[0] + d.byLod[0] + e.byLod[0] + g.byLod[0], a.byLod[1] + b.byLod[1] + c.byLod[1] + d.byLod[1] + e.byLod[1] + g.byLod[1]],
@@ -650,6 +655,7 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       paths.dispose();
       towers.dispose();
       mines.dispose();
+      trails.dispose();
       lights.dispose();
       doors.dispose();
       resetLights();

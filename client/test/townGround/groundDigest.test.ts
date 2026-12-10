@@ -29,6 +29,10 @@ import { streetChannelD, streetLiftD, streetLowerD, withStreets } from "../../sr
  * change to any file of the ground's arithmetic, the worlds whose plan moved are pinned again. (Plan 24 opened the
  * streets that were shut at the highway: world 20261121's three were taken again, worlds 1 and 6 stood.)
  *
+ * The mixed coast (`foothill.ts`, `FOOT_GROUND` 1; `TOWN_GROUND` stays 20) moved the `walked:` and `world:` keys of all three worlds, which sample the world along the coast beyond the town: in a foothill stretch the ground inland of the highway is cut to a slope. The `town:`, `hooks:` and `windows` keys stood: the town's ground is the same to the bit.
+ * `FOREST_GEN` 8 (the forest's foot paths drawn as real trails: the path band's ground cover now reaches the tread's edge, `PATH_BAND_COVER` 0.4 and `PATH_BAND_COVER_RAMP` 0.35 in `forestTuning.ts`; no file of the
+ * ground's arithmetic changed) moved the `hooks:` keys of all three worlds on purpose, and no other: they fold the feature mask, which the path band is a stage of.
+ *
  * `TOWN_GROUND` 17 (the streets' cut and lift leave the road inland's roadway to the engine, `vetoAt` in `streetField.ts`: the roadway is the engine's own ground, so a cut of the streets that cross it was not in the terrain there, and the lift that restored it stood 12 to 20 cm over the road) moved the `town:`, `walked:` and `world:` keys of all three worlds (the `hooks:` and `windows` keys stood). With the veto switched off only world 20261121's three keys differ from the generator 33 pins (its junction 14, Vance Street over Valley Road, has its legs now and its pavement is cut into the ground: generator 34), so worlds 1 and 6 moved by the veto alone.
  *
  * `TOWN_GROUND` 16 (no change to the made ground's arithmetic: the mill's yard pad, `plan.harbour.pads`, which the ground reads, ends 8 m short of the port road at generator 33, so its level and its bank moved the `town:`, `walked:` and `world:` keys of all three worlds (the `hooks:` and `windows` keys stood).
@@ -240,19 +244,19 @@ function digests(): Record<string, string> {
 // Taken again at generator 43 (made ground 20: the estuary plane's band closes where the road inland stands within a ramp's length of the water, `estuaryPlane.ts`, and the ramps never run under the quay): the hooks:, town: and walked: keys of worlds 1 and 20261121 and the world: keys of all three moved (world 6's hooks:, town: and walked: keys and the windows key stood). Old: hooks 659fe0630dc7c23f, ce17032e04bbe1db; town 626a9db85981fc5e, ea3926d69feafe02; walked 0cda7f83be5aa6f0, c122d8dea7b29cf7; world a476b23d8d6b3aae, 128a0fb37484f482, 6ba3a38bc0b31082 (1, 20261121, 6).
 const PINNED: Record<string, string> = {
   // The hooks: keys of all three worlds moved at `FOREST_GEN` 1, again at 2 (the cells' hash is thirty bits, so the glades stand elsewhere) and at 3 (a foot path's band, `sim/forest/pathMask.ts`, and no glade within `VALLEY_KEEP` of a valley's axis, `sim/forest/cells.ts`): a forest glade's clearing (`sim/forest/gladeMask.ts`) falls in each window's mask, beyond the town. The town:, walked: and world: keys stood. At `FOREST_GEN` 4 (ground cover shut within `GLADE_CORE` = 5 m of a glade's centre, ramp 3 m) worlds 1 and 20261121 moved (17667085a7fe03b2, 7abb8f72846b2112 before; 50a80e35, e863c305 at the first try with core 6 and ramp 2.5) and world 6's stood.
-  "hooks:1": "bfef76e03ca011e1/360000",
-  "hooks:20261121": "7b3a498e7498eec8/360000",
-  "hooks:6": "1c6ede536fe67117/360000",
+  "hooks:1": "3a2ec5d1c1caa0dd/360000",
+  "hooks:20261121": "c1bb2f325a07c869/360000",
+  "hooks:6": "89b023b27c5fd604/360000",
   "town:1": "402860a2bb30acc2/1876578",
   "town:20261121": "c07b660f71a7a9fc/1877358",
   "town:6": "f6c22771e52118b2/1876628",
-  "walked:1": "d737fdb33396b447/180000",
-  "walked:20261121": "2c87e7ae3afcd694/180000",
-  "walked:6": "d3bd330733fbe56b/180000",
+  "walked:1": "f2254e9652442967/180000",
+  "walked:20261121": "296e8d11371e42ba/180000",
+  "walked:6": "b55f7ffaddaadcb7/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "c83e53e07c59ae7b/240000",
-  "world:20261121": "80336eea6778b2ce/240000",
-  "world:6": "9ee3182dd19c2432/240000",
+  "world:1": "7021b8ae6dc60ad4/240000",
+  "world:20261121": "a68d9461f44025d2/240000",
+  "world:6": "32404967915bb702/240000",
 };
 
 describe("the town's ground", () => {

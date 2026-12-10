@@ -12,12 +12,14 @@
  */
 
 /** The version of the table: raised whenever the same world gives different stops. */
-export const ROADSIDE_GEN = 4;
+/** 5: the mixed coast (`foothill.ts`): in a foothill stretch the land inland of the highway is cut to a benched slope, so the ground the walk reads there, and the stops it lays, are not the wall's. */
+export const ROADSIDE_GEN = 5;
 /**
  * The version of the far windows' stops (`sim/roadside/farWalk.ts`): raised whenever the same world gives different stops beyond the home stretch (the window's length, the lattice, the pacing, the share left out, the hash salts), so that
  * peers whose far stops differ do not meet (the level id carries it). The far windows' own numbers, ids and keys are the `FAR_*` below.
  */
-export const ROADSIDE_FAR_GEN = 1;
+/** 2: the mixed coast, as `ROADSIDE_GEN` 5. */
+export const ROADSIDE_FAR_GEN = 2;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
 export const ROADSIDE_GROUND = 3;
 
@@ -65,6 +67,10 @@ export const TERRACE_P90 = 1.5;
 export const TERRACE_CROSS = 0.1;
 export const TERRACE_ALONG = 0.08;
 export const TERRACE_HEIGHT = 8;
+/** The home table's first and last slots keep this many metres clear of their outer edge (a pad and its bank reach 40 m past a stop's centre; the far windows' tables begin at the edge). */
+export const HOME_EDGE = 80;
+/** How far the plane may stand from the grade line at the pad's near edge, metres: the step from the road's bed to a terraced lot (a walker's: in a foothill stretch a beach access's terrace stood 1 m over the road's edge, and the way back to the lot was not walkable). */
+export const TERRACE_LIP = 0.4;
 /** The score a candidate is chosen by (the least wins): its 90th percentile plus this share of its largest. */
 export const SCORE_MAX_SHARE = 0.3;
 
@@ -294,6 +300,8 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   TERRACE_CROSS,
   TERRACE_ALONG,
   TERRACE_HEIGHT,
+  TERRACE_LIP,
+  HOME_EDGE,
   SCORE_MAX_SHARE,
   FACE_ZONE,
   FACE_PEAK,

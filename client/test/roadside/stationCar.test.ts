@@ -87,8 +87,8 @@ describe("the layout of a gas station, in the 41 worlds", () => {
         void APRON_LOT_HALF;
       }
     }
-    expect(stations).toBe(198);
-    expect(driven).toBe(198);
+    expect(stations).toBe(230);
+    expect(driven).toBe(230);
   }, 600_000);
 });
 
@@ -108,8 +108,8 @@ describe("a walker's bars at a station, in the 41 worlds", () => {
         else open++;
       }
     }
-    expect(dead).toBe(12);
-    expect(open).toBe(186);
+    expect(dead).toBe(19);
+    expect(open).toBe(211);
   }, 300_000);
 });
 

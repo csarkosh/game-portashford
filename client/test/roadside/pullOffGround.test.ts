@@ -9,6 +9,7 @@
  * - the feature mask is shut on the pad and the drive;
  * - the partials are exact (finite differences).
  */
+import { foothillD } from "../../src/sim/town/foothill.js";
 import "../../src/terrain.js";
 import { COVE_Z, coastGround, roadCenterX, roadFrameAt, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt, terrainVariant } from "@csarkosh/engine/sim/terrain";
@@ -140,7 +141,8 @@ describe("a lot's ground (a pull-off's and a beach access's)", () => {
           const g = roadGradeAt(seed, z).h;
           const a = Math.abs(u);
           const w = a >= ROAD_CORRIDOR_HALF ? 0 : a <= ROAD_BED_HALF ? 1 : 1 - ((t) => t * t * t * (t * (t * 6 - 15) + 10))((a - ROAD_BED_HALF) / (ROAD_CORRIDOR_HALF - ROAD_BED_HALF));
-          const plain = Math.abs(n - (w * g + (1 - w) * coastGround(seed, x, z).ground.h)) < 1e-6;
+          // (In a foothill stretch the land is the coast's with the foothill stage cut into it, which the engine's valley stages are kept 400 m clear of: taken as the land's own.)
+          const plain = foothillD(z, seed).v > 0 || Math.abs(n - (w * g + (1 - w) * coastGround(seed, x, z).ground.h)) < 1e-6;
           return { h: elevationSampleAt(seed, x, z).h, n, p: target, plain };
         };
         // A grid over the pad and its bank, 2 m apart, and each point's neighbour 1 m on in u and in z.
@@ -150,7 +152,9 @@ describe("a lot's ground (a pull-off's and a beach access's)", () => {
             const a = row(u, z);
             samples++;
             // (A gas station's lot is 60 m long and 40 across: past 30 m the engine's cliff bands, which its keep takes off the far side, add up to a centimetre to the land's own height where their mask has its tail, and within 100 m of a bridge's span the engine's approach grade stands up to 8 cm from the grade line the pad is laid at, the walk keeping 60 m clear of the span.)
-            const slack = t.kind[i] === GAS ? 0.08 : 1e-6;
+            // (In a foothill stretch, 40 m or more out, or where the engine lays a valley's stage over the land (`plain` false), the same: the stage's smooth minimum is taken of the ground with the bands kept off by the stop, and the test's land is read without the stop's keep, so the two differ by what the bands add, under a centimetre.)
+            const foot = foothillD(z, seed).v > 0;
+            const slack = t.kind[i] === GAS ? (foot ? 0.15 : 0.08) : foot || u > 40 || !a.plain ? 0.02 : 1e-4;
             const lo = Math.min(a.n, a.p) - slack;
             const hi = Math.max(a.n, a.p) + slack;
             expect(a.h, `a pit or a hump at world ${seed} stop ${i} u ${u} z ${z - zc}`).toBeGreaterThanOrEqual(lo);

@@ -26,7 +26,7 @@ import { mouthFor } from "./mouthFor.js";
 import { chooseWay } from "./stair.js";
 import {
   BAY_DEPTH, BAY_LENGTH, BEACH_FROM, FACE_MAX, FACE_PEAK, FACE_ZONE, BEACH_MAX_HEIGHT, BEACH_SHORE, BEACH_SLOPE, BENCH_DEPTH, BENCH_LENGTH, BRIDGE_CLEAR, COVE_CLEAR, GAS_GRADE, LAND_REACH, LOT_DEPTH, LOT_LENGTH,
-  NEAR_LAND, NEAR_SEA, OFFSET_STEP, PULLOFF_MIN_HEIGHT, SCORE_MAX_SHARE, SEA_REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION, TERRACE_ALONG, TERRACE_CROSS, TERRACE_HEIGHT,
+  NEAR_LAND, NEAR_SEA, OFFSET_STEP, PULLOFF_MIN_HEIGHT, SCORE_MAX_SHARE, SEA_REACH, SLOT, SLOT_FIRST, SLOT_LAST, STATION, TERRACE_ALONG, TERRACE_CROSS, HOME_EDGE, TERRACE_HEIGHT, TERRACE_LIP,
   TERRACE_P90, TERRACE_RMAX, TIERS, TIER_MAX, TIER_P90, VIEW_RISE, WET,
 } from "./tunables.js";
 
@@ -98,6 +98,9 @@ function clearOf(seed: number, firstSlot: number, lastSlot: number): { clear: Fl
   out.push(COVE_Z - COVE_CLEAR, COVE_Z + COVE_CLEAR);
   const spans = spansWithin(seed, firstSlot * SLOT - 400, (lastSlot + 1) * SLOT + 400);
   for (const b of spans) out.push(b.zA - BRIDGE_CLEAR, b.zB + BRIDGE_CLEAR);
+  // The home table's ends: no stop whose pad or bank (the far windows' own tables begin there) hangs over the table's first or last slot's edge.
+  if (firstSlot === SLOT_FIRST) out.push(firstSlot * SLOT - 1e5, firstSlot * SLOT + HOME_EDGE);
+  if (lastSlot === SLOT_LAST) out.push((lastSlot + 1) * SLOT - HOME_EDGE, (lastSlot + 1) * SLOT + 1e5);
   return { clear: Float64Array.from(out), north, south };
 }
 
@@ -417,7 +420,8 @@ function walk(seed: number, first: number, count: number): Drafts {
             (st[6] as number) <= TERRACE_P90 &&
             Math.abs(st[5] as number) <= TERRACE_CROSS &&
             Math.abs(st[4] as number) <= TERRACE_ALONG &&
-            Math.abs(st[8] as number) <= TERRACE_HEIGHT
+            Math.abs(st[8] as number) <= TERRACE_HEIGHT &&
+            Math.abs((st[3] as number) - (side === 0 ? 1 : -1) * (st[5] as number) * (depth / 2) - (G[k] as number)) <= TERRACE_LIP
           ) {
             tier = 0;
             terraced = 1;

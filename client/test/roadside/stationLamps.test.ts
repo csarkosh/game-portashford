@@ -39,7 +39,7 @@ describe("a station's lamps", () => {
       }
       expect(lamps.filter((l) => l.kind === "street").length).toBe(st.posts.length);
     }
-    expect(lit).toBe(5);
+    expect(lit).toBe(4);
   });
 
   it("are none for a shut or a dead station", () => {

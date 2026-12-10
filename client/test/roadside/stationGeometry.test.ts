@@ -167,7 +167,7 @@ describe("the sign ahead", () => {
         }
       }
     }
-    expect(signs).toBe(10);
+    expect(signs).toBe(12);
   });
 });
 
@@ -192,7 +192,7 @@ describe("the three states", () => {
   });
 
   /** The near mesh's vertices of a station in a state, with where each is: across from the centre line (u), along z, and over the pad's ground at the canopy's middle. */
-  function vertices(st: PadStation, state: number, t: ReturnType<typeof walked>["table"]): { a: MeshArrays; at: (i: number) => { u: number; z: number; y: number; layer: number; nx: number; ny: number; nz: number; glow: number; hours: number; rgb: [number, number, number] } } {
+  function vertices(st: PadStation, state: number, t: ReturnType<typeof walked>["table"]): { a: MeshArrays; at: (i: number) => { u: number; z: number; y: number; yl: number; layer: number; nx: number; ny: number; nz: number; glow: number; hours: number; rgb: [number, number, number] } } {
     const a = stationArraysOf(SEED, { ...st, state }, 0).solid as MeshArrays;
     const g = elevationSampleAt(SEED, padX(t, (st.canopy.u0 + st.canopy.u1) / 2, st.zc), st.zc).h;
     return {
@@ -201,6 +201,8 @@ describe("the three states", () => {
         u: (a.positions[i * 3] as number) - padX(t, 0, a.positions[i * 3 + 2] as number),
         z: a.positions[i * 3 + 2] as number,
         y: (a.positions[i * 3 + 1] as number) - g,
+        // The height over the ground at the vertex's own place: a terrace's pad (a foothill stretch's stations include some) is a tilted plane, so the ground under a pump or a column's foot is not the ground at the canopy's middle.
+        yl: (a.positions[i * 3 + 1] as number) - elevationSampleAt(SEED, a.positions[i * 3] as number, a.positions[i * 3 + 2] as number).h,
         layer: a.surface[i * SURFACE_FLOATS] as number,
         nx: a.normals[i * 3] as number,
         ny: a.normals[i * 3 + 1] as number,
@@ -229,7 +231,7 @@ describe("the three states", () => {
             for (let i = 0; i < n; i++) {
               const v = at(i);
               if (Math.abs(v.u - isle.u) > 0.45 || Math.abs(v.z - z) > 0.45) continue;
-              if (v.y < 0) foot++;
+              if (v.yl < 0.001) foot++;
               if (v.y > 4.3 && v.y < 4.5) top++;
             }
             const column = Math.min(foot, top) * 2;
@@ -259,8 +261,8 @@ describe("the three states", () => {
     let nozzle = 0;
     for (let i = 0; i < a.positions.length / 3; i++) {
       const v = at(i);
-      if (Math.abs(v.u - p.u) > 0.6 || Math.abs(v.z - p.z) > 0.6 || v.y > 1.7) continue;
-      heights.add(Math.round(v.y * 100));
+      if (Math.abs(v.u - p.u) > 0.6 || Math.abs(v.z - p.z) > 0.6 || v.yl > 1.7) continue;
+      heights.add(Math.round(v.yl * 100));
       if (near(v.rgb, [0.88, 0.88, 0.84], 0.02)) panelFaces++;
       if (near(v.rgb, [0.05, 0.05, 0.06], 0.02)) hose++;
       if (near(v.rgb, [0.3, 0.3, 0.32], 0.02)) nozzle++;
@@ -349,7 +351,7 @@ describe("the three states", () => {
           const v = at(i);
           const inStore = Math.abs(v.u - st.store.u) < st.store.hu + 2.5 && Math.abs(v.z - st.store.z) < st.store.hz + 2.5;
           if (v.layer === rust && !inStore && state !== STATE_LONG_DEAD) rusted++;
-          if (sg !== null && (near(v.rgb, [0.08, 0.5, 0.2]) || near(v.rgb, [0.85, 0.66, 0.06]) || near(v.rgb, [0.7, 0.1, 0.08])) && Math.abs(v.z - sg.z) < 0.4 && Math.abs(v.u - sg.u) < 1.5) {
+          if (sg !== null && (near(v.rgb, [0.08, 0.5, 0.2]) || near(v.rgb, [0.85, 0.66, 0.06]) || near(v.rgb, [0.7, 0.1, 0.08])) && Math.abs(v.z - sg.z) < 1.6 && Math.abs(v.u - sg.u) < 2) {
             bands++;
             if (v.glow > 0.5) bandGlow++;
           }
@@ -358,8 +360,8 @@ describe("the three states", () => {
         expect(rusted, `stop ${st.stop} state ${state}: vertices in the rust layer outside the store`).toBe(0);
         if (state === STATE_LONG_DEAD) expect(bands, "a dead sign's face is blank").toBe(0);
         else {
-          expect(bands, "three bands, two faces, four corners").toBe(24);
-          expect(bandGlow, `bands lit in state ${state}`).toBe(state === STATE_OPEN_ROUND_THE_CLOCK ? 24 : 0);
+          expect(bands, `stop ${st.stop} state ${state}: one band for each price, two faces, four corners`).toBe(8 * st.prices.length);
+          expect(bandGlow, `bands lit in state ${state}`).toBe(state === STATE_OPEN_ROUND_THE_CLOCK ? 8 * st.prices.length : 0);
         }
       }
     }

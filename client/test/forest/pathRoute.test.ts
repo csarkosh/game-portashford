@@ -5,7 +5,7 @@ import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { TREE_CELL, treeInCell } from "@csarkosh/engine/sim/vegetation";
 import { describe, expect, it } from "vitest";
 import { LINK_EAST, LINK_NORTH, linkIn, linkStations } from "../../src/sim/forest/path.js";
-import { BOULDER_CLEAR, CLIMB_MAX, PIECE_MIN, TRUNK_CLEAR, routeLink, type PathPiece } from "../../src/game/forest/pathRoute.js";
+import { BOULDER_CLEAR, CLIMB_MAX, PIECE_MIN, ROCK_CUT, TRUNK_CLEAR, routeLink, type PathPiece } from "../../src/game/forest/pathRoute.js";
 
 const SEED = 20261121;
 
@@ -58,7 +58,11 @@ describe("the route of a link", () => {
 
   it("has stations 1 to 3.5 m apart, no climb over the limit, no turn sharper than 60 degrees, and the ground's own height", () => {
     for (const r of routes) for (const p of r.pieces) {
-      for (let k = 0; k < p.xs.length; k++) expect(p.hs[k]).toBe(elevationSampleAt(SEED, p.xs[k] as number, p.zs[k] as number).h);
+      for (let k = 0; k < p.xs.length; k++) {
+        const e = elevationSampleAt(SEED, p.xs[k] as number, p.zs[k] as number);
+        expect(p.hs[k]).toBe(e.h);
+        expect(Math.sqrt(e.dx * e.dx + e.dz * e.dz)).toBeLessThanOrEqual(ROCK_CUT);
+      }
       for (let k = 1; k < p.xs.length; k++) {
         const dx = (p.xs[k] as number) - (p.xs[k - 1] as number);
         const dz = (p.zs[k] as number) - (p.zs[k - 1] as number);

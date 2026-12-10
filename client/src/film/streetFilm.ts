@@ -87,7 +87,7 @@ export function gameOf(tune: StreetTune): typeof EMPTY_GAME {
     ...EMPTY_GAME,
     look,
     side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
-    renderer: walkRenderer(streetPartsWith(townPartsWith({ windowLight: windows, look }), staging)),
+    renderer: walkRenderer(streetPartsWith(townPartsWith({ windowLight: windows, look, people: false }), staging)),
   };
 }
 

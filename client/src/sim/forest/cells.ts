@@ -78,6 +78,24 @@ export function inValley(seed: number): boolean {
   return false;
 }
 
+/**
+ * `inValley` for a z of the caller's own, with no glade's register touched: whether `z` is within `VALLEY_KEEP` of the axis of a valley of the seed. For what is asked once in a while (a trailhead's site); the same tables and the same answer
+ * as `inValley` gives for a centre at that z, whatever order the axes were first asked in.
+ */
+export function inValleyAt(seed: number, z: number): boolean {
+  const k0 = Math.round(z / VALLEY_SPACING);
+  const h = Math.imul(seed, 0x9e3779b1) >>> 24;
+  for (let k = k0 - 1; k <= k0 + 1; k++) {
+    const slot = (h + k) & 15;
+    if (AX_FULL[slot] !== 1 || AX_SEED[slot] !== seed || AX_K[slot] !== k) {
+      if (!fillAxis(seed, k, slot)) continue;
+    }
+    const d = z - (AX_Z[slot] as number);
+    if (d < VALLEY_KEEP && d > -VALLEY_KEEP) return true;
+  }
+  return false;
+}
+
 /** Whether cell `(i, j)` holds a glade (none within `VALLEY_KEEP` of a valley's axis), and where it holds leaves the glade's centre in `GLADE_R[0]`, `[1]`. */
 export function gladeInto(seed: number, i: number, j: number): boolean {
   if (i < 0) return false;
