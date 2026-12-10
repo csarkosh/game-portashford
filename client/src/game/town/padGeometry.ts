@@ -141,6 +141,9 @@ function lotPieces(t: StopTable, l: PadLayout): P2[][] {
   return lotPiecesAt(t, l.stop, [l.mouth]);
 }
 
+/** The longest a lot piece is along z, metres. */
+const LOT_PIECE_MAX = 8;
+
 /** The lot's convex pieces along z, cut at each mouth's apron edges (a gas station's two): every apron's far edge is a piece's edge. */
 export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]): P2[][] {
   const zc = t.z[i] as number;
@@ -152,7 +155,14 @@ export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]):
   const cuts = [zc - half];
   for (const m of mouths) cuts.push(m - APRON_LOT_HALF, m + APRON_LOT_HALF);
   cuts.push(zc + half);
-  for (let k = 0; k + 1 < cuts.length; k++) if ((cuts[k + 1] as number) - (cuts[k] as number) > 0.01) out.push(rect(cuts[k] as number, cuts[k + 1] as number));
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const za = cuts[k] as number;
+    const zb = cuts[k + 1] as number;
+    if (zb - za <= 0.01) continue;
+    // (Each piece is one flat polygon on its corners' heights, and the road bends under it: a chord of 42 m on a curve with a 0.09 cross slope dips 3 to 4 mm under the ground, against 8 mm of lift. At 8 m the dip is under 0.2 mm.)
+    const n = Math.ceil((zb - za) / LOT_PIECE_MAX);
+    for (let s = 0; s < n; s++) out.push(rect(za + ((zb - za) * s) / n, za + ((zb - za) * (s + 1)) / n));
+  }
   return out;
 }
 
