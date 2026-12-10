@@ -38,6 +38,8 @@ export const TRAIL_STEP = 2;
 export const POST_OUT = 1.5;
 /** The post stands beside the first station this far or more outside the flat (the worn strip begins this far out: `FLAT_CLEAR` of `game/forest/trailKit.ts`). */
 export const POST_CLEAR = 0.3;
+/** The ground cover's band inside the graded reach begins at the first station this far outside the flat: the band's own reach (`PATH_BAND_COVER` and its ramp, 0.75 m) never touches the flat. */
+export const REACH_CLEAR = 1;
 /** A route's box grows by this much each way. */
 export const BOX_MARGIN = 16;
 /** The corner cuttings tried first, and the steepest the smoothed route may be between stations. */
@@ -77,6 +79,8 @@ export type Trailhead = {
   readonly zs: Float64Array;
   /** The first station outside the graded reach. */
   readonly exit: number;
+  /** The first station `REACH_CLEAR` or more outside the pad's flat: from it to `exit` the route crosses the pad's graded reach, where the mask thins ground cover only (World Building's leave, 2026-12-10). */
+  readonly reach: number;
   readonly postX: number;
   readonly postZ: number;
   readonly leave: number;
@@ -89,7 +93,7 @@ export type Trailhead = {
 };
 
 /** What `trailNear` leaves: the least distance from the point to the route's segments from `exit` on, and the distance to the site. */
-export const TRAIL_D = new Float64Array(2);
+export const TRAIL_D = new Float64Array(3);
 
 // ---- making the route ----
 
@@ -319,6 +323,13 @@ function finish(job: TrailJob): Trailhead | null {
       break;
     }
   }
+  let reach = exit;
+  for (let k = 0; k < exit; k++) {
+    if (outFlat(job, xs[k] as number, zs[k] as number) >= REACH_CLEAR) {
+      reach = k;
+      break;
+    }
+  }
   // The edge the route leaves by, and the post.
   const x0 = xs[0] as number;
   const z0 = zs[0] as number;
@@ -409,6 +420,7 @@ function finish(job: TrailJob): Trailhead | null {
     xs,
     zs,
     exit,
+    reach,
     postX,
     postZ,
     leave,
@@ -619,7 +631,7 @@ export function trailNear(seed: number, x: number, z: number): Trailhead | null 
     measure(rec, x, z);
     last = rec;
     // Where two boxes hold the point, the record whose route or site is nearer the point is the one answered.
-    const d = min(TRAIL_D[0] as number, TRAIL_D[1] as number);
+    const d = min(min(TRAIL_D[0] as number, TRAIL_D[1] as number), TRAIL_D[2] as number);
     if (best === null || d < bestD) {
       best = rec;
       bestD = d;
@@ -662,6 +674,34 @@ function measure(rec: Trailhead, x: number, z: number): void {
     }
   }
   TRAIL_D[0] = best2 < 1e18 ? sqrt(best2) : 1e9;
+  // The stretch across the graded reach (a few segments): looked at only by a point within `BOX_MARGIN` of its two ends' box.
+  let best3 = 1e18;
+  const r0 = rec.reach;
+  const r1 = rec.exit;
+  if (r0 < r1) {
+    const ax0 = xs[r0] as number;
+    const az0 = zs[r0] as number;
+    const ax1 = xs[r1] as number;
+    const az1 = zs[r1] as number;
+    if (x >= min(ax0, ax1) - BOX_MARGIN && x <= max(ax0, ax1) + BOX_MARGIN && z >= min(az0, az1) - BOX_MARGIN && z <= max(az0, az1) + BOX_MARGIN) {
+      for (let k = r0; k < r1; k++) {
+        const ax = xs[k] as number;
+        const az = zs[k] as number;
+        const bx = (xs[k + 1] as number) - ax;
+        const bz = (zs[k + 1] as number) - az;
+        const px = x - ax;
+        const pz = z - az;
+        const l2 = bx * bx + bz * bz;
+        let f = l2 > 0 ? (px * bx + pz * bz) / l2 : 0;
+        f = f < 0 ? 0 : f > 1 ? 1 : f;
+        const qx = px - bx * f;
+        const qz = pz - bz * f;
+        const d2 = qx * qx + qz * qz;
+        if (d2 < best3) best3 = d2;
+      }
+    }
+  }
+  TRAIL_D[2] = best3 < 1e18 ? sqrt(best3) : 1e9;
 }
 
 export { GRID_BACK, GRID_REACH };

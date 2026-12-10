@@ -60,8 +60,15 @@ export function gladeFeatureMask(seed: number, x: number, z: number, mask: Featu
     meadow = meadow * v;
   }
   // The third stage: a trailhead's route from where the graded reach ends (the path band's own numbers) and its shelter's clearing (trees shut to `SHELTER_CLEAR`, cover thinned within `SHELTER_COVER`, as a glade's).
-  if (trailNear(seed, x, z) !== null && ((TRAIL_D[0] as number) < PATH_REACH || (TRAIL_D[1] as number) < SHELTER_CLEAR + SHELTER_RAMP) && (beyond || beyondTown(seed, x, z))) {
+  if (trailNear(seed, x, z) !== null && ((TRAIL_D[0] as number) < PATH_REACH || (TRAIL_D[1] as number) < SHELTER_CLEAR + SHELTER_RAMP || (TRAIL_D[2] as number) < PATH_REACH) && (beyond || beyondTown(seed, x, z))) {
     hit = true;
+    // Across the pad's graded reach (from 1 m outside the flat to where the reach ends) only the ground cover is thinned, by the path band's numbers: no tree, loose or ground rule changes there.
+    const rd = TRAIL_D[2] as number;
+    let rv = rd <= PATH_BAND_COVER ? 0 : (rd - PATH_BAND_COVER) / PATH_BAND_COVER_RAMP;
+    if (rv > 1) rv = 1;
+    rv = rv * rv * rv * (rv * (rv * 6 - 15) + 10);
+    clutter = clutter * rv;
+    meadow = meadow * rv;
     const td = TRAIL_D[0] as number;
     let u = td <= PATH_BAND_TREE ? 0 : (td - PATH_BAND_TREE) / PATH_BAND_TREE_RAMP;
     if (u > 1) u = 1;

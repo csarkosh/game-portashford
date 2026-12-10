@@ -1,7 +1,7 @@
 /**
  * The feature mask's trail stage (`sim/forest/gladeMask.ts`, `trailhead.ts`) over every record of four worlds: trees are shut on every station of a route from its `exit` on and at its site, and shut to `SHELTER_CLEAR` about the site and open again over
  * `SHELTER_RAMP`; cover is shut at the site (`GLADE_CORE`) and thinned within `SHELTER_COVER`; 30 m off both the input mask itself comes back (unless a glade or a foot path is there); nothing is ever raised, whatever the input; the stage begins at `exit`
- * (nothing inside the graded reach). And what a far miss costs against the mask as it was before the stage (a micro-benchmark, written to the lab and never asserted).
+ * (inside the graded reach only the ground cover is thinned, from a metre outside the flat). And what a far miss costs against the mask as it was before the stage (a micro-benchmark, written to the lab and never asserted).
  */
 import "../../src/terrain.js";
 import type { FeatureMask } from "@csarkosh/engine/sim/features";
@@ -69,6 +69,39 @@ describe("the trail stage of the feature mask", () => {
     expect(n).toBeGreaterThan(30);
   });
 
+  it("across the graded reach thins the ground cover only: cover shut on the route from 1 m outside the flat, trees and loose as they came, and nothing on the flat", () => {
+    let on = 0;
+    let flat = 0;
+    for (const w of WORLDS) {
+      for (const r of w.recs) {
+        expect(r.reach).toBeLessThanOrEqual(r.exit);
+        for (let k = r.reach; k < r.exit - 2; k++) {
+          const x = r.xs[k] as number;
+          const z = r.zs[k] as number;
+          if (!alone(w.seed, x, z)) continue;
+          const input: FeatureMask = { tree: 0.6, clutter: 0.5, meadow: 0.3, bare: 0.2, loose: 0.7 };
+          const m = gladeFeatureMask(w.seed, x, z, input);
+          expect(m.clutter, `${w.seed}/${r.stop} station ${k}`).toBe(0);
+          expect(m.meadow).toBe(0);
+          expect(m.tree).toBe(0.6);
+          expect(m.loose).toBe(0.7);
+          expect(m.bare).toBe(0.2);
+          on++;
+        }
+        // The stations before `reach` stand on the flat or within a metre of it: the first is on the flat, where the mask is the input's own.
+        if (r.reach > 0 && alone(w.seed, r.xs[0] as number, r.zs[0] as number)) {
+          const input = FULL();
+          const m = gladeFeatureMask(w.seed, r.xs[0] as number, r.zs[0] as number, input);
+          expect(m.clutter).toBeGreaterThan(0.99);
+          expect(m.tree).toBe(1);
+          flat++;
+        }
+      }
+    }
+    expect(on).toBeGreaterThan(100);
+    expect(flat).toBeGreaterThan(10);
+  });
+
   it("shuts the trees to SHELTER_CLEAR about the site and opens them over SHELTER_RAMP; thins cover within SHELTER_COVER", () => {
     const offs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
     let probes = 0;
@@ -113,7 +146,7 @@ describe("the trail stage of the feature mask", () => {
             const x = (r.xs[k] as number) + ox;
             const z = (r.zs[k] as number) + oz;
             let near = Math.hypot(x - r.x, z - r.z) < 30;
-            for (let j = r.exit; j < r.xs.length && !near; j++) near = Math.hypot(x - (r.xs[j] as number), z - (r.zs[j] as number)) < 30 - 1e-6;
+            for (let j = r.reach; j < r.xs.length && !near; j++) near = Math.hypot(x - (r.xs[j] as number), z - (r.zs[j] as number)) < 30 - 1e-6;
             if (near || !alone(w.seed, x, z)) continue;
             const input = FULL();
             expect(gladeFeatureMask(w.seed, x, z, input)).toBe(input);
