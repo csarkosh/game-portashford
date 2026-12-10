@@ -21,7 +21,7 @@ export const ROADSIDE_GEN = 5;
 /** 2: the mixed coast, as `ROADSIDE_GEN` 5. */
 export const ROADSIDE_FAR_GEN = 2;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
-export const ROADSIDE_GROUND = 3;
+export const ROADSIDE_GROUND = 4;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;

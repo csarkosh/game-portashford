@@ -24,13 +24,14 @@ import { buildingGeometry } from "./buildingGeometry.js";
 import { MeshBuilder, withKnock, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { withTownScratchAside } from "./padScratch.js";
 import { heightMemo } from "./townGeometry.js";
-import { GRAVEL_LIFT, apronQuadAt, corner, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
+import { GRAVEL_LIFT, apronCellsAt, rampLift, corner, rampCells, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
 import { hoursNightCode } from "./fixtures.js";
 import { ALWAYS_CODE, hoursCode } from "./hours.js";
 import { withMat } from "./materials.js";
 import { CURB, GRAVEL, SIGN_WHITE, WALK_CONCRETE, YARD_ASPHALT } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
 import { textPixels, textRuns } from "./signFont.js";
+import type { Over } from "./groundSurfaces.js";
 import { Surface, type P2 } from "./surface.js";
 import type { BuildingExtras, Detail, SignAtlasLike, TownGround } from "./townTypes.js";
 
@@ -89,6 +90,9 @@ function flatGround(seed: number, ground: (x: number, z: number) => number): Tow
   return { seed, plan: {} as TownPlan, anchor: { x: 0, z: 0 }, heightAt: ground, roadX: (z: number): number => roadCenterX(seed, z), deckAt: () => -Infinity, rails: [] };
 }
 
+/** The most a terrace's paving stands over the ground to clear the terrain's mesh, metres: on the near level and on the far (`rampLift`). */
+export const NEAR_LIFT_MOST = 0.04;
+export const FAR_LIFT_MOST = 0.1;
 const ASPHALT_OVER = { tint: [1.08, 1.06, 1.04] as Rgb, dirt: 0.2, wear: 0.18 };
 /** Painted steel, plain (the town's own gas station canopy columns are `[0.7, 0.7, 0.68]`, `buildingParts.ts`): the columns, the sign's post and the lamp posts are in the smooth paint's material, not the rust layer's. */
 const COLUMN: Rgb = [0.7, 0.7, 0.68];
@@ -135,7 +139,7 @@ const PANEL_HALF_ALONG = 0.9;
 const PUMP = { halfAlong: 0.4, halfAcross: 0.28, body: 0.9, panel: 0.5, cap: 0.1, island: 0.2 } as const;
 
 /** The planter between the mouths: the strips of the frontage between the curb and the lot, cut at each mouth's apron. */
-function planterPieces(t: StopTable, st: PadStation): P2[][] {
+export function planterPieces(t: StopTable, st: PadStation, ground: (x: number, z: number) => number, coarse = false): P2[][] {
   const near = t.near[st.stop] as number;
   const u0 = CURB_U_OUT;
   const u1 = near + LOT_INSET;
@@ -150,7 +154,9 @@ function planterPieces(t: StopTable, st: PadStation): P2[][] {
     const zb0 = b === null ? zHi : edge(b, -1, u0);
     const zb1 = b === null ? zHi : edge(b, -1, u1);
     if (zb0 - za0 < 0.4 || zb1 - za1 < 0.4) return;
-    out.push([[padX(t, u0, za0), za0], [padX(t, u1, za1), za1], [padX(t, u1, zb1), zb1], [padX(t, u0, zb0), zb0]]);
+    // (On a terrace the strip lies over the ramp from the road's bed: cells that follow it, coarser, and lifted more, at the low and the far levels.)
+    if (t.terraced[st.stop] === 1) out.push(...rampCells(t, st.stop, ground, u0, u1, (u, f) => { const k = (u - u0) / (u1 - u0); return za0 + (za1 - za0) * k + (zb0 + (zb1 - zb0) * k - (za0 + (za1 - za0) * k)) * f; }, 1, coarse));
+    else out.push([[padX(t, u0, za0), za0], [padX(t, u1, za1), za1], [padX(t, u1, zb1), zb1], [padX(t, u0, zb0), zb0]]);
   };
   let prev: number | null = null;
   for (const m of st.mouths) {
@@ -467,9 +473,15 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
   const flat = new MeshBuilder();
   const surf = new Surface(flatGround(seed, ground), () => flat);
-  for (const m of st.mouths) surf.pave(apronQuadAt(t, stop, m), GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
+  // (A terrace's apron and planter are cells that follow the ground, coarser at the low and far levels, each corner lifted by what the terrain's mesh stands over the ground there (`rampLift`): the near level by the finest two rings' and at
+  // most 4 cm, the far level by the rings 8 and 16 m's and at most 10 cm.)
+  const coarse = lod !== 0 || low;
+  const terrace = t.terraced[stop] === 1;
+  const liftAt = terrace ? (lod === 0 ? rampLift(t, stop, ground, low ? 2 : 1, NEAR_LIFT_MOST) : rampLift(t, stop, ground, 8, FAR_LIFT_MOST)) : null;
+  const pave = (cell: P2[], colour: Rgb, over: Over): void => (liftAt === null ? surf.pave(cell, GRAVEL_LIFT, colour, over) : surf.paveBy(cell, liftAt, colour, over));
+  for (const m of st.mouths) for (const cell of apronCellsAt(t, stop, m, ground, coarse)) pave(cell, YARD_ASPHALT, ASPHALT_OVER);
   for (const piece of lotPiecesAt(t, stop, st.mouths)) surf.pave(piece, GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
-  for (const piece of planterPieces(t, st)) surf.pave(piece, GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
+  for (const piece of planterPieces(t, st, ground, coarse)) pave(piece, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   curb(solid, t, st, lod, ground);

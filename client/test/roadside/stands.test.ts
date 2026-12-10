@@ -22,8 +22,8 @@ describe("the versions and the level id", () => {
   it("spreads the stops' tunables into the place's, each with its own value, so the level id moves with them", () => {
     const placed = PORTASHTON_PLACE.tunables ?? {};
     for (const [key, v] of Object.entries(ROADSIDE_TUNABLES)) expect(placed[key], `${key} is in the place's tunables`).toBe(v);
-    expect(placed.ROADSIDE_GROUND).toBe(3);
-    expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(3);
+    expect(placed.ROADSIDE_GROUND).toBe(4);
+    expect(ROADSIDE_TUNABLES.ROADSIDE_GROUND).toBe(4);
     for (const v of Object.values(ROADSIDE_TUNABLES)) expect(Number.isFinite(v)).toBe(true);
     expect(ROADSIDE_TUNABLES.ROADSIDE_GEN).toBe(5);
     // The far windows' own: the version, the window, the lattice, the pacing, the share and the salts, in the level id.

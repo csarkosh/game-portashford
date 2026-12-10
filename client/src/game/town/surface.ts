@@ -493,6 +493,20 @@ export class Surface {
     this.lay(this.sink(cx / pts.length, cz / pts.length), v, v.map(() => lift), colour, surface, over?.rank ?? 0, over?.group);
   }
 
+  /** `pave` with a lift at each corner, from `liftAt` at its x and z. */
+  paveBy(pts: readonly P2[], liftAt: (x: number, z: number) => number, colour: Rgb, over?: Over): void {
+    const lifts = pts.map((q) => liftAt(q[0], q[1]));
+    const v: Vec3[] = pts.map((q, i): Vec3 => [q[0], this.g.heightAt(q[0], q[1]) + (lifts[i] as number), q[1]]);
+    let cx = 0;
+    let cz = 0;
+    for (const q of pts) {
+      cx += q[0];
+      cz += q[1];
+    }
+    const surface = withOver(flatSurfaceFor(colour, this.g.anchor), colour, this.g.anchor, over);
+    this.lay(this.sink(cx / pts.length, cz / pts.length), v, lifts, colour, surface, over?.rank ?? 0, over?.group);
+  }
+
   /** A convex polygon (kept as one polygon) at corners' own lifts. */
   poly(corners: readonly P3[], colour: Rgb, over?: Over): void {
     this.emit(
