@@ -146,13 +146,6 @@ export const SALT_STATE = 0x165667b1;
  */
 export const PAD_FLAT_NEAR = 6.5;
 export const PAD_RAMP = 1;
-/**
- * A terraced pad's ramp over the road's side (`groundStop.ts`): its width grows with how far the plane stands from the grade line at the bed's edge, `sqrt(PAD_RAMP^2 + (PAD_TERRACE_RAMP * offset)^2)`, and ends at the pad's near edge at the latest, so that
- * the lot stays on its plane. A smoothstep's steepest slope is 1.5 of its rise over its width: 5 metres of width per metre of offset holds the offset's own slope to 0.3 (the car climbs 0.45).
- */
-export const PAD_TERRACE_RAMP = 6.5;
-/** The rounding of the cap on that width at the pad's near edge, metres (a smooth minimum: a sharp cap would put a crease in the ground along the road where the width reaches it). */
-export const PAD_RAMP_SOFT = 0.6;
 /** The widest a bank is, metres (the railroad's `RAIL_BANK_MIN` + `RAIL_BANK_EXTRA`): the reach a pad's stage asks the lookup for must hold it (`REACH`). */
 export const PAD_BANK_MOST = 30;
 /** What grows near a pad: trees are shut within `PAD_TREE_SHUT` of the flat (a tree's jitter is 3.5 m and its trunk's room another metre) and open over `PAD_TREE_RAMP`; ground cover and loose rock likewise. */
@@ -346,8 +339,6 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GROUND,
   PAD_FLAT_NEAR,
   PAD_RAMP,
-  PAD_TERRACE_RAMP,
-  PAD_RAMP_SOFT,
   PAD_BANK_MOST,
   PAD_TREE_SHUT,
   PAD_TREE_RAMP,
