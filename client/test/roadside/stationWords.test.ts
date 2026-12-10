@@ -56,7 +56,8 @@ describe("the names", () => {
     }
     // (4 with 230 stations: the mixed coast has more of them; the names are drawn by hash, not kept apart.)
     expect(repeats).toBe(4);
-  }, 300_000);
+    // (The 41 worlds' walk is this file's first: 322 s on a slow runner, so the limit is the pole sign's.)
+  }, 600_000);
 });
 
 describe("what a station can show, in the 41 worlds", () => {
