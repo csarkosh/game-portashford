@@ -91,11 +91,12 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     const nx = -(f.tz[k] as number);
     const nz = f.tx[k] as number;
     const { lat, lift } = crossSection(piece, k);
+    const rise = piece.rise === undefined ? 0 : (piece.rise[k] as number);
     const row: Vec3[] = [];
     for (let j = 0; j < PATH_COLUMNS; j++) {
       const px = x + nx * (lat[j] as number);
       const pz = z + nz * (lat[j] as number);
-      row.push([px, elevationSampleAt(seed, px, pz).h + (lift[j] as number) * Math.min(1, (f.half[k] as number) / 0.1), pz]);
+      row.push([px, elevationSampleAt(seed, px, pz).h + (j === 0 || j === PATH_COLUMNS - 1 ? 0 : rise) + (lift[j] as number) * Math.min(1, (f.half[k] as number) / 0.1), pz]);
     }
     rows.push(row);
     const sk = f.s[k] as number;

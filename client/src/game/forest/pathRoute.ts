@@ -11,8 +11,8 @@ import { PATH_R, linkStationInto, linkStations } from "../../sim/forest/path.js"
 import { FOREST_MAX_X } from "../../sim/forest/record.js";
 import { beyondTown } from "../../sim/town/clearing.js";
 
-/** A piece of a route. `startTaper`: over how many metres the strip's width grows from nothing at its first station (the drawing's `TAPER` where it is absent); a trail that leaves a pad begins at full width a station in. */
-export type PathPiece = { readonly xs: Float64Array; readonly zs: Float64Array; readonly hs: Float64Array; readonly startTaper?: number };
+/** A piece of a route. `rise`: metres added to the drawn tread's height at each station (a trail's stretch over a pad's bank, where the drawn terrain stands over the ground's own height). `startTaper`: over how many metres the strip's width grows from nothing at its first station (the drawing's `TAPER` where it is absent); a trail that leaves a pad begins at full width a station in. */
+export type PathPiece = { readonly xs: Float64Array; readonly zs: Float64Array; readonly hs: Float64Array; readonly startTaper?: number; readonly rise?: Float64Array };
 export type PathRoute = { readonly pieces: readonly PathPiece[] };
 
 /** A path keeps this far from a trunk and from a boulder's centre. */

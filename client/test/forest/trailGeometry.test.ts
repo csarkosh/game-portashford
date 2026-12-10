@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { SHELTER_FAR_MOST, SHELTER_NEAR_MOST, rampOf, shelterArrays, shelterRoofTop, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";
 import { POST_MOST, POST_STAKES_MOST, STAKE_FLAT, STAKE_LEAN_MOST, STAKE_VERTICES, postArrays, postWithStakesArrays, stakeCount } from "../../src/game/forest/trailPostGeometry.js";
-import { FLAT_CLEAR, RAMP_CLEAR, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
+import { DENSE, FLAT_CLEAR, RAMP_CLEAR, RISE_MOST, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
 import { HALF_MIN, HALF_SPAN, PATH_LIFT, TAPER, pathArrays } from "../../src/game/forest/pathGeometry.js";
 import { BENCH_HEIGHT, RING_OUT, RING_RADIUS, WALL, shelterPlan, shelterWorld, type ShelterPlan } from "../../src/sim/forest/shelter.js";
 import { RAMP_GRADE, shelterSteps } from "../../src/sim/forest/shelterSteps.js";
@@ -514,6 +514,9 @@ describe("the trail stakes up the pull-off's bank", () => {
   }, 120_000);
 });
 
+/** How many 2 m stations the strip had before its first ones were laid densely. */
+const n0 = (kit: { strip: { xs: Float64Array } | null; dense: number }): number => (kit.strip as { xs: Float64Array }).xs.length - kit.dense * (DENSE - 1);
+
 describe("the strip's kit", () => {
   it("starts 0.3 m or more outside the flat, ends short of the ramp, and lays tape from the record's exit", () => {
     let made = 0;
@@ -535,7 +538,16 @@ describe("the strip's kit", () => {
       const n = kit.strip.xs.length;
       const end = Math.hypot((kit.strip.xs[n - 1] as number) - e.rec.x, (kit.strip.zs[n - 1] as number) - e.rec.z);
       expect(end).toBeGreaterThanOrEqual(e.plan.depth / 2 + kit.ramp + RAMP_CLEAR - 1e-9);
-      expect(kit.first + kit.markFrom).toBe(Math.max(kit.first, e.rec.exit));
+      // The strip's index of the record's exit: its first `dense` 2 m stations are laid `DENSE` to a station (over the pad's bank), raised by no more than `RISE_MOST`, and by nothing past them.
+      const exit0 = Math.max(0, e.rec.exit - kit.first);
+      expect(kit.markFrom).toBe(exit0 <= kit.dense ? exit0 * DENSE : kit.dense * DENSE + exit0 - kit.dense);
+      expect(kit.dense).toBeGreaterThanOrEqual(Math.min(exit0, n0(kit) - 1));
+      const rise = kit.strip.rise as Float64Array;
+      for (let k = 0; k < n; k++) {
+        expect(rise[k]).toBeGreaterThanOrEqual(0);
+        expect(rise[k]).toBeLessThanOrEqual(RISE_MOST);
+        if (k >= kit.dense * DENSE) expect(rise[k]).toBe(0);
+      }
       for (let k = 0; k < n; k++) expect(kit.strip.hs[k]).toBe(elevationSampleAt(e.seed, kit.strip.xs[k] as number, kit.strip.zs[k] as number).h);
     }
     expect(made).toBeGreaterThan(20);

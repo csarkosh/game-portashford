@@ -25,6 +25,26 @@ export const RAMP_CLEAR = 3;
 export const RING_CLEAR = 0.4;
 /** The strip's width grows from nothing over this many metres at its start (the forest's paths take 3: a trail leaves a pad at once). */
 export const START_TAPER = 0.5;
+/** Over the pad's bank the strip has this many stations to each 2 m one, and its tread is raised by `RISE_GAIN` of the ground's crest there, `RISE_MOST` at most. */
+export const DENSE = 4;
+export const RISE_GAIN = 1;
+export const RISE_MOST = 0.15;
+
+const CREST_X = [1, 0, 0.7071, 0.7071];
+const CREST_Z = [0, 1, 0.7071, -0.7071];
+/** How far the ground at `(x, z)` stands off the chord between the points 1 m and 2 m either side of it (over it on a crest, under it in a hollow), the most over four directions: about what the drawn terrain stands over the ground there (its vertices are lifted on a crest; its faces span a hollow). */
+export function crestAt(seed: number, x: number, z: number): number {
+  const h = elevationSampleAt(seed, x, z).h;
+  let c = 0;
+  for (let e = 0; e < 4; e++) {
+    for (let d = 1; d <= 2; d++) {
+      const ox = (CREST_X[e] as number) * d;
+      const oz = (CREST_Z[e] as number) * d;
+      c = Math.max(c, Math.abs(h - (elevationSampleAt(seed, x + ox, z + oz).h + elevationSampleAt(seed, x - ox, z - oz).h) / 2));
+    }
+  }
+  return c;
+}
 
 export type TrailKit = {
   readonly rec: Trailhead;
@@ -39,6 +59,8 @@ export type TrailKit = {
   /** The record's station the strip begins at, and the strip's station from which the tape is laid (the record's `exit`). */
   readonly first: number;
   readonly markFrom: number;
+  /** How many of the strip's first 2 m stations are laid `DENSE` to a station (the stretch over the pad's bank). */
+  readonly dense: number;
   /** The stations at which the strip's chunks begin and end (`pathChunks`). */
   readonly chunks: readonly number[];
   readonly ramp: number;
@@ -80,6 +102,7 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
   let strip: PathPiece | null = null;
   let chunks: number[] = [];
   let markFrom = 0;
+  let dense = 0;
   if (k0 < n && k1 > k0) {
     let xs = rec.xs.slice(k0, k1 + 1);
     let zs = rec.zs.slice(k0, k1 + 1);
@@ -105,6 +128,37 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
       xs = nx;
       zs = nz;
     }
+    // Across the pad's bank the ground curves, and the drawn terrain stands over the ground's own height wherever it does (each clipmap vertex is lifted by what the ground rises over its chords): the strip's stations
+    // there are `DENSE` to a station (so the tread follows the curve, not its 2 m chords) and the tread is raised by that crest (`crestAt`), to two stations past the reach's end.
+    const exit0 = Math.max(0, rec.exit - first);
+    dense = Math.min(xs.length - 1, exit0 + 2);
+    if (dense > 0) {
+      const m = xs.length + dense * (DENSE - 1);
+      const dx = new Float64Array(m);
+      const dz = new Float64Array(m);
+      for (let k = 0; k < dense; k++) {
+        for (let q = 0; q < DENSE; q++) {
+          dx[k * DENSE + q] = (xs[k] as number) + (((xs[k + 1] as number) - (xs[k] as number)) * q) / DENSE;
+          dz[k * DENSE + q] = (zs[k] as number) + (((zs[k + 1] as number) - (zs[k] as number)) * q) / DENSE;
+        }
+      }
+      for (let k = dense; k < xs.length; k++) {
+        dx[dense * DENSE + k - dense] = xs[k] as number;
+        dz[dense * DENSE + k - dense] = zs[k] as number;
+      }
+      xs = dx;
+      zs = dz;
+    }
+    const rise = new Float64Array(xs.length);
+    for (let k = 0; k <= dense * DENSE && k < xs.length; k++) {
+      const a = Math.max(0, k - 2);
+      const b = Math.min(xs.length - 1, k + 2);
+      let c = 0;
+      for (const j of [a, k, b]) c = Math.max(c, crestAt(rec.seed, xs[j] as number, zs[j] as number));
+      // (Eased out over the last two stations' worth.)
+      rise[k] = Math.min(RISE_MOST, RISE_GAIN * c) * Math.min(1, (dense * DENSE - k) / (2 * DENSE));
+      if (sliceDue()) yield;
+    }
     const hs = new Float64Array(xs.length);
     let length = 0;
     for (let k = 0; k < xs.length; k++) {
@@ -113,9 +167,9 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
       if (sliceDue()) yield;
     }
     if (length >= PIECE_MIN) {
-      strip = { xs, zs, hs, startTaper: START_TAPER };
+      strip = { xs, zs, hs, startTaper: START_TAPER, rise };
       chunks = pathChunks(strip);
-      markFrom = Math.max(0, rec.exit - first);
+      markFrom = exit0 <= dense ? exit0 * DENSE : dense * DENSE + exit0 - dense;
     }
   }
   let stakes: StakePlan[] = [];
@@ -127,7 +181,7 @@ export function* trailKitSlices(rec: Trailhead, w: StopWindow): Slices<TrailKit>
     stakeFrom = made.from;
     stakeTo = made.to;
   }
-  return { rec, plan, post, stakes, stakeFrom, stakeTo, strip, first, markFrom, chunks, ramp, padX: midX, padZ: midZ };
+  return { rec, plan, post, stakes, stakeFrom, stakeTo, strip, first, markFrom, dense, chunks, ramp, padX: midX, padZ: midZ };
 }
 
 /** The kit built at once (tests, tools). */
