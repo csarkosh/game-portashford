@@ -4,14 +4,13 @@
  * the near edge) are where they were; a pad at the grade line is bit for bit what it was (a digest of its ground, taken before the ramp changed); and the partials are exact in the ramp, where it is wide and where it is cut off.
  */
 import "../../src/terrain.js";
-import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
 import { CLIMB_MAX } from "../../src/sim/car/tuning.js";
 import { padX, padsOf } from "../../src/sim/roadside/pad.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { whileReadingWithoutStops } from "../../src/sim/roadside/reading.js";
-import { LOT_KIND_MASK, PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 import { walked } from "./worlds.js";
 
 const SEEDS = [20261121, 1, 2, 424242, ...Array.from({ length: 16 }, (_, k) => k + 3)];
