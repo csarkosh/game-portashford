@@ -1,6 +1,6 @@
 /**
  * The ramp a terraced pad's ground makes over the road's side (`groundStop.ts`): a smoothstep as wide as the room allows, from the bed's edge to the lot's (u 5.5 to 10.5), so that a car can drive from the bed onto a terraced
- * lot: the ground's slope across the road between the bed and the lot is under 0.40 (the car's climb, `CLIMB_MAX`, is 0.45) and its curvature under 0.30 (the terrain's mesh stands over the ground by about curvature / 8 a square metre of its triangles) at every terraced stop of 20 worlds, along its whole length and at its mouths. The bed (u up to 5.5) and the lot (u from
+ * lot: the ground's slope across the road between the bed and the lot is under 0.40 (the car's climb, `CLIMB_MAX`, is 0.45) and its curvature under 0.30 (the terrain's mesh stands over the ground by about curvature / 8 a square metre of its triangles) at every terraced stop of the nine of 20 worlds that have one, along its whole length and at its mouths. The bed (u up to 5.5) and the lot (u from
  * the near edge) are where they were; a pad at the grade line is bit for bit what it was (a digest of its ground, taken before the ramp changed); and the partials are exact in the ramp, where it is wide and where it is cut off.
  */
 import "../../src/terrain.js";
@@ -13,11 +13,12 @@ import { whileReadingWithoutStops } from "../../src/sim/roadside/reading.js";
 import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 import { walked } from "./worlds.js";
 
-const SEEDS = [20261121, 1, 2, 424242, ...Array.from({ length: 16 }, (_, k) => k + 3)];
+// The worlds of the first twenty that have a terraced stop (the others assert nothing here).
+const SEEDS = [20261121, 2, 424242, 4, 6, 9, 12, 14, 16];
 const slopeAt = (seed: number, x0: number, x1: number, z: number): number => (elevationSampleAt(seed, x1, z).h - elevationSampleAt(seed, x0, z).h) / (x1 - x0);
 
 describe("a terraced pad's ramp over the road's side", () => {
-  it("climbs under 0.40, bending under 0.30, between the bed and the lot, along the strip and at the mouths, in 20 worlds, and leaves the bed alone", () => {
+  it("climbs under 0.40, bending under 0.30, between the bed and the lot, along the strip and at the mouths, in the worlds that have a terrace, and leaves the bed alone", () => {
     let stations = 0;
     let mouths = 0;
     let worst = 0;
