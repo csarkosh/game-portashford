@@ -13,6 +13,7 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { KNOCK_BOX, KNOCK_RADIUS } from "../../sim/town/knockables.js";
 import {
@@ -24,7 +25,7 @@ import { homeWindow, type StopWindow } from "../../sim/roadside/windows.js";
 import { WAY_NONE, WAY_PATH, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_UX, W_UZ } from "../../sim/roadside/stair.js";
 import { flightOf } from "../../sim/roadside/wayStops.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
-import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, GAS, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
+import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, PAD_RAMP, PAD_RAMP_SOFT, PAD_TERRACE_RAMP, BEACH, GAS, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
 import { RAIL_GAUGE } from "../../sim/town/rail.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
@@ -111,6 +112,83 @@ export function apronQuadAt(t: StopTable, stop: number, m: number): P2[] {
     [padX(t, lotLo, m + APRON_LOT_HALF), m + APRON_LOT_HALF],
     [padX(t, APRON_ROAD_U, m + APRON_ROAD_HALF), m + APRON_ROAD_HALF],
   ];
+}
+
+/** The cells over a terrace's ramp: how many (of a ramp's worst offset, metres) a row is cut into across it, and the rows' longest, metres. */
+const RAMP_CELLS_PER_ROOT_METRE = 18;
+const RAMP_ROW = 1;
+/** The far and the low levels' (`coarse`): a cell's chord stays within about 2 cm of the ground, which `RAMP_COARSE_LIFT` more lift covers. */
+const RAMP_CELLS_COARSE = 8;
+const RAMP_ROW_COARSE = 4;
+export const RAMP_COARSE_LIFT = 0.04;
+
+/**
+ * The cells a flat piece of a terraced station's paving (an apron, the planter) is laid in, from `uA` to `uB` across, over the ground. A terrace's ground between the road's bed and the lot is a ramp (`groundStop.ts`: a smoothstep as
+ * wide as the plane's offset from the grade line asks, from the bed's edge), which a flat polygon on its corners lay under by up to 0.2 m. Rows of `RAMP_ROW` metres or less along z, each cut across at the bed's edge and over the ramp
+ * at stations spread by the smoothstep's curvature (close at its ends, apart in its middle: equal sag), then on to `uB`; corners take the ground's height, so a cell's chord stays within a few mm of the ground. `zAt(u, f)` is the piece's z
+ * at u, f from 0 to 1 across its length.
+ */
+export function rampCells(t: StopTable, stop: number, ground: (x: number, z: number) => number, uA: number, uB: number, zAt: (u: number, f: number) => number, rowsMin: number, coarse = false): P2[][] {
+  const zc = t.z[stop] as number;
+  const near = t.near[stop] as number;
+  const uMid = near + (t.depth[stop] as number) / 2;
+  const widest = near - ROAD_BED_HALF;
+  /** The plane's offset from the grade line at the bed's edge at z, and the ramp's width there (as `padGroundInto` has them). */
+  const offsetAt = (z: number): number => (t.h0[stop] as number) + (t.sa[stop] as number) * (z - zc) + (t.sc[stop] as number) * (ROAD_BED_HALF - uMid) - ground(padX(t, 0, z), z);
+  const widthOf = (e0: number): number => {
+    const c = PAD_TERRACE_RAMP * e0;
+    const raw = Math.sqrt(PAD_RAMP * PAD_RAMP + c * c);
+    const over = raw - widest;
+    return (raw + widest - Math.sqrt(over * over + PAD_RAMP_SOFT * PAD_RAMP_SOFT)) / 2;
+  };
+  const lenA = Math.abs(zAt(uA, 1) - zAt(uA, 0));
+  const lenB = Math.abs(zAt(uB, 1) - zAt(uB, 0));
+  const rows = Math.max(rowsMin, Math.ceil(Math.max(lenA, lenB) / (coarse ? RAMP_ROW_COARSE : RAMP_ROW)));
+  const widths: number[] = [];
+  let worst = 0.2;
+  for (let j = 0; j <= rows; j++) {
+    const e0 = offsetAt(zAt(Math.min(Math.max(ROAD_BED_HALF, uA), uB), j / rows));
+    widths.push(widthOf(e0));
+    worst = Math.max(worst, Math.abs(e0));
+  }
+  const n = Math.max(4, Math.ceil((coarse ? RAMP_CELLS_COARSE : RAMP_CELLS_PER_ROOT_METRE) * Math.sqrt(worst)));
+  const out: P2[][] = [];
+  let prev: P2[] | null = null;
+  for (let j = 0; j <= rows; j++) {
+    const w = widths[j] as number;
+    const us: number[] = [uA, ROAD_BED_HALF];
+    for (let k = 1; k < n; k++) {
+      // Equal sag: the cells are close where the smoothstep bends most (its ends), apart in its middle.
+      const x = (2 * k) / n - 1;
+      const t01 = 0.5 + 0.5 * (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 2 / 3);
+      us.push(ROAD_BED_HALF + w * t01);
+    }
+    us.push(ROAD_BED_HALF + w, uB);
+    let last = uA;
+    const row: P2[] = us.map((u0): P2 => {
+      last = Math.min(Math.max(u0, last), uB);
+      const z = zAt(last, j / rows);
+      return [padX(t, last, z), z];
+    });
+    if (prev !== null) {
+      for (let k = 0; k + 1 < row.length; k++) {
+        const quad: P2[] = [prev[k] as P2, prev[k + 1] as P2, row[k + 1] as P2, row[k] as P2];
+        // (A cell with no width, where a point was held at an end, is nothing.)
+        if (Math.abs(quad[1]![0] - quad[0]![0]) + Math.abs(quad[2]![0] - quad[3]![0]) < 2e-3) continue;
+        out.push(quad);
+      }
+    }
+    prev = row;
+  }
+  return out;
+}
+
+/** A gas station's apron as the cells it is paved in: its one trapezoid on a pad at the grade line, and on a terrace the cells that follow the ramp (`rampCells`). */
+export function apronCellsAt(t: StopTable, stop: number, m: number, ground: (x: number, z: number) => number, coarse = false): P2[][] {
+  if (t.terraced[stop] !== 1) return [apronQuadAt(t, stop, m)];
+  const lotU = (t.near[stop] as number) + LOT_INSET;
+  const halfAt = (u: number): number => APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotU - APRON_ROAD_U);
+  return rampCells(t, stop, ground, APRON_ROAD_U, lotU, (u, f) => m + (2 * f - 1) * halfAt(u), coarse ? 3 : 6, coarse);
 }
 
 /**

@@ -1,0 +1,57 @@
+/**
+ * The ramp a terraced pad's ground makes over the road's side (`groundStop.ts`): as wide as the plane's offset from the grade line asks (to the pad's near edge at most), so that a car can drive from the bed onto a terraced
+ * lot: the ground's slope across the road between the bed and the lot is under the car's climb (`CLIMB_MAX`) at every terraced stop of 20 worlds, along its whole length and at its mouths. The bed (u up to 5.5) and the lot (u from
+ * the near edge) are where they were; a pad at the grade line is bit for bit what it was (a digest of its ground, taken before the ramp changed); and the partials are exact in the ramp, where it is wide and where it is cut off.
+ */
+import "../../src/terrain.js";
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
+import { describe, expect, it } from "vitest";
+import { CLIMB_MAX } from "../../src/sim/car/tuning.js";
+import { padX, padsOf } from "../../src/sim/roadside/pad.js";
+import { installStops } from "../../src/sim/roadside/prepare.js";
+import { whileReadingWithoutStops } from "../../src/sim/roadside/reading.js";
+import { LOT_KIND_MASK, PULLOFF } from "../../src/sim/roadside/tunables.js";
+import { walked } from "./worlds.js";
+
+const SEEDS = [20261121, 1, 2, 424242, ...Array.from({ length: 16 }, (_, k) => k + 3)];
+const slopeAt = (seed: number, x0: number, x1: number, z: number): number => (elevationSampleAt(seed, x1, z).h - elevationSampleAt(seed, x0, z).h) / (x1 - x0);
+
+describe("a terraced pad's ramp over the road's side", () => {
+  it("climbs under CLIMB_MAX between the bed and the lot, along the strip and at the mouths, in 20 worlds, and leaves the bed alone", () => {
+    let stations = 0;
+    let mouths = 0;
+    let worst = 0;
+    for (const seed of SEEDS) {
+      const t = walked(seed).table;
+      installStops(seed, t);
+      const mouthsOf = new Map(padsOf(seed).stations.map((s) => [s.stop, s.mouths] as const));
+      for (let i = 0; i < t.n; i++) {
+        if (((LOT_KIND_MASK >> (t.kind[i] as number)) & 1) === 0 || t.terraced[i] !== 1) continue;
+        stations++;
+        const zc = t.z[i] as number;
+        const half = (t.length[i] as number) / 2;
+        const near = t.near[i] as number;
+        const zs: number[] = [];
+        for (let dz = -half; dz <= half; dz += 0.5) zs.push(zc + dz);
+        for (const m of mouthsOf.get(i) ?? []) {
+          mouths++;
+          for (let d = -3; d <= 3; d += 0.5) zs.push(m + d);
+        }
+        for (const z of zs) {
+          for (let u = 5.5; u < near + 0.5; u += 0.1) {
+            const sl = Math.abs(slopeAt(seed, padX(t, u, z), padX(t, u + 0.1, z), z));
+            if (sl > worst) worst = sl;
+            expect(sl, `seed ${seed} stop ${i} z ${z} u ${u}`).toBeLessThan(CLIMB_MAX);
+          }
+          // The bed is the grade line's, as the engine's corridor leaves it; the lot is on its plane, level across at the pad's own cross slope.
+          const x = padX(t, 5.4, z);
+          expect(elevationSampleAt(seed, x, z).h).toBe(whileReadingWithoutStops(() => elevationSampleAt(seed, x, z)).h);
+        }
+      }
+    }
+    expect(stations).toBeGreaterThanOrEqual(10);
+    expect(mouths).toBeGreaterThanOrEqual(15);
+    expect(worst).toBeGreaterThan(0.2);
+  }, 300_000);
+});

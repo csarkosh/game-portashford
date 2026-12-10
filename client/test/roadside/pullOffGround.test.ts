@@ -56,8 +56,8 @@ function plane(t: ReturnType<typeof held>, i: number, u: number, z: number): num
 }
 
 describe("a lot's ground (a pull-off's and a beach access's)", () => {
-  it("is versioned: ROADSIDE_GROUND 3 (a gas station's lot is laid too)", () => {
-    expect(ROADSIDE_GROUND).toBe(3);
+  it("is versioned: ROADSIDE_GROUND 4 (a gas station's lot is laid too; a terrace's ramp over the road's side is as wide as its offset asks)", () => {
+    expect(ROADSIDE_GROUND).toBe(4);
   });
 
   it("lays the pad's plane over the pad and the strip to the highway, within 5 cm, in every world", () => {
@@ -72,7 +72,8 @@ describe("a lot's ground (a pull-off's and a beach access's)", () => {
         const half = (t.length[i] as number) / 2;
         const uHi = (t.near[i] as number) + (t.depth[i] as number);
         for (let dz = -half; dz <= half; dz += 2) {
-          for (let u = PAD_FLAT_NEAR + 0.5; u <= uHi; u += 1.5) {
+          // (A terrace's ramp over the road's side reaches the pad's near edge when its offset is large: `terraceRamp.test.ts`.)
+          for (let u = t.terraced[i] === 1 ? (t.near[i] as number) + 0.5 : PAD_FLAT_NEAR + 0.5; u <= uHi; u += 1.5) {
             const z = zc + dz;
             if (beyondSlots(z)) continue;
             const e = Math.abs(elevationSampleAt(seed, xAt(seed, u, z), z).h - plane(t, i, u, z));

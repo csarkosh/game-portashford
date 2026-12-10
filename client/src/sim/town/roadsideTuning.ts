@@ -21,7 +21,7 @@ export const ROADSIDE_GEN = 5;
 /** 2: the mixed coast, as `ROADSIDE_GEN` 5. */
 export const ROADSIDE_FAR_GEN = 2;
 /** The version of the ground a pull-off lays (`groundStop.ts`, with the mask and the paved ground that go with it): raised whenever the same stop would give a different ground, mask or paving. 2: a beach access's lot is laid as a pull-off's pad is (the kinds that lay a lot are `LOT_KIND_MASK`); a pull-off's own ground is as it was. 3: a gas station's lot is laid too (and the engine's cliff bands are kept off its far side, `groundStop.ts`, `stopKeepD`). */
-export const ROADSIDE_GROUND = 3;
+export const ROADSIDE_GROUND = 4;
 
 /** A slot is this much of the highway's length, metres: `s = floor(z / SLOT)`. */
 export const SLOT = 256;
@@ -146,6 +146,13 @@ export const SALT_STATE = 0x165667b1;
  */
 export const PAD_FLAT_NEAR = 6.5;
 export const PAD_RAMP = 1;
+/**
+ * A terraced pad's ramp over the road's side (`groundStop.ts`): its width grows with how far the plane stands from the grade line at the bed's edge, `sqrt(PAD_RAMP^2 + (PAD_TERRACE_RAMP * offset)^2)`, and ends at the pad's near edge at the latest, so that
+ * the lot stays on its plane. A smoothstep's steepest slope is 1.5 of its rise over its width: 5 metres of width per metre of offset holds the offset's own slope to 0.3 (the car climbs 0.45).
+ */
+export const PAD_TERRACE_RAMP = 6.5;
+/** The rounding of the cap on that width at the pad's near edge, metres (a smooth minimum: a sharp cap would put a crease in the ground along the road where the width reaches it). */
+export const PAD_RAMP_SOFT = 0.6;
 /** The widest a bank is, metres (the railroad's `RAIL_BANK_MIN` + `RAIL_BANK_EXTRA`): the reach a pad's stage asks the lookup for must hold it (`REACH`). */
 export const PAD_BANK_MOST = 30;
 /** What grows near a pad: trees are shut within `PAD_TREE_SHUT` of the flat (a tree's jitter is 3.5 m and its trunk's room another metre) and open over `PAD_TREE_RAMP`; ground cover and loose rock likewise. */
@@ -339,6 +346,8 @@ export const ROADSIDE_TUNABLES: Readonly<Record<string, number>> = {
   ROADSIDE_GROUND,
   PAD_FLAT_NEAR,
   PAD_RAMP,
+  PAD_TERRACE_RAMP,
+  PAD_RAMP_SOFT,
   PAD_BANK_MOST,
   PAD_TREE_SHUT,
   PAD_TREE_RAMP,

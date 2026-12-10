@@ -29,10 +29,10 @@ const verts = (a: { flat: MeshArrays | null; solid: MeshArrays | null }): number
 const STATES = [STATE_OPEN_ROUND_THE_CLOCK, STATE_SHUT_DOWN, STATE_LONG_DEAD] as const;
 const stationsOf = (seed: number): PadStation[] => padsOf(seed).stations;
 
-/** Vertices a station near (the town's builders at full detail), low (at low detail) and far are held between, by state: measured over 19 stations of four worlds, in each state (near 842 to 5,956, low 842 to 4,019, far 301 to 629). */
-const NEAR = { floor: 700, cap: 7000 };
-const LOW = { floor: 700, cap: 4500 };
-const FAR = { floor: 250, cap: 700 };
+/** Vertices a station near (the town's builders at full detail), low (at low detail) and far are held between, by state: measured over 19 stations of four worlds, in each state (near 842 to 5,956 and, for the four terraces' ramps cut into cells, to 9,588; low 842 to 4,763, far 301 to 1,065). */
+const NEAR = { floor: 700, cap: 10000 };
+const LOW = { floor: 700, cap: 5200 };
+const FAR = { floor: 250, cap: 1200 };
 
 describe("a station's vertices", () => {
   it("stay between a floor and a cap, near, low and far, in each state, in four worlds, and a dead one is less than an open one", () => {

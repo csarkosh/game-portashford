@@ -24,7 +24,7 @@ import { buildingGeometry } from "./buildingGeometry.js";
 import { MeshBuilder, withKnock, type MeshArrays, type Rgb, type Vec3 } from "./meshBuilder.js";
 import { withTownScratchAside } from "./padScratch.js";
 import { heightMemo } from "./townGeometry.js";
-import { GRAVEL_LIFT, apronQuadAt, corner, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
+import { GRAVEL_LIFT, apronCellsAt, RAMP_COARSE_LIFT, corner, rampCells, lotPiecesAt, shape, type Plane } from "./padGeometry.js";
 import { hoursNightCode } from "./fixtures.js";
 import { ALWAYS_CODE, hoursCode } from "./hours.js";
 import { withMat } from "./materials.js";
@@ -135,7 +135,7 @@ const PANEL_HALF_ALONG = 0.9;
 const PUMP = { halfAlong: 0.4, halfAcross: 0.28, body: 0.9, panel: 0.5, cap: 0.1, island: 0.2 } as const;
 
 /** The planter between the mouths: the strips of the frontage between the curb and the lot, cut at each mouth's apron. */
-function planterPieces(t: StopTable, st: PadStation): P2[][] {
+export function planterPieces(t: StopTable, st: PadStation, ground: (x: number, z: number) => number, coarse = false): P2[][] {
   const near = t.near[st.stop] as number;
   const u0 = CURB_U_OUT;
   const u1 = near + LOT_INSET;
@@ -150,7 +150,9 @@ function planterPieces(t: StopTable, st: PadStation): P2[][] {
     const zb0 = b === null ? zHi : edge(b, -1, u0);
     const zb1 = b === null ? zHi : edge(b, -1, u1);
     if (zb0 - za0 < 0.4 || zb1 - za1 < 0.4) return;
-    out.push([[padX(t, u0, za0), za0], [padX(t, u1, za1), za1], [padX(t, u1, zb1), zb1], [padX(t, u0, zb0), zb0]]);
+    // (On a terrace the strip lies over the ramp from the road's bed: cells that follow it, coarser, and lifted more, at the low and the far levels.)
+    if (t.terraced[st.stop] === 1) out.push(...rampCells(t, st.stop, ground, u0, u1, (u, f) => { const k = (u - u0) / (u1 - u0); return za0 + (za1 - za0) * k + (zb0 + (zb1 - zb0) * k - (za0 + (za1 - za0) * k)) * f; }, 1, coarse));
+    else out.push([[padX(t, u0, za0), za0], [padX(t, u1, za1), za1], [padX(t, u1, zb1), zb1], [padX(t, u0, zb0), zb0]]);
   };
   let prev: number | null = null;
   for (const m of st.mouths) {
@@ -467,9 +469,12 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
   const flat = new MeshBuilder();
   const surf = new Surface(flatGround(seed, ground), () => flat);
-  for (const m of st.mouths) surf.pave(apronQuadAt(t, stop, m), GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
+  // (The near level's cells follow the ground within a few mm; the low and far levels' are coarser and stand `RAMP_COARSE_LIFT` higher.)
+  const coarse = lod !== 0 || low;
+  const lift = coarse && t.terraced[stop] === 1 ? GRAVEL_LIFT + RAMP_COARSE_LIFT : GRAVEL_LIFT;
+  for (const m of st.mouths) for (const cell of apronCellsAt(t, stop, m, ground, coarse)) surf.pave(cell, lift, YARD_ASPHALT, ASPHALT_OVER);
   for (const piece of lotPiecesAt(t, stop, st.mouths)) surf.pave(piece, GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
-  for (const piece of planterPieces(t, st)) surf.pave(piece, GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
+  for (const piece of planterPieces(t, st, ground, coarse)) surf.pave(piece, lift, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
   curb(solid, t, st, lod, ground);

@@ -23,8 +23,8 @@ const SEED = 20261121;
 installStops(SEED, walked(SEED).table);
 
 describe("the versions", () => {
-  it("are ROADSIDE_GROUND 3 and CAR_SURFACE_RULE 7", () => {
-    expect(ROADSIDE_GROUND).toBe(3);
+  it("are ROADSIDE_GROUND 4 and CAR_SURFACE_RULE 7", () => {
+    expect(ROADSIDE_GROUND).toBe(4);
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);
   });
 });

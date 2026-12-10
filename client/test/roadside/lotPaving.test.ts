@@ -5,13 +5,15 @@
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { lotPiecesAt } from "../../src/game/town/padGeometry.js";
+import { apronCellsAt, lotPiecesAt } from "../../src/game/town/padGeometry.js";
+import { planterPieces } from "../../src/game/town/padStation.js";
 import { padsOf } from "../../src/sim/roadside/pad.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { walked } from "./worlds.js";
 
 const LIFT = 0.008;
 const SEEDS = [20261121, 1, 2];
+const APRON_SEEDS = [20261121, 2, 424242, 4, 6, 9, 12, 14, 16];
 
 /** The least and greatest of (polygon - ground) over a convex quad's grid, the polygon being the lifted corner heights' triangles (0,1,2) and (0,2,3) in world x, z. */
 function margins(seed: number, p: readonly (readonly [number, number])[]): [number, number] {
@@ -64,5 +66,41 @@ describe("a gas station's paved lot", () => {
       }
     }
     expect(seen).toBeGreaterThan(20);
+  }, 300_000);
+});
+
+describe("a gas station's paved apron and planter", () => {
+  it("stays 3 mm or more over the ground, and not more than 13 mm, every cell, a terrace's too", () => {
+    let cells = 0;
+    let terraced = 0;
+    let worst = Infinity;
+    for (const seed of APRON_SEEDS) {
+      const t = walked(seed).table;
+      installStops(seed, t);
+      const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+      for (const st of padsOf(seed).stations) {
+        if (t.terraced[st.stop] === 1) terraced++;
+        for (const m of st.mouths) {
+          for (const cell of apronCellsAt(t, st.stop, m, ground)) {
+            const [lo, hi] = margins(seed, cell as never);
+            worst = Math.min(worst, lo);
+            expect(lo, `seed ${seed} stop ${st.stop} mouth ${m} least margin`).toBeGreaterThanOrEqual(0.003);
+            expect(hi, `seed ${seed} stop ${st.stop} mouth ${m} greatest margin`).toBeLessThanOrEqual(0.013);
+            cells++;
+          }
+        }
+        // (A planter on a pad at the grade line is the one quad it was: up to 14.5 mm over the ground at stop 13 of world 20261121.)
+        for (const cell of t.terraced[st.stop] === 1 ? planterPieces(t, st, ground) : []) {
+          const [lo, hi] = margins(seed, cell as never);
+          worst = Math.min(worst, lo);
+          expect(lo, `seed ${seed} stop ${st.stop} planter least margin`).toBeGreaterThanOrEqual(0.003);
+          expect(hi, `seed ${seed} stop ${st.stop} planter greatest margin`).toBeLessThanOrEqual(0.013);
+          cells++;
+        }
+      }
+    }
+    expect(terraced).toBeGreaterThanOrEqual(8);
+    expect(cells).toBeGreaterThan(500);
+    expect(worst).toBeGreaterThan(0.003);
   }, 300_000);
 });
