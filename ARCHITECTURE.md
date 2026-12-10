@@ -228,9 +228,16 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
 - **What it costs.** The entry holds the typed arrays of every batch and the atlas's pixels (4 bytes a texel, 4096 wide and as
   tall as it was fitted at full detail, 2048 by up to 1152 on the low tier) from the cold open's build until the next session's
   build begins: 284 MiB for the played seed at full detail (292 batches, 263 MiB of arrays and 21 MiB of pixels), which
-  `client/test/townWorld/keptTown.test.ts` prints. So a machine that may not have it to spare does not keep (`keepsHere`): the
-  low tier, and a page whose main pointer is a finger (a phone or a tablet). There the session after the cold open builds the
-  town as before, under the black.
+  `client/test/townWorld/keptTown.test.ts` prints. The low tier keeps the low detail's town: 134 MiB on the same seed
+  (224 batches, 125 MiB of arrays and 8.5 MiB of pixels, 2048 by 1088), and its images at 256 (11 MiB), which the same test prints.
+- **On a phone too** (`keepPlan`). The low tier and a page whose main pointer is a finger (a phone or a tablet) keep, at the
+  tier's own detail and texture size, so the drive in's black neither builds the town again on the main thread nor decodes its
+  images: the phone's black was mostly that. Two guards and a switch: a browser that says it has less than 4 GiB
+  (`navigator.deviceMemory` under `KEEP_LEAST_MEMORY`; one that says nothing, as iOS's, keeps) keeps nothing (`memory`); a town
+  over `KEEP_BUDGET` (160 MiB of arrays and pixels, a fifth over the low tier's, `keepsTown`: a tablet at full detail) is not kept, its images decoded ahead
+  all the same (`budget`); and the address's `keep=0` (`keepSwitchOff`) keeps the behaviour from before on the same build, for
+  comparison (`switch`): nothing kept on the low tier or a finger, and the session after the cold open builds the town under the
+  black. A desktop above the low tier keeps as it always did, whatever the switch, the memory or the size.
 - **The images too.** The town's texture images, as the cold open's session decoded them (`townTextures.ts`: the colour and the
   data layers' pixels, 46 MiB at 512, a quarter of it at 256), are kept beside it (`keepImages`), had once at the same size
   (`claimImages`) and let go with it. The session that has them uploads them at once and fetches and decodes none of the 44
@@ -238,7 +245,7 @@ home's wash and the scene's keep are uniforms and materials. So that is the key.
 - **The images decoded ahead, from Play** (`townAhead.ts`). The page definition names the session's first files
   (`filesAhead`: the engine's forest files, the town's 44 images where none are kept or on their way, and the driven car's
   model), which the shell fetches as each session starts and hands to the readers that ask (`fetchedOrAhead`). Once the tier is known
-  (the opening's `tierDecided`), for the cold open played alone and where the town is kept (`keepsHere`), the 44 images are
+  (the opening's `tierDecided`), for the cold open played alone and where the keep is in force (`keepsHere`), the 44 images are
   decoded at the tier's size by the engine's ground decoder into the kept images (`decodeImagesAhead`), in the seconds after
   Play when the page waits on the shell's start. The cold open's renderer claims them as it makes its arrays and keeps them
   again for the drive in; one that claims while the decode is still under way waits for it (its images count as loading
@@ -2580,8 +2587,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   with no moving footage (reduced motion, save-data, a slow line: the still) it ran at full pace already.
 - **What the cold open bakes, kept by the engine for the drive in** (`page.ts`, the cold open's `started`; the engine's
   `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
-  trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: not where
-  the main pointer is a finger; the engine itself keeps nothing on the low tier) and never in a party. It is let go
+  trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: a finger
+  too, but not where the address says `keep=0` or the browser says less than 4 GiB; the engine decides for the low tier itself)
+  and never in a party. It is let go
   (`keepForNext(false)`) where the game lets its kept town go or withdraws the world asked ahead: a failed hand-off, the
   drive in's town failing (the detective's session starts in the town), and the title page or a visitor turned away; the
   engine also lets it go once the drive in is ready. The page asks the shell, where the session to come is the drive
@@ -2970,7 +2978,8 @@ The game's own rows say what only it knows: how the opening went, from the cold 
 `game/town/away.ts`, and a few flags, and the calls are in `page.ts`):
 
 - `cold_start`, as the cold open's session starts: `tier`, `low`, `finger` (the main pointer is a finger), `keeps` (the town is
-  kept for the drive in, `keepsHere`), `alone`, `run`.
+  kept for the drive in, `keepsHere`), `alone`, `run`, and the keep's two (`keepRow`): `keepPhone` (the low tier's or a finger's
+  keep is in force) and `keepOff` (what turned it off: `switch`, `memory`, `party`, or `none`).
 - `cold_loaded`, as the loading screen goes: `ms` from Play, `held` (how long it stood past the engine's ready for the cold
   open's own loading, `loadHold.ts`), `end` (`items`, `bound`, `gone` or `none`), `run`.
 - `title_card`, as the card is cut in: `ms` from Play, and the machine's three.
@@ -2984,8 +2993,9 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   `imagesKept`, which come before it), a stage that had not stood left out, and so is one marked before this cold open started (an
   earlier one on the page, left before its catch for the title and Play pressed again); `bound` (the wait's bound came); `kept` (`hit`, `miss` or `built`, how the drive in's town
   found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
-  not the detective's a failed town put in its place); the machine's three; and the JS heap (`heap`, `heapTotal`) where the
-  browser says it.
+  not the detective's a failed town put in its place); the machine's three; `keepPhone` and `keepOff` as `cold_start` says them,
+  `keepOff` also `budget` where the phone's town was over its budget and only its images were kept; and the JS heap (`heap`,
+  `heapTotal`) where the browser says it.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 

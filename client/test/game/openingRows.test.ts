@@ -12,6 +12,7 @@ import {
   keptLook,
   stageReached,
   titleCardFields,
+  type KeepFields,
   type Machine,
   type RowFields,
 } from "../../src/game/opening/openingRows.js";
@@ -34,6 +35,9 @@ function expectAdmitted(name: string, fields: RowFields): void {
 }
 
 const PHONE: Machine = { tier: "low", finger: true };
+/** The keep's fields: a phone that kept, and a machine with no phone keep and nothing turning it off. */
+const PHONE_KEPT: KeepFields = { keepPhone: true, keepOff: "none" };
+const NO_PHONE: KeepFields = { keepPhone: false, keepOff: "none" };
 const DESKTOP: Machine = { tier: "high", finger: false };
 
 /** A drive in whose card went up at 10 s into the page, and every stage stood after it, the cut 12 s past the card's own time. */
@@ -66,11 +70,11 @@ describe("the card's own time", () => {
 });
 
 describe("the rows' fields", () => {
-  it("cold_start says the machine, whether the town is kept for the drive and whether it plays alone", () => {
-    const fields = coldStartFields(PHONE, { keeps: false, alone: true, run: 1 });
-    expect(fields).toEqual({ tier: "low", low: true, finger: true, keeps: false, alone: true, run: 1 });
+  it("cold_start says the machine, whether the town is kept for the drive, whether it plays alone, and the phone's keep", () => {
+    const fields = coldStartFields(PHONE, { keeps: false, alone: true, run: 1 }, { keepPhone: false, keepOff: "switch" });
+    expect(fields).toEqual({ tier: "low", low: true, finger: true, keeps: false, alone: true, run: 1, keepPhone: false, keepOff: "switch" });
     expectAdmitted("cold_start", fields);
-    expect(coldStartFields({ tier: null, finger: false }, { keeps: true, alone: true, run: 2 })).toMatchObject({ tier: "unknown", low: false });
+    expect(coldStartFields({ tier: null, finger: false }, { keeps: true, alone: true, run: 2 }, NO_PHONE)).toMatchObject({ tier: "unknown", low: false, keepPhone: false, keepOff: "none" });
   });
 
   it("cold_loaded says how long from Play the loading screen stood, how long past the engine's ready, and why it went", () => {
@@ -88,7 +92,7 @@ describe("the rows' fields", () => {
   });
 
   it("drive_in says the black past the card's own time and each stage in ms from the card", () => {
-    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "built", drive: true, heap: { heap: 412, heapTotal: 530 }, hidMs: 0, from: null })!;
+    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "built", drive: true, heap: { heap: 412, heapTotal: 530 }, hidMs: 0, from: null, keep: PHONE_KEPT })!;
     expect(fields.black).toBe(12_000);
     expect(fields).toMatchObject({
       hidMs: 0,
@@ -112,6 +116,8 @@ describe("the rows' fields", () => {
       finger: true,
       heap: 412,
       heapTotal: 530,
+      keepPhone: true,
+      keepOff: "none",
     });
     for (const stage of DRIVE_STAGES) expect(fields[stage]).toBeTypeOf("number");
     // Marks that are not stages are not sent.
@@ -122,7 +128,7 @@ describe("the rows' fields", () => {
 
   it("drive_in leaves out a stage that had not stood, says the bound where it came, and leaves out a heap the browser does not say", () => {
     const marks = Object.fromEntries(Object.entries(ALL_MARKS).filter(([name]) => !["textures", "models", "stands"].includes(name)));
-    const fields = driveInFields({ ...marks, bound: CARD_AT + 32_000 }, DESKTOP, { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null })!;
+    const fields = driveInFields({ ...marks, bound: CARD_AT + 32_000 }, DESKTOP, { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE })!;
     expect(fields).not.toHaveProperty("textures");
     expect(fields).not.toHaveProperty("models");
     expect(fields).not.toHaveProperty("stands");
@@ -132,12 +138,12 @@ describe("the rows' fields", () => {
   });
 
   it("drive_in is nothing without a card or an engage", () => {
-    expect(driveInFields({ card: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null })).toBeNull();
-    expect(driveInFields({ engage: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null })).toBeNull();
+    expect(driveInFields({ card: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE })).toBeNull();
+    expect(driveInFields({ engage: 1 }, PHONE, { kept: "none", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE })).toBeNull();
   });
 
   it("drive_in says how long the page was hidden since the card, and leaves out a stage marked before this cold open started", () => {
-    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "hit", drive: true, heap: {}, hidMs: 90_000.4, from: 5_000 })!;
+    const fields = driveInFields(ALL_MARKS, PHONE, { kept: "hit", drive: true, heap: {}, hidMs: 90_000.4, from: 5_000, keep: NO_PHONE })!;
     expect(fields.hidMs).toBe(90_000);
     // Black stays the wall clock's: engage less the card less the card's own time.
     expect(fields.black).toBe(12_000);
@@ -170,6 +176,7 @@ function telling(machine: Machine = PHONE) {
   const log: string[] = [];
   const rows: { name: string; fields: RowFields }[] = [];
   let look: { outcome: "hit" | "miss" | "built" } | null = null;
+  const keepAsked: boolean[] = [];
   const tell = createOpeningTell({
     send: (name, fields) => {
       rows.push({ name, fields });
@@ -181,12 +188,17 @@ function telling(machine: Machine = PHONE) {
     machine: () => machine,
     lastLook: () => look,
     heap: () => ({ heap: 300 }),
+    keep: (built) => {
+      keepAsked.push(built);
+      return built ? { keepPhone: true, keepOff: "budget" } : PHONE_KEPT;
+    },
   });
   return {
     tell,
     log,
     rows,
     marks,
+    keepAsked,
     at: (ms: number) => void (now = ms),
     mark: (name: string) => void (marks[name] ??= now),
     look: (next: typeof look) => void (look = next),
@@ -236,6 +248,10 @@ describe("when the rows are sent", () => {
     expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "beacon"]);
     expect(t.row("title_card")).toEqual({ ms: 89_000, tier: "low", low: true, finger: true });
     expect(t.row("drive_in")).toMatchObject({ black: 3_000, hidMs: 0, cutMs: 0, launched: 400, roadWaitOver: 1_500, stands: 8_000, kept: "built", drive: true, heap: 300 });
+    // The phone's keep: the cold open's start says it before any town was offered to the keep, the drive in's with the budget known.
+    expect(t.row("cold_start")).toMatchObject({ keepPhone: true, keepOff: "none" });
+    expect(t.row("drive_in")).toMatchObject({ keepPhone: true, keepOff: "budget" });
+    expect(t.keepAsked).toEqual([false, true]);
     // Another ask for the mouse, or another cut, sends nothing more, nor does a failure after the cut.
     t.tell.engaging(true, 0);
     t.tell.cut(false);
@@ -371,7 +387,7 @@ describe("the tell never stops the game", () => {
     const boom = (): never => {
       throw new Error("telemetry");
     };
-    return createOpeningTell({ send: boom, flush: boom, now: boom, marks: boom, machine: boom, lastLook: boom, heap: boom });
+    return createOpeningTell({ send: boom, flush: boom, now: boom, marks: boom, machine: boom, lastLook: boom, heap: boom, keep: boom });
   }
 
   it("catches what each call throws", () => {
@@ -401,6 +417,7 @@ describe("the tell never stops the game", () => {
       machine: () => PHONE,
       lastLook: () => null,
       heap: () => ({}),
+      keep: () => NO_PHONE,
     });
     tell.coldStarted({ keeps: true, alone: true });
     fail = true;

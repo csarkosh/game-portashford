@@ -6,7 +6,8 @@
  * drive in's town stood when the cut to it came.
  *
  * - **`cold_start`**: the cold open's session starts. `tier`, `low`, `finger` (the page's main pointer is a finger), `keeps` (the town is kept
- *   for the session after it, `keepsHere`), `alone` (no party), `run` (the cold opens this page has started).
+ *   for the session after it, `keepsHere`), `alone` (no party), `run` (the cold opens this page has started), and the keep's two
+ *   (`KeepFields`): `keepPhone` and `keepOff`.
  * - **`cold_loaded`**: the loading screen went, the cold open's session under it. `ms` from Play, `held` (ms the screen stood past the
  *   engine's ready for the session's own loading, `loadHold.ts`), `end` (why it went: `items`, its loading done; `bound`, the hold's bound;
  *   `gone`, the session went; `none`, nothing was held), `run`.
@@ -18,8 +19,8 @@
  *   the card where it stood since this cold open started, a stage not yet standing (or standing only in an earlier, abandoned cold
  *   open of the page) left out; `bound` (the wait's bound came: the road and the car were enough); `kept` (how the session's town found the one the
  *   cold open kept: `hit`, `miss`, `built`, or `none` where its build had not looked); `drive` (the session is the drive in's, not the
- *   detective's a failed town put in its place); `tier`, `low`, `finger`; the JS heap where the browser says (`heap`, `heapTotal`, as the
- *   engine's own rows carry them).
+ *   detective's a failed town put in its place); `tier`, `low`, `finger`; `keepPhone` and `keepOff` (`KeepFields`); the JS heap where the
+ *   browser says (`heap`, `heapTotal`, as the engine's own rows carry them).
  * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
@@ -68,6 +69,13 @@ export type Machine = { readonly tier: string | null; readonly finger: boolean }
 /** How the drive in's town found the kept one (`keptTown.ts`), or `none` where its build had not looked. */
 export type KeptLook = "hit" | "miss" | "built" | "none";
 
+/**
+ * What the rows say of the keep (`keptTown.ts`, `keepRow`): `keepPhone`, the low tier's or a finger's keep was in force (which kept nothing
+ * before); `keepOff`, what turned it, or only its town, off: `switch` (the address's `keep=0`), `memory` (the browser says less than 4 GiB),
+ * `budget` (the town was over the phone's budget, its images kept), `party`, or `none`.
+ */
+export type KeepFields = { readonly keepPhone: boolean; readonly keepOff: string };
+
 /** Why the loading screen went. */
 export type LoadEnd = "items" | "bound" | "gone" | "none";
 
@@ -76,8 +84,8 @@ const machineFields = (m: Machine): RowFields => ({ tier: m.tier ?? "unknown", l
 const since = (from: number | null, at: number): RowFields => (from === null ? {} : { ms: Math.round(at - from) });
 
 /** `cold_start`'s fields. */
-export function coldStartFields(m: Machine, flags: { keeps: boolean; alone: boolean; run: number }): RowFields {
-  return { ...machineFields(m), keeps: flags.keeps, alone: flags.alone, run: flags.run };
+export function coldStartFields(m: Machine, flags: { keeps: boolean; alone: boolean; run: number }, keep: KeepFields): RowFields {
+  return { ...machineFields(m), keeps: flags.keeps, alone: flags.alone, run: flags.run, keepPhone: keep.keepPhone, keepOff: keep.keepOff };
 }
 
 /** `cold_loaded`'s fields: Play, the engine's ready and the screen's going in the page's ms. */
@@ -104,7 +112,7 @@ export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built"
 export function driveInFields(
   marks: Marks,
   m: Machine,
-  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number }; hidMs: number; from: number | null },
+  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number }; hidMs: number; from: number | null; keep: KeepFields },
 ): RowFields | null {
   const card = marks.card;
   const engage = marks.engage;
@@ -118,6 +126,8 @@ export function driveInFields(
   out.kept = flags.kept;
   out.drive = flags.drive;
   Object.assign(out, machineFields(m));
+  out.keepPhone = flags.keep.keepPhone;
+  out.keepOff = flags.keep.keepOff;
   if (flags.heap.heap !== undefined) out.heap = flags.heap.heap;
   if (flags.heap.heapTotal !== undefined) out.heapTotal = flags.heap.heapTotal;
   return out;
@@ -157,6 +167,8 @@ export type OpeningTellDeps = {
   lastLook(): { outcome: "hit" | "miss" | "built" } | null;
   /** The JS heap where the browser says (`memoryFields`). */
   heap(): { heap?: number; heapTotal?: number };
+  /** The keep's fields (`keptTown.ts`, `keepRow`); `built`, a town has been offered to the keep since the cold open started, so its budget is known. */
+  keep(built: boolean): KeepFields;
 };
 
 /** What the page tells, called at the opening's transitions. */
@@ -228,7 +240,7 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         coldRun = runs;
         coldAt = deps.now();
         end = "none";
-        told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }), "send");
+        told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }, deps.keep(false)), "send");
       });
     },
     coldStopped() {
@@ -272,7 +284,7 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
       guard(() => {
         if (!firstCard() || pending !== null) return;
         const marks = deps.marks();
-        pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom });
+        pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom, keep: deps.keep(true) });
       });
     },
     cut(clicked) {
