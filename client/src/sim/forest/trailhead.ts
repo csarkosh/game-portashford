@@ -6,7 +6,7 @@
  * `loadPad` and `stopKind` are never called: `trailheadTable.test.ts` reads this folder's source for them).
  *
  * **The route**: the search's node chain, corners cut by Chaikin's rule twice (both ends kept), then resampled to stations 2 m apart along the polyline, the last station the site itself. `exit` is the first station the roadside lookup no longer holds (the end of the
- * graded reach), `leave` the pad's edge the route starts from (0 the back edge, 1 the +z end, 2 the -z end) and `postX`, `postZ` the marker post, 1.5 m outside that edge on the line from the first station outward.
+ * graded reach), `leave` the pad's edge the route starts from (0 the back edge, 1 the +z end, 2 the -z end) and `postX`, `postZ` the marker post, 1.5 m to the side of the route where it leaves the flat.
  *
  * **Made once, never per sample.** `trailheadOf` makes a stop's record the first time it is asked and keeps it with its window (forgotten when the window is let go). Made in a different order, or again after being forgotten, a record is the same to the bit.
  * While one is being made `trailNear` answers null (`trailMaking`). `trailNear` itself allocates nothing once the window's records are made; the first ask of a window makes its small tables, and the first ask that meets an unmade record makes it.
@@ -16,14 +16,14 @@
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
-import { centreOf, padX } from "../roadside/frame.js";
+import { centreOf } from "../roadside/frame.js";
 import { padAt } from "../roadside/lookup.js";
 import { SLOT } from "../roadside/tunables.js";
 import { ASK, onDrop, stopNumber, windowFor, windowsOf, type StopWindow } from "../roadside/windows.js";
 import type { TrailJob } from "./trailSearch.js";
 import { beyondTown } from "../town/clearing.js";
 import { GRID_BACK, GRID_REACH, WATER_MIN, backX, makingBegin, makingEnd, gridFirstX, gridFirstZ, gridLastX, gridLastZ, trailChain, trailEligible, trailJob, trailMaking, trailNodeInto, trailWork } from "./trailSearch.js";
-import { TRAIL_GRID } from "./tunables.js";
+import { TRAIL_GRID, TRAIL_ROCK } from "./tunables.js";
 
 const { floor, abs, min, max, sqrt } = Math;
 /** A local copy of the slot's length: the hot ask reads no imported binding for it. */
@@ -36,6 +36,8 @@ export { trailJob } from "./trailSearch.js";
 /** Metres between a route's stations, and how far out of the pad's edge the marker post stands. */
 export const TRAIL_STEP = 2;
 export const POST_OUT = 1.5;
+/** The post stands beside the first station this far or more outside the flat (the worn strip begins this far out: `FLAT_CLEAR` of `game/forest/trailKit.ts`). */
+export const POST_CLEAR = 0.3;
 /** A route's box grows by this much each way. */
 export const BOX_MARGIN = 16;
 /** The corner cuttings tried first, and the steepest the smoothed route may be between stations. */
@@ -234,7 +236,27 @@ function nudge(job: TrailJob, xs: Float64Array, zs: Float64Array): number {
   return worst;
 }
 
-/** The record of a finished job, or null where the search found no site. */
+/** How far outside the pad's flat `(x, z)` lies (0 on it). */
+function outFlat(job: TrailJob, x: number, z: number): number {
+  const u = x - centreOf(job.window.table, z);
+  const du = max(job.near - u, u - job.uB, 0);
+  const dz = max(job.zLoFlat - z, z - job.zHiFlat, 0);
+  return sqrt(du * du + dz * dz);
+}
+
+/** What a try's steepness is raised by where it has a station on rock (more than any gradient). */
+const ROCKY = 100;
+
+/** Whether any station stands where the ground's own gradient is over `TRAIL_ROCK`. */
+function onRock(seed: number, xs: Float64Array, zs: Float64Array): boolean {
+  for (let k = 0; k < xs.length; k++) {
+    const e = elevationSampleAt(seed, xs[k] as number, zs[k] as number);
+    if (e.dx * e.dx + e.dz * e.dz > TRAIL_ROCK * TRAIL_ROCK) return true;
+  }
+  return false;
+}
+
+/** The record of a finished job, or null where the search found no site or every try of the route left a station on rock. */
 export function trailFinish(job: TrailJob): Trailhead | null {
   makingBegin();
   try {
@@ -277,6 +299,8 @@ function finish(job: TrailJob): Trailhead | null {
     const [cx, cz] = resample(px, pz);
     let steep = nudge(job, cx, cz);
     for (let again = 1; again < NUDGE_PASSES && steep > STATION_CLIMB; again++) steep = nudge(job, cx, cz);
+    // A try that leaves a station on ground the terrain paints as rock counts as steeper than any that does not.
+    if (onRock(job.seed, cx, cz)) steep += ROCKY;
     if (steep < least) {
       least = steep;
       xs = cx;
@@ -285,6 +309,7 @@ function finish(job: TrailJob): Trailhead | null {
     }
     if (steep <= STATION_CLIMB) break;
   }
+  if (least >= ROCKY) return null;
   const n = xs.length;
   // The first station the roadside lookup no longer holds.
   let exit = n - 1;
@@ -308,8 +333,23 @@ function finish(job: TrailJob): Trailhead | null {
     best = dHi;
   }
   if (dLo < best) leave = 2;
-  const postX = leave === 0 ? padX(t, job.uB + POST_OUT, z0) : x0;
-  const postZ = leave === 0 ? z0 : leave === 1 ? job.zHiFlat + POST_OUT : job.zLoFlat - POST_OUT;
+  // The post stands beside the route where it leaves the flat: `POST_OUT` to the side of the first station `POST_CLEAR` or more outside the flat, on the side that lies farther from the flat (so it is never on the lot, and the worn strip,
+  // which begins between that station and the one before it, begins beside it).
+  let kp = 0;
+  while (kp < n - 2 && outFlat(job, xs[kp] as number, zs[kp] as number) < POST_CLEAR) kp++;
+  const ka = kp > 0 ? kp - 1 : 0;
+  let tx = (xs[kp + 1] as number) - (xs[ka] as number);
+  let tz = (zs[kp + 1] as number) - (zs[ka] as number);
+  const tl = sqrt(tx * tx + tz * tz);
+  tx = tl > 0 ? tx / tl : 1;
+  tz = tl > 0 ? tz / tl : 0;
+  const lx = (xs[kp] as number) - tz * POST_OUT;
+  const lz = (zs[kp] as number) + tx * POST_OUT;
+  const rx = (xs[kp] as number) + tz * POST_OUT;
+  const rz = (zs[kp] as number) - tx * POST_OUT;
+  const left = outFlat(job, lx, lz) >= outFlat(job, rx, rz);
+  const postX = left ? lx : rx;
+  const postZ = left ? lz : rz;
   // The way a walker arrives.
   const a = max(0, n - 1 - ARRIVE_BACK);
   let fx = sx - (xs[a] as number);

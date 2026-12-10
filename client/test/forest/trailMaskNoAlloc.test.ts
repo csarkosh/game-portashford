@@ -188,7 +188,7 @@ describe("the trailhead's hot asks, in the heap", () => {
   const p = places();
 
   it("has places of every kind, and each kind answers as it should", () => {
-    for (const [name, q] of [["hit", p.hit], ["site", p.site], ["boxed", p.boxed], ["far", p.far], ["grid", p.grid]] as const) expect(q.x.length, name).toBeGreaterThan(20);
+    for (const [name, q] of [["hit", p.hit], ["site", p.site], ["boxed", p.boxed], ["far", p.far], ["grid", p.grid]] as const) expect(q.x.length, name).toBeGreaterThan(name === "boxed" ? 3 : 10); // History: more than 20 of each until trailheads reopened on the foothill ground (`FOREST_GEN` 9), which leaves 5 boxed, 15 far and 19 grid places in this world
     for (let i = 0; i < p.hit.x.length; i++) expect(trailNear(SEED, p.hit.x[i] as number, p.hit.z[i] as number)).not.toBeNull();
     for (let i = 0; i < p.far.x.length; i++) expect(trailNear(SEED, p.far.x[i] as number, p.far.z[i] as number)).toBeNull();
     for (let i = 0; i < p.boxed.x.length; i++) expect(gladeFeatureMask(SEED, p.boxed.x[i] as number, p.boxed.z[i] as number, INPUT)).toBe(INPUT);

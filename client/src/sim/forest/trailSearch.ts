@@ -27,7 +27,8 @@ import { PULLOFF, SLOT } from "../roadside/tunables.js";
 import type { StopTable } from "../roadside/stops.js";
 import type { StopWindow } from "../roadside/windows.js";
 import { GLADE_R, cellI, cellJ, gladeInto, inValleyAt } from "./cells.js";
-import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_STEEP } from "./tunables.js";
+import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR, TRAIL_CLIMB, TRAIL_CUT_MOST, TRAIL_FOOT, TRAIL_GRID, TRAIL_SOIL, TRAIL_STEEP } from "./tunables.js";
+import { FOOT_R, foothillInto } from "../town/foothill.js";
 
 const { floor, abs, min, max, sqrt } = Math;
 
@@ -65,18 +66,20 @@ const RING_Z = Float64Array.of(0, 0, SITE_OUT, -SITE_OUT, SITE_DIAG, SITE_DIAG, 
 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
-/** Whether the stop is one that has a trail: a pull-off on the land side whose pad needs at most `TRAIL_CUT_MOST` of cut or fill. */
 /**
- * Whether trailheads are open. They are built but parked (2026-12-09): on today's coast nearly every trail lies on rock-painted ground, and they wait for the mixed coast's gentle ground behind the road. Closed, no stop is
- * eligible, so the game makes no record, mask, solid or part of them. A register (a number read on the hot asks, nothing allocated); the trail tests open it (`test/forest/trails.ts`).
+ * Whether trailheads are open (they are; they were parked from 2026-12-09 until the mixed coast gave them gentle ground behind the road). Closed, no stop is eligible, so the game makes no record, mask, solid or part of
+ * them. A register (a number read on the hot asks, nothing allocated).
  */
-const OPEN = new Uint8Array(1);
+const OPEN = Uint8Array.of(1);
 export function trailheadsOpen(on: boolean): void {
   OPEN[0] = on ? 1 : 0;
 }
 
+/** Whether the stop is one that has a trail: a pull-off on the land side whose pad needs at most `TRAIL_CUT_MOST` of cut or fill, where the coast behind it is foothills (`TRAIL_FOOT`). */
 export function trailEligible(t: StopTable, i: number): boolean {
-  return OPEN[0] === 1 && t.kind[i] === PULLOFF && t.side[i] === 1 && (t.cut[i] as number) <= TRAIL_CUT_MOST;
+  if (OPEN[0] !== 1 || t.kind[i] !== PULLOFF || t.side[i] !== 1 || (t.cut[i] as number) > TRAIL_CUT_MOST) return false;
+  foothillInto(t.z[i] as number, t.seed);
+  return (FOOT_R[0] as number) >= TRAIL_FOOT;
 }
 
 /** One stop's search: the frame, the grid and everything the search keeps, made by `trailJob` and let go of with it. */
@@ -97,6 +100,8 @@ export type TrailJob = {
   readonly nx: number;
   readonly nz: number;
   readonly h: Float64Array;
+  /** Per node: the ground's own gradient, read with the height. */
+  readonly g: Float64Array;
   readonly dist: Float64Array;
   readonly prev: Int32Array;
   /** Per node: 0 not yet judged, 1 open, 2 closed. */
@@ -216,6 +221,7 @@ export function trailJob(w: StopWindow, i: number): TrailJob | null {
     nx,
     nz,
     h: new Float64Array(n).fill(NaN),
+    g: new Float64Array(n),
     dist: new Float64Array(n).fill(Infinity),
     prev: new Int32Array(n).fill(-1),
     open: new Uint8Array(n),
@@ -309,8 +315,10 @@ const nodeZ = (job: TrailJob, n: number): number => (job.gz0 + floor(n / job.nx)
 function heightOf(job: TrailJob, n: number): number {
   let v = job.h[n] as number;
   if (v !== v) {
-    v = ground(job.seed, nodeX(job, n), nodeZ(job, n));
+    const e = elevationSampleAt(job.seed, nodeX(job, n), nodeZ(job, n));
+    v = e.h;
     job.h[n] = v;
+    job.g[n] = sqrt(e.dx * e.dx + e.dz * e.dz);
   }
   return v;
 }
@@ -327,7 +335,7 @@ function isOpen(job: TrailJob, n: number): boolean {
     const u = x - centreOf(w.table, z);
     ok = u >= job.near;
   }
-  if (ok) ok = heightOf(job, n) >= WATER_MIN;
+  if (ok) ok = heightOf(job, n) >= WATER_MIN && (job.g[n] as number) <= TRAIL_SOIL;
   if (ok) ok = beyondTown(job.seed, x, z);
   if (ok) {
     const p = padAt(job.seed, x, z);
@@ -479,7 +487,9 @@ export function trailWork(job: TrailJob, budget: number): boolean {
         if (dh / run > TRAIL_CLIMB) continue;
         // The ground between two nodes is not a line: the middle of the step must not make either half steeper than `MID_CLIMB`.
         const half = run / 2;
-        const gm = ground(job.seed, (nodeX(job, n) + nodeX(job, m)) / 2, (nodeZ(job, n) + nodeZ(job, m)) / 2);
+        const em = elevationSampleAt(job.seed, (nodeX(job, n) + nodeX(job, m)) / 2, (nodeZ(job, n) + nodeZ(job, m)) / 2);
+        if (em.dx * em.dx + em.dz * em.dz > TRAIL_SOIL * TRAIL_SOIL) continue;
+        const gm = em.h;
         if (abs(gm - hn) / half > MID_CLIMB || abs(gm - heightOf(job, m)) / half > MID_CLIMB) continue;
         const g = dh / run;
         const nd = dn + run * (1 + TRAIL_STEEP * g * g);

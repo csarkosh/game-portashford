@@ -545,6 +545,7 @@ describe("the strip's kit", () => {
     let checked = 0;
     let before = 0;
     let far = 0;
+    let worstPost = 0;
     const lines: string[] = [];
     for (const e of ALL.slice(0, 40)) {
       const w = heldWindows(e.seed)[0]!;
@@ -553,11 +554,11 @@ describe("the strip's kit", () => {
       checked++;
       const x0 = kit.strip.xs[0] as number;
       const z0 = kit.strip.zs[0] as number;
-      // The post stands 1.5 m out from the route's first station straight off the edge; the strip's first point is 0.3 m out along the route, so it is 1.2 m from the post where the route leaves square and a little more where it leaves slanting (2.6 at the worst of the four worlds).
+      // The post stands `POST_OUT` (1.5 m) to the side of the route's first station that is 0.3 m or more outside the flat, and the strip begins between that station and the one before it, so the strip's first point is within 2.6 m of the post.
       const dPost = Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ);
-      // On the mixed coast's ground (`ROADSIDE_GEN` 5) more strips begin at the second station: 11 of 38 are over 2.5 m from the post and the worst is 4.58 m (3 m and one in ten before it). Trailheads are closed
-      // (`trailheadsOpen`); bringing the post and the strip's start back together is part of reopening them, and these two bounds go back to 3 m and one in ten then.
-      expect(dPost, "first cross-section to the post").toBeLessThanOrEqual(5);
+      // History: 5 m and a third of the strips on the mixed coast's ground (`ROADSIDE_GEN` 5), while trailheads were parked; back to 3 m and one in ten with the post beside the first station outside the flat.
+      expect(dPost, "first cross-section to the post").toBeLessThanOrEqual(3);
+      worstPost = Math.max(worstPost, dPost);
       if (dPost > 2.5) far++;
       expect(kit.first, "the strip begins before the exit").toBeLessThan(e.rec.exit);
       const stationsBefore = e.rec.exit - kit.first;
@@ -575,8 +576,9 @@ describe("the strip's kit", () => {
       }
       if (checked <= 6) lines.push(`stop ${e.rec.stop}: strip begins ${Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ).toFixed(2)} m from the post, ${stationsBefore} stations (${(stationsBefore * 2).toFixed(0)} m) before exit`);
     }
-    writeFileSync(LAB + "fixB-strip.txt", `half width ${HALF_MIN}..${HALF_MIN + HALF_SPAN} m tapering from 0 over the last ${TAPER} m and the first ${START_TAPER} m, lift ${PATH_LIFT} m, flat layer (mud), colour dark earth\n${lines.join("\n")}\nchecked ${checked}, stations before exit ${before}, strips more than 2.5 m from the post ${far}\n`);
+    writeFileSync(LAB + "fixB-strip.txt", `half width ${HALF_MIN}..${HALF_MIN + HALF_SPAN} m tapering from 0 over the last ${TAPER} m and the first ${START_TAPER} m, lift ${PATH_LIFT} m, flat layer (mud), colour dark earth\n${lines.join("\n")}\nchecked ${checked}, stations before exit ${before}, strips more than 2.5 m from the post ${far}, worst ${worstPost.toFixed(2)} m\n`);
     expect(checked).toBeGreaterThan(20);
-    expect(far, "strips beginning more than 2.5 m from the post").toBeLessThanOrEqual(Math.ceil(checked / 3));
+    expect(far, "strips beginning more than 2.5 m from the post").toBeLessThanOrEqual(Math.ceil(checked / 10));
+    process.stderr.write(`strip to post: worst ${worstPost.toFixed(2)} m, ${far} of ${checked} over 2.5 m\n`);
   }, 120_000);
 });

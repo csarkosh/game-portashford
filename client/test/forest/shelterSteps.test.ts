@@ -132,7 +132,10 @@ describe("the shelter's steps, walked", () => {
   it("holds a walker sent at the back wall or a side wall from 6 m out outside it, and lets one in at the front to stand at the floor's height", () => {
     const world = worldFor(HOME.seed);
     const ground = groundOf(world);
-    const sample = [0, 3, 6, 9].map((k) => ALL.filter((q) => q.seed === HOME.seed)[k] as (typeof ALL)[number]);
+    // Four shelters spread over this world's records (indices 0, 3, 6 and 9 of 14 before trailheads reopened on the foothill ground, `FOREST_GEN` 9).
+    const here = ALL.filter((q) => q.seed === HOME.seed);
+    expect(here.length).toBeGreaterThanOrEqual(4);
+    const sample = [0, 1, 2, 3].map((k) => here[Math.floor((k * here.length) / 4)] as (typeof ALL)[number]);
     let walks = 0;
     for (const { plan } of sample) {
       const hw = plan.width / 2;
@@ -173,4 +176,5 @@ describe("the shelters' solids", () => {
 });
 
 // History: "1ecbbfda" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
-const PINNED = "78c6b943";
+// History: "78c6b943" until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
+const PINNED = "3f48ccbb";

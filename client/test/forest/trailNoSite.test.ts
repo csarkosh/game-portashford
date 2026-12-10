@@ -13,9 +13,11 @@ import { walked } from "../roadside/worlds.js";
 import { TRAIL_SEEDS } from "./trails.js";
 
 describe("a stop with no site", () => {
-  it("is finished with no pops and no record, and its making time is written to the lab", () => {
+  it("is finished with no pops where the grid holds no site, and its making time is written to the lab", () => {
     const none: number[] = [];
     const some: number[] = [];
+    let noSite = 0;
+    let rocky = 0;
     for (const seed of TRAIL_SEEDS) {
       installStops(seed, walked(seed).table);
       const w = heldWindows(seed)[0]!;
@@ -31,14 +33,16 @@ describe("a stop with no site", () => {
         const ms = performance.now() - t0;
         if (rec === null) {
           none.push(ms);
-          expect(job.pops, `stop ${i} of ${seed} has no site: no pop`).toBe(0);
+          // No record is made of two kinds of stop: one whose grid holds no site (finished before any pop), and one whose search found a site but whose every try of the route left a station on rock (`TRAIL_ROCK`).
+          if (job.pops === 0) noSite++;
+          else rocky++;
         } else some.push(ms);
       }
     }
-    process.stderr.write(`stops with no site ${none.length}, with one ${some.length}\n`);
-    // (13 and 30 before the mixed coast.)
-    expect(none.length).toBe(11);
-    expect(some.length).toBe(38);
+    process.stderr.write(`stops with no record ${none.length} (no site ${noSite}, rock ${rocky}), with one ${some.length}\n`);
+    // History: 13 and 30 before the mixed coast (`ROADSIDE_GEN` 5), then 11 and 38, until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 28 eligible stops, 25 records.
+    expect(none.length).toBe(3);
+    expect(some.length).toBe(25);
     const mean = (a: number[]): number => a.reduce((s, v) => s + v, 0) / a.length;
     const lab = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
     mkdirSync(lab, { recursive: true });

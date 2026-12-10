@@ -1,6 +1,6 @@
 /**
  * The trailhead record (`sim/forest/trailhead.ts`, stage 14a) over four worlds (-140166046 and the first three of `ALL_SEEDS`), each one's table installed as the thread's:
- * how many stops are eligible and how many records are made; every route within the climb rule on the real ground (2 m stations after smoothing within 0.9 (0.85 is the aim), and the worst is written to the lab); no station on a closed place (water, the road
+ * how many stops are eligible and how many records are made; every route within the climb rule on the real ground (2 m stations after smoothing within 0.55 (the trail keeps to soil), and the worst is written to the lab); no station on a closed place (water, the road
  * side of the pad's near edge, another stop's reach); the site's rules; a record made twice in a fresh cache, and in the reverse order, is the same (a pinned digest over all of them); `trailNear` finds each record at its site and stations and nothing 40 m off;
  * and the milliseconds a record takes, written to a file under the lab folder (never asserted).
  */
@@ -15,7 +15,7 @@ import { heldWindows, padAt } from "../../src/sim/roadside/lookup.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { GLADE_R, cellI, cellJ, gladeInto, inValleyAt } from "../../src/sim/forest/cells.js";
 import { GLADE_RADIUS, GLADE_RAMP, TRAIL_BELT_FAR, TRAIL_BELT_NEAR } from "../../src/sim/forest/tunables.js";
-import { SITE_HIGH, SITE_NEAR, SITE_FAR, SITE_SPAN, WATER_MIN, backX } from "../../src/sim/forest/trailSearch.js";
+import { SITE_HIGH, SITE_NEAR, SITE_FAR, SITE_SPAN, WATER_MIN, backX, trailEligible } from "../../src/sim/forest/trailSearch.js";
 import { TRAIL_D, trailEligibleCount, trailNear, trailheadOf, trailheadsForget, trailheadsOfWindow, type Trailhead } from "../../src/sim/forest/trailhead.js";
 import { MINE_CELL, MINE_SITE_OK, MINE_SITE_X, MINE_SITE_Z, mineSite } from "../../src/sim/forest/mineSite.js";
 import { SITE_OK as TOWER_OK, SITE_X as TOWER_X, SITE_Z as TOWER_Z, TOWER_CELL, towerSite } from "../../src/sim/forest/towerSite.js";
@@ -26,8 +26,8 @@ import { ALL_SEEDS } from "../town/estuaryZones.js";
 const SEEDS: readonly number[] = [-140166046, ...ALL_SEEDS.slice(0, 3)];
 const LAB = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
 /** Eligible stops per world, as the lab measured them (its grid was 3 m; the made counts differ a little). */
-const ELIGIBLE = [11, 14, 10, 14]; // ([10, 14, 12, 7] before the mixed coast)
-const MADE_AT_LEAST = 30;
+const ELIGIBLE = [7, 5, 7, 9]; // ([11, 14, 10, 14] on the mixed coast and [10, 14, 12, 7] before it, until trailheads reopened on the foothill ground (`FOREST_GEN` 9): the foothill weight at the stop is 0.6 or more)
+const MADE_AT_LEAST = 24; // (30 until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 25 records of 28 stops are made)
 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
@@ -56,8 +56,7 @@ for (const seed of SEEDS) {
 }
 
 function trailEligibleOf(w: World["w"], i: number): boolean {
-  const t = w.table;
-  return t.kind[i] === 0 && t.side[i] === 1 && (t.cut[i] as number) <= 6;
+  return trailEligible(w.table, i);
 }
 
 /** FNV-1a over every record's numbers, to the millimetre. */
@@ -87,7 +86,7 @@ const lengthOf = (r: Trailhead): number => {
 };
 
 describe("trailhead records", () => {
-  it("counts: eligible stops per world, and at least 30 records made", () => {
+  it("counts: eligible stops per world, and at least 24 records made", () => {
     const eligible = WORLDS.map((x) => x.eligible);
     const made = WORLDS.map((x) => x.recs.length);
     const lens = WORLDS.flatMap((x) => x.recs.map(lengthOf));
@@ -118,8 +117,9 @@ describe("trailhead records", () => {
     );
     expect(eligible).toEqual(ELIGIBLE);
     expect(made.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(MADE_AT_LEAST);
-    // The plan allows 0.85; two stretches in the four worlds stand at 0.864 and 0.85 after the sideways nudges (the report says), so the bar here is 0.9 (fix A, TRAIL_STEEP 14: the worst is 0.97 in one stretch; the search itself holds 0.7 on the grid).
-    expect(worst).toBeLessThanOrEqual(1.0);
+    // The trail keeps to soil (stations at gradient 0.5 or less, `TRAIL_ROCK`), so the climb between stations is far under the plan's 0.85: the worst of the four worlds is 0.487.
+    // History: 1.0 (0.97 was the worst, trails climbed rock) until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
+    expect(worst).toBeLessThanOrEqual(0.55);
   });
 
   it("every route keeps to the rules: start on the flat, end on the site, 2 m stations, nothing in water, on the road side of the pad, or in another stop's reach", () => {
@@ -267,4 +267,5 @@ describe("trailhead records", () => {
 
 /** The digest of every record of the four worlds (FNV-1a, to the millimetre). */
 // History: "5d606082" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
-const PINNED = "94d8af9b";
+// History: "94d8af9b" until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
+const PINNED = "63681ed7";
