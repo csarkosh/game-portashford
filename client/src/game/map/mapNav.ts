@@ -150,7 +150,8 @@ export function newTracker(): Tracker {
 /**
  * Brings the route up to date for a player at (`x`, `z`) (the start of a route: a player in a room starts at their building's street door).
  * It is made again at once when the goal or the profile has changed, and when the player is more than `OFF_ROUTE` metres off it (at most once
- * in `REMAKE_EVERY` seconds); otherwise the part already travelled is dropped. `now` is in seconds. Answers the route, or null with no goal.
+ * in `REMAKE_EVERY` seconds); otherwise the part already travelled is dropped. `world` makes the roads the route may follow outside the town's data (`mapRoads.ts`; without it the route is the town's streets alone), and `sig` changes when what it would make does (a village's
+ * record arriving at the goal). The coast's stretches are about 64 m, so "off the route" is measured against them as in the town. `now` is in seconds. Answers the route, or null with no goal.
  */
 export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number, z: number, profile: Profile, goal: { x: number; z: number } | null, world?: () => RoadWorld | null, sig = ""): Route | null {
   if (goal === null) {
