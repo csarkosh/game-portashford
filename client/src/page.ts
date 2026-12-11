@@ -122,11 +122,17 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The engine's account of the session's wait, where the engine in use gives one (`__engineReady`), and the black's main-thread blocks.
     engineReady: () => (globalThis as { __engineReady?: () => unknown }).__engineReady?.(),
     blocks: createBlockWatch(browserBlockSources()),
+    // The half minute after the cut, watched the same way (`drive_first`).
+    firstBlocks: createBlockWatch(browserBlockSources()),
+    later: (ms, fn) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    },
   });
   // A page put in the background counts no more blocks (what is made in it is not the black's): the watch stops there, whatever way the hand-off ends.
   if (typeof document !== "undefined")
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) tell.stopBlocks();
+      if (document.hidden) tell.hidden();
     });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);

@@ -31,6 +31,11 @@
  *   `waitPipelines`, `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `compileLastMs` (ms from the launch), `blockMs`,
  *   `blockMaxMs`, `settleBlockMs`, `blockBy`, `deviceKept`, `deviceKeptOff`, each left out where the engine in use does not say it; and the
  *   machine's three.
+ * - **`drive_first`**: told once, 15 s after the cut's first engage (`FIRST_WATCH_MS`), or sooner where the session ends, the page is hidden or
+ *   a new cold open starts, with what was watched: `ms` (how long), `blockMs` and `blockMax` (the main-thread blocks of 50 ms or more, their
+ *   sum and the longest), `blockMaxAt` (when the longest began, in ms after the engage), `blocks250` (blocks of 250 ms or more),
+ *   `first250At` (when the first began, left out where none did), `blockBy`; the machine's three and `deviceKept` where known. It says
+ *   whether a frame the page lost fell after the cut.
  * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
@@ -46,7 +51,7 @@
  * under Node with no page.
  */
 import { CARD_BLACK_MS, CARD_MS } from "../coldOpen/titleCard.js";
-import type { BlockRead, BlockWatch } from "./blackBlocks.js";
+import type { BlockDetail, BlockRead, BlockWatch } from "./blackBlocks.js";
 
 /** A row's fields, of the kinds the engine's telemetry carries. */
 export type RowFields = Record<string, string | number | boolean>;
@@ -240,6 +245,28 @@ export function driveWhyFields(marks: Marks, m: Machine, engine: unknown): RowFi
   return { black: Math.round(engage - card - CARD_FIXED_MS), ...engineFields(engine, card, marks.launched), ...machineFields(m) };
 }
 
+/** How long after the cut's first engage `drive_first` watches (ms). */
+export const FIRST_WATCH_MS = 15_000;
+
+/**
+ * `drive_first`'s fields: `ms` the time watched, what the watch read (none where the browser has no way to watch), the machine's three,
+ * and `deviceKept` where it is known.
+ */
+export function driveFirstFields(read: BlockDetail | null, ms: number, m: Machine, deviceKept?: boolean): RowFields {
+  const out: RowFields = { ms: Math.max(0, Math.round(ms)) };
+  if (read !== null) {
+    out.blockMs = read.ms;
+    out.blockMax = read.max;
+    out.blockMaxAt = read.maxAt;
+    out.blocks250 = read.over250;
+    if (read.first250At !== undefined) out.first250At = read.first250At;
+    out.blockBy = read.by;
+  }
+  Object.assign(out, machineFields(m));
+  if (deviceKept !== undefined) out.deviceKept = deviceKept;
+  return out;
+}
+
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
 /** The last of the stages to stand at or after the card, by its mark, or `card` where none has. */
@@ -282,6 +309,10 @@ export type OpeningTellDeps = {
   engineReady?(): unknown;
   /** The watch of the main thread's blocks in the black (`blackBlocks.ts`); with none, the row has no `blackBlockMs`. */
   blocks?: BlockWatch;
+  /** A second watch of the same kind, for the half minute after the cut (`drive_first`); with none, no `drive_first`. */
+  firstBlocks?: BlockWatch;
+  /** Calls `fn` after `ms`; returns what cancels it. With none, `drive_first` is told only where the watch ends sooner. */
+  later?(ms: number, fn: () => void): () => void;
 };
 
 /** What the page tells, called at the opening's transitions. */
@@ -300,6 +331,8 @@ export type OpeningTell = {
   card(): void;
   /** The card's own time (`CARD_FIXED_MS`) is up: the black from here is watched for main-thread blocks, until the engage. Told again, it does nothing. */
   fixedUp(): void;
+  /** The page was hidden: `drive_first` is told with what it has, and no block is counted more. */
+  hidden(): void;
   /** The hand-off is over, by any road (the cut, a failure, the session's disposal, the page hidden for good): the black's blocks are counted no more. */
   stopBlocks(): void;
   /**
@@ -327,6 +360,10 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
   let driveTold = false;
   /** The blocks' watch has been started for the first card. */
   let watched = false;
+  /** `drive_first`'s watch: when it began (the page's ms), what ends it by time, and the `deviceKept` the row said. */
+  let firstAt: number | null = null;
+  let firstCancel: (() => void) | null = null;
+  let firstKept: boolean | undefined;
   /** `drive_in`'s fields at the first engage, sent at the cut. */
   let pending: RowFields | null = null;
   /** `drive_why`'s fields at the same engage, sent beside it. */
@@ -346,6 +383,26 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
     }
   };
 
+  /** Ends `drive_first`'s watch, if it runs, and tells its row with what it has. */
+  const endFirst = (): void => {
+    if (firstAt === null) return;
+    const began = firstAt;
+    const cancel = firstCancel;
+    firstAt = null;
+    firstCancel = null;
+    guard(() => cancel?.());
+    guard(() => {
+      let read: BlockDetail | null = null;
+      try {
+        read = deps.firstBlocks?.read() ?? null;
+      } catch {
+        read = null;
+      }
+      guard(() => deps.firstBlocks?.stop());
+      told("drive_first", driveFirstFields(read, deps.now() - began, deps.machine(), firstKept), "beacon");
+    });
+  };
+
   /** The first card's rows only, and each once: the marks they read are each the first in the page's life. */
   const firstCard = (): boolean => cards === 1 && !driveTold;
 
@@ -362,11 +419,14 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         coldAt = deps.now();
         end = "none";
         guard(() => deps.blocks?.stop());
+        endFirst();
         told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }, deps.keep(false)), "send");
       });
     },
     coldStopped() {
       coldRun = null;
+      // A session stopping after the cut's engage is the drive in's going: what `drive_first` has is told.
+      endFirst();
     },
     loadMark(name) {
       if (name === "loadingEndItems") end = "items";
@@ -412,6 +472,10 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
     stopBlocks() {
       guard(() => deps.blocks?.stop());
     },
+    hidden() {
+      guard(() => deps.blocks?.stop());
+      endFirst();
+    },
     engaging(drive, hidMs) {
       guard(() => {
         if (!firstCard() || pending !== null) return;
@@ -436,6 +500,13 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         } catch {
           pendingWhy = null;
         }
+        guard(() => {
+          if (deps.firstBlocks === undefined || firstAt !== null) return;
+          firstKept = typeof pending?.deviceKept === "boolean" ? pending.deviceKept : undefined;
+          deps.firstBlocks.start();
+          firstAt = deps.now();
+          firstCancel = deps.later?.(FIRST_WATCH_MS, endFirst) ?? null;
+        });
       });
     },
     cut(clicked) {

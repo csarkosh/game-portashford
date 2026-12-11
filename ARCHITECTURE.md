@@ -3009,6 +3009,12 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `compileLastMs` (ms from the launch), `blockMs`,
   `blockMaxMs`, `settleBlockMs`, `blockBy` (`longtask` or `frames`), `deviceKept` and `deviceKeptOff`. Telling it never throws into
   the game, nor costs `drive_in` its send.
+- `drive_first`, told once, 15 s after the cut's first ask for the mouse, or sooner with what it has where the session ends, the page
+  is hidden or a new cold open starts (`ms` is then how long it watched): the same main-thread block watch as the black's
+  (`blackBlocks.ts`), started at that ask: `blockMs` and `blockMax` (blocks of 50 ms or more, their sum and the longest),
+  `blockMaxAt` (when the longest began, in ms after the ask), `blocks250` (blocks of 250 ms or more) and `first250At` (when the first
+  began, left out where none did), `blockBy`; the machine's three; and `deviceKept` where known. It tells whether a frame the page
+  lost fell before the cut or after it. Telling it never throws into the game.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 

@@ -1,6 +1,6 @@
 // What the page tells of the opening (`game/opening/openingRows.ts`): the rows' fields from the marks, and when each row is sent.
 import { describe, expect, it } from "vitest";
-import type { BlockWatch } from "../../src/game/opening/blackBlocks.js";
+import type { BlockDetail, BlockWatch } from "../../src/game/opening/blackBlocks.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import {
   CARD_FIXED_MS,
@@ -10,6 +10,8 @@ import {
   coldStartFields,
   createOpeningTell,
   driveFailedFields,
+  driveFirstFields,
+  FIRST_WATCH_MS,
   driveInFields,
   driveWhyFields,
   engineFields,
@@ -658,5 +660,120 @@ describe("the tell and the black's blocks", () => {
     const t = telling(PHONE, { blocks });
     expect(() => t.tell.stopBlocks()).not.toThrow();
     expect(() => t.tell.coldStarted({ keeps: true, alone: true })).not.toThrow();
+  });
+
+});
+
+describe("drive_first", () => {
+  const READ: BlockDetail = { ms: 2_100, max: 1_970, by: "longtask", maxAt: 4_200, over250: 2, first250At: 4_200 };
+
+  it("says the time watched, the blocks, when the longest and the first stall began, the machine and where the device was kept", () => {
+    const fields = driveFirstFields(READ, 15_000.4, PHONE, true);
+    expect(fields).toEqual({ ms: 15_000, blockMs: 2_100, blockMax: 1_970, blockMaxAt: 4_200, blocks250: 2, first250At: 4_200, blockBy: "longtask", tier: "low", low: true, finger: true, deviceKept: true });
+    expectAdmitted("drive_first", fields);
+  });
+
+  it("leaves out the first stall where none, the blocks where nothing could watch, and deviceKept where unknown", () => {
+    expect(driveFirstFields({ ms: 0, max: 0, by: "frames", maxAt: 0, over250: 0 }, 900, DESKTOP)).toEqual({
+      ms: 900,
+      blockMs: 0,
+      blockMax: 0,
+      blockMaxAt: 0,
+      blocks250: 0,
+      blockBy: "frames",
+      tier: "high",
+      low: false,
+      finger: false,
+    });
+    expect(driveFirstFields(null, -5, DESKTOP)).toEqual({ ms: 0, tier: "high", low: false, finger: false });
+  });
+
+  /** A tell with a fake second watch and timer, whose card was cut at the engage. */
+  function watching() {
+    const calls: string[] = [];
+    let fire: (() => void) | null = null;
+    let cancelled = 0;
+    const firstBlocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), READ),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, {
+      firstBlocks,
+      later: (ms, fn) => {
+        calls.push(`later ${ms}`);
+        fire = fn;
+        return () => void cancelled++;
+      },
+    });
+    t.at(1_000);
+    t.mark("card");
+    t.tell.card();
+    t.at(1_000 + CARD_FIXED_MS + 100);
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    return { t, calls, fire: () => fire?.(), cancelled: () => cancelled };
+  }
+
+  it("is told 15 s after the engage, once, beside the cut's rows", () => {
+    const w = watching();
+    expect(w.calls).toEqual(["start", `later ${FIRST_WATCH_MS}`]);
+    expect(w.t.log).not.toContain("drive_first");
+    w.t.at(1_000 + CARD_FIXED_MS + 100 + FIRST_WATCH_MS);
+    w.fire();
+    expect(w.t.row("drive_first")).toMatchObject({ ms: 15_000, blockMs: 2_100, blocks250: 2, tier: "low" });
+    expect(w.calls).toEqual(["start", `later ${FIRST_WATCH_MS}`, "read", "stop"]);
+    // Nothing more once told, whatever ends later.
+    w.t.tell.coldStopped();
+    w.t.tell.hidden();
+    w.t.tell.coldStarted({ keeps: true, alone: true });
+    expect(w.t.log.filter((n) => n === "drive_first")).toHaveLength(1);
+  });
+
+  for (const [name, end] of [
+    ["the session ends", (t: ReturnType<typeof telling>) => t.tell.coldStopped()],
+    ["the page is hidden", (t: ReturnType<typeof telling>) => t.tell.hidden()],
+    ["a new cold open starts", (t: ReturnType<typeof telling>) => t.tell.coldStarted({ keeps: true, alone: true })],
+  ] as const) {
+    it(`is told sooner, with the time it watched, where ${name}`, () => {
+      const w = watching();
+      w.t.at(1_000 + CARD_FIXED_MS + 100 + 4_000);
+      end(w.t);
+      expect(w.t.row("drive_first")).toMatchObject({ ms: 4_000, blockMs: 2_100 });
+      expect(w.cancelled()).toBe(1);
+      expect(w.t.log.filter((n) => n === "drive_first")).toHaveLength(1);
+    });
+  }
+
+  it("is not told where nothing watches, and never throws into the game", () => {
+    const quiet = telling(PHONE);
+    quiet.mark("card");
+    quiet.tell.card();
+    quiet.mark("engage");
+    quiet.tell.engaging(true, 0);
+    quiet.tell.hidden();
+    expect(quiet.log).not.toContain("drive_first");
+
+    const bad = telling(PHONE, {
+      firstBlocks: {
+        start: () => undefined,
+        read: () => {
+          throw new Error("no");
+        },
+        stop: () => {
+          throw new Error("no");
+        },
+      },
+      later: () => () => {
+        throw new Error("no");
+      },
+    });
+    bad.mark("card");
+    bad.tell.card();
+    bad.mark("engage");
+    bad.tell.engaging(true, 0);
+    expect(() => bad.tell.hidden()).not.toThrow();
+    expect(bad.row("drive_first")).toMatchObject({ ms: 0 });
   });
 });

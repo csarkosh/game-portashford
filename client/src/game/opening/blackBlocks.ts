@@ -1,5 +1,6 @@
 /**
- * The main-thread blocks of 50 ms or more during the black after the title card (`drive_in`'s `blackBlockMs`, `blackBlockMax`), by the
+ * The main-thread blocks of 50 ms or more over a stretch the page names: the black after the title card (`drive_in`'s `blackBlockMs`,
+ * `blackBlockMax`) and the half minute after the cut (`drive_first`), each its own watch. They are counted by the
  * method the engine's own `ready` row uses: a `longtask` observer where the browser has one, else the gaps between animation frames over
  * 50 ms, less one frame (16 ms). Started when the card's own time is up, read at the cut's first engage, stopped there.
  *
@@ -15,6 +16,15 @@ export const FRAME_MS = 16;
 /** What a watch read: the sum and the longest of the blocks, and which of the two methods measured them. */
 export type BlockRead = { readonly ms: number; readonly max: number; readonly by: "longtask" | "frames" };
 
+/** A block of this long (ms) or more is a stall the player sees as a hitch. */
+export const STALL_MS = 250;
+
+/**
+ * `BlockRead` and when it happened, in ms after `start`: when the longest began (`maxAt`), how many blocks were `STALL_MS` or more
+ * (`over250`), and when the first of them began (`first250At`, absent where none).
+ */
+export type BlockDetail = BlockRead & { readonly maxAt: number; readonly over250: number; readonly first250At?: number };
+
 /** The browser, as the watch uses it. Each of `longtasks` and `frames` starts a listener and returns what stops it, or null where the browser has none. */
 export type BlockSources = {
   /** The page's clock (ms). */
@@ -29,7 +39,7 @@ export type BlockWatch = {
   /** Begins counting; a no-op while one is counting. */
   start(): void;
   /** What has been counted since `start`, or null where no watch started. */
-  read(): BlockRead | null;
+  read(): BlockDetail | null;
   /** Stops counting; what was counted stays to be read. */
   stop(): void;
 };
@@ -40,11 +50,24 @@ export function createBlockWatch(src: BlockSources): BlockWatch {
   let ms = 0;
   let max = 0;
   let last = 0;
+  let began = 0;
+  let maxAt = 0;
+  let over = 0;
+  let first: number | undefined;
 
   const add = (block: number): void => {
     if (!Number.isFinite(block) || block <= 0) return;
+    // The block ended about now (a long task is told as it ends, a frame gap at the frame): it began `block` before.
+    const at = Math.max(0, src.now() - block - began);
     ms += block;
-    if (block > max) max = block;
+    if (block > max) {
+      max = block;
+      maxAt = at;
+    }
+    if (block >= STALL_MS) {
+      over++;
+      if (first === undefined) first = at;
+    }
   };
 
   const stop = (): void => {
@@ -61,8 +84,10 @@ export function createBlockWatch(src: BlockSources): BlockWatch {
   return {
     start() {
       if (stopper !== null) return;
-      ms = max = 0;
+      ms = max = maxAt = over = 0;
+      first = undefined;
       by = null;
+      began = src.now();
       try {
         const task = src.longtasks((duration) => {
           if (duration >= BLOCK_MS) add(duration);
@@ -89,7 +114,9 @@ export function createBlockWatch(src: BlockSources): BlockWatch {
       }
     },
     read() {
-      return by === null ? null : { ms: Math.round(ms), max: Math.round(max), by };
+      if (by === null) return null;
+      const out = { ms: Math.round(ms), max: Math.round(max), by, maxAt: Math.round(maxAt), over250: over };
+      return first === undefined ? out : { ...out, first250At: Math.round(first) };
     },
     stop,
   };
