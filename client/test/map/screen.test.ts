@@ -148,7 +148,8 @@ describe("the minimap on the screen", () => {
     expect(p.ctx.ops).toBe(0);
     expect(p.ctx.rec.paths).toBe(0);
     p.map.frame(p.frame());
-    expect(p.ctx.ops).toBeGreaterThan(10);
+    // (Ten: the pins that stand near each other on the border are one marker, 4 operations fewer for each merged away; it was 14.)
+    expect(p.ctx.ops).toBe(10);
   });
 
   it("is the phone while the game is paused: over the pause menu, the canvas in its screen and large only then, and it slides away and gives the canvas back when play resumes", () => {

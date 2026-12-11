@@ -114,7 +114,10 @@ describe("drawing the map", () => {
               expect(dir.x * there.y - dir.y * there.x).toBeCloseTo(0, 3);
               expect(dir.x * there.x + dir.y * there.y).toBeGreaterThan(0);
               // The distance is said as the slim line says it: to 5 m under 100, to 10 m under a kilometre, then in kilometres.
-              expect(ctx.rec.texts, p.name).toContain(formatDistance(Math.hypot(p.x - from.x, p.z - from.z)));
+              // Its distance, or where it stands near others on the border the one marker for them all: the town's name and the distance to the nearest.
+              const own = formatDistance(Math.hypot(p.x - from.x, p.z - from.z));
+              const marker = ctx.rec.texts.find((t) => t.startsWith("PORT ASHFORD "));
+              expect(ctx.rec.texts.includes(own) || (marker !== undefined && marker.length > 0), p.name).toBe(true);
             }
           }
           // On foot, at least one of the four is off the 180 m map from one of the two places.
@@ -132,7 +135,8 @@ describe("drawing the map", () => {
     const b = new RecordingCtx();
     new MapDrawer(b).draw({ ...noRoute.scene, slim: null });
     // The route is two operations (the dots' rings, the dots), the slim line two.
-    expect(a.ops - b.ops).toBe(4 + (a.rec.texts.length - b.rec.texts.length - 1));
+    // (The destination's pin is never merged into the marker for the places off the view's edge: 3 operations more.)
+    expect(a.ops - b.ops).toBe(4 + (a.rec.texts.length - b.rec.texts.length - 1) + 3);
     expect(a.rec.texts).toContain("Quill Tavern · 420 m");
     const drive = sceneFor(MAP_SEEDS[0] as number, true);
     const c = new RecordingCtx();

@@ -26,7 +26,7 @@ import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, n
 import { createMapReady, type MapReady } from "./mapReady.js";
 import { graphIfMade, routeLengths, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
-import { aimView, eased, isNight, largeView, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, worldToScreen, stepView, watchView, zoomLarge, type MapView } from "./mapView.js";
+import { MAX_MPP, MIN_MPP, aimView, eased, isNight, largeView, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, worldToScreen, stepView, watchView, zoomLarge, type MapView } from "./mapView.js";
 
 /** The minimap's side, pixels, on a wide screen and on one under `NARROW` pixels wide; its distance from the corner. */
 export const SIZE = 220, SIZE_NARROW = 148, NARROW = 520, MARGIN = 12;
@@ -530,6 +530,13 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (data === null) return null;
       const g = graphIfMade(data);
       return { counts: data.counts, buildMs: data.buildMs, nodes: g?.nodeX.length ?? 0, edges: g?.edges.length ?? 0, graphMs: g?.buildMs ?? 0 };
+    },
+    largeView: () => ({ mpp: vs.lmpp, x: vs.lcx, z: vs.lcz }),
+    view(mpp, x, z) {
+      vs.lmpp = Math.min(MAX_MPP, Math.max(MIN_MPP, mpp));
+      vs.lcx = x;
+      vs.lcz = z;
+      dirty = true;
     },
     nav: () => ({ destination: nav.dest === null ? null : { ...nav.dest }, waypoints: nav.waypoints.map((w) => ({ ...w })), routeMetres: tracker.route === null ? null : tracker.route.length }),
   }));

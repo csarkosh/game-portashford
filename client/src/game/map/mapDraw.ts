@@ -10,7 +10,7 @@
 import type { MapCtx, PathLike } from "./mapCtx.js";
 import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
 import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
-import { areaBox, areasOf, drawAreaLabel } from "./mapAreas.js";
+import { areaBox, areasOf } from "./mapAreas.js";
 import { formatDistance } from "./mapNav.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
@@ -56,6 +56,8 @@ type CoastPaths = TilePaths & { land: PathLike | null };
 
 /** Beyond this many metres a pixel the town is drawn as its overview (the water, the built-up ground, the long streets, the railroad), not tile by tile: a tile of 256 m is then under 32 px. */
 export const OVERVIEW_MPP = 8;
+/** Pins on the border within this many pixels of each other are one marker. */
+export const MERGE_PX = 40;
 /** Beyond this many metres a pixel the railroad is a thin solid line: its ties (dashes 4.5 px apart) are not drawn. */
 export const TIES_MPP = 4;
 /** How far past the view's z a chunk of the coast is asked for beforehand (made while the player drives toward it), metres. */
@@ -570,9 +572,19 @@ export class MapDrawer {
       }
     }
     // The streets, all their casings and then all their fills, so that where they cross they are one.
+    // Beyond the overview's scale, in either look: the highway in the driving look's yellow, as the strongest line, and every other way a thinner amber line.
+    const wide = mpp > OVERVIEW_MPP;
+    const drive = wide ? paletteFor(1, s.night, s.soft) : pal;
     for (let pass = 0; pass < 2; pass++) {
       for (const c of list) {
         for (const g of c.streets) {
+          if (wide && !g.bridge) {
+            const hw = g.cls === HIGHWAY;
+            if (pass === 0 && !hw) continue;
+            ctx.stroke(g.path, pass === 0 ? drive.majorCasing : hw ? drive.major : drive.majorCasing, (hw ? (pass === 0 ? 5 : 3) : 1.8) * mpp, { cap: "round" });
+            this.ops++;
+            continue;
+          }
           const w = streetWidths(g.cls, g.w, e, mpp);
           const col = streetColours(pal, g.cls);
           // A bridge's casing is a darker, wider edge and has square ends: it stands out of the road that runs on at either end.
@@ -696,7 +708,12 @@ export class MapDrawer {
     if (s.large) {
       this.streetNames(s, pal, tiles);
       // Where the streets' names are gone the areas keep theirs.
-      for (const a of areasOf(s.data)) if (drawAreaLabel(this.ctx, s.view, pal, a.name, a.x, a.z, a.importance)) this.ops++;
+      for (const a of areasOf(s.data)) {
+        const b = this.areaPlace(s, a);
+        if (b === null) continue;
+        this.ctx.text(b.text, b.x, b.y, { size: b.size, colour: pal.text, halo: pal.halo, bold: true, align: "center" });
+        this.ops++;
+      }
       return;
     }
     const { view: v, e } = s;
@@ -744,17 +761,20 @@ export class MapDrawer {
     this.placeMarks(s);
     data.places.forEach((place, i) => {
       const spot = this.spots[i] as Spot;
+      if (!this.pinShown(s, i, spot.border)) return;
       const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;
       const scale = spot.border ? (chosen ? 0.9 : 0.7) : chosen ? 1.35 : 1;
       const r = PIN_R * scale;
       keep(spot.x - r - 2, spot.y - 3.2 * r - 2, spot.x + r + 2, spot.y + 2);
       if (spot.border) {
         if (spot.label) {
-          const tw = this.ctx.measure(formatDistance(Math.hypot(place.x - s.player.x, place.z - s.player.z)), 11, true);
-          keep(spot.lx - tw / 2, spot.ly - 7, spot.lx + tw / 2, spot.ly + 7);
+          const tw = this.ctx.measure(this.borderText(s, i), 11, true);
+          const lx = Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
+          keep(lx - tw / 2, spot.ly - 7, lx + tw / 2, spot.ly + 7);
         }
         return;
       }
+      if (v.mpp > OVERVIEW_MPP) return;
       const tw = this.ctx.measure(place.name, 11, true);
       const left = spot.x + 10 * scale + 2;
       if (left + tw <= v.w - 4) keep(left - 1, spot.y - 8 * scale * 1.1 - 7, left + tw + 1, spot.y - 8 * scale * 1.1 + 7);
@@ -769,7 +789,7 @@ export class MapDrawer {
       }
     }
     for (const area of areasOf(data)) {
-      const b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance);
+      const b = this.areaPlace(s, area);
       if (b !== null) keep(b.x0 - 2, b.y0, b.x1 + 2, b.y1);
     }
     worldToScreen(v, s.player.x, s.player.z, p);
@@ -948,18 +968,26 @@ export class MapDrawer {
     this.ops += 2;
   }
 
-  /** Where the places' pins stand on the screen (into `spots`): at the place, or on the view's border (or the watch's ring) where it lies beyond. */
+  /** Which places' pins are left out (a member of a merged marker other than its nearest, or a place that is not named at a far scale) and which stand for several. */
+  private hidden: boolean[] = [];
+  private merged: boolean[] = [];
+
+  /**
+   * Where the places' pins stand on the screen (into `spots`): at the place, or on the view's border (or the watch's ring) where it lies beyond. Pins on the border that would stand within `MERGE_PX` of each other
+   * (before they are slid apart) are one marker, which stands for the nearest of them (`merged`; the others are `hidden`), and the destination's pin is never merged into one.
+   */
   private placeMarks(s: Scene): void {
     const { view: v, data } = s;
     const m = { x: v.markX, y: v.markY };
+    const n = data.places.length;
     const at = this.at;
-    at.length = data.places.length;
+    at.length = n;
     data.places.forEach((place, i) => {
       at[i] = worldToScreen(v, place.x, place.z, at[i] ?? { x: 0, y: 0 });
     });
+    const avoid = this.routeDots;
     if (s.watch === true) {
       // The distances keep off the route's dots where they can: the route as points on the screen.
-      const avoid = this.routeDots;
       avoid.length = 0;
       if (s.route !== null) {
         const q = { x: 0, y: 0 };
@@ -968,9 +996,99 @@ export class MapDrawer {
           avoid.push({ x: q.x, y: q.y });
         }
       }
-      ringSpots(v.w / 2, v.h / 2, WATCH_RING, m.x, m.y, at, this.spots, 30, avoid, WATCH_KEEP_OUT);
     }
-    else placeSpots(v.w, v.h, m.x, m.y, at, this.spots);
+    const slide = (list: readonly { x: number; y: number }[], out: Spot[]): void => {
+      if (s.watch === true) ringSpots(v.w / 2, v.h / 2, WATCH_RING, m.x, m.y, list, out, 30, avoid, WATCH_KEEP_OUT);
+      else placeSpots(v.w, v.h, m.x, m.y, list, out);
+    };
+    // Where each would stand on the border, before the pins are slid apart.
+    const raw: { x: number; y: number; border: boolean }[] = [];
+    const one: Spot[] = [];
+    for (let i = 0; i < n; i++) {
+      slide([at[i] as { x: number; y: number }], one);
+      const o = one[0] as Spot;
+      raw.push({ x: o.x, y: o.y, border: o.border });
+    }
+    const dest = s.destination !== null && s.destination.kind === "place" ? s.destination.id : -1;
+    const dist = (i: number): number => Math.hypot((data.places[i] as MapPlace).x - s.player.x, (data.places[i] as MapPlace).z - s.player.z);
+    const parent = raw.map((_, i) => i);
+    const find = (i: number): number => ((parent[i] as number) === i ? i : (parent[i] = find(parent[i] as number)));
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const a = raw[i] as { x: number; y: number; border: boolean };
+        const b = raw[j] as { x: number; y: number; border: boolean };
+        if (!a.border || !b.border || (data.places[i] as MapPlace).id === dest || (data.places[j] as MapPlace).id === dest) continue;
+        if (Math.hypot(a.x - b.x, a.y - b.y) < MERGE_PX) parent[find(j)] = find(i);
+      }
+    }
+    // One entry for each marker: the nearest of a group stands for it.
+    const rep: number[] = [];
+    this.hidden.length = n;
+    this.merged.length = n;
+    for (let i = 0; i < n; i++) {
+      this.hidden[i] = false;
+      this.merged[i] = false;
+      const root = find(i);
+      let best = i;
+      for (let j = 0; j < n; j++) if (find(j) === root && dist(j) < dist(best)) best = j;
+      if (best === i) {
+        rep.push(i);
+        for (let j = 0; j < n; j++) if (j !== i && find(j) === root) this.merged[i] = true;
+      } else this.hidden[i] = true;
+    }
+    const tmp: Spot[] = [];
+    slide(rep.map((i) => at[i] as { x: number; y: number }), tmp);
+    this.spots.length = n;
+    rep.forEach((i, k) => {
+      this.spots[i] = { ...(tmp[k] as Spot) };
+    });
+    for (let i = 0; i < n; i++) if (this.hidden[i]) this.spots[i] = { ...(this.spots[rep.find((r) => find(r) === find(i)) as number] as Spot) };
+  }
+
+  /** The words at a border pin: its distance, or for a marker that stands for several places the town's name and the distance to the nearest. */
+  private borderText(s: Scene, i: number): string {
+    const place = s.data.places[i] as MapPlace;
+    const d = formatDistance(Math.hypot(place.x - s.player.x, place.z - s.player.z));
+    if (this.merged[i] !== true) return d;
+    const area = areasOf(s.data)[0];
+    return area === undefined ? d : `${area.name.toUpperCase()} ${d}`;
+  }
+
+  /** Whether a place's pin is drawn: not a member of a merged marker, and beyond the overview's scale only the destination's (or a border pin). */
+  private pinShown(s: Scene, i: number, border: boolean): boolean {
+    if (this.hidden[i] === true) return false;
+    if (s.view.mpp <= OVERVIEW_MPP || border) return true;
+    const place = s.data.places[i] as MapPlace;
+    return s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;
+  }
+
+  /** The box of an area's name: where the scale names the area as a whole, at the place (above it where the streets are drawn; at the place itself, kept clear of the pins, flags and the player's mark, where the town is a few pixels). */
+  private areaPlace(s: Scene, area: { name: string; x: number; z: number; importance: number }): ReturnType<typeof areaBox> {
+    const v = s.view;
+    const wide = v.mpp > OVERVIEW_MPP;
+    let dy = wide ? 0 : -24;
+    let b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy);
+    if (b === null || !wide) return b;
+    const p = { x: 0, y: 0 };
+    const stuff: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    this.placeMarks(s);
+    s.data.places.forEach((place, i) => {
+      const spot = this.spots[i] as Spot;
+      if (this.pinShown(s, i, spot.border)) stuff.push({ x0: spot.x - 12, y0: spot.y - 30, x1: spot.x + 12, y1: spot.y + 6 });
+    });
+    for (const w of s.waypoints) {
+      worldToScreen(v, w.x, w.z, p);
+      stuff.push({ x0: p.x - 3, y0: p.y - 22, x1: p.x + 14, y1: p.y });
+    }
+    worldToScreen(v, s.player.x, s.player.z, p);
+    stuff.push({ x0: p.x - 16, y0: p.y - 16, x1: p.x + 16, y1: p.y + 16 });
+    for (let t = 0; t < 6 && b !== null; t++) {
+      const box = b;
+      if (!stuff.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) break;
+      dy -= 22;
+      b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy);
+    }
+    return b;
   }
 
   /** The places' pins, the waypoints' flags and the player. */
@@ -984,13 +1102,17 @@ export class MapDrawer {
     this.placeMarks(s);
     data.places.forEach((place, i) => {
       const spot = this.spots[i] as Spot;
+      if (!this.pinShown(s, i, spot.border)) return;
       const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;
       if (spot.border) {
         drawPin(ctx, pal, place.kind, spot.x, spot.y, (chosen ? 0.9 : 0.7) * pin);
         this.ops += 3;
         if (spot.label) {
-          const d = Math.hypot(place.x - s.player.x, place.z - s.player.z);
-          ctx.text(formatDistance(d), spot.lx, spot.ly, { size: s.large ? 11 : 9.5, colour: pal.text, halo: pal.halo, bold: !s.soft });
+          const size = s.large ? 11 : 9.5;
+          const text = this.borderText(s, i);
+          const tw = ctx.measure(text, size, !s.soft);
+          const lx = Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
+          ctx.text(text, lx, spot.ly, { size, colour: pal.text, halo: pal.halo, bold: !s.soft });
           this.ops++;
         }
         return;
@@ -998,7 +1120,7 @@ export class MapDrawer {
       const scale = (chosen ? 1.35 : 1) * pin;
       drawPin(ctx, pal, place.kind, spot.x, spot.y, scale);
       this.ops += 3;
-      if (!small || chosen) this.placeName(s, pal, place, spot.x, spot.y, scale);
+      if ((!small || chosen) && v.mpp <= OVERVIEW_MPP) this.placeName(s, pal, place, spot.x, spot.y, scale);
     });
     for (const w of s.waypoints) {
       worldToScreen(v, w.x, w.z, p);
