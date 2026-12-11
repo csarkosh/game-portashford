@@ -517,7 +517,7 @@ describe("drive_in says what the black waited for, and drive_why the engine's ac
   it("fits the server's 40 fields with every stage standing, the heap, the engine's 4 of context and cutMs", () => {
     const fields = driveInFields(ALL_MARKS, PHONE, { ...flags, heap: { heap: 1, heapTotal: 2 }, engine: ENGINE, blocks: { ms: 1, max: 1, by: "frames" }, keep: PHONE_KEPT })!;
     fields.cutMs = 0;
-    // Pinned: a field added to the row must be a field taken from the room, not past the server's limit.
+    // Pinned: a field added to the row must fit under the server's limit.
     expect(Object.keys(fields)).toHaveLength(34);
     expect(Object.keys(fields).length + CONTEXT_FIELDS).toBeLessThanOrEqual(MAX_FIELDS);
     for (const key of ["last", "blackTown", "blackEngine", "blackSettle", "blackRest", "blackBlockMs", "blackBlockMax", "deviceKept"]) expect(fields, key).toHaveProperty(key);
