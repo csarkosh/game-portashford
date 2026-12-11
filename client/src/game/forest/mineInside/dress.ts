@@ -11,8 +11,9 @@
  * eight sides and a bottom face on the town's `shutter` layer; its guard, socket and wire are outside the run.
  */
 import type { MinePlan } from "../../../sim/forest/mine.js";
-import { CAP_R, CAR_LEN, CAR_TOP, CAR_WIDE, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
+import { CAP_R, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
 import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
+import { CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, type FittingCar, type FittingChute, type FittingHeap, type MineFittings } from "../../../sim/forest/mineFittings.js";
 import { MeshBuilder, hash01, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { Fx } from "../../town/townSurface.js";
 import { meanOf } from "../../town/materials.js";
@@ -21,6 +22,9 @@ import type { Surface } from "../../town/townSurface.js";
 
 /** One dead lamp's bulb: where it hangs in the world and which run of the arrays' vertices is its glass. */
 export type Lamp = { readonly x: number; readonly y: number; readonly z: number; readonly first: number; readonly count: number };
+
+/** A run of vertices that draws one of the solid fittings (`sim/forest/mineFittings.ts`): the car, the fall's body (not its toe or its loose stones) or the chute's trough; `i` is the heap's number. */
+export type DrawnFitting = { readonly kind: "car" | "heap" | "chute"; readonly i: number; readonly first: number; readonly count: number };
 
 /** What the dressing is laid in. */
 export type Ctx = {
@@ -39,6 +43,10 @@ export type Ctx = {
   /** The highest the floor stands in the half-metre square round `(s, d)`, metres (a relief of 4 cm, 2 cm either side of the walking plane): what a flat thing on the floor lies over. */
   readonly floorAt: (s: number, d: number) => number;
   readonly lamps: Lamp[];
+  /** Where the solid fittings stand: the picture and the walking (`sim/inside/designs/mine.ts`) both come from this. */
+  readonly fittings: MineFittings;
+  /** Filled as the fittings are drawn. */
+  readonly drawn: DrawnFitting[];
   /** The layer the rock's walls are on (the jambs of the mouth and the shaft of a raise are of it too). */
   readonly rock: LayerName;
 };
@@ -375,23 +383,22 @@ function track(c: Ctx): void {
     const cl = sqrt(cs0 * cs0 + cd0 * cd0) || 1;
     obox(c, ms, md, cs0 / cl, cd0 / cl, TIE_L / 2 - 0.05, 0.045, 0, tieY1 - 0.005, "planks_weathered", woodAlbedo(c, 3900 + li), { wear: 0.25, wearKind: "grime" });
   }
-  oreCar(c, pts, legs);
+  if (c.fittings.car !== null) oreCar(c, c.fittings.car);
 }
 
-/** The ore car on the rails at the haulage's end: a tapering body of rust with an open top full of ore, on four small wheels. */
-function oreCar(c: Ctx, pts: { s: number; d: number }[], legs: Leg[]): void {
-  const leg = legs[legs.length - 1] as Leg;
-  const end = pts[pts.length - 1] as { s: number; d: number };
-  const us = leg.ds === 0 ? 0 : leg.ds > 0 ? 1 : -1;
-  const ud = leg.dd === 0 ? 0 : leg.dd > 0 ? 1 : -1;
-  const cs0 = end.s - us * 0.15;
-  const cd0 = end.d - ud * 0.15;
+/** The ore car on the rails, where `mineFittings` puts it: a tapering body of rust with an open top full of ore, on four small wheels. */
+function oreCar(c: Ctx, car: FittingCar): void {
+  const first = c.b.vertices;
+  const us = car.as;
+  const ud = car.ad;
+  const cs0 = car.s;
+  const cd0 = car.d;
   const px = -ud;
   const pd = us;
-  const hu = CAR_LEN / 2;
-  const hv = CAR_WIDE / 2;
+  const hu = car.hu;
+  const hv = car.hv;
   const y0 = 0.27;
-  const y1 = 0.27 + CAR_TOP - 0.2;
+  const y1 = 0.27 + car.h - 0.2;
   const rust: Rgb = [0.17, 0.095, 0.06];
   const pt = (u: number, v: number, y: number): Vec3 => [cs0 + us * u + px * v, y, cd0 + ud * u + pd * v];
   const taper = 0.8;
@@ -411,6 +418,7 @@ function oreCar(c: Ctx, pts: { s: number; d: number }[], legs: Leg[]): void {
       pole(c, [wc[0] - px * sgV * 0.03, wc[1], wc[2] - pd * sgV * 0.03], [wc[0] + px * sgV * 0.04, wc[1], wc[2] + pd * sgV * 0.04], 0.12, 8, "metal_aged", DARK_IRON, { wear: 0.4, wearKind: "grime" });
     }
   }
+  c.drawn.push({ kind: "car", i: 0, first, count: c.b.vertices - first });
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the cable and its lamps
@@ -503,26 +511,40 @@ function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }
  * A fall of rock shutting a caved end: a slope of angular facets from the floor at the passage's open side up to the roof at the end wall, the whole width of the passage, 1.6 to 2.2 m deep along it (under 2 m when the passage turns behind the cell), a few
  * larger blocks on it, a broken post or two sticking out, and loose stones run out on the floor. `(s, d)` the open cell's centre, `(ds, dd)` the direction of the caved cell.
  */
-function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, straight: boolean): void {
+function heap(c: Ctx, f: FittingHeap, n: number): void {
+  const s = f.c * 2 + 1;
+  const d = f.r * 2 + 1;
+  const ds = f.ds;
+  const dd = f.dd;
+  const straight = f.straight;
+  const id = 5000 + f.r * 64 + f.c;
   const px = -dd;
   const pd = ds;
   const roof = c.roofAt(s + ds, d + dd);
-  const depth = straight ? 1.6 + 0.6 * h01(c, id, 97) : 1.6 + 0.35 * h01(c, id, 97);
-  const rows = Math.ceil(depth / 0.35);
-  // The slope's height at a distance `t` from the end wall.
-  const top = (t: number): number => (roof + 0.3) * Math.pow(max(0, 1 - t / depth), 0.9) + 0.1;
+  const depth = f.depth;
+  // The body of the fall (solid) runs to `body` from the end wall, ending at knee height; the toe beyond it is under it.
+  const body = f.solid;
+  const bodyRows = Math.ceil(body / 0.35);
+  const toeRows = 2;
+  const rows = bodyRows + toeRows;
+  const rowT = (row: number): number => (row <= bodyRows ? (row * body) / bodyRows : body + ((row - bodyRows) * (depth - body)) / toeRows);
+  // The slope's height at a distance `t` from the end wall: from over the roof down to knee height (0.3) at the body's end, then to the floor.
+  const top = (t: number): number => (t <= body ? 0.3 + (roof + 0.3 - 0.3) * Math.pow(max(0, 1 - t / body), 0.9) : 0.3 * (1 - (t - body) / (depth - body)) + 0.05);
   const at = (t: number, q: number): { s: number; d: number } => ({ s: s + ds * (1 - t) + px * q, d: d + dd * (1 - t) + pd * q });
   // The slope itself: one sheet of angular facets, from a little over the floor where the passage is open up to over the roof at the end wall, wide enough to run into the walls on both sides (the rock hides its edge).
   const cols = 10;
+  const first = c.b.vertices;
+  let bodyEnd = first;
   const sheet: Vec3[][] = [];
   for (let row = 0; row <= rows; row++) {
     const line: Vec3[] = [];
     for (let col = 0; col <= cols; col++) {
       const k = id + 700 + row * 16 + col;
-      const edge = row === 0 ? 0 : 1;
-      const t = row === 0 ? -0.15 : row === rows ? depth : (row * depth) / rows + (h01(c, k, 98) - 0.5) * 0.14 * edge;
-      const q = -2 + (col * 4) / cols + (h01(c, k, 91) - 0.5) * 0.14;
-      const hgt = row === rows ? 0.05 : row === 0 ? roof + 0.4 : top(t) * (0.82 + 0.36 * h01(c, k, 92));
+      const free = row !== 0 && row !== bodyRows && row !== rows;
+      const t = row === 0 ? -0.15 : free ? rowT(row) + (h01(c, k, 98) - 0.5) * 0.14 : rowT(row);
+      // The edge columns are wide enough to run into the walls and are not jittered: the drawn fall is the passage's width and a little.
+      const q = col === 0 ? -1.38 : col === cols ? 1.38 : -1.38 + (col * 2.76) / cols + (h01(c, k, 91) - 0.5) * 0.14;
+      const hgt = row === rows ? 0.05 : row === 0 ? roof + 0.4 : row === bodyRows ? 0.3 : top(t) * (0.82 + 0.36 * h01(c, k, 92));
       const o = at(t, q);
       line.push([o.s, hgt, o.d]);
     }
@@ -530,6 +552,7 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
   }
   const toward: Vec3 = [-ds * 0.5, 1, -dd * 0.5];
   for (let row = 0; row < rows; row++) {
+    if (row === bodyRows) bodyEnd = c.b.vertices;
     for (let col = 0; col < cols; col++) {
       const k = id + 700 + row * 16 + col;
       const a0 = (sheet[row] as Vec3[])[col] as Vec3;
@@ -548,9 +571,11 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
       }
     }
   }
-  // A few larger blocks on the slope.
+  c.drawn.push({ kind: "heap", i: n, first, count: bodyEnd - first });
+  const onTop = c.b.vertices;
+  // A few larger blocks on the slope (within the body).
   for (let k = 0; k < 3; k++) {
-    const t = depth * (0.15 + 0.5 * h01(c, id + k, 99));
+    const t = body * (0.3 + 0.3 * h01(c, id + k, 99));
     const q = (h01(c, id + k, 100) - 0.5) * 1.5;
     const size = 0.36 + 0.14 * h01(c, id + k, 101);
     const o = at(t, q);
@@ -560,7 +585,7 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
   // A broken timber post or two, standing out of the fall at a slant, ends splintered flat.
   const posts = 1 + (h01(c, id, 102) < 0.6 ? 1 : 0);
   for (let k = 0; k < posts; k++) {
-    const t = depth * (0.2 + 0.3 * h01(c, id + k, 103));
+    const t = body * (0.2 + 0.3 * h01(c, id + k, 103));
     const q = (h01(c, id + k, 104) - 0.5) * 1.3;
     const o = at(t, q);
     const base = max(0.2, top(t) - 0.45);
@@ -569,6 +594,7 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
     const away = 0.25 + 0.2 * h01(c, id + k, 107);
     pole(c, [o.s, base, o.d], [o.s + ds * -away + px * lean * 0.5, base + rise, o.d + dd * -away + pd * lean * 0.5], POST_R - 0.015, 6, "planks_weathered", woodAlbedo(c, 5200 + id + k), { wear: 0.3, wearKind: "grime" });
   }
+  c.drawn.push({ kind: "heap", i: n, first: onTop, count: c.b.vertices - onTop });
   // Loose stones run out on the floor toward the passage.
   for (let k = 0; k < 6; k++) {
     const out = depth + 0.15 + (straight ? 0.9 : 0.05) * h01(c, id + k, 94);
@@ -579,24 +605,8 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
   }
 }
 
-/** Where a chamber has a wall: its first cell with a rock edge (from a start by hash), as the cell, the direction into the wall. */
-function chamberWall(c: Ctx, ci: number): { c: number; r: number; ds: number; dd: number } | null {
-  const ch = c.maze.chambers[ci];
-  if (ch === undefined) return null;
-  const cells: { c: number; r: number }[] = [];
-  for (let r = ch.r0; r <= ch.r1; r++) for (let col = ch.c0; col <= ch.c1; col++) if (kindAt(c.maze, col, r) === CHAMBER) cells.push({ c: col, r });
-  const start = floor(h01(c, ci, 100) * cells.length);
-  for (let k = 0; k < cells.length; k++) {
-    const q = cells[(start + k) % cells.length] as { c: number; r: number };
-    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      if (!isOpen(c.maze, q.c + a, q.r + b) && !(q.c + a === MOUTH_COL && q.r + b < 0)) return { c: q.c, r: q.r, ds: a, dd: b };
-    }
-  }
-  return null;
-}
-
 /** An ore chute against a chamber's wall: a hopper of boards on four legs and a trough sloping from it to the floor. */
-function chute(c: Ctx, w: { c: number; r: number; ds: number; dd: number }): void {
+function chute(c: Ctx, w: FittingChute): void {
   const s = cs(w.c);
   const d = cs(w.r);
   const px = -w.dd;
@@ -616,10 +626,12 @@ function chute(c: Ctx, w: { c: number; r: number; ds: number; dd: number }): voi
   face(c, [at(0, hs, y0), at(dep, hs, y0), at(dep, hs, y1), at(0, hs, y1)], side, sf(out, [0, 1, 0]));
   face(c, [at(dep, -hs, y0), at(0, -hs, y0), at(0, -hs, y1), at(dep, -hs, y1)], [-px, 0, -pd], sf(out, [0, 1, 0]));
   // The trough from the hopper's foot down and out to the floor, with its two side boards.
-  const xf = 1.5;
-  face(c, [at(0.1, -0.4, y0), at(0.1, 0.4, y0), at(xf, 0.4, 0.4), at(xf, -0.4, 0.4)], [-w.ds * 0.5, 1, -w.dd * 0.5], sf(side, out));
+  const xf = CHUTE_FAR;
+  const first = c.b.vertices;
+  face(c, [at(CHUTE_NEAR, -CHUTE_HALF, y0), at(CHUTE_NEAR, CHUTE_HALF, y0), at(xf, 0.4, 0.4), at(xf, -0.4, 0.4)], [-w.ds * 0.5, 1, -w.dd * 0.5], sf(side, out));
   face(c, [at(0.1, 0.4, y0), at(xf, 0.4, 0.4), at(xf, 0.4, 0.62), at(0.1, 0.4, y0 + 0.22)], side, sf(out, [0, 1, 0]));
   face(c, [at(xf, -0.4, 0.4), at(0.1, -0.4, y0), at(0.1, -0.4, y0 + 0.22), at(xf, -0.4, 0.62)], [-px, 0, -pd], sf(out, [0, 1, 0]));
+  c.drawn.push({ kind: "chute", i: 0, first, count: c.b.vertices - first });
   for (const sg of [-1, 1]) pole(c, at(dep - 0.15, sg * 0.3, 0.02), at(dep - 0.17 - 0.02 * sg, sg * 0.29, y0 - 0.02), 0.06, 6, "planks_weathered", woodAlbedo(c, 4101 + sg), more);
 }
 
@@ -638,21 +650,24 @@ function steels(c: Ctx, e: { c: number; r: number; ds: number; dd: number }, id:
   }
 }
 
-/** A few plain boxes at a dead end: wood, no mark of any kind, one on another and askew. */
+/** A few plain boxes at a dead end: wood, no mark of any kind, one on another and askew, standing against the end wall in its corners (their outer face within 0.45 m of the wall) and out of the walking line. */
 function boxes(c: Ctx, e: { c: number; r: number; ds: number; dd: number }, id: number): void {
   const s = cs(e.c);
   const d = cs(e.r);
   const px = -e.dd;
   const pd = e.ds;
   const n = 2 + floor(2 * h01(c, id, 120));
+  const hv = 0.13;
+  const hu = 0.22;
   for (let k = 0; k < n; k++) {
-    const turn = (h01(c, id + k, 121) - 0.5) * 0.7;
+    const turn = (h01(c, id + k, 121) - 0.5) * 0.4;
     const as = px * Math.cos(turn) + e.ds * Math.sin(turn);
     const ad = pd * Math.cos(turn) + e.dd * Math.sin(turn);
-    const q = (k % 2 === 0 ? -0.35 : 0.3) + (h01(c, id + k, 122) - 0.5) * 0.15;
-    const out = 0.62 + 0.06 * h01(c, id + k, 123);
-    const hv = 0.13;
-    const hu = 0.22;
+    // Across the wall, in a corner: the walking line down the passage's middle stays clear.
+    const q = (k % 2 === 0 ? -0.62 : 0.6) + (h01(c, id + k, 122) - 0.5) * 0.1;
+    // How far the box's corners reach out from the wall, and its centre's distance: its outer face is at most 0.42 m from the wall.
+    const reach = hv * Math.cos(turn) + hu * abs(Math.sin(turn));
+    const out = 1 - reach - 0.02 - 0.05 * h01(c, id + k, 123);
     const y0 = k === 2 ? 0.27 : 0;
     obox(c, s + e.ds * out + px * q, d + e.dd * out + pd * q, as, ad, hu, hv, y0, y0 + 0.26, "planks_weathered", woodAlbedo(c, 4200 + id + k), { wear: 0.3, wearKind: "grime" });
   }
@@ -769,18 +784,7 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
   track(c);
   cable(c);
   const m = c.maze;
-  for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let col = 0; col < MAZE_COLS; col++) {
-      if (kindAt(m, col, r) !== CAVED) continue;
-      for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        if (isOpen(m, col - a, r - b)) {
-          const oc = col - a;
-          const orow = r - b;
-          heap(c, cs(oc), cs(orow), a, b, 5000 + r * 64 + col, isOpen(m, oc - a, orow - b));
-        }
-      }
-    }
-  }
+  c.fittings.heaps.forEach((f, n) => heap(c, f, n));
   const ends = deadEnds(m);
   // Dead ends whose end wall is not a caved cell (a caved end has its heap).
   const chamberEnds = ends.filter((e) => kindAt(m, e.c + e.ds, e.r + e.dd) !== CAVED);
@@ -793,8 +797,7 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
     else continue;
     used++;
   }
-  const w = chamberWall(c, m.chambers.length > 1 ? 1 : 0);
-  if (w !== null) chute(c, w);
+  if (c.fittings.chute !== null) chute(c, c.fittings.chute);
   if (raiseAt !== null) raise(c, raiseAt, corner);
   puddles(c);
   litter(c);

@@ -21,7 +21,8 @@ import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
-import { MOUTH_ROOF, MOUTH_S, dress, lampSites, raiseSquare, surf, type Ctx, type Lamp } from "./dress.js";
+import { MOUTH_ROOF, MOUTH_S, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
+import { mineFittings } from "../../../sim/forest/mineFittings.js";
 
 /** The layer the walls, the roof, the mouth's sleeve and the raise are drawn on (a dark fractured rock face, mean linear colour 0.034, which the tint lifts), and the floor's. */
 export const ROCK_LAYER: LayerName = "rock";
@@ -39,6 +40,8 @@ export type MineInsideMesh = {
   readonly rockTriangles: number;
   /** The dead lamps' bulbs, in the world. */
   readonly lamps: readonly Lamp[];
+  /** The runs of vertices that draw the solid fittings (the car, each fall's body, the chute's trough), for the tests that hold them to the walking's blocks. */
+  readonly drawn: readonly DrawnFitting[];
 };
 
 export type MineInsideOpts = { readonly rock?: LayerName };
@@ -231,7 +234,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
     return max(floorH[j * P + i] as number, floorH[j * P + i + 1] as number, floorH[(j + 1) * P + i] as number, floorH[(j + 1) * P + i + 1] as number);
   };
 
-  const ctx: Ctx = { b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, rock: wallLayer };
+  const drawn: DrawnFitting[] = [];
+  const ctx: Ctx = { b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, fittings: mineFittings(maze, plan.hash), drawn, rock: wallLayer };
 
   // Rust on the roof under the lamps.
   const sites = lampSites(maze).map((q) => p(q.s, 0, q.d));
@@ -329,7 +333,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   dress(ctx, raiseAt, (i, j) => at(2 * i, 2 * j, TOP));
   const arrays = b.take();
   smoothRock(arrays, rockTriangles, room.floorY);
-  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps };
+  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps, drawn };
 }
 
 /**

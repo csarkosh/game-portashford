@@ -7,6 +7,7 @@
  */
 import type { MinePlan } from "../../forest/mine.js";
 import { CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze } from "../../forest/mineMaze.js";
+import { CHUTE_H, CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, chuteRect, heapRect, mineFittings, type FittingHeap } from "../../forest/mineFittings.js";
 import type { Block, Design } from "../design.js";
 
 /** The box's width and depth (metres): the maze's cells. */
@@ -32,7 +33,6 @@ function openAt(maze: MineMaze, c: number, r: number): boolean {
 
 /** The mine's design for a maze. `plan` is the mine the room is built over (read for nothing the maze does not hold: the portal is the room's frame, `mineRooms.ts`). */
 export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
-  void plan;
   const blocks: Block[] = [];
   for (let r = 0; r < MAZE_ROWS; r++) {
     let start = -1;
@@ -48,6 +48,21 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
         start = -1;
       }
     }
+  }
+  // The fittings the picture draws (`sim/forest/mineFittings.ts`): the ore car, the fall at each caved end and the chute's trough.
+  const fit = mineFittings(maze, plan.hash);
+  if (fit.car !== null) {
+    blocks.push({ s: fit.car.s, d: fit.car.d, ax: fit.car.as, ad: fit.car.ad, ha: fit.car.hu, hb: fit.car.hv, y0: 0, y1: fit.car.h });
+  }
+  for (const h of fit.heaps as readonly FittingHeap[]) {
+    const r = heapRect(h);
+    blocks.push({ s: (r.s0 + r.s1) / 2, d: (r.d0 + r.d1) / 2, ax: h.ds, ad: h.dd, ha: h.solid / 2, hb: MAZE_CELL / 2, y0: 0, y1: MINE_BLOCK_H });
+  }
+  if (fit.chute !== null) {
+    const r = chuteRect(fit.chute);
+    const ds = fit.chute.ds;
+    const dd = fit.chute.dd;
+    blocks.push({ s: (r.s0 + r.s1) / 2, d: (r.d0 + r.d1) / 2, ax: ds, ad: dd, ha: (CHUTE_FAR - CHUTE_NEAR) / 2, hb: CHUTE_HALF, y0: 0, y1: CHUTE_H });
   }
   const marks: { name: string; s: number; d: number; y: number }[] = [
     { name: "mouth", s: cellS(MOUTH_COL), d: MINE_ARRIVE_D, y: 0 },
