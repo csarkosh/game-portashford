@@ -9,9 +9,12 @@ import type { Palette } from "./mapStyle.js";
 /** The radius of a pin's head at scale 1, pixels. */
 export const PIN_R = 8;
 
+/** What a pin stands for: a place of the town, or a village's general store (which the town has none of). */
+export type PinKind = PlaceKind | "store";
+
 /** The pin's colour for a kind of place. */
-export function placeColour(p: Palette, kind: PlaceKind): string {
-  return kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
+export function placeColour(p: Palette, kind: PinKind): string {
+  return kind === "store" ? p.store : kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
 }
 
 /** The pin's outline: a circle with a point below it, its tip at (`x`, `y`). Its head's centre is returned. */
@@ -27,7 +30,7 @@ function dropPath(path: PathLike, x: number, y: number, r: number): { cx: number
 }
 
 /** The glyph of a kind of place in white, in a box about (`cx`, `cy`) that is 10 units across, a unit `s` pixels. */
-function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: number): void {
+function glyphPath(path: PathLike, kind: PinKind, cx: number, cy: number, s: number): void {
   const r = (x: number, y: number, w: number, h: number): void => path.rect(cx + x * s, cy + y * s, w * s, h * s);
   const pt = (x: number, y: number): [number, number] => [cx + x * s, cy + y * s];
   if (kind === "bar") {
@@ -53,6 +56,16 @@ function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: n
     r(-4.6, -3.4, 1.4, 6.4);
     r(-4.6, 0.2, 9.2, 2.6);
     r(-2.8, -1.6, 3.4, 1.4);
+  } else if (kind === "store") {
+    // A shop front: an awning over a window, a door and a base.
+    path.moveTo(...pt(-4.8, -1.4));
+    path.lineTo(...pt(-3.6, -4.4));
+    path.lineTo(...pt(3.6, -4.4));
+    path.lineTo(...pt(4.8, -1.4));
+    path.closePath();
+    r(-3.8, -0.6, 2.6, 3.4);
+    r(0.4, -0.6, 3.4, 4.2);
+    r(-4.8, 3.6, 9.6, 0.8);
   } else if (kind === "restaurant") {
     // A fork and a knife: the fork's three tines over its neck and handle, the knife's blade rounded at its back.
     r(-3.9, -4.2, 0.8, 3);
@@ -81,7 +94,7 @@ function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: n
 }
 
 /** A place's pin standing at (`x`, `y`) at `scale` times the usual size. Three drawing operations. */
-export function drawPin(ctx: MapCtx, p: Palette, kind: PlaceKind, x: number, y: number, scale: number): void {
+export function drawPin(ctx: MapCtx, p: Palette, kind: PinKind, x: number, y: number, scale: number): void {
   const r = PIN_R * scale;
   const drop = ctx.newPath();
   const c = dropPath(drop, x, y, r);

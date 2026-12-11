@@ -356,7 +356,8 @@ export type Route = {
   readonly straight: boolean;
 };
 
-function finish(pts: number[], names: string[], profile: Profile, offStreet: boolean, straight: boolean): Route {
+/** A route from its points and the name of each stretch (one fewer than the points): points that coincide are one, and the length is summed. */
+export function finishRoute(pts: number[], names: string[], profile: Profile, offStreet: boolean, straight: boolean): Route {
   // Points that coincide are one.
   const p: number[] = [pts[0] as number, pts[1] as number];
   const nm: string[] = [];
@@ -375,7 +376,7 @@ function finish(pts: number[], names: string[], profile: Profile, offStreet: boo
 export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx: number, gz: number): Route {
   const s = snapTo(g, profile, sx, sz);
   const t = snapTo(g, profile, gx, gz);
-  const straight = (): Route => finish([sx, sz, gx, gz], [""], profile, false, true);
+  const straight = (): Route => finishRoute([sx, sz, gx, gz], [""], profile, false, true);
   if (s === null || t === null) return straight();
   const found = search(g, profile, s);
   const se = g.edges[s.edge] as Edge;
@@ -427,7 +428,7 @@ export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx
   }
   pts.push(gx, gz);
   names.push("");
-  return finish(pts, names, profile, s.dist > SNAP_START, false);
+  return finishRoute(pts, names, profile, s.dist > SNAP_START, false);
 }
 
 /**

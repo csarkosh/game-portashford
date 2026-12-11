@@ -14,6 +14,9 @@ import { areaBox, areasOf } from "./mapAreas.js";
 import { formatDistance } from "./mapNav.js";
 import type { VillageRow } from "./villageRow.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
+import { villageGeo, villageJob, type VillageGeo, type VillageShop } from "./mapVillageGeo.js";
+import type { Village } from "../../sim/villages/record.js";
+import { tr } from "../../i18n/tr.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
 import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
 import { directionOnScreen, worldToScreen, type MapView } from "./mapView.js";
@@ -43,6 +46,10 @@ export type Scene = {
   readonly slim: string | null;
   /** The villages the map knows that may lie in the view (`mapVillages.ts`): drawn as a dot and a name. */
   readonly villages?: readonly VillageRow[];
+  /** The villages whose records are at hand and lie in the view (`villageWarm.ts`'s warmed list, passed in by the minimap): drawn up close, at `OVERVIEW_MPP` a pixel or nearer, with a pin for each of their shops. */
+  readonly nearVillages?: readonly Village[];
+  /** The road distance to each place of the data, metres, where the minimap has them (the border pins say it); else the straight line is said. */
+  readonly placeMetres?: readonly number[];
   /** The map is the watch's screen: the slim line stands lower, under the watch's status line, and the border pins keep clear of both. */
   readonly watch?: boolean;
 };
@@ -70,6 +77,18 @@ const COAST_AHEAD = 1000;
 
 /** The large map shows the detail (piers, floats and gangways, the crossings' marks, the swing span, the landmarks' names) at this many metres a pixel or fewer: the corner map and the watch never do. */
 export const DETAIL_MPP = 2.5;
+
+/** How many villages are kept drawn up close at once: the nearest of those the minimap names. */
+export const MAX_VILLAGE_LAYERS = 8;
+
+/** What a village up close costs a frame at the most: two fills and two edges for its buildings (the shops' apart), two groups of streets, and a pin of three operations and a name for each of three shops. */
+export const OPS_PER_VILLAGE = 4 + 4 + 3 * 4;
+
+/** A village's pin as the last frame drew it: the shop, and where its tip stood on the screen. */
+export type ShopPin = { readonly shop: VillageShop; x: number; y: number };
+
+/** A village up close as the drawing keeps it: its making (a generator, until it is done), its geometry and its paths. */
+type VillageLayer = { job: Generator<number, VillageGeo, void> | null; geo: VillageGeo | null; paths: TilePaths | null };
 
 /** The side of a tile of the paths, in cells. */
 export const TILE_CELLS = 4;
@@ -200,6 +219,13 @@ export class MapDrawer {
   /** Whether the last frame left out a tile whose paths were not made. */
   partial = false;
   private readonly paths = new Map<Tile, TilePaths>();
+  /** The villages drawn up close, by record: made in steps by `makeExtra` and dropped as soon as a frame does not ask for them. */
+  private readonly vlayers = new Map<Village, VillageLayer>();
+  private readonly wantVillages: Village[] = [];
+  /** Whether the last frame left out a village whose geometry was not made yet. */
+  pending = false;
+  /** The shop pins the last frame drew. */
+  shopPins: ShopPin[] = [];
   private readonly coastPaths = new WeakMap<CoastChunk, CoastPaths>();
   private readonly overviews = new WeakMap<MapData, TilePaths>();
   /** What the last frame wanted of the coast layer and had not (the chunks as level and index) and whether it wanted the town's overview: `makeExtra` makes them, one a frame. */
@@ -296,6 +322,29 @@ export class MapDrawer {
     return path;
   }
 
+  /** A village's geometry as paths: its houses and its shops as buildings, its lane or side street as a group of streets. */
+  private villagePaths(geo: VillageGeo): TilePaths {
+    return { ...this.emptyPaths(), building: polyPath(this.ctx, geo.houses), enterable: polyPath(this.ctx, geo.shopFootprints), streets: this.groupStreets(geo.ways) };
+  }
+
+  /** How many villages are drawn up close, and how many of them have their geometry (a test's). */
+  villageLayers(): { kept: number; made: number } {
+    let made = 0;
+    for (const l of this.vlayers.values()) if (l.paths !== null) made++;
+    return { kept: this.vlayers.size, made };
+  }
+
+  /** One step of a village's making (at most `VILLAGE_STEP` units of work). */
+  private stepVillage(v: Village, l: VillageLayer): void {
+    l.job ??= villageJob(v);
+    const r = l.job.next();
+    if (r.done === true) {
+      l.geo = r.value;
+      l.paths = this.villagePaths(r.value);
+      l.job = null;
+    }
+  }
+
   private emptyPaths(): TilePaths {
     return { green: null, block: null, water: null, made: null, deck: null, deckDetail: null, pavement: null, building: null, landmark: null, enterable: null, streets: [], stairs: null, rails: null, trestles: null };
   }
@@ -355,6 +404,13 @@ export class MapDrawer {
         continue;
       }
       if (layer.step(w.level, w.index) !== undefined) this.wanted.shift();
+      return true;
+    }
+    // A village up close, a step a call.
+    for (const v of this.wantVillages) {
+      const l = this.vlayers.get(v);
+      if (l === undefined || l.paths !== null) continue;
+      this.stepVillage(v, l);
       return true;
     }
     return false;
@@ -474,6 +530,37 @@ export class MapDrawer {
 
   private readonly coastList: CoastPaths[] = [];
 
+  /**
+   * The villages up close: where the view is at `OVERVIEW_MPP` a pixel or nearer, the villages the scene names (at most `MAX_VILLAGE_LAYERS`) are drawn with the tiles' paths, each made once and kept while it is named; one that is not named is dropped. With `onlyMade`
+   * a village that is not made is left for `makeExtra` (`pending`), else it is made at once.
+   */
+  private nearVillagesIn(s: Scene, list: TilePaths[]): void {
+    const want = s.view.mpp <= OVERVIEW_MPP && s.nearVillages !== undefined ? s.nearVillages.slice(0, MAX_VILLAGE_LAYERS) : [];
+    for (const v of this.vlayers.keys()) if (!want.includes(v)) this.vlayers.delete(v);
+    this.wantVillages.length = 0;
+    this.pending = false;
+    this.shopPins.length = 0;
+    for (const v of want) {
+      let l = this.vlayers.get(v);
+      if (l === undefined) {
+        l = { job: null, geo: null, paths: null };
+        this.vlayers.set(v, l);
+      }
+      if (l.paths === null) {
+        if (this.onlyMade) {
+          this.wantVillages.push(v);
+          this.pending = true;
+          continue;
+        }
+        const geo = villageGeo(v);
+        l.geo = geo;
+        l.paths = this.villagePaths(geo);
+      }
+      list.push(l.paths);
+      for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, x: 0, y: 0 });
+    }
+  }
+
   /** Draws a frame. */
   draw(s: Scene): void {
     const ctx = this.ctx;
@@ -529,6 +616,7 @@ export class MapDrawer {
       }
     }
     for (const c of coast) list.push(c);
+    this.nearVillagesIn(s, list);
     this.partial = tilesMade < tiles.length || coastMissing || overviewMissing;
     if (this.partial) this.surveyGrid(v, pal);
     const detail = s.large && mpp <= DETAIL_MPP;
@@ -996,10 +1084,15 @@ export class MapDrawer {
     const p = { x: 0, y: 0 };
     if (e >= 0.5) {
       const band = ctx.newPath();
+      // A far route has a point every 64 m or so of road: those within two pixels of the last drawn are not drawn (the last point always is), so that the path has no more segments than the screen has room for.
+      let lx = NaN, ly = NaN;
       for (let i = 0; i < pts.length; i += 2) {
         worldToScreen(v, pts[i] as number, pts[i + 1] as number, p);
         if (i === 0) band.moveTo(p.x, p.y);
-        else band.lineTo(p.x, p.y);
+        else if (i === pts.length - 2 || Math.hypot(p.x - lx, p.y - ly) >= 2) band.lineTo(p.x, p.y);
+        else continue;
+        lx = p.x;
+        ly = p.y;
       }
       ctx.stroke(band, pal.routeEdge, 10, { cap: "round" });
       ctx.stroke(band, pal.route, 6.5, { cap: "round" });
@@ -1117,7 +1210,7 @@ export class MapDrawer {
   /** The words at a border pin: its distance, or for a marker that stands for several places the town's name and the distance to the nearest. */
   private borderText(s: Scene, i: number): string {
     const place = s.data.places[i] as MapPlace;
-    const d = formatDistance(Math.hypot(place.x - s.player.x, place.z - s.player.z));
+    const d = formatDistance(s.placeMetres?.[i] ?? Math.hypot(place.x - s.player.x, place.z - s.player.z));
     if (this.merged[i] !== true) return d;
     const area = areasOf(s.data)[0];
     return area === undefined ? d : `${area.name.toUpperCase()} ${d}`;
@@ -1191,6 +1284,7 @@ export class MapDrawer {
       this.ops += 3;
       if ((!small || chosen) && v.mpp <= OVERVIEW_MPP) this.placeName(s, pal, place, spot.x, spot.y, scale);
     });
+    this.shopMarks(s, pal, pin, small);
     for (const w of s.waypoints) {
       worldToScreen(v, w.x, w.z, p);
       if (p.x < -20 || p.x > v.w + 20 || p.y < -20 || p.y > v.h + 20) continue;
@@ -1205,8 +1299,25 @@ export class MapDrawer {
     this.ops += s.e < 0.5 ? 3 : 2;
   }
 
+  /** The pins of the shops of the villages drawn up close: at the door, in the town's pin style for a bar and a cafe and a store's own; the name beside it as a place's is. */
+  private shopMarks(s: Scene, pal: Palette, pin: number, small: boolean): void {
+    const { view: v } = s;
+    const q = { x: 0, y: 0 };
+    for (const sp of this.shopPins) {
+      worldToScreen(v, sp.shop.x, sp.shop.z, q);
+      sp.x = q.x;
+      sp.y = q.y;
+      if (q.x < 6 || q.x > v.w - 6 || q.y < 24 || q.y > v.h - 4) continue;
+      const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === sp.shop.place;
+      const scale = (chosen ? 1.35 : 1) * pin;
+      drawPin(this.ctx, pal, sp.shop.kind, q.x, q.y, scale);
+      this.ops += 3;
+      if (!small || chosen) this.placeName(s, pal, { name: tr(sp.shop.name) }, q.x, q.y, scale);
+    }
+  }
+
   /** A place's name beside its pin, when there is room for it in the view. */
-  private placeName(s: Scene, pal: Palette, place: MapPlace, x: number, y: number, scale: number): void {
+  private placeName(s: Scene, pal: Palette, place: { readonly name: string }, x: number, y: number, scale: number): void {
     const size = s.soft ? 10 : 11;
     const tw = this.ctx.measure(place.name, size, !s.soft);
     const left = x + 10 * scale + 2;

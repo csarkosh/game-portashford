@@ -6,7 +6,10 @@
 import { currentLanguage, tr, trf } from "../../i18n/tr.js";
 import type { MapData } from "./mapData.js";
 import { MAP_WAYPOINT } from "../words.js";
+import { VILLAGE_PLACE, villageOfRoom } from "../../sim/inside/villageRooms.js";
 import { advanceRoute, nearRoute, planRoute, type Graph, type Profile, type Route } from "./mapRoute.js";
+import { planWorldRoute, type RoadWorld } from "./mapRoads.js";
+import { shopsOf } from "./mapVillageGeo.js";
 import type { Waypoint } from "./mapDraw.js";
 
 /** How many waypoints are kept as flags: the newest replaces the oldest. */
@@ -16,6 +19,10 @@ export const OFF_ROUTE = 15, REMAKE_EVERY = 1;
 /** Within this of the destination the player has arrived, metres. */
 export const ARRIVED = 8;
 
+/**
+ * What the player means to go to: a place (by its room's id: the town's, 1 to 5, or a village shop's, `VILLAGE_PLACE` and up) or a waypoint (by its id). A village shop is a `place` whose id is its room's (`villageRooms.ts`), so the save, which holds the
+ * destination as it is, writes and reads the same two fields it always did (`parseSave` does not look inside it).
+ */
 export type Destination = { readonly kind: "place" | "waypoint"; readonly id: number };
 
 export type Nav = {
@@ -83,10 +90,40 @@ export function restoreNav(saved: Pick<Nav, "waypoints" | "dest">): void {
   nav.dest = saved.dest;
 }
 
+/** Village shops chosen as destinations, by room id, as found: the door's point and name (kept for the seed they were found for); a village whose record cannot be made yet is asked again after `GOAL_RETRY` calls. */
+const SHOP_GOALS = new Map<number, { x: number; z: number; name: string } | null>();
+let shopGoalsSeed = NaN;
+let shopGoalWait = 0;
+export const GOAL_RETRY = 60;
+
+function shopGoal(seed: number, id: number): { x: number; z: number; name: string } | null {
+  if (shopGoalsSeed !== seed) {
+    SHOP_GOALS.clear();
+    shopGoalsSeed = seed;
+    shopGoalWait = 0;
+  }
+  const kept = SHOP_GOALS.get(id);
+  if (kept !== undefined) return kept;
+  if (shopGoalWait > 0) {
+    shopGoalWait--;
+    return null;
+  }
+  const at = villageOfRoom(seed, { id });
+  if (at === null) {
+    shopGoalWait = GOAL_RETRY;
+    return null;
+  }
+  const shop = shopsOf(at.village).find((s) => s.place === id);
+  const goal = shop === undefined ? null : { x: shop.x, z: shop.z, name: tr(shop.name) };
+  SHOP_GOALS.set(id, goal);
+  return goal;
+}
+
 /** The destination as a point and a name, or null for none. */
 export function goalOf(data: MapData): { x: number; z: number; name: string } | null {
   const d = nav.dest;
   if (d === null) return null;
+  if (d.kind === "place" && d.id >= VILLAGE_PLACE) return shopGoal(data.seed, d.id);
   if (d.kind === "place") {
     const p = data.places.find((q) => q.id === d.id);
     return p === undefined ? null : { x: p.x, z: p.z, name: p.name };
@@ -115,15 +152,17 @@ export function newTracker(): Tracker {
  * It is made again at once when the goal or the profile has changed, and when the player is more than `OFF_ROUTE` metres off it (at most once
  * in `REMAKE_EVERY` seconds); otherwise the part already travelled is dropped. `now` is in seconds. Answers the route, or null with no goal.
  */
-export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number, z: number, profile: Profile, goal: { x: number; z: number } | null): Route | null {
+export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number, z: number, profile: Profile, goal: { x: number; z: number } | null, world?: () => RoadWorld | null, sig = ""): Route | null {
   if (goal === null) {
     t.route = null;
     t.key = "";
     return null;
   }
-  const key = `${goal.x.toFixed(2)},${goal.z.toFixed(2)}|${profile}`;
+  const key = `${goal.x.toFixed(2)},${goal.z.toFixed(2)}|${profile}|${sig}`;
   const remake = (): void => {
-    t.route = planRoute(g(), profile, x, z, goal.x, goal.z);
+    // Outside the town's data the route follows the coast's roads (`mapRoads.ts`); inside it, the streets, as it always did.
+    const w = world === undefined ? null : world();
+    t.route = w === null ? planRoute(g(), profile, x, z, goal.x, goal.z) : planWorldRoute(w, profile, x, z, goal.x, goal.z);
     t.key = key;
     t.at = now;
   };

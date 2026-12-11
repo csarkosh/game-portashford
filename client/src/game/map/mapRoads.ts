@@ -1,0 +1,469 @@
+/**
+ * Routes by road outside the town. The town's street graph (`mapRoute.ts`) ends where the town's data does, 3 km north and south of the anchor; past it the world is a highway beside the shore, a valley every 9 km with a road inland and, here and
+ * there, a village on the highway or up a valley. A route that starts or ends out there is made of the pieces of a small network, joined to the town's graph at its ports:
+ *
+ * - **the highway**, sampled by the world's own line for it (`roadCenterX`) every `HW_STEP` metres (wider where the stretch is so long that it would be more than `SAMPLES_MAX` samples: past 130 km),
+ * - **a valley's road** inland from where it leaves the highway (the bridge's end), by `inlandRoadAt` every `VALLEY_STEP` metres, valley 0's from the town's data's end (its port, `PORT_V0`),
+ * - **a village's way to a door**: the shop's own tail (`mapVillageGeo.ts`: from the door across the lane or the path to the road) when the village's record is at hand, and a village's side street,
+ * - **straight** from a point that is on no road to the nearest point of one (a waypoint dropped in a field), and
+ * - **the town's graph**, by `planRoute`, from and to the town's three ports: the highway's two ends and valley 0's road.
+ *
+ * The network for one route is a handful of nodes (the two ends, the places they meet a road, the valleys' roots and the ports), and the shortest way over it is found by a plain search; only the edges the search looks at are sampled, so a route's cost is
+ * the length of its roads over the sample step (`calls` of the result, pinned by a test: at most `CALLS_MAX` of each kind), whatever the number of villages. No segment lies over water that the roads themselves do not cross: the highway and the valleys' roads are
+ * the world's own, and a straight leg is a waypoint's own.
+ *
+ * Pure: no canvas and no DOM.
+ */
+import { bridgeSpanFor, inlandRoadAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
+import { planFor } from "../../sim/town/planFor.js";
+import { siteFor } from "../../sim/town/siteFor.js";
+import { SITE_HIGHWAY, SITE_VALLEY, villageCentreAt, type Village } from "../../sim/villages/record.js";
+import { HIGHWAY, REACH, type MapData } from "./mapData.js";
+import { finishRoute, planRoute, routeLengths, SNAP_START, type Graph, type Profile, type Route } from "./mapRoute.js";
+import { shopsOf, type Joint } from "./mapVillageGeo.js";
+import type { VillageRow } from "./villageRow.js";
+
+/** The highway is sampled every this many metres (a chord this long lies within 2 m of a curve of 340 m radius, the most the highway bends, and is within 0.1 percent of its length). */
+export const HW_STEP = 64;
+/** A valley's road is sampled every this many metres of x. */
+export const VALLEY_STEP = 64;
+/** The most samples of one stretch: a longer one is sampled wider. */
+export const SAMPLES_MAX = 2048;
+/** The most of each kind of call to the world one route makes (a pinned bound). */
+export const CALLS_MAX = 4096;
+/** A point this near a shop's door is the door's. */
+export const DOOR_NEAR = 3;
+/** A point this near a village's side street is on it. */
+export const STREET_NEAR = 12;
+/** How far from the town's data's east end valley 0's road is taken up as a road of the coast. */
+export const PORT_V0 = 40;
+
+export type RoadWorld = {
+  readonly data: MapData;
+  readonly graph: Graph;
+  /** The villages whose records are at hand and lie near either end of a route (the shops' doors and the side streets are theirs). */
+  readonly villages: readonly Village[];
+};
+
+/** What a route cost the world: the highway's centres and the valleys' road samples it asked for. */
+export type RoadCalls = { hw: number; valley: number };
+/** The last route's calls (a test's). */
+export const LAST_CALLS: RoadCalls = { hw: 0, valley: 0 };
+
+type Town = { readonly seed: number; readonly ax: number; readonly z0: number; readonly z1: number; readonly hwName: string; readonly valleyName: string; readonly x0: number };
+const TOWNS = new WeakMap<MapData, Town>();
+
+function townOf(data: MapData): Town {
+  let t = TOWNS.get(data);
+  if (t === undefined) {
+    const plan = planFor(data.seed);
+    const hw = data.segments.find((s) => s.cls === HIGHWAY && s.name !== "");
+    t = { seed: data.seed, ax: siteFor(data.seed).anchor.x, z0: data.z0, z1: data.z1, hwName: hw?.name ?? plan.streets.find((s) => s.kind === "highway")?.name ?? "", valleyName: plan.streets.find((s) => s.kind === "route")?.name ?? "", x0: siteFor(data.seed).anchor.x + REACH - PORT_V0 };
+    TOWNS.set(data, t);
+  }
+  return t;
+}
+
+/** The highway's name as the town's data has it. */
+export function highwayNameOf(data: MapData): string {
+  return townOf(data).hwName;
+}
+
+/** Whether a point is in the town's data (its streets are the graph's) and not on the coast beyond it. */
+export function townSide(data: MapData, x: number, z: number): boolean {
+  const t = townOf(data);
+  return z >= t.z0 && z <= t.z1 && x <= t.x0;
+}
+
+const STARTS = new Map<number, { x: number; z: number } | null>();
+
+/** Where valley `k`'s road leaves the highway (the bridge's end), or null for a valley without one; valley 0's is its port. */
+function valleyStart(t: Town, k: number): { x: number; z: number } | null {
+  if (k === 0) {
+    const r = inlandRoadAt(t.seed, 0, t.x0);
+    return r === null ? null : { x: t.x0, z: r.centreZ };
+  }
+  const key = t.seed * 4096 + k;
+  let s = STARTS.get(key);
+  if (s === undefined) {
+    const sp = bridgeSpanFor(t.seed, k);
+    const r = sp === null ? null : inlandRoadAt(t.seed, k, Math.max(sp.xA, sp.xB));
+    s = r === null ? null : { x: r.startX, z: r.startZ };
+    if (STARTS.size > 512) STARTS.clear();
+    STARTS.set(key, s);
+  }
+  return s;
+}
+
+type Counter = RoadCalls;
+
+const hwX = (t: Town, z: number, c: Counter): number => {
+  c.hw++;
+  return roadCenterX(t.seed, z);
+};
+
+/** The centre z of valley `k`'s road at x, or null. */
+const valleyZ = (t: Town, k: number, x: number, c: Counter): number | null => {
+  c.valley++;
+  const r = inlandRoadAt(t.seed, k, x);
+  return r === null ? null : r.centreZ;
+};
+
+/** The highway from z `a` to z `b` (either order) as x, z pairs from `a` to `b`. */
+function hwLine(t: Town, a: number, b: number, c: Counter): number[] {
+  const n = Math.max(1, Math.min(SAMPLES_MAX, Math.ceil(Math.abs(b - a) / HW_STEP)));
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const z = i === n ? b : a + ((b - a) * i) / n;
+    out.push(hwX(t, z, c), z);
+  }
+  return out;
+}
+
+/** Valley `k`'s road from x `a` to x `b` as x, z pairs from `a` to `b` (null where the road is missing on the way). */
+function valleyLine(t: Town, k: number, a: number, b: number, c: Counter): number[] | null {
+  const n = Math.max(1, Math.min(SAMPLES_MAX, Math.ceil(Math.abs(b - a) / VALLEY_STEP)));
+  const out: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const x = i === n ? b : a + ((b - a) * i) / n;
+    const z = valleyZ(t, k, x, c);
+    if (z === null) return null;
+    out.push(x, z);
+  }
+  return out;
+}
+
+type Attach =
+  | { readonly kind: "town"; readonly x: number; readonly z: number }
+  | { readonly kind: "road"; readonly joint: Joint; readonly tail: readonly number[] };
+
+/** The nearest point of the highway to (x, z) within 400 m of z along it (the ternary search of a convex distance), kept out of the town's own stretch. */
+function nearestHw(t: Town, x: number, z: number, c: Counter): { z: number; d: number } {
+  if (z >= t.z0 && z <= t.z1) return { z, d: Infinity };
+  let lo = z - 400;
+  let hi = z + 400;
+  const f = (zz: number): number => Math.hypot(hwX(t, zz, c) - x, zz - z);
+  for (let i = 0; i < 26; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (f(m1) < f(m2)) hi = m2;
+    else lo = m1;
+  }
+  let zz = (lo + hi) / 2;
+  // Never inside the town's stretch.
+  if (z < t.z0) zz = Math.min(zz, t.z0);
+  else zz = Math.max(zz, t.z1);
+  return { z: zz, d: f(zz) };
+}
+
+/** The nearest point of valley `k`'s road to (x, z): a scan along x and a ternary search about its best. */
+function nearestValley(t: Town, k: number, x: number, z: number, c: Counter): { x: number; z: number; d: number } | null {
+  const s = valleyStart(t, k);
+  if (s === null) return null;
+  const xe = Math.max(s.x, x + 600);
+  const cs = Math.max(VALLEY_STEP * 2, (xe - s.x) / 300);
+  let best = Infinity;
+  let bx = s.x;
+  for (let xx = s.x; xx <= xe + cs; xx += cs) {
+    const zz = valleyZ(t, k, Math.min(xx, xe), c);
+    if (zz === null) continue;
+    const d = Math.hypot(Math.min(xx, xe) - x, zz - z);
+    if (d < best) {
+      best = d;
+      bx = Math.min(xx, xe);
+    }
+  }
+  if (!Number.isFinite(best)) return null;
+  let lo = Math.max(s.x, bx - cs);
+  let hi = Math.min(xe, bx + cs);
+  const f = (xx: number): number => {
+    const zz = valleyZ(t, k, xx, c);
+    return zz === null ? Infinity : Math.hypot(xx - x, zz - z);
+  };
+  for (let i = 0; i < 24; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (f(m1) < f(m2)) hi = m2;
+    else lo = m1;
+  }
+  const xx = (lo + hi) / 2;
+  const zz = valleyZ(t, k, xx, c);
+  if (zz === null) return null;
+  return { x: xx, z: zz, d: Math.hypot(xx - x, zz - z) };
+}
+
+/** Where a point meets the roads: the town's graph, a shop's door, a village's side street, or the nearest point of the highway or of a valley's road, joined to it by a straight tail. */
+function attach(w: RoadWorld, t: Town, x: number, z: number, c: Counter): Attach {
+  if (townSide(w.data, x, z)) return { kind: "town", x, z };
+  for (const v of w.villages) {
+    for (const s of shopsOf(v)) {
+      if (Math.hypot(s.x - x, s.z - z) < DOOR_NEAR) return { kind: "road", joint: s.joint, tail: s.tail };
+    }
+    if (v.site === SITE_VALLEY && v.street) {
+      const g = v.streetGeo;
+      const mx = g[1] as number, mz = g[2] as number, ux = g[3] as number, uz = g[4] as number, len = g[7] as number;
+      const along = Math.min(len, Math.max(0, (x - mx) * ux + (z - mz) * uz));
+      const px = mx + ux * along;
+      const pz = mz + uz * along;
+      if (Math.hypot(px - x, pz - z) <= STREET_NEAR) return { kind: "road", joint: { kind: "valley", k: v.k, x: mx }, tail: [x, z, px, pz, mx, mz, mx, villageCentreAt(v, mx)] };
+    }
+  }
+  let best: Attach | null = null;
+  let bestD = Infinity;
+  const hw = nearestHw(t, x, z, c);
+  if (hw.d < bestD) {
+    bestD = hw.d;
+    best = { kind: "road", joint: { kind: "hw", z: hw.z }, tail: [x, z, hwX(t, hw.z, c), hw.z] };
+  }
+  const k0 = Math.round(z / VALLEY_SPACING);
+  for (let k = k0 - 1; k <= k0 + 1; k++) {
+    const v = nearestValley(t, k, x, z, c);
+    if (v !== null && v.d < bestD) {
+      bestD = v.d;
+      best = { kind: "road", joint: { kind: "valley", k, x: v.x }, tail: [x, z, v.x, v.z] };
+    }
+  }
+  return best ?? { kind: "town", x, z };
+}
+
+type Node = { readonly id: string; readonly x: number; readonly z: number };
+type Line = { pts: number[]; names: string[] };
+type Edge = { readonly a: string; readonly b: string; readonly make: () => Line | null };
+
+/** The shortest way from one point to another over the town's graph and the roads of the coast: a route, or null where there is none (the search found no way). */
+function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number, c: Counter): Route | null {
+  const t = townOf(w.data);
+  const A = attach(w, t, sx, sz, c);
+  const B = attach(w, t, gx, gz, c);
+  const nodes = new Map<string, Node>();
+  const edges: Edge[] = [];
+  const addNode = (id: string, x: number, z: number): void => {
+    if (!nodes.has(id)) nodes.set(id, { id, x, z });
+  };
+  const tailEdge = (from: string, to: string, pts: readonly number[]): void => {
+    edges.push({ a: from, b: to, make: () => lineOf(pts, "") });
+  };
+  addNode("A", sx, sz);
+  addNode("B", gx, gz);
+  // The spine: nodes on the highway by z; valleys: nodes on a road by x.
+  const spine: { id: string; z: number }[] = [];
+  const valleys = new Map<number, { id: string; x: number }[]>();
+  const spineNode = (z: number): string => {
+    const id = `h${z.toFixed(3)}`;
+    if (!nodes.has(id)) {
+      addNode(id, hwX(t, z, c), z);
+      spine.push({ id, z });
+    }
+    return id;
+  };
+  const valleyNode = (k: number, x: number): string => {
+    const id = `v${k}:${x.toFixed(3)}`;
+    if (!nodes.has(id)) {
+      addNode(id, x, valleyZ(t, k, x, c) ?? 0);
+      let list = valleys.get(k);
+      if (list === undefined) valleys.set(k, (list = []));
+      list.push({ id, x });
+    }
+    return id;
+  };
+  const roots = new Set<number>();
+  const jointNode = (j: Joint): string => {
+    if (j.kind === "hw") return spineNode(j.z);
+    roots.add(j.k);
+    return valleyNode(j.k, j.x);
+  };
+  // The ports of the town: the highway's two ends and valley 0's road.
+  const needTown = A.kind === "town" || B.kind === "town" || [A, B].some((q) => q.kind === "road" && q.joint.kind === "valley" && q.joint.k === 0);
+  const ports: string[] = [];
+  const townEnds = (): void => {
+    const tn = spineNode(t.z1);
+    const ts = spineNode(t.z0);
+    ports.push(tn, ts);
+    const s0 = valleyStart(t, 0);
+    if (s0 !== null) ports.push(valleyNode(0, s0.x));
+  };
+  if (needTown || (A.kind === "road" && B.kind === "road" && spanCrossesTown(A, B, t))) townEnds();
+  const attachNode = (q: Attach, id: string): void => {
+    if (q.kind === "road") tailEdge(id, jointNode(q.joint), q.tail);
+  };
+  attachNode(A, "A");
+  attachNode(B, "B");
+  // A road branch's root joins the spine (valley k's start is the highway's point at its z).
+  for (const k of roots) {
+    const s = valleyStart(t, k);
+    if (s === null) continue;
+    const root = valleyNode(k, s.x);
+    if (k === 0) {
+      if (!ports.includes(root)) ports.push(root);
+    } else {
+      const hid = spineNode(s.z);
+      tailEdge(root, hid, [s.x, s.z]);
+    }
+  }
+  // Spine edges between neighbours (the town's own stretch is the town's).
+  spine.sort((p, q) => p.z - q.z);
+  for (let i = 1; i < spine.length; i++) {
+    const p = spine[i - 1] as { id: string; z: number };
+    const q = spine[i] as { id: string; z: number };
+    if (p.z >= t.z0 - 1e-6 && q.z <= t.z1 + 1e-6) continue;
+    edges.push({ a: p.id, b: q.id, make: () => lineOf(hwLine(t, p.z, q.z, c), t.hwName) });
+  }
+  for (const [k, list] of valleys) {
+    list.sort((p, q) => p.x - q.x);
+    for (let i = 1; i < list.length; i++) {
+      const p = list[i - 1] as { id: string; x: number };
+      const q = list[i] as { id: string; x: number };
+      edges.push({
+        a: p.id, b: q.id,
+        make: () => {
+          const line = valleyLine(t, k, p.x, q.x, c);
+          return line === null ? null : lineOf(line, k === 0 ? t.valleyName : "");
+        },
+      });
+    }
+  }
+  // The town: between its ports, and from a point of it to each.
+  const townEdge = (a: string, b: string): void => {
+    const na = nodes.get(a) as Node;
+    const nb = nodes.get(b) as Node;
+    edges.push({
+      a, b,
+      make: () => {
+        const r = planRoute(w.graph, profile, na.x, na.z, nb.x, nb.z);
+        return { pts: r.pts.slice(), names: r.names.slice() };
+      },
+    });
+  };
+  for (let i = 0; i < ports.length; i++) for (let j = i + 1; j < ports.length; j++) townEdge(ports[i] as string, ports[j] as string);
+  if (A.kind === "town") for (const p of ports) townEdge("A", p);
+  if (B.kind === "town") for (const p of ports) townEdge("B", p);
+
+  // Shortest way by a plain search; an edge's line is made once, when the search first looks at it.
+  const made = new Map<Edge, { line: Line | null; len: number }>();
+  const lineFor = (e: Edge): { line: Line | null; len: number } => {
+    let m = made.get(e);
+    if (m === undefined) {
+      const l = e.make();
+      m = { line: l, len: l === null ? Infinity : lengthOf(l.pts) };
+      made.set(e, m);
+    }
+    return m;
+  };
+  const dist = new Map<string, number>([["A", 0]]);
+  const via = new Map<string, { e: Edge; from: string }>();
+  const done = new Set<string>();
+  for (;;) {
+    let u: string | null = null;
+    let ud = Infinity;
+    for (const [id, d] of dist) if (!done.has(id) && d < ud) {
+      u = id;
+      ud = d;
+    }
+    if (u === null || u === "B") break;
+    done.add(u);
+    for (const e of edges) {
+      if (e.a !== u && e.b !== u) continue;
+      const v = e.a === u ? e.b : e.a;
+      if (done.has(v)) continue;
+      const len = lineFor(e).len;
+      if (ud + len < (dist.get(v) ?? Infinity)) {
+        dist.set(v, ud + len);
+        via.set(v, { e, from: u });
+      }
+    }
+  }
+  if (!via.has("B")) return null;
+  const chain: { e: Edge; from: string; to: string }[] = [];
+  for (let at = "B"; at !== "A";) {
+    const step = via.get(at) as { e: Edge; from: string };
+    chain.push({ e: step.e, from: step.from, to: at });
+    at = step.from;
+  }
+  chain.reverse();
+  const pts: number[] = [sx, sz];
+  const names: string[] = [];
+  for (const step of chain) {
+    const fwd = lineFor(step.e).line;
+    if (fwd === null) return null;
+    const l = step.e.a === step.from ? fwd : { pts: reversed(fwd.pts), names: fwd.names.slice().reverse() };
+    // The line's first point is where the last one ended: it is dropped.
+    for (let i = 2; i < l.pts.length; i += 2) {
+      pts.push(l.pts[i] as number, l.pts[i + 1] as number);
+      names.push(l.names[i / 2 - 1] ?? "");
+    }
+  }
+  pts.push(gx, gz);
+  names.push("");
+  const first = A.kind === "road" ? Math.hypot(((A.tail[2] as number) - sx), (A.tail[3] as number) - sz) : 0;
+  return finishRoute(pts, names, profile, first > SNAP_START, false);
+}
+
+function spanCrossesTown(a: Attach, b: Attach, t: Town): boolean {
+  const z = (q: Attach): number => (q.kind === "town" ? q.z : q.joint.kind === "hw" ? q.joint.z : 0);
+  if (a.kind !== "road" || b.kind !== "road" || a.joint.kind !== "hw" || b.joint.kind !== "hw") return false;
+  return Math.min(z(a), z(b)) <= t.z0 && Math.max(z(a), z(b)) >= t.z1;
+}
+
+function lineOf(pts: readonly number[], name: string): { pts: number[]; names: string[] } {
+  const n = pts.length / 2 - 1;
+  return { pts: pts.slice(), names: Array.from({ length: Math.max(0, n) }, () => name) };
+}
+
+function reversed(pts: readonly number[]): number[] {
+  const out: number[] = [];
+  for (let i = pts.length - 2; i >= 0; i -= 2) out.push(pts[i] as number, pts[i + 1] as number);
+  return out;
+}
+
+function lengthOf(pts: readonly number[]): number {
+  let len = 0;
+  for (let i = 2; i < pts.length; i += 2) len += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
+  return len;
+}
+
+/**
+ * The route from (`sx`, `sz`) to (`gx`, `gz`) by the town's streets and the coast's roads: where both are in the town's data it is `planRoute` (as it was); otherwise the roads of `coastRoute`, or, where there is none, a straight line.
+ * The calls the world was asked for are in `LAST_CALLS`.
+ */
+export function planWorldRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number): Route {
+  LAST_CALLS.hw = 0;
+  LAST_CALLS.valley = 0;
+  if (townSide(w.data, sx, sz) && townSide(w.data, gx, gz)) return planRoute(w.graph, profile, sx, sz, gx, gz);
+  const c: Counter = { hw: 0, valley: 0 };
+  const r = coastRoute(w, profile, sx, sz, gx, gz, c);
+  LAST_CALLS.hw = c.hw;
+  LAST_CALLS.valley = c.valley;
+  return r ?? finishRoute([sx, sz, gx, gz], [""], profile, false, true);
+}
+
+/**
+ * How far each goal is from a start by road, metres: the whole route's length. Where the start and the goals are all in the town's data it is `routeLengths`, one search; otherwise each goal's route.
+ */
+export function roadLengths(w: RoadWorld, profile: Profile, sx: number, sz: number, goals: readonly { x: number; z: number }[]): number[] {
+  if (townSide(w.data, sx, sz) && goals.every((g) => townSide(w.data, g.x, g.z))) return routeLengths(w.graph, profile, sx, sz, goals);
+  return goals.map((g) => planWorldRoute(w, profile, sx, sz, g.x, g.z).length);
+}
+
+/**
+ * The name the slim line says for a player at (x, z) off the town's streets: the highway's name within 18 m of its centre line (outside the town's data), a valley road's name (the plan gives valley 0's) within 18 m of it, or the name of the village
+ * whose reach holds the player (a highway village's z from `zA` to `zB` with 40 m more, within 150 m of its x; a valley village's centre within 250 m). Empty where none.
+ */
+export function coastStreetName(data: MapData, villages: readonly VillageRow[], x: number, z: number): string {
+  const t = townOf(data);
+  if (!(z >= t.z0 && z <= t.z1)) {
+    if (Math.abs(x - roadCenterX(t.seed, z)) <= 18) return t.hwName;
+  }
+  if (x > t.x0 - 100) {
+    for (let k = Math.round(z / VALLEY_SPACING) - 1; k <= Math.round(z / VALLEY_SPACING) + 1; k++) {
+      const s = valleyStart(t, k);
+      if (s === null || x < s.x) continue;
+      const r = inlandRoadAt(t.seed, k, x);
+      if (r !== null && Math.abs(r.centreZ - z) <= 18 && k === 0 && t.valleyName !== "") return t.valleyName;
+    }
+  }
+  for (const r of villages) {
+    if (r.site === SITE_HIGHWAY ? z >= r.zA - 40 && z <= r.zB + 40 && Math.abs(x - r.x) <= 150 : Math.hypot(x - r.x, z - r.z) <= 250) return r.name;
+  }
+  return "";
+}
