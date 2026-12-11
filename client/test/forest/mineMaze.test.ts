@@ -1,10 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_COLS, MAZE_ROWS, MOUTH_COL, ROCK, dropMazes, isOpen, mineMaze } from "../../src/sim/forest/mineMaze";
+import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_COLS, MAZE_ROWS, MOUTH_COL, ROCK, dropMazes, fallbackMaze, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze";
 
 const SEED = 7;
 const HASHES: number[] = [];
 for (let h = 1; h <= 200; h++) HASHES.push(h);
-const mazes = HASHES.map((h) => mineMaze(SEED, h));
+// Large hashes: full 32-bit values from an integer mixer, as the real mine plans give, over three seeds.
+const mix = (n: number): number => {
+  let x = Math.imul(n, 0x9e3779b1) | 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b);
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+  return (x ^ (x >>> 16)) >>> 0;
+};
+const LARGE: { seed: number; hash: number }[] = [{ seed: 7, hash: 1051857378 }];
+for (let n = 1; n <= 1000; n++) for (const seed of [7, 99, 20261121]) LARGE.push({ seed, hash: mix(n + seed) });
+const small = HASHES.map((h) => mineMaze(SEED, h));
+const large = LARGE.map((x) => mineMaze(x.seed, x.hash));
+const mazes: MineMaze[] = [...small, ...large];
 const idx = (c: number, r: number): number => r * MAZE_COLS + c;
 const NB = [
   [1, 0],
@@ -42,11 +53,10 @@ describe("mineMaze", () => {
     }
   });
 
-  it("is 150 to 300 m, and never came to the last attempt", () => {
+  it("is 150 to 300 m,", () => {
     for (const m of mazes) {
       expect(m.open).toBeGreaterThanOrEqual(75);
       expect(m.open).toBeLessThanOrEqual(150);
-      expect(m.attempt).toBeLessThan(11);
     }
   });
 
@@ -108,9 +118,29 @@ describe("mineMaze", () => {
     }
   });
 
+  it("the fallback is not a bare mouth and passes the rules itself", () => {
+    const f = fallbackMaze();
+    expect(f.open).toBeGreaterThanOrEqual(75);
+    expect(f.open).toBeLessThanOrEqual(150);
+    expect(f.chambers.length).toBe(3);
+    expect(f.attempt).toBe(99);
+    expect(f.haulage[0]).toBe(MOUTH_COL);
+    expect(Math.max(...f.chambers.map((c) => c.depth))).toBeGreaterThanOrEqual(25);
+    let caved = 0;
+    for (const k of f.kind) if (k === CAVED) caved++;
+    expect(caved).toBeGreaterThanOrEqual(1);
+    expect(caved).toBeLessThanOrEqual(2);
+  });
+
+  it("the hand-laid fallback is under 0.5 percent of large-hash mazes", () => {
+    const n = large.filter((m) => m.attempt === 99).length;
+    expect(n / large.length).toBeLessThan(0.005);
+    expect(mineMaze(7, 1051857378).attempt).not.toBe(99);
+  });
+
   it("mazes differ", () => {
     const keys = new Set(mazes.map((m) => Array.from(m.kind).join("")));
-    expect(keys.size).toBeGreaterThanOrEqual(190);
+    expect(new Set(small.map((m) => Array.from(m.kind).join(""))).size).toBeGreaterThanOrEqual(190);
     expect(new Set(mazes.map((m) => m.drifts)).size).toBeGreaterThanOrEqual(3);
     expect(new Set(mazes.map((m) => m.legs)).size).toBeGreaterThanOrEqual(3);
   });

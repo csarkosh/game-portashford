@@ -42,6 +42,9 @@ const OPEN_MIN = 75;
 const OPEN_MAX = 150;
 const DEPTH_MIN = 25;
 
+/** The `attempt` value of the hand-laid layout, which tells it from a generated one (0 to ATTEMPTS - 1). */
+export const FALLBACK_ATTEMPT = 99;
+
 const MAZES = new Map<string, MineMaze>();
 
 /** Forget every maze made (tests prove determinism with it). */
@@ -253,7 +256,7 @@ function attempt(rng: Rng, attemptNo: number): MineMaze | null {
     }
   }
   // Drifts.
-  const nDrifts = int(rng, 4, 7);
+  const nDrifts = int(rng, 5, 8);
   type Drift = { cells: number[]; dir: number; caved: boolean };
   const drifts: Drift[] = [];
   const starts: number[] = [];
@@ -279,7 +282,7 @@ function attempt(rng: Rng, attemptNo: number): MineMaze | null {
     const pi = haul[s - 1]!;
     const dirLocal = sc === pi % MAZE_COLS ? 0 : 1;
     const side = next(rng) < 0.5 ? 1 : 3;
-    const total = int(rng, 4, 12);
+    const total = int(rng, 5, 13);
     let pd = dirLocal === 0 ? (side === 1 ? 1 : 3) : side === 1 ? 0 : 2;
     let dd = 0;
     let ok = false;
@@ -303,23 +306,28 @@ function attempt(rng: Rng, attemptNo: number): MineMaze | null {
     drifts.push({ cells, dir: dd, caved: false });
   }
   if (drifts.length === 0) return null;
-  // One or two caved ends: the last cell of a drift of 3 cells or more becomes solid.
+  // One caved end is held back (the last drift of 3 cells or more) so chambers take the others first; a
+  // second is caved afterwards from a drift no chamber used.
   const wantCaved = int(rng, 1, 2);
+  let reserve = -1;
+  for (let k = drifts.length - 1; k >= 0 && reserve < 0; k--) if (drifts[k]!.cells.length >= 3) reserve = k;
+  if (reserve < 0) return null;
+  const used: boolean[] = [];
+  for (let k = 0; k < drifts.length && chambers.length < want; k++) {
+    if (k === reserve) continue;
+    const rect = chamberAtEnd(drifts[k]!.cells, 2, drifts[k]!.dir);
+    if (rect) {
+      chambers.push(rect);
+      used[k] = true;
+    }
+  }
   let caved = 0;
-  for (let k = 0; k < drifts.length && caved < wantCaved; k++) {
+  for (let k = drifts.length - 1; k >= 0 && caved < wantCaved; k--) {
     const dr = drifts[k]!;
-    if (dr.cells.length < 3) continue;
+    if (used[k] || dr.cells.length < 3) continue;
     kind[dr.cells[dr.cells.length - 1]!] = CAVED;
     dr.caved = true;
     caved++;
-  }
-  if (caved === 0) return null;
-  // The other chambers, at drifts' ends (a drift is shortened by up to 4 cells to make room).
-  for (let k = 0; k < drifts.length && chambers.length < want; k++) {
-    const dr = drifts[k]!;
-    if (dr.caved) continue;
-    const rect = chamberAtEnd(dr.cells, 2, dr.dir);
-    if (rect) chambers.push(rect);
   }
   if (chambers.length < 3) return null;
   // Depth by a breadth-first walk from the mouth.
@@ -374,24 +382,91 @@ export function mineMaze(seed: number, hash: number): MineMaze {
   const key = seed + ":" + hash;
   const hit = MAZES.get(key);
   if (hit) return hit;
-  const rng: Rng = { state: hashSeed(hashSeed(seed, hash), STREAM) };
+  // Each attempt has a stream of its own, mixed from the seed, the hash and the attempt number, so a failed
+  // attempt's draws never shift the next (mulberry32's state is a counter, and streams shifted along one
+  // counter share their numbers).
+  const base = hashSeed(hashSeed(seed, hash), STREAM);
   let made: MineMaze | null = null;
   let last: MineMaze | null = null;
   for (let a = 0; a < ATTEMPTS && !made; a++) {
-    const m = attempt(rng, a);
+    const m = attempt({ state: hashSeed(base, 0x61747400 + a) }, a);
     if (m) {
       made = m;
       last = m;
     }
   }
-  if (!made) {
-    // Cannot happen over any seed tried (a test proves it); keep a bare mouth rather than nothing.
-    const kind = new Uint8Array(MAZE_COLS * MAZE_ROWS);
-    kind[MOUTH_COL] = HAULAGE;
-    const depth = new Int16Array(MAZE_COLS * MAZE_ROWS).fill(-1);
-    depth[MOUTH_COL] = 0;
-    last = { kind, depth, chambers: [], deepest: { c: MOUTH_COL, r: 0 }, haulage: [MOUTH_COL], open: 1, legs: 0, drifts: 0, attempt: ATTEMPTS };
-  }
+  if (!made) last = fallbackMaze();
   MAZES.set(key, last!);
   return last!;
+}
+
+/**
+ * A hand-laid maze for the rare mine whose every attempt fails: a haulage in from the mouth, down col 20 to row 10, east
+ * to col 30 and down to a chamber, with five drifts (one under fallen rock) and two more chambers. It meets every rule a
+ * generated maze meets.
+ */
+export function fallbackMaze(): MineMaze {
+  const kind = new Uint8Array(MAZE_COLS * MAZE_ROWS);
+  const at2 = (c: number, r: number): number => r * MAZE_COLS + c;
+  const run = (c: number, r: number, dc: number, dr: number, n: number, k: number, out?: number[]): void => {
+    for (let i = 0; i < n; i++) {
+      kind[at2(c + dc * i, r + dr * i)] = k;
+      out?.push(at2(c + dc * i, r + dr * i));
+    }
+  };
+  const haulage: number[] = [];
+  run(20, 0, 0, 1, 11, HAULAGE, haulage);
+  run(21, 10, 1, 0, 10, HAULAGE, haulage);
+  run(30, 11, 0, 1, 8, HAULAGE, haulage);
+  run(30, 19, 0, 1, 4, CHAMBER, haulage);
+  run(31, 19, 0, 1, 4, CHAMBER);
+  run(19, 5, -1, 0, 8, DRIFT);
+  run(9, 5, 1, 0, 3, CHAMBER);
+  run(9, 6, 1, 0, 3, CHAMBER);
+  run(21, 8, 1, 0, 6, DRIFT);
+  run(26, 7, 0, -1, 4, DRIFT);
+  run(26, 2, 1, 0, 2, CHAMBER);
+  run(26, 3, 1, 0, 2, CHAMBER);
+  run(25, 11, 0, 1, 3, DRIFT);
+  run(25, 14, 0, 1, 1, CAVED);
+  run(31, 14, 1, 0, 7, DRIFT);
+  run(21, 3, 1, 0, 3, DRIFT);
+  const depth = new Int16Array(MAZE_COLS * MAZE_ROWS).fill(-1);
+  const queue = [at2(MOUTH_COL, 0)];
+  depth[queue[0]!] = 0;
+  for (let h = 0; h < queue.length; h++) {
+    const idx = queue[h]!;
+    const cc = idx % MAZE_COLS;
+    const rr = Math.floor(idx / MAZE_COLS);
+    for (let d = 0; d < 4; d++) {
+      const nc = cc + DC[d]!;
+      const nr = rr + DR[d]!;
+      if (nc < 0 || nr < 0 || nc >= MAZE_COLS || nr >= MAZE_ROWS) continue;
+      const ni = at2(nc, nr);
+      if (depth[ni]! >= 0 || !openKind(kind[ni]!)) continue;
+      depth[ni] = depth[idx]! + 1;
+      queue.push(ni);
+    }
+  }
+  const rects = [
+    { c0: 30, r0: 19, c1: 31, r1: 22 },
+    { c0: 9, r0: 5, c1: 11, r1: 6 },
+    { c0: 26, r0: 2, c1: 27, r1: 3 },
+  ];
+  const chambers: MineChamber[] = rects.map((q) => {
+    let dmin = 32767;
+    for (let r = q.r0; r <= q.r1; r++) for (let c = q.c0; c <= q.c1; c++) dmin = Math.min(dmin, depth[at2(c, r)]!);
+    return { ...q, depth: dmin };
+  });
+  return {
+    kind,
+    depth,
+    chambers,
+    deepest: { c: 30, r: 20 },
+    haulage,
+    open: queue.length,
+    legs: 3,
+    drifts: 5,
+    attempt: FALLBACK_ATTEMPT,
+  };
 }
