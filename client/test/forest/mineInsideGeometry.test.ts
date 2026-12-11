@@ -1,7 +1,7 @@
 /**
  * The mine's inside drawn (`game/forest/mineInside/`): twelve open mines of two seeds. The same input gives the same arrays; the budget of 70,000 triangles holds; every open cell has a floor under its centre; no rock vertex stands in the open cells' own volume
- * (the hull's blocks are the cells' own faces: rock is pushed outward, never into the passage) and every rock face looks into the passage; no two faces within 3 mm that look the same way overlap; the mouth's panel is the only surface with a glow of 1, and the only
- * glows at all are on the first 4 m round it; nothing is outside the room's box by more than a metre; every index is in range and no triangle has no area; the rock is mid-dark (an albedo of 0.15 to 0.4, which a torch can light); the same mine builds on
+ * (the hull's blocks are the cells' own faces: rock is pushed outward, never into the passage) and every rock face looks into the passage; no two faces within 3 mm that look the same way overlap; the mouth's panel (a plain sheet of glow 0.95, 0.6 m beyond the door) is the only surface with no layer and a glow, and the only
+ * glows at all are on the first 4 m round it; every rock edge is shared by exactly two triangles (but on the mouth's frame and a raise's hole); the floor's relief is 4 cm and never 2 cm over the walking plane; nothing is outside the room's box by more than a metre; every index is in range and no triangle has no area; the rock is mid-dark (an albedo of 0.15 to 0.4, which a torch can light); the same mine builds on
  * another wall layer with the same shape; and the lamps' bulbs are runs of vertices that stage 3 can find.
  *
  * Positions are `Float32` in the world, a millimetre or so at the far side of a forest cell, so the tests that compare them with the maze's cells allow 3 mm.
@@ -21,6 +21,8 @@ import { nearPairs, trianglesOf } from "../townWorld/nearPlanes.js";
 
 const SEEDS = [7, 20261121];
 const TOL = 0.003;
+/** The floor's relief: it stands within 2 cm of the walking plane either way. */
+const RELIEF = 0.02;
 
 type Mine = { seed: number; room: InsideRoom; plan: MinePlan; maze: MineMaze };
 
@@ -91,7 +93,7 @@ describe("the mine's inside", () => {
           const i = a.indices[t * 3 + q] as number;
           pts.push(toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number));
         }
-        if (pts.every((p) => Math.abs(p.y) < TOL)) tris.push(pts.flatMap((p) => [p.s, p.d]));
+        if (pts.every((p) => Math.abs(p.y) < RELIEF + TOL)) tris.push(pts.flatMap((p) => [p.s, p.d]));
       }
       let cells = 0;
       for (let r = 0; r < MAZE_ROWS; r++) {
@@ -120,7 +122,7 @@ describe("the mine's inside", () => {
       const a = b.arrays;
       for (let i = 0; i < b.rockVertices; i++) {
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
-        if (p.y <= TOL || p.y >= 1.95 - TOL) continue;
+        if (p.y <= RELIEF + TOL || p.y >= 1.95 - TOL) continue;
         const inS = p.s - 2 * Math.floor(p.s / 2);
         const inD = p.d - 2 * Math.floor(p.d / 2);
         if (inS <= TOL || inS >= 2 - TOL || inD <= TOL || inD >= 2 - TOL) continue;
@@ -141,9 +143,8 @@ describe("the mine's inside", () => {
         const i0 = i[0] as number;
         const n = { x: a.normals[i0 * 3] as number, y: a.normals[i0 * 3 + 1] as number, z: a.normals[i0 * 3 + 2] as number };
         const c = toRoom(room, cx, cy, cz);
-        // The nearest open cell's box (floor to a roof out of reach), and the way from the face's centre to its nearest point (straight up or down when the centre is inside it).
+        // The nearest open cell's box (floor to a roof out of reach).
         let best = Infinity;
-        let toward = { s: 0, y: 0, d: 0 };
         const c0 = Math.floor(c.s / 2);
         const r0 = Math.floor(c.d / 2);
         for (let dr = -1; dr <= 1; dr++) {
@@ -155,17 +156,52 @@ describe("the mine's inside", () => {
             const dist = Math.hypot(ps - c.s, py - c.y, pd - c.d);
             if (dist < best) {
               best = dist;
-              toward = { s: ps - c.s, y: py - c.y, d: pd - c.d };
             }
           }
         }
         expect(best, `mine ${k} triangle ${t}: an open cell is by`).toBeLessThan(1.2);
-        // The normal in the room's frame.
-        const ns = n.x * room.tx + n.z * room.tz;
-        const nd = -(n.x * room.nx + n.z * room.nz);
-        expect(ns * toward.s + n.y * toward.y + nd * toward.d, `mine ${k} triangle ${t} at ${c.s.toFixed(2)}, ${c.y.toFixed(2)}, ${c.d.toFixed(2)}`).toBeGreaterThan(-1e-6);
+        // The face's own normal (its corners' turn, turned to the side the stored normal is on: the stored ones are smooth, a mean of the faces that meet at a point), in the room's frame.
+        const P3 = (q: number, e: number): number => a.positions[(i[q] as number) * 3 + e] as number;
+        const ux = P3(1, 0) - P3(0, 0);
+        const uy = P3(1, 1) - P3(0, 1);
+        const uz = P3(1, 2) - P3(0, 2);
+        const wx = P3(2, 0) - P3(0, 0);
+        const wy = P3(2, 1) - P3(0, 1);
+        const wz = P3(2, 2) - P3(0, 2);
+        let gx = uy * wz - uz * wy;
+        let gy = uz * wx - ux * wz;
+        let gz = ux * wy - uy * wx;
+        const gl = Math.hypot(gx, gy, gz);
+        // (Turned to the side of the three corners' normals together: one corner's alone may be mostly the next wall's.)
+        const sum = [0, 1, 2].reduce((acc, q) => [acc[0]! + (a.normals[(i[q] as number) * 3] as number), acc[1]! + (a.normals[(i[q] as number) * 3 + 1] as number), acc[2]! + (a.normals[(i[q] as number) * 3 + 2] as number)], [0, 0, 0]);
+        const sgn = gx * (sum[0] as number) + gy * (sum[1] as number) + gz * (sum[2] as number) < 0 ? -1 : 1;
+        gx = (sgn * gx) / gl;
+        gy = (sgn * gy) / gl;
+        gz = (sgn * gz) / gl;
+        // The smooth normal is a unit vector.
+        expect(Math.hypot(n.x, n.y, n.z), `mine ${k} triangle ${t}: smooth normal`).toBeCloseTo(1, 4);
+        const ns = gx * room.tx + gz * room.tz;
+        const nd = -(gx * room.nx + gz * room.nz);
+        // Into the passage: half a metre along the normal is nearer an open cell's box than half a metre against it. (A roof that rises into the rock looks down, a little away from the nearest cell, and a corner's fillet leans: this is the measure that holds for both; a face turned right round, which a fold makes, is out by a metre (the two ends of the normal half a metre either way), not by a third of one.)
+        const away = (sg: number): number => {
+          const px = c.s + sg * 0.5 * ns;
+          const py = c.y + sg * 0.5 * gy;
+          const pd = c.d + sg * 0.5 * nd;
+          let m = Infinity;
+          for (let dr = -2; dr <= 2; dr++) {
+            for (let dc = -2; dc <= 2; dc++) {
+              const cc = Math.floor(px / 2) + dc;
+              const rr = Math.floor(pd / 2) + dr;
+              if (!isOpen(maze, cc, rr)) continue;
+              m = Math.min(m, Math.hypot(Math.min(Math.max(px, cc * 2), cc * 2 + 2) - px, Math.min(Math.max(py, 0), 9) - py, Math.min(Math.max(pd, rr * 2), rr * 2 + 2) - pd));
+            }
+          }
+          return m;
+        };
+        if (gy > -0.35) expect(away(1), `mine ${k} triangle ${t} at ${c.s.toFixed(2)}, ${c.y.toFixed(2)}, ${c.d.toFixed(2)}`).toBeLessThan(away(-1) + 0.5);
         // A floor looks up and a roof down.
-        if (c.y < 0.001) expect(n.y, `mine ${k} triangle ${t} a floor`).toBeGreaterThan(0.99);
+        const lowest = [0, 1, 2].every((q) => toRoom(room, a.positions[(i[q] as number) * 3] as number, a.positions[(i[q] as number) * 3 + 1] as number, a.positions[(i[q] as number) * 3 + 2] as number).y < RELIEF + TOL);
+        if (lowest) expect(n.y, `mine ${k} triangle ${t} a floor`).toBeGreaterThan(0.99);
         if (c.y > 1.95 && best < 1e-9) expect(n.y, `mine ${k} triangle ${t} a roof`).toBeLessThan(0);
       }
     });
@@ -178,7 +214,7 @@ describe("the mine's inside", () => {
     });
   });
 
-  it("glows only at the mouth: one panel of glow 1, and a faint spill on the first 4 m", () => {
+  it("glows only at the mouth: one plain panel of glow 0.95 beyond the door, and a faint spill on the first 4 m", () => {
     BUILT.forEach((b, k) => {
       const { room } = MINES[k] as Mine;
       const a = b.arrays;
@@ -187,17 +223,78 @@ describe("the mine's inside", () => {
         const glow = a.surface[i * 12 + 3] as number;
         if (glow === 0) continue;
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
-        if (glow >= 1) {
+        expect(glow, `mine ${k} vertex ${i}: a lens is a glow of 1 or more`).toBeLessThan(1);
+        if ((a.surface[i * 12] as number) < 0) {
+          // The panel: no layer, a bright cool white past 1, 0.6 m beyond the door plane, no hours code.
           panel++;
-          expect(Math.abs(p.d)).toBeLessThan(TOL);
+          expect(glow).toBeCloseTo(0.95, 5);
+          expect(p.d).toBeCloseTo(-0.6, 2);
           expect(Math.abs(p.s - MOUTH_S)).toBeLessThan(0.7 + TOL);
+          expect(a.colors[i * 4] as number).toBeGreaterThan(1);
+          expect(a.surface[i * 12 + 10] as number).toBe(0);
         } else {
-          expect(glow, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(0.3 + 1e-6);
+          expect(glow, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(0.9 + 1e-6);
           // A polygon's glow is its centre's: a corner is within a polygon's size of it.
           expect(Math.hypot(p.s - MOUTH_S, p.d), `mine ${k} vertex ${i}`).toBeLessThan(5.2);
         }
       }
       expect(panel).toBe(4);
+    });
+  });
+
+  it("shares every rock edge between exactly two triangles, but on the mouth's frame and a raise's hole", () => {
+    BUILT.forEach((b, k) => {
+      const { room } = MINES[k] as Mine;
+      const a = b.arrays;
+      const key = (v: number): string => `${a.positions[v * 3]},${a.positions[v * 3 + 1]},${a.positions[v * 3 + 2]}`;
+      const edges = new Map<string, { n: number; a: number; b: number }>();
+      for (let t = 0; t < b.rockTriangles; t++) {
+        for (let q = 0; q < 3; q++) {
+          const v0 = a.indices[t * 3 + q] as number;
+          const v1 = a.indices[t * 3 + ((q + 1) % 3)] as number;
+          const k0 = key(v0);
+          const k1 = key(v1);
+          const id = k0 < k1 ? `${k0}|${k1}` : `${k1}|${k0}`;
+          const e = edges.get(id);
+          if (e === undefined) edges.set(id, { n: 1, a: v0, b: v1 });
+          else e.n++;
+        }
+      }
+      const loose: { s: number; y: number; d: number }[] = [];
+      for (const e of edges.values()) {
+        expect(e.n, `mine ${k}: an edge of ${e.n} triangles`).toBeLessThanOrEqual(2);
+        if (e.n === 2) continue;
+        const p0 = toRoom(room, a.positions[e.a * 3] as number, a.positions[e.a * 3 + 1] as number, a.positions[e.a * 3 + 2] as number);
+        const p1 = toRoom(room, a.positions[e.b * 3] as number, a.positions[e.b * 3 + 1] as number, a.positions[e.b * 3 + 2] as number);
+        // The mouth's frame: along the front plane between the jambs' outer sides, or the end of a wall on it.
+        const onFront = [p0, p1].every((p) => Math.abs(p.d) < TOL && p.s > MOUTH_S - 1 - TOL && p.s < MOUTH_S + 1 + TOL);
+        if (!onFront) loose.push(p0);
+      }
+      // The raise's hole in the roof: a square metre, eight half-metre edges round it at most, all within a metre or so of each other.
+      expect(loose.length, `mine ${k}: loose edges at ${loose.slice(0, 4).map((p) => `${p.s.toFixed(2)},${p.y.toFixed(2)},${p.d.toFixed(2)}`).join(" ")}`).toBeLessThanOrEqual(8);
+      for (const p of loose) expect(Math.hypot(p.s - (loose[0] as { s: number }).s, p.d - (loose[0] as { d: number }).d)).toBeLessThan(2.5);
+    });
+  });
+
+  it("gives the floor 4 cm of relief at most, never 2 cm over the walking plane, and a wall at least five rows", () => {
+    BUILT.forEach((b, k) => {
+      const { room, maze } = MINES[k] as Mine;
+      const a = b.arrays;
+      let floorSeen = 0;
+      const heights = new Set<number>();
+      for (let i = 0; i < b.rockVertices; i++) {
+        const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
+        if (a.normals[i * 3 + 1] as number > 0.97 && p.y < 0.1) {
+          floorSeen++;
+          expect(p.y, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(RELIEF + TOL);
+          expect(p.y, `mine ${k} vertex ${i}`).toBeGreaterThanOrEqual(-RELIEF - TOL);
+        }
+        // The first wall point found on a straight wall: a column of rows above one lattice point.
+        if (Math.abs(p.s - 2 * Math.round(p.s / 2)) < 0.5 && p.y > 0.1) heights.add(Math.round(p.y * 1000));
+      }
+      expect(floorSeen).toBeGreaterThan(100);
+      expect(heights.size).toBeGreaterThan(5);
+      expect(maze.open).toBeGreaterThan(0);
     });
   });
 
@@ -212,7 +309,7 @@ describe("the mine's inside", () => {
         expect(p.s).toBeLessThan(81);
         expect(p.d).toBeGreaterThan(-1);
         expect(p.d).toBeLessThan(81);
-        expect(p.y).toBeGreaterThan(-0.01);
+        expect(p.y).toBeGreaterThan(-RELIEF - TOL);
         expect(p.y).toBeLessThan(8);
       }
       for (let t = 0; t < a.indices.length; t += 3) {

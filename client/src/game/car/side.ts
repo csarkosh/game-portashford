@@ -435,9 +435,11 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         else {
           const target = goinTarget(seed as number, asked[0] as string, (world as WalkWorld).state.players.get(localId)?.pos);
           const mine = (world as WalkWorld).state.players.get(localId);
-          if (target !== undefined && mine !== undefined && insidePut(world as WalkWorld, mine, target, asked[1]) && asked[2] !== undefined && target !== 0) {
-            const room = roomOf(seed as number, target);
-            if (room !== undefined) host.input.setLook(faceYaw(room, asked[2]), 0);
+          if (target !== undefined && mine !== undefined && insidePut(world as WalkWorld, mine, target, asked[1]) && target !== 0) {
+            // A mine with no face word is faced into (away from the door, along +d): its default is "back".
+            const face = asked[2] ?? (asked[0] === "mine" ? "back" : undefined);
+            const room = face === undefined ? undefined : roomOf(seed as number, target);
+            if (room !== undefined && face !== undefined) host.input.setLook(faceYaw(room, face), 0);
           }
         }
       }

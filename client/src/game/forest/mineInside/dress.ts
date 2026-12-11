@@ -1,6 +1,6 @@
 /**
  * What stands in a mine besides its rock (`geometry.ts` lays the rock): the timber sets and their lagging, the track (ties, two rails, a connector round each turn) with its ore car, loose rock at the caved ends and on the floor, an ore chute,
- * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set as a frame, a lintel and jambs, and a panel of daylight). Pure: arrays in, polygons out.
+ * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set as a frame, a lintel and jambs, and a panel of daylight behind it). Pure: arrays in, polygons out.
  *
  * It follows how a small working was kept, 1890 to 1940, and stood 60 to 100 years: round poles a little out of true (a leaning set, a cracked cap), iron that is a dark rust, boards that are grey. Never a word, letter, number or symbol on
  * anything, and no glow but the mouth's panel and its spill (`geometry.ts`).
@@ -34,8 +34,10 @@ export type Ctx = {
   readonly p: (s: number, y: number, d: number) => Vec3;
   /** A direction of the room's frame in the world. */
   readonly v: (s: number, y: number, d: number) => Vec3;
-  /** The roof's height at a lattice point `(i, j)`, which is metres `(s, d)`. */
+  /** The roof's height at `(s, d)`, metres. */
   readonly roofAt: (i: number, j: number) => number;
+  /** The highest the floor stands in the half-metre square round `(s, d)`, metres (a relief of 4 cm, 2 cm either side of the walking plane): what a flat thing on the floor lies over. */
+  readonly floorAt: (s: number, d: number) => number;
   readonly lamps: Lamp[];
   /** The layer the rock's walls are on (the jambs of the mouth and the shaft of a raise are of it too). */
   readonly rock: LayerName;
@@ -45,6 +47,10 @@ export type Ctx = {
 export const MOUTH_S = MOUTH_COL * 2 + 1;
 export const DOOR_HALF = 0.7;
 export const DOOR_HEAD = 1.9;
+/** The daylight's panel: how far beyond the door plane it stands, its glow (just under 1: a lens is 1 or more), and its colour (a cool white past 1). */
+export const MOUTH_BEHIND = 0.6;
+export const PANEL_GLOW = 0.95;
+const PANEL_COLOUR: Rgb = [1.5, 1.65, 1.8];
 /** The roof over the mouth's front row of lattice points: over the door's head. */
 export const MOUTH_ROOF = 2.3;
 
@@ -134,9 +140,15 @@ function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number
   // Its corners are jittered by up to 1.2 of its half height: its centre is lifted so that none is under the floor.
   const y = max(yIn, hy * 1.2);
   const j = (k: number): number => 0.7 + 0.5 * h01(c, id, 40 + k);
+  // Turned a little about the vertical by its own hash, so that no two stones lie face to face in one plane.
+  const yaw = (h01(c, id, 60) - 0.5) * 1.5;
+  const cy = Math.cos(yaw);
+  const sy = Math.sin(yaw);
   const corner = (a: number, b: number, e: number): Vec3 => {
     const k = (a + 1) * 2 + (b + 1) + (e + 1) / 2;
-    return [s + a * hs * j(k), y + b * hy * j(k + 8), d + e * hd * j(k + 16)];
+    const dx = a * hs * j(k);
+    const dz = e * hd * j(k + 16);
+    return [s + dx * cy - dz * sy, y + b * hy * j(k + 8), d + dx * sy + dz * cy];
   };
   const q = (a: number, b: number, e: number): Vec3 => corner(a, b, e);
   const albedo: Rgb = [STONE_ALBEDO[0] * tone * (0.85 + 0.3 * h01(c, id, 3)), STONE_ALBEDO[1] * tone * (0.85 + 0.3 * h01(c, id, 3)), STONE_ALBEDO[2] * tone * (0.85 + 0.3 * h01(c, id, 3))];
@@ -169,7 +181,7 @@ export function lampSites(maze: MineMaze): { s: number; d: number }[] {
 
 // ---------------------------------------------------------------------------------------------------------------- the mouth
 
-/** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the panel of daylight (a glow of 1, no hours). */
+/** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the panel of daylight (a glow of 0.95, no hours, 0.6 m beyond the door). */
 function mouth(c: Ctx): void {
   const rock = (u: Vec3, v: Vec3): Surface => surf(c, c.rock, [0.3, 0.28, 0.25], u, v, { wear: 0.3, wearKind: "grime" });
   const wallS = rock([1, 0, 0], [0, 1, 0]);
@@ -179,11 +191,18 @@ function mouth(c: Ctx): void {
   face(c, [[s0, 0, 0], [MOUTH_S - DOOR_HALF, 0, 0], [MOUTH_S - DOOR_HALF, DOOR_HEAD, 0], [s0, DOOR_HEAD, 0]], [0, 0, 1], wallS);
   face(c, [[MOUTH_S + DOOR_HALF, 0, 0], [s1, 0, 0], [s1, DOOR_HEAD, 0], [MOUTH_S + DOOR_HALF, DOOR_HEAD, 0]], [0, 0, 1], wallS);
   face(c, [[s0, DOOR_HEAD, 0], [s1, DOOR_HEAD, 0], [s1, MOUTH_ROOF, 0], [s0, MOUTH_ROOF, 0]], [0, 0, 1], wallS);
-  // The daylight: pale, a glow of 1 and no hours, so the shader keeps it by day and puts it out at night.
-  c.b.withGlow(1, () => {
-    const sf = surf(c, "sidewalk", [0.85, 0.92, 1], [1, 0, 0], [0, 1, 0]);
-    face(c, [[MOUTH_S - DOOR_HALF, 0, 0], [MOUTH_S + DOOR_HALF, 0, 0], [MOUTH_S + DOOR_HALF, DOOR_HEAD, 0], [MOUTH_S - DOOR_HALF, DOOR_HEAD, 0]], [0, 0, 1], sf, 1, { glow: 1 });
-  });
+  // The daylight: a plain flat sheet, no layer, of a bright cool white (a colour past 1: the colours are half floats), a glow just under 1 and no hours code, so the shader keeps it by day and puts it out at night. It stands 0.6 m beyond the door plane, behind
+  // the frame, and a sleeve of rock runs from the door plane to it so that no gap shows.
+  const out = -MOUTH_BEHIND;
+  const l = MOUTH_S - DOOR_HALF;
+  const r = MOUTH_S + DOOR_HALF;
+  const pts: Vec3[] = [c.p(l, 0, out), c.p(r, 0, out), c.p(r, DOOR_HEAD, out), c.p(l, DOOR_HEAD, out)];
+  c.b.sheet(pts, [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 0, 2, 3], c.v(0, 0, 1), PANEL_COLOUR, { glow: PANEL_GLOW });
+  face(c, [[l, 0, 0], [l, 0, out], [l, DOOR_HEAD, out], [l, DOOR_HEAD, 0]], [1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
+  face(c, [[r, 0, out], [r, 0, 0], [r, DOOR_HEAD, 0], [r, DOOR_HEAD, out]], [-1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
+  face(c, [[l, DOOR_HEAD, 0], [l, DOOR_HEAD, out], [r, DOOR_HEAD, out], [r, DOOR_HEAD, 0]], [0, -1, 0], rock([1, 0, 0], [0, 0, 1]));
+  // (The sleeve's floor is a centimetre under the room's, which is at 0 over the sill: two faces in one plane would fight.)
+  face(c, [[l, -0.01, out], [l, -0.01, 0], [r, -0.01, 0], [r, -0.01, out]], [0, 1, 0], rock([1, 0, 0], [0, 0, 1]));
   // The last set of the collar, a little out of true, round the light.
   const lean = (h01(c, 1, 61) - 0.5) * 0.06;
   const d = 0.2;
@@ -480,27 +499,83 @@ function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }
   return out;
 }
 
-/** A heap of angular stones against the wall of a caved end: `(s, d)` the cell's centre, `(ds, dd)` the direction of the caved cell. */
-function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number): void {
+/**
+ * A fall of rock shutting a caved end: a slope of angular facets from the floor at the passage's open side up to the roof at the end wall, the whole width of the passage, 1.6 to 2.2 m deep along it (under 2 m when the passage turns behind the cell), a few
+ * larger blocks on it, a broken post or two sticking out, and loose stones run out on the floor. `(s, d)` the open cell's centre, `(ds, dd)` the direction of the caved cell.
+ */
+function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, straight: boolean): void {
   const px = -dd;
   const pd = ds;
-  const roof = c.roofAt(s, d);
-  for (let k = 0; k < 15; k++) {
-    const depth = 0.12 + 0.55 * h01(c, id + k, 90);
-    const q = (h01(c, id + k, 91) - 0.5) * 1.55;
-    const hgt = (1 - depth / 0.8) * (roof - 0.15);
-    const level = 0.18 + (hgt - 0.18) * h01(c, id + k, 92);
-    const size = 0.15 + 0.16 * h01(c, id + k, 93);
-    const os = s + ds * (1 - depth) + px * q;
-    const od = d + dd * (1 - depth) + pd * q;
-    stone(c, os, max(size * 0.7, level), od, size, max(size * 0.7, min(level, size)), size * 0.9, id + k);
+  const roof = c.roofAt(s + ds, d + dd);
+  const depth = straight ? 1.6 + 0.6 * h01(c, id, 97) : 1.6 + 0.35 * h01(c, id, 97);
+  const rows = Math.ceil(depth / 0.35);
+  // The slope's height at a distance `t` from the end wall.
+  const top = (t: number): number => (roof + 0.3) * Math.pow(max(0, 1 - t / depth), 0.9) + 0.1;
+  const at = (t: number, q: number): { s: number; d: number } => ({ s: s + ds * (1 - t) + px * q, d: d + dd * (1 - t) + pd * q });
+  // The slope itself: one sheet of angular facets, from a little over the floor where the passage is open up to over the roof at the end wall, wide enough to run into the walls on both sides (the rock hides its edge).
+  const cols = 10;
+  const sheet: Vec3[][] = [];
+  for (let row = 0; row <= rows; row++) {
+    const line: Vec3[] = [];
+    for (let col = 0; col <= cols; col++) {
+      const k = id + 700 + row * 16 + col;
+      const edge = row === 0 ? 0 : 1;
+      const t = row === 0 ? -0.15 : row === rows ? depth : (row * depth) / rows + (h01(c, k, 98) - 0.5) * 0.14 * edge;
+      const q = -2 + (col * 4) / cols + (h01(c, k, 91) - 0.5) * 0.14;
+      const hgt = row === rows ? 0.05 : row === 0 ? roof + 0.4 : top(t) * (0.82 + 0.36 * h01(c, k, 92));
+      const o = at(t, q);
+      line.push([o.s, hgt, o.d]);
+    }
+    sheet.push(line);
+  }
+  const toward: Vec3 = [-ds * 0.5, 1, -dd * 0.5];
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const k = id + 700 + row * 16 + col;
+      const a0 = (sheet[row] as Vec3[])[col] as Vec3;
+      const a1 = (sheet[row] as Vec3[])[col + 1] as Vec3;
+      const b1 = (sheet[row + 1] as Vec3[])[col + 1] as Vec3;
+      const b0 = (sheet[row + 1] as Vec3[])[col] as Vec3;
+      const tone = 0.8 + 0.4 * h01(c, k, 110);
+      const albedo: Rgb = [STONE_ALBEDO[0] * tone, STONE_ALBEDO[1] * tone, STONE_ALBEDO[2] * tone];
+      const sf = surf(c, "gravel", albedo, [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" });
+      if (h01(c, k, 111) < 0.5) {
+        face(c, [a0, a1, b1], toward, sf);
+        face(c, [a0, b1, b0], toward, sf, 0.94 + 0.12 * h01(c, k, 112));
+      } else {
+        face(c, [a0, a1, b0], toward, sf);
+        face(c, [a1, b1, b0], toward, sf, 0.94 + 0.12 * h01(c, k, 112));
+      }
+    }
+  }
+  // A few larger blocks on the slope.
+  for (let k = 0; k < 3; k++) {
+    const t = depth * (0.15 + 0.5 * h01(c, id + k, 99));
+    const q = (h01(c, id + k, 100) - 0.5) * 1.5;
+    const size = 0.36 + 0.14 * h01(c, id + k, 101);
+    const o = at(t, q);
+    const y = max(size * 0.8, top(t) - size * 0.45);
+    stone(c, o.s, y, o.d, size, size * 0.8, size * 0.9, id + 260 + k, 1.05);
+  }
+  // A broken timber post or two, standing out of the fall at a slant, ends splintered flat.
+  const posts = 1 + (h01(c, id, 102) < 0.6 ? 1 : 0);
+  for (let k = 0; k < posts; k++) {
+    const t = depth * (0.2 + 0.3 * h01(c, id + k, 103));
+    const q = (h01(c, id + k, 104) - 0.5) * 1.3;
+    const o = at(t, q);
+    const base = max(0.2, top(t) - 0.45);
+    const lean = (h01(c, id + k, 105) - 0.5) * 0.8;
+    const rise = 0.7 + 0.5 * h01(c, id + k, 106);
+    const away = 0.25 + 0.2 * h01(c, id + k, 107);
+    pole(c, [o.s, base, o.d], [o.s + ds * -away + px * lean * 0.5, base + rise, o.d + dd * -away + pd * lean * 0.5], POST_R - 0.015, 6, "planks_weathered", woodAlbedo(c, 5200 + id + k), { wear: 0.3, wearKind: "grime" });
   }
   // Loose stones run out on the floor toward the passage.
   for (let k = 0; k < 6; k++) {
-    const out = 0.7 + 1.1 * h01(c, id + k, 94);
+    const out = depth + 0.15 + (straight ? 0.9 : 0.05) * h01(c, id + k, 94);
     const q = (h01(c, id + k, 95) - 0.5) * 1.5;
     const size = 0.05 + 0.06 * h01(c, id + k, 96);
-    stone(c, s + ds * (1 - out) + px * q, size * 0.8, d + dd * (1 - out) + pd * q, size, size * 0.8, size, id + 40 + k);
+    const o = at(min(out, straight ? 2.9 : 1.97), q);
+    stone(c, o.s, size * 0.8, o.d, size, size * 0.8, size, id + 40 + k);
   }
 }
 
@@ -658,7 +733,9 @@ function puddles(c: Ctx): void {
       for (let k = 0; k < 8; k++) {
         const t = (Math.PI * 2 * k) / 8;
         const rr = rad * (0.75 + 0.35 * h01(c, i * 8 + k, 144));
-        pts.push([sc + Math.cos(t) * rr, 0.012, dc + Math.sin(t) * rr * 0.85]);
+        const ps = sc + Math.cos(t) * rr;
+        const pd = dc + Math.sin(t) * rr * 0.85;
+        pts.push([ps, c.floorAt(ps, pd) + 0.015, pd]);
       }
       face(c, pts, [0, 1, 0], surf(c, "asphalt_dark", [0.045, 0.05, 0.055], [1, 0, 0], [0, 0, 1]));
     }
@@ -699,7 +776,7 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
         if (isOpen(m, col - a, r - b)) {
           const oc = col - a;
           const orow = r - b;
-          heap(c, cs(oc), cs(orow), a, b, 5000 + r * 64 + col);
+          heap(c, cs(oc), cs(orow), a, b, 5000 + r * 64 + col, isOpen(m, oc - a, orow - b));
         }
       }
     }
