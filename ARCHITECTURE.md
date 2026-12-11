@@ -2995,7 +2995,17 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
   not the detective's a failed town put in its place); the machine's three; `keepPhone` and `keepOff` as `cold_start` says them,
   `keepOff` also `budget` where the phone's town was over its budget and only its images were kept; and the JS heap (`heap`,
-  `heapTotal`) where the browser says it.
+  `heapTotal`) where the browser says it. It also says what the black waited for, so that one row answers it: `last` (the stage that
+  stood last, `stageReached`); `blackTown` (black spent waiting for the town: `town` less `CARD_FIXED_MS`, at least 0),
+  `blackEngine` (black after the town until `engineReady`), `blackSettle` (of that, the part after the engine's `scenery` mark)
+  and `blackRest` (the black less the first two: the cut itself and the other stages); `blackBlockMs` and `blackBlockMax` (the
+  main-thread blocks of 50 ms or more from the card's own time to the ask, `blackBlocks.ts`: a `longtask` observer where the
+  browser has one, else animation-frame gaps over 50 ms less 16); and the engine's own account of the session, read from
+  `globalThis.__engineReady()` at that ask, each left out where the engine in use does not say it (`engineFields`): `scenery` and
+  `settled` in ms from the card, `waitModules`, `waitPipelines`, `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`,
+  `compileLast`, `blockMs`, `blockMaxMs`, `settleBlockMs`, `deviceKept` and `deviceKeptOff`. The server keeps 40 fields a row and
+  the engine's context takes 4, so the row carries at most `DRIVE_IN_FIELDS` (35) before `cutMs`; past it the fields named later in
+  `EXTRA_ORDER` are the ones left out, never the stages, the heap or `cutMs`.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 
