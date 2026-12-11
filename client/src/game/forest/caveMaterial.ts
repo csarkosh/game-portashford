@@ -8,9 +8,12 @@
  * The air's plugin itself stays on the material (it carries the display curve and the grade on the tiers with no post chain; a material without it blacked the whole frame out when tried). On the tiers that grade in the material the air's
  * vignette is applied at the same point and is lost with the haze.
  *
- * Each plugin's code is one line, in its own file under `shaders/`.
+ * - The torch's wide cone and the light near the lens (`caveBeam.wgsl`): the town's beam is a hot spot alone, which in a tunnel is a disc on black.
+ *
+ * Each piece of code is in its own file under `shaders/`.
  */
 import type { MaterialPlugin } from "@babylonjs/lite";
+import caveBeamSource from "./shaders/caveBeam.wgsl?raw";
 import caveClearSource from "./shaders/caveClear.wgsl?raw";
 import caveDarkSource from "./shaders/caveDark.wgsl?raw";
 
@@ -22,13 +25,15 @@ export const CAVE_DARK_PRIORITY = 250;
 
 export const CAVE_DARK_CODE = code(caveDarkSource);
 export const CAVE_CLEAR_CODE = code(caveClearSource);
+/** The torch's wide cone and near light, at the diffuse update (after the town's surface code, which leaves the surface's colour and its normal). */
+export const CAVE_BEAM_CODE = code(caveBeamSource).replace(/\n/g, "");
 
 /** Keeps only the glow of a surface. Laid after the town's surface plugin, whose `townGlowC` and `material.townGlow` it reads. */
 export function caveDarkPlugin(): MaterialPlugin {
   return {
     name: "CaveDark",
     priority: CAVE_DARK_PRIORITY,
-    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : null),
+    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);var<private> caveHalo:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_UPDATE_DIFFUSE: CAVE_BEAM_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : null),
   };
 }
 
