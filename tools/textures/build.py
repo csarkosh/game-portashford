@@ -112,6 +112,7 @@ LAYERS = [
     dict(name="mud", id="Ground051", tile=[2.0, 2.0], estimated=False, paintable=False, note="mud"),
     dict(name="moss", id="concrete_moss", tile=[3.0, 3.0], estimated=False, paintable=False, note="the wear overlay for moss and grime"),
     dict(name="rust", id="PaintedMetal013", tile=[1.0, 1.0], estimated=True, paintable=False, note="rust and peeling paint: metal things, and the rust overlay"),
+    dict(name="rock", id="Rock031", tile=[2.4, 2.4], estimated=False, paintable=False, note="rock face"),
 ]
 
 # The interiors' own layers. Same fields as LAYERS. Metre sizes: oak_veneer_04's is the

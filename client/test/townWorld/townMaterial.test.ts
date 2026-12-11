@@ -56,8 +56,8 @@ describe("the town's material plugin", () => {
     expect(townTextureSize(true)).toBe(256);
     expect(townTextureSize(false)).toBe(512);
     expect(townTextureBytes(true) * 4).toBeCloseTo(townTextureBytes(false), -1);
-    // The full tier's two arrays with their mip chains: about 62 MB.
-    expect(townTextureBytes(false) / 1e6).toBeCloseTo(61.6, 0);
+    // The full tier's two arrays with their mip chains: about 64 MB.
+    expect(townTextureBytes(false) / 1e6).toBeCloseTo(64.4, 0);
   });
 
   it("draws a rank of paint PAINT_UNITS steps ahead in the vertex stage of the materials that are not the flat ground's, and nothing for a vertex of alpha 1", () => {

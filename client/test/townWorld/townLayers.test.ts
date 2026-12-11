@@ -27,7 +27,7 @@ describe("the town's texture manifest", () => {
     expect(TOWN_LAYERS.map((l) => l.name)).toEqual([...LAYER_NAMES]);
     expect(TOWN_LAYERS.map((l) => l.index)).toEqual(TOWN_LAYERS.map((_, i) => i));
     expect(new Set(TOWN_LAYERS.map((l) => l.name)).size).toBe(TOWN_LAYERS.length);
-    expect(TOWN_LAYERS.length).toBe(22);
+    expect(TOWN_LAYERS.length).toBe(23);
     expect(LAYER_SIZE).toBe(512);
     expect(PAINT_GAIN).toBe(2);
     for (const name of Object.values(WEAR_OVERLAY)) expect(LAYER_NAMES).toContain(name);
@@ -73,7 +73,7 @@ describe("the town's texture manifest", () => {
       expect(Object.hasOwn(PORTASHTON_ASSETS.textures, `textures/${l.color}`), l.color).toBe(true);
       expect(Object.hasOwn(PORTASHTON_ASSETS.textures, `textures/${l.data}`), l.data).toBe(true);
     }
-    // The town's 44 files and the rooms' 24 (`interiorLayers.test.ts` holds those to their own manifest).
+    // The town's 46 files and the rooms' 24 (`interiorLayers.test.ts` holds those to their own manifest).
     expect(Object.keys(PORTASHTON_ASSETS.textures).length).toBe(TOWN_LAYERS.length * 2 + 24);
   });
 

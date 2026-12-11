@@ -26,10 +26,10 @@ describe("the game's own CREDITS.md", () => {
     expect(OWN_FILE.startsWith("# Credits\n")).toBe(true);
     expect(OWN_FILE).toMatch(/engine/);
     expect(OWN_FILE).toMatch(/Credits screen/);
-    // 46 works: the 22 layers of the town's textures, less the shingles the build script makes (21), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch, and the 2 motion captures the people's walk, run and standing idles are made from.
-    expect(own.length).toBe(48);
+    // 49 works: the 23 layers of the town's textures, less the shingles the build script makes (22), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch, and the 2 motion captures the people's walk, run and standing idles are made from.
+    expect(own.length).toBe(49);
     const textures = own.filter((e) => e.id.startsWith("town."));
-    expect(textures.length).toBe(21);
+    expect(textures.length).toBe(22);
     for (const e of textures) {
       expect(e.license, e.id).toBe("CC0-1.0");
       expect(e.author.length, e.id).toBeGreaterThan(0);

@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe("the session's first files", () => {
-  it("are the forest's, the town's 44 images and the car's model, in that order, marked as asked", () => {
+  it("are the forest's, the town's 46 images and the car's model, in that order, marked as asked", () => {
     const urls = townFilesAhead();
     expect(townImageUrls().length).toBe(TOWN_IMAGES);
     expect(urls).toEqual(["ground.a.webp", "models/tree.giant_fir.glb", ...townImageUrls(), `models/${CAR_MODEL}.glb`]);
@@ -110,7 +110,7 @@ describe("the town's images decoded ahead", () => {
     }
   });
 
-  it("are all 44 decoded at the tier's size into the keep, marked, and claimed by the cold open's renderer, which decodes none and keeps them again", async () => {
+  it("are all 46 decoded at the tier's size into the keep, marked, and claimed by the cold open's renderer, which decodes none and keeps them again", async () => {
     decodeTownAhead(false);
     await settle();
     expect(rec.decoded.length).toBe(TOWN_IMAGES);
@@ -140,7 +140,7 @@ describe("the town's images decoded ahead", () => {
     expect(rec.decoded).toEqual([]);
     open();
     expect(await set.done).toBe(true);
-    // The ahead's 44, and none of the renderer's own.
+    // The ahead's 46, and none of the renderer's own.
     expect(rec.decoded.length).toBe(TOWN_IMAGES);
     expect(set.pending()).toBe(0);
     expect(AWAY_TIMES.imagesAheadClaimed).toBeDefined();
@@ -192,7 +192,7 @@ describe("the town's images decoded ahead", () => {
     open();
     expect(await set.done).toBe(true);
     await settle();
-    // Its own 44 at the low size, and what is kept is its own, at its size.
+    // Its own 46 at the low size, and what is kept is its own, at its size.
     expect(rec.decoded.length).toBe(TOWN_IMAGES);
     expect(claimImages(townTextureSize(true))).not.toBeNull();
   });

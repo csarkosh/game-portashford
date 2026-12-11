@@ -58,6 +58,13 @@ The works of others that Port Ashford itself carries: the town's texture sets (`
 - **Licence:** CC0-1.0
 - **URL:** https://ambientcg.com/a/Road012B
 
+## town.Rock031
+
+- **Source:** ambientCG: Rock 031
+- **Author:** ambientCG
+- **Licence:** CC0-1.0
+- **URL:** https://ambientcg.com/a/Rock031
+
 ## town.WoodSiding009
 
 - **Source:** ambientCG: Wood Siding 009

@@ -16,6 +16,7 @@ export const LAYER_NAMES = [
   "stucco", "stone", "plywood", "shutter",
   "roof_metal", "roof_bitumen", "roof_shingle",
   "sidewalk", "asphalt", "asphalt_dark", "gravel", "mud", "moss", "rust",
+  "rock",
 ] as const;
 
 export type TownLayerName = (typeof LAYER_NAMES)[number];
