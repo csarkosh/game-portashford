@@ -1,0 +1,84 @@
+/**
+ * The mine as a design: a box 80 m by 80 m and 2.4 m high, flat floor, whose inside is the rock of a maze (`sim/forest/mineMaze.ts`) laid in blocks. The front wall is the plane across the mine's portal and the mouth is the cell
+ * (`MOUTH_COL`, 0). Every rock or caved cell that touches an open cell (by a side or a corner) is a block 3 m high, the cells of a row merged into one rectangle, so the hull is held to the passages by the cells' own faces.
+ * Nothing in it is drawn by the rooms' drawer: its walls, slabs, stairs, rails, items, decor, lights and people are empty, and its `shell` and `mood` hold the cheapest valid values (they are never drawn).
+ *
+ * Simulation code: the arithmetic of AGENTS.md applies.
+ */
+import type { MinePlan } from "../../forest/mine.js";
+import { CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze } from "../../forest/mineMaze.js";
+import type { Block, Design } from "../design.js";
+
+/** The box's width and depth (metres): the maze's cells. */
+export const MINE_BOX = MAZE_COLS * MAZE_CELL;
+/** The height of the room, and of a rock block. */
+export const MINE_CEILING = 2.4;
+export const MINE_BLOCK_H = 3;
+/** Where a player arrives: in the mouth's cell, this far in. */
+export const MINE_ARRIVE_D = 1.1;
+
+const { floor } = Math;
+
+/** The middle of a cell, in the room's frame. */
+export const cellS = (c: number): number => c * MAZE_CELL + MAZE_CELL / 2;
+
+const openKind = (k: number): boolean => k === DRIFT || k === HAULAGE || k === CHAMBER;
+
+/** Whether a cell is open (outside the grid it is rock). */
+function openAt(maze: MineMaze, c: number, r: number): boolean {
+  if (c < 0 || r < 0 || c >= MAZE_COLS || r >= MAZE_ROWS) return false;
+  return openKind(maze.kind[r * MAZE_COLS + c] as number);
+}
+
+/** The mine's design for a maze. `plan` is the mine the room is built over (read for nothing the maze does not hold: the portal is the room's frame, `mineRooms.ts`). */
+export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
+  void plan;
+  const blocks: Block[] = [];
+  for (let r = 0; r < MAZE_ROWS; r++) {
+    let start = -1;
+    for (let c = 0; c <= MAZE_COLS; c++) {
+      let wall = false;
+      if (c < MAZE_COLS && !openAt(maze, c, r)) {
+        for (let dr = -1; dr <= 1 && !wall; dr++) for (let dc = -1; dc <= 1; dc++) if ((dc !== 0 || dr !== 0) && openAt(maze, c + dc, r + dr)) wall = true;
+      }
+      if (wall) {
+        if (start < 0) start = c;
+      } else if (start >= 0) {
+        blocks.push({ s: (start + c) * (MAZE_CELL / 2), d: cellS(r), ax: 1, ad: 0, ha: ((c - start) * MAZE_CELL) / 2, hb: MAZE_CELL / 2, y0: 0, y1: MINE_BLOCK_H });
+        start = -1;
+      }
+    }
+  }
+  const marks: { name: string; s: number; d: number; y: number }[] = [
+    { name: "mouth", s: cellS(MOUTH_COL), d: MINE_ARRIVE_D, y: 0 },
+    { name: "deep", s: cellS(maze.deepest.c), d: cellS(maze.deepest.r), y: 0 },
+  ];
+  for (let i = 0; i < maze.chambers.length; i++) {
+    const ch = maze.chambers[i] as MineMaze["chambers"][number];
+    marks.push({ name: "chamber" + i, s: cellS(floor((ch.c0 + ch.c1) / 2)), d: cellS(floor((ch.r0 + ch.r1) / 2)), y: 0 });
+  }
+  return {
+    name: "mine",
+    legacy: false,
+    width: MINE_BOX,
+    depth: MINE_BOX,
+    height: MINE_CEILING,
+    doorS: cellS(MOUTH_COL),
+    doorWidth: 1.4,
+    doorHead: 1.9,
+    arrive: { s: cellS(MOUTH_COL), d: MINE_ARRIVE_D },
+    surfaces: [{ kind: "floor", s0: 0, s1: MINE_BOX, d0: 0, d1: MINE_BOX, y: 0 }],
+    blocks,
+    walls: [],
+    slabs: [],
+    stairs: [],
+    rails: [],
+    items: [],
+    decor: [],
+    lights: [],
+    people: [],
+    shell: { front: { mat: "plaster" }, left: { mat: "plaster" }, right: { mat: "plaster" }, back: { mat: "plaster" }, floor: "dark_wood", ceiling: "ceiling_dark" },
+    mood: { exposure: 0.6, ambient: [0, 0, 0], ambientK: 0, day: 0 },
+    marks,
+  };
+}
