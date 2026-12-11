@@ -8,7 +8,10 @@
  * Drawing operations are counted (`ops`), so that what a frame costs can be read.
  */
 import type { MapCtx, PathLike } from "./mapCtx.js";
-import { AVENUE, CELL, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
+import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
+import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
+import { areaBox, areasOf, drawAreaLabel } from "./mapAreas.js";
+import { formatDistance } from "./mapNav.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
 import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
@@ -48,6 +51,14 @@ type TilePaths = {
   streets: StreetGroup[]; stairs: PathLike | null; rails: PathLike | null; trestles: PathLike | null;
 };
 
+/** A chunk of the coast layer as paths: what a tile has, and the land. */
+type CoastPaths = TilePaths & { land: PathLike | null };
+
+/** Beyond this many metres a pixel the town is drawn as its overview (the water, the built-up ground, the long streets, the railroad), not tile by tile: a tile of 256 m is then under 32 px. */
+export const OVERVIEW_MPP = 8;
+/** How far past the view's z a chunk of the coast is asked for beforehand (made while the player drives toward it), metres. */
+const COAST_AHEAD = 400;
+
 /** The large map shows the detail (piers, floats and gangways, the crossings' marks, the swing span, the landmarks' names) at this many metres a pixel or fewer: the corner map and the watch never do. */
 export const DETAIL_MPP = 2.5;
 
@@ -73,6 +84,21 @@ function polyPath(ctx: MapCtx, polys: readonly Poly[]): PathLike | null {
     path.moveTo(p[0] as number, p[1] as number);
     for (let i = 2; i < p.length; i += 2) path.lineTo(p[i] as number, p[i + 1] as number);
     path.closePath();
+  }
+  return path;
+}
+
+/** The segments as a path, a run that continues from the segment before it (its start where that one ended) as one line: about half the path segments of `segPath`. */
+function chainPath(ctx: MapCtx, segs: readonly Seg[]): PathLike | null {
+  if (segs.length === 0) return null;
+  const path = ctx.newPath();
+  let ex = NaN;
+  let ez = NaN;
+  for (const s of segs) {
+    if (s.x0 !== ex || s.z0 !== ez) path.moveTo(s.x0, s.z0);
+    path.lineTo(s.x1, s.z1);
+    ex = s.x1;
+    ez = s.z1;
   }
   return path;
 }
@@ -165,6 +191,13 @@ export class MapDrawer {
   /** Whether the last frame left out a tile whose paths were not made. */
   partial = false;
   private readonly paths = new Map<Tile, TilePaths>();
+  private readonly coastPaths = new WeakMap<CoastChunk, CoastPaths>();
+  private readonly overviews = new WeakMap<MapData, TilePaths>();
+  /** What the last frame wanted of the coast layer and had not (the chunks as level and index) and whether it wanted the town's overview: `makeExtra` makes them, one a frame. */
+  private readonly wanted: { level: number; index: number }[] = [];
+  private wantOverview: MapData | null = null;
+  /** The coast chunks the last frame drew (for what a test reads). */
+  coastDrawn = 0;
   private readonly tileIndex = new Map<MapData, Map<number, Tile>>();
   private land: PathLike | null = null;
   private landFor: MapData | null = null;
@@ -214,17 +247,7 @@ export class MapDrawer {
         for (const c of tile.cells) for (const v of pick(c)) seen.add(v);
         return [...seen];
       };
-      const groups = new Map<string, { cls: number; w: number; bridge: boolean; segs: Seg[] }>();
-      for (const s of once((c) => c.streets)) {
-        const w = Math.round(s.w * 2) / 2;
-        const bridge = s.bridge === true;
-        const key = `${s.cls}:${w}:${bridge ? 1 : 0}`;
-        const g = groups.get(key);
-        if (g === undefined) groups.set(key, { cls: s.cls, w, bridge, segs: [s] });
-        else g.segs.push(s);
-      }
-      const streets: StreetGroup[] = [];
-      for (const g of groups.values()) streets.push({ cls: g.cls, w: g.w, bridge: g.bridge, path: segPath(ctx, g.segs) as PathLike });
+      const streets = this.groupStreets(once((c) => c.streets));
       p = {
         green: polyPath(ctx, once((c) => c.green)), block: polyPath(ctx, once((c) => c.block)), water: polyPath(ctx, once((c) => c.water)), made: polyPath(ctx, once((c) => c.made)), deck: polyPath(ctx, once((c) => c.deck)), deckDetail: polyPath(ctx, once((c) => c.deckDetail)), pavement: polyPath(ctx, once((c) => c.pavement)),
         building: polyPath(ctx, once((c) => c.building)), landmark: polyPath(ctx, once((c) => c.landmark)), enterable: polyPath(ctx, once((c) => c.enterable)),
@@ -236,6 +259,97 @@ export class MapDrawer {
     }
     return p;
   }
+
+  /** Street segments as groups of one class, width and bridge, each a path. */
+  private groupStreets(segs: readonly Seg[], chain = false): StreetGroup[] {
+    const groups = new Map<string, { cls: number; w: number; bridge: boolean; segs: Seg[] }>();
+    for (const s of segs) {
+      const w = Math.round(s.w * 2) / 2;
+      const bridge = s.bridge === true;
+      const key = `${s.cls}:${w}:${bridge ? 1 : 0}`;
+      const g = groups.get(key);
+      if (g === undefined) groups.set(key, { cls: s.cls, w, bridge, segs: [s] });
+      else g.segs.push(s);
+    }
+    const streets: StreetGroup[] = [];
+    for (const g of groups.values()) streets.push({ cls: g.cls, w: g.w, bridge: g.bridge, path: (chain ? chainPath(this.ctx, g.segs) : segPath(this.ctx, g.segs)) as PathLike });
+    return streets;
+  }
+
+  /** A polyline path (x, z pairs, each line a subpath). */
+  private linesPath(lines: readonly (readonly number[])[]): PathLike | null {
+    if (lines.length === 0) return null;
+    const path = this.ctx.newPath();
+    for (const l of lines) {
+      path.moveTo(l[0] as number, l[1] as number);
+      for (let i = 2; i < l.length; i += 2) path.lineTo(l[i] as number, l[i + 1] as number);
+    }
+    return path;
+  }
+
+  private emptyPaths(): TilePaths {
+    return { green: null, block: null, water: null, made: null, deck: null, deckDetail: null, pavement: null, building: null, landmark: null, enterable: null, streets: [], stairs: null, rails: null, trestles: null };
+  }
+
+  /** The town as a far view draws it, made on its first asking. */
+  private overviewPaths(data: MapData): TilePaths {
+    let p = this.overviews.get(data);
+    if (p === undefined) {
+      const t0 = this.clock();
+      const ov: Overview = overviewOf(data);
+      const ctx = this.ctx;
+      p = { ...this.emptyPaths(), water: polyPath(ctx, ov.water), building: polyPath(ctx, ov.built), streets: this.groupStreets(ov.segs, true), rails: chainPath(ctx, ov.rails), trestles: chainPath(ctx, ov.trestles) };
+      this.overviews.set(data, p);
+      this.built++;
+      this.buildMs += this.clock() - t0;
+    }
+    return p;
+  }
+
+  /** A coast chunk as paths, made on its first showing. */
+  private coastPathsOf(data: MapData, c: CoastChunk): CoastPaths {
+    let p = this.coastPaths.get(c);
+    if (p === undefined) {
+      const ctx = this.ctx;
+      const style = coastFor(data).town.inland;
+      const streets: StreetGroup[] = [];
+      const hw = this.linesPath(c.highway);
+      if (hw !== null) streets.push({ cls: HIGHWAY, w: HIGHWAY_W, bridge: false, path: hw });
+      const br = this.linesPath(c.bridges);
+      if (br !== null) streets.push({ cls: HIGHWAY, w: HIGHWAY_W, bridge: true, path: br });
+      const rd = this.linesPath(c.roads);
+      if (rd !== null && style !== null) streets.push({ cls: style.cls, w: style.w, bridge: false, path: rd });
+      p = { ...this.emptyPaths(), land: c.land.length === 0 ? null : polyPath(ctx, [c.land]), water: polyPath(ctx, c.water), streets, rails: this.linesPath(c.rails), trestles: this.linesPath(c.trestles) };
+      this.coastPaths.set(c, p);
+    }
+    return p;
+  }
+
+  /**
+   * Makes what the last frame wanted and had not (the town's overview, a chunk of the coast): one piece a call, the overview first and then the chunks in the order they were asked. Answers false when there is nothing to make.
+   */
+  makeExtra(): boolean {
+    const data = this.wantOverview;
+    if (data !== null) {
+      this.wantOverview = null;
+      if (!this.overviews.has(data)) {
+        this.overviewPaths(data);
+        return true;
+      }
+    }
+    while (this.wanted.length > 0) {
+      const w = this.wanted.shift() as { level: number; index: number };
+      const layer = this.layerOf;
+      if (layer === null) continue;
+      if (layer.peek(w.level, w.index) === undefined) {
+        layer.get(w.level, w.index);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private layerOf: ReturnType<typeof coastFor> | null = null;
 
   /** How many of these tiles have their paths, 0 to 1. */
   madeOf(tiles: readonly Tile[]): number {
@@ -259,11 +373,12 @@ export class MapDrawer {
   private landPath(data: MapData): PathLike {
     if (this.land === null || this.landFor !== data) {
       const path = this.ctx.newPath();
-      const s = data.shore;
+      // The site's own samples: the shore the data carries straight on beyond them is the coast layer's to draw.
+      const s = realShore(data);
       path.moveTo(s[0] as number, s[1] as number);
       for (let i = 2; i < s.length; i += 2) path.lineTo(s[i] as number, s[i + 1] as number);
-      path.lineTo(data.east, data.z1);
-      path.lineTo(data.east, data.z0);
+      path.lineTo(data.east + LAND_EAST, s[s.length - 1] as number);
+      path.lineTo(data.east + LAND_EAST, s[1] as number);
       path.closePath();
       this.land = path;
       const q = this.ctx.newPath();
@@ -280,15 +395,9 @@ export class MapDrawer {
   /** The tiles of the data that the view shows, in no order. */
   tilesInView(data: MapData, v: MapView, out: Tile[] = []): Tile[] {
     out.length = 0;
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    const p = { x: 0, z: 0 };
-    for (const [sx, sy] of [[0, 0], [v.w, 0], [v.w, v.h], [0, v.h]] as const) {
-      screenToWorldInto(v, sx, sy, p);
-      x0 = Math.min(x0, p.x);
-      x1 = Math.max(x1, p.x);
-      z0 = Math.min(z0, p.z);
-      z1 = Math.max(z1, p.z);
-    }
+    // Far away the town is drawn as its overview and no tile is shown.
+    if (v.mpp > OVERVIEW_MPP) return out;
+    const { x0, z0, x1, z1 } = this.worldBox(v);
     const side = TILE_CELLS * CELL;
     // A tile is shown if a circle about it, with a margin for the width of a street at its edge, meets the view.
     const reach = (side * Math.SQRT1_2 + 12) / v.mpp;
@@ -306,6 +415,54 @@ export class MapDrawer {
     return out;
   }
 
+  /** The world's rectangle that bounds the view. */
+  private worldBox(v: MapView): { x0: number; z0: number; x1: number; z1: number } {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    const p = { x: 0, z: 0 };
+    for (const [sx, sy] of [[0, 0], [v.w, 0], [v.w, v.h], [0, v.h]] as const) {
+      screenToWorldInto(v, sx, sy, p);
+      x0 = Math.min(x0, p.x);
+      x1 = Math.max(x1, p.x);
+      z0 = Math.min(z0, p.z);
+      z1 = Math.max(z1, p.z);
+    }
+    return { x0, z0, x1, z1 };
+  }
+
+  /**
+   * The coast chunks the view shows (made ones as paths; with `onlyMade` the others are left for `makeExtra`), and those just beyond it in z, which are asked for beforehand. Answers the paths and whether some shown chunk is missing.
+   */
+  private coastIn(data: MapData, v: MapView, out: CoastPaths[]): boolean {
+    out.length = 0;
+    const layer = coastFor(data);
+    this.layerOf = layer;
+    const box = this.worldBox(v);
+    const level = levelFor(v.mpp);
+    const near = layer.indicesIn(level, box.z0 - 30, box.z1 + 30, box.x1);
+    let missing = false;
+    for (const index of near) {
+      let c = layer.peek(level, index);
+      if (c === undefined) {
+        if (this.onlyMade) {
+          this.wanted.push({ level, index });
+          missing = true;
+          continue;
+        }
+        c = layer.get(level, index);
+      }
+      out.push(this.coastPathsOf(data, c));
+    }
+    if (this.onlyMade) {
+      for (const index of layer.indicesIn(level, box.z0 - COAST_AHEAD, box.z1 + COAST_AHEAD, box.x1)) {
+        if (!near.includes(index) && layer.peek(level, index) === undefined) this.wanted.push({ level, index });
+      }
+    }
+    this.coastDrawn = out.length;
+    return missing;
+  }
+
+  private readonly coastList: CoastPaths[] = [];
+
   /** Draws a frame. */
   draw(s: Scene): void {
     const ctx = this.ctx;
@@ -317,6 +474,10 @@ export class MapDrawer {
     this.buildMs = 0;
     const tiles = this.tilesInView(data, v, this.tiles);
     const mpp = v.mpp;
+    this.wanted.length = 0;
+    this.wantOverview = null;
+    const coastMissing = this.coastIn(data, v, this.coastList);
+    const coast = this.coastList;
 
     // The sea, then the land over it, under the view's transform.
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -327,6 +488,12 @@ export class MapDrawer {
     ctx.setTransform(a, b, b, -a, k * v.markX - a * v.cx - b * v.cz, k * v.markY - b * v.cx + a * v.cz);
     ctx.fill(this.landPath(data), pal.land);
     this.ops++;
+    for (const c of coast) {
+      if (c.land !== null) {
+        ctx.fill(c.land, pal.land);
+        this.ops++;
+      }
+    }
     const quay = this.quay;
     if (quay !== null) {
       ctx.stroke(quay, pal.streetCasing, 1.5 * mpp);
@@ -339,7 +506,19 @@ export class MapDrawer {
       shown.push(t);
       list.push(this.pathsOf(t));
     }
-    this.partial = list.length < tiles.length;
+    const tilesMade = list.length;
+    // Far away: the town's overview stands for the tiles.
+    let overviewMissing = false;
+    if (v.mpp > OVERVIEW_MPP) {
+      if (this.onlyMade && !this.overviews.has(data)) {
+        overviewMissing = true;
+        this.wantOverview = data;
+      } else {
+        list.push(this.overviewPaths(data));
+      }
+    }
+    for (const c of coast) list.push(c);
+    this.partial = tilesMade < tiles.length || coastMissing || overviewMissing;
     if (this.partial) this.surveyGrid(v, pal);
     const detail = s.large && mpp <= DETAIL_MPP;
     const fillAll = (field: "water" | "made" | "green" | "block" | "deck" | "deckDetail" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
@@ -506,6 +685,8 @@ export class MapDrawer {
   private labels(s: Scene, pal: Palette, tiles: readonly Tile[]): void {
     if (s.large) {
       this.streetNames(s, pal, tiles);
+      // Where the streets' names are gone the areas keep theirs.
+      for (const a of areasOf(s.data)) if (drawAreaLabel(this.ctx, s.view, pal, a.name, a.x, a.z, a.importance)) this.ops++;
       return;
     }
     const { view: v, e } = s;
@@ -559,7 +740,7 @@ export class MapDrawer {
       keep(spot.x - r - 2, spot.y - 3.2 * r - 2, spot.x + r + 2, spot.y + 2);
       if (spot.border) {
         if (spot.label) {
-          const tw = this.ctx.measure(`${Math.round(Math.hypot(place.x - s.player.x, place.z - s.player.z))} m`, 11, true);
+          const tw = this.ctx.measure(formatDistance(Math.hypot(place.x - s.player.x, place.z - s.player.z)), 11, true);
           keep(spot.lx - tw / 2, spot.ly - 7, spot.lx + tw / 2, spot.ly + 7);
         }
         return;
@@ -576,6 +757,10 @@ export class MapDrawer {
         const tw = this.ctx.measure(n.name, 10.5, false);
         keep(p.x - tw / 2 - 1, p.y - 12 - 7, p.x + tw / 2 + 1, p.y - 12 + 7);
       }
+    }
+    for (const area of areasOf(data)) {
+      const b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance);
+      if (b !== null) keep(b.x0 - 2, b.y0, b.x1 + 2, b.y1);
     }
     worldToScreen(v, s.player.x, s.player.z, p);
     keep(p.x - 16, p.y - 16, p.x + 16, p.y + 16);
@@ -794,8 +979,8 @@ export class MapDrawer {
         drawPin(ctx, pal, place.kind, spot.x, spot.y, (chosen ? 0.9 : 0.7) * pin);
         this.ops += 3;
         if (spot.label) {
-          const d = Math.round(Math.hypot(place.x - s.player.x, place.z - s.player.z));
-          ctx.text(`${d} m`, spot.lx, spot.ly, { size: s.large ? 11 : 9.5, colour: pal.text, halo: pal.halo, bold: !s.soft });
+          const d = Math.hypot(place.x - s.player.x, place.z - s.player.z);
+          ctx.text(formatDistance(d), spot.lx, spot.ly, { size: s.large ? 11 : 9.5, colour: pal.text, halo: pal.halo, bold: !s.soft });
           this.ops++;
         }
         return;

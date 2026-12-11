@@ -23,7 +23,7 @@ function nearestFirst(tiles: readonly Tile[], x: number, z: number): Tile[] {
   return [...tiles].sort((a, b) => d(a) - d(b));
 }
 
-export function createMapReady(data: MapData, drawer: Pick<MapDrawer, "makeNext">, makePhone: () => void): MapReady {
+export function createMapReady(data: MapData, drawer: Pick<MapDrawer, "makeNext"> & Partial<Pick<MapDrawer, "makeExtra">>, makePhone: () => void): MapReady {
   const graph = graphJob(data);
   let graphDone = graphIfMade(data) !== null;
   let tilesDone = false;
@@ -31,6 +31,8 @@ export function createMapReady(data: MapData, drawer: Pick<MapDrawer, "makeNext"
   return {
     data,
     step(shown, x = 0, z = 0) {
+      // What the view's far parts need (the town's overview, a chunk of the coast) before anything else: it is what the player is looking at.
+      if (drawer.makeExtra?.() === true) return;
       if (shown.length > 0 && !tilesDone) {
         // The view's tiles before the graph: they are what the player is looking at.
         if (drawer.makeNext(data, nearestFirst(shown, x, z))) return;

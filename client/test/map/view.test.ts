@@ -93,7 +93,7 @@ describe("the view's maths", () => {
     }
   });
 
-  it("opens the large map on the player at the minimap's scale, north up, and holds zoom to 0.25 to 8 m a pixel", () => {
+  it("opens the large map on the player at the minimap's scale, north up, and holds zoom to 0.25 to 128 m a pixel (100 km of coast on a phone's screen)", () => {
     const s = newViewState();
     const mm = minimapView(s, 220, 220, 5, 6, 1);
     openLarge(s, 5, 6, mm.mpp);
@@ -104,7 +104,7 @@ describe("the view's maths", () => {
     for (let i = 0; i < 60; i++) zoomLarge(s, 1 / 1.7, 400, 300, 800, 600);
     expect(s.lmpp).toBe(MAX_MPP);
     // A scale asked for beyond the limits is held to them.
-    openLarge(s, 0, 0, 100);
+    openLarge(s, 0, 0, 1000);
     expect(s.lmpp).toBe(MAX_MPP);
     openLarge(s, 0, 0, 0.001);
     expect(s.lmpp).toBe(MIN_MPP);

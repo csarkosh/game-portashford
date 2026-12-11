@@ -7,6 +7,7 @@ import { MapDrawer, OPS_FIXED, OPS_PER_TILE, TILE_CELLS, type Scene } from "../.
 import { pinSpot } from "../../src/game/map/mapMarks.js";
 import { paletteFor, rgbOf, streetWidths } from "../../src/game/map/mapStyle.js";
 import { HIGHWAY, ALLEY, STREET } from "../../src/game/map/mapData.js";
+import { formatDistance } from "../../src/game/map/mapNav.js";
 import { graphFor, planRoute } from "../../src/game/map/mapRoute.js";
 import { largeView, minimapView, newViewState, snapView, worldToScreen } from "../../src/game/map/mapView.js";
 import { RecordingCtx } from "./fakes.js";
@@ -112,7 +113,8 @@ describe("drawing the map", () => {
               const there = { x: spot.x - v.markX, y: spot.y - v.markY };
               expect(dir.x * there.y - dir.y * there.x).toBeCloseTo(0, 3);
               expect(dir.x * there.x + dir.y * there.y).toBeGreaterThan(0);
-              expect(ctx.rec.texts, p.name).toContain(`${Math.round(Math.hypot(p.x - from.x, p.z - from.z))} m`);
+              // The distance is said as the slim line says it: to 5 m under 100, to 10 m under a kilometre, then in kilometres.
+              expect(ctx.rec.texts, p.name).toContain(formatDistance(Math.hypot(p.x - from.x, p.z - from.z)));
             }
           }
           // On foot, at least one of the four is off the 180 m map from one of the two places.
