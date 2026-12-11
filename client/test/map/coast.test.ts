@@ -4,10 +4,10 @@ import { describe, expect, it } from "vitest";
 import { bridgeSpanFor, roadCenterX, valleyZAt } from "@csarkosh/engine/sim/olympic";
 import { RAIL_OFFSET } from "../../src/sim/town/rail.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import { COAST_LEVELS, CHUNK_STEPS, CoastLayer, MAX_CHUNKS, chunkRange, coastTownOf, levelFor, makeChunk, realShore, type CoastChunk } from "../../src/game/map/mapCoast.js";
-import type { MapCtx, PathLike } from "../../src/game/map/mapCtx.js";
+import { COAST_LEVELS, CHUNK_STEPS, CoastLayer, MAX_CHUNKS, STEP_BUDGET, chunkJob, chunkRange, coastTownOf, levelFor, makeChunk, realShore, type CoastChunk } from "../../src/game/map/mapCoast.js";
+import type { MapCtx, PathLike, StrokeOptions } from "../../src/game/map/mapCtx.js";
 import { REACH, mapDataFor } from "../../src/game/map/mapData.js";
-import { MapDrawer, OVERVIEW_MPP, type Scene } from "../../src/game/map/mapDraw.js";
+import { MapDrawer, OVERVIEW_MPP, TIES_MPP, type Scene } from "../../src/game/map/mapDraw.js";
 import { MAX_MPP } from "../../src/game/map/mapView.js";
 
 const SEED = 20261121;
@@ -33,7 +33,8 @@ class CountingCtx implements MapCtx {
   setTransform(): void { /* none */ }
   fillRect(): void { this.ops++; }
   fill(path: PathLike, colour: string): void { this.ops++; this.segments += (path as CountPath).n; this.fills.push(colour); }
-  stroke(path: PathLike): void { this.ops++; this.segments += (path as CountPath).n; }
+  dashed = 0;
+  stroke(path: PathLike, _c?: string, _w?: number, o?: StrokeOptions): void { this.ops++; this.segments += (path as CountPath).n; if (o?.dash !== undefined) this.dashed++; }
   text(s: string): void { this.ops++; this.texts.push(s); }
   measure(s: string, size: number): number { return s.length * size * 0.55; }
 }
@@ -116,6 +117,44 @@ describe("the coast layer", () => {
     expect(strip(a2)).toEqual(strip(b2));
     const s = makeChunk(town, 2, -3);
     expect(strip(makeChunk(town, 2, -3))).toEqual(strip(s));
+  });
+
+  it("makes a chunk in steps of at most 100 samples of the ground, and the steps make the chunk makeChunk makes whole, at every level", () => {
+    expect(STEP_BUDGET).toBeLessThanOrEqual(100);
+    for (const level of [0, 1, 2, 3]) {
+      for (const index of [1, -1, 2, -4, 0]) {
+        const job = chunkJob(town, level, index);
+        let prev = 0;
+        let worst = 0;
+        let steps = 0;
+        let made: CoastChunk | null = null;
+        for (;;) {
+          const r = job.next();
+          if (r.done === true) {
+            made = r.value;
+            worst = Math.max(worst, made.calls.ground - prev);
+            break;
+          }
+          worst = Math.max(worst, r.value - prev);
+          prev = r.value;
+          steps++;
+        }
+        expect(worst, `ground samples in a step, level ${level} index ${index}`).toBeLessThanOrEqual(100);
+        log(`steps level ${level} index ${index}: ${steps} steps, worst ${worst}`);
+        expect(strip(made), `level ${level} index ${index}`).toEqual(strip(makeChunk(town, level, index)));
+      }
+    }
+  });
+
+  it("is made by a layer a step at a time, and finished at once by get", () => {
+    const layer = new CoastLayer(town);
+    let steps = 0;
+    while (layer.step(0, 1) === undefined) steps++;
+    expect(steps).toBeGreaterThan(10);
+    expect(layer.peek(0, 1)).toBeDefined();
+    layer.step(0, 2);
+    expect(layer.peek(0, 2)).toBeUndefined();
+    expect(strip(layer.get(0, 2))).toEqual(strip(makeChunk(town, 0, 2)));
   });
 
   it("shares its edge point with the next chunk (no gap in the highway between them)", () => {
@@ -264,9 +303,34 @@ describe("what the coast costs to draw", () => {
     drawer.draw(s);
     expect(drawer.partial).toBe(true);
     let steps = 0;
-    while (drawer.makeExtra() && steps < 20) steps++;
+    while (drawer.makeExtra() && steps < 2000) steps++;
     expect(steps).toBeGreaterThan(0);
     drawer.draw(s);
     expect(drawer.partial).toBe(false);
+  });
+
+  it("asks for the chunk ahead beforehand: 1 km before the view's edge reaches unmade ground", () => {
+    const ctx = new CountingCtx();
+    const drawer = new MapDrawer(ctx);
+    drawer.onlyMade = true;
+    // The view's north edge (a corner map 420 m across, driving) 800 m short of the chunk boundary at 3000 + 2048 m.
+    const edge = data.z1 + 2048;
+    const s = { ...sceneAt(420 / 220, office.x, edge - 800 - 210), large: false, soft: true };
+    drawer.draw(s);
+    for (let i = 0; i < 3000 && drawer.makeExtra(); i++);
+    drawer.draw(s);
+    expect(drawer.partial).toBe(false);
+    // Moving on over the boundary finds the next chunk made.
+    drawer.draw({ ...s, view: { ...s.view, cz: edge + 100 } });
+    expect(drawer.partial).toBe(false);
+  });
+
+  it("draws the railroad as ties up to 4 m a pixel and as a thin solid line beyond", () => {
+    const near = new CountingCtx();
+    new MapDrawer(near).draw(sceneAt(TIES_MPP - 1, office.x, 20000));
+    const far = new CountingCtx();
+    new MapDrawer(far).draw(sceneAt(TIES_MPP + 1, office.x, 20000));
+    expect(near.dashed).toBeGreaterThan(0);
+    expect(far.dashed).toBe(0);
   });
 });

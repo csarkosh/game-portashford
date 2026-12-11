@@ -56,8 +56,10 @@ type CoastPaths = TilePaths & { land: PathLike | null };
 
 /** Beyond this many metres a pixel the town is drawn as its overview (the water, the built-up ground, the long streets, the railroad), not tile by tile: a tile of 256 m is then under 32 px. */
 export const OVERVIEW_MPP = 8;
+/** Beyond this many metres a pixel the railroad is a thin solid line: its ties (dashes 4.5 px apart) are not drawn. */
+export const TIES_MPP = 4;
 /** How far past the view's z a chunk of the coast is asked for beforehand (made while the player drives toward it), metres. */
-const COAST_AHEAD = 400;
+const COAST_AHEAD = 1000;
 
 /** The large map shows the detail (piers, floats and gangways, the crossings' marks, the swing span, the landmarks' names) at this many metres a pixel or fewer: the corner map and the watch never do. */
 export const DETAIL_MPP = 2.5;
@@ -337,14 +339,16 @@ export class MapDrawer {
         return true;
       }
     }
-    while (this.wanted.length > 0) {
-      const w = this.wanted.shift() as { level: number; index: number };
-      const layer = this.layerOf;
-      if (layer === null) continue;
-      if (layer.peek(w.level, w.index) === undefined) {
-        layer.get(w.level, w.index);
-        return true;
+    // A chunk is made a step a call (at most `STEP_BUDGET` samples of the ground), so no frame is stalled by one; it stays asked for until its last step.
+    const layer = this.layerOf;
+    while (layer !== null && this.wanted.length > 0) {
+      const w = this.wanted[0] as { level: number; index: number };
+      if (layer.peek(w.level, w.index) !== undefined) {
+        this.wanted.shift();
+        continue;
       }
+      if (layer.step(w.level, w.index) !== undefined) this.wanted.shift();
+      return true;
     }
     return false;
   }
@@ -555,9 +559,15 @@ export class MapDrawer {
     }
     for (const c of list) {
       if (c.rails === null) continue;
-      ctx.stroke(c.rails, pal.rail, 4 * mpp, { dash: [1.1 * mpp, 3.4 * mpp] });
-      ctx.stroke(c.rails, pal.rail, 1.4 * mpp);
-      this.ops += 2;
+      // Beyond `TIES_MPP` the ties would be too close to tell apart: a thin solid line.
+      if (mpp <= TIES_MPP) {
+        ctx.stroke(c.rails, pal.rail, 4 * mpp, { dash: [1.1 * mpp, 3.4 * mpp] });
+        ctx.stroke(c.rails, pal.rail, 1.4 * mpp);
+        this.ops += 2;
+      } else {
+        ctx.stroke(c.rails, pal.rail, 1.2 * mpp);
+        this.ops++;
+      }
     }
     // The streets, all their casings and then all their fills, so that where they cross they are one.
     for (let pass = 0; pass < 2; pass++) {

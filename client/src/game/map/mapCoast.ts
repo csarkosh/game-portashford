@@ -22,6 +22,8 @@ import { AVENUE, CELL, HIGHWAY, MAIN, REACH, ROAD, type MapData, type Poly, type
 
 /** How many steps of its level's sampling a chunk holds. */
 export const CHUNK_STEPS = 64;
+/** How many chunks the layer keeps half made at once. */
+export const MAX_JOBS = 6;
 /** How many chunks the layer keeps, of every level together: the one used longest ago goes first. */
 export const MAX_CHUNKS = 24;
 /** How far east the land is drawn from the shore's easternmost point, metres (the engine's valleys are not asked past 200 km). */
@@ -142,11 +144,40 @@ export class CoastLayer {
     return c;
   }
 
-  /** The chunk, made if it is not. */
+  private readonly jobs = new Map<number, Generator<number, CoastChunk, void>>();
+
+  /**
+   * Does one step of making a chunk that is not made (begun if it is not begun): answers the chunk when that step finished it, or undefined while there is more to do. A chunk's steps are each bounded (`STEP_BUDGET`);
+   * at most `MAX_JOBS` chunks are kept half made (the oldest begun goes).
+   */
+  step(level: number, index: number): CoastChunk | undefined {
+    const have = this.peek(level, index);
+    if (have !== undefined) return have;
+    const key = CoastLayer.key(level, index);
+    let job = this.jobs.get(key);
+    if (job === undefined) {
+      job = chunkJob(this.town, level, index);
+      this.jobs.set(key, job);
+      while (this.jobs.size > MAX_JOBS) {
+        const first = this.jobs.keys().next().value as number;
+        this.jobs.delete(first);
+      }
+    }
+    const r = job.next();
+    if (r.done !== true) return undefined;
+    this.jobs.delete(key);
+    return this.install(level, index, r.value);
+  }
+
+  /** The chunk, made at once if it is not. */
   get(level: number, index: number): CoastChunk {
     const have = this.peek(level, index);
     if (have !== undefined) return have;
-    const c = makeChunk(this.town, level, index);
+    this.jobs.delete(CoastLayer.key(level, index));
+    return this.install(level, index, makeChunk(this.town, level, index));
+  }
+
+  private install(level: number, index: number, c: CoastChunk): CoastChunk {
     c.used = ++this.clock;
     this.chunks.set(CoastLayer.key(level, index), c);
     this.made++;
@@ -250,8 +281,23 @@ function zGrid(anchor: number, step: number, a: number, b: number, cuts: readonl
   return out;
 }
 
-/** Makes the chunk of a level and index. */
+/** How many samples of the ground one step of a chunk's making takes at the most (`chunkJob` yields before it would go over). */
+export const STEP_BUDGET = 100;
+
+/** Makes the chunk of a level and index at once. */
 export function makeChunk(town: CoastTown, level: number, index: number): CoastChunk {
+  const job = chunkJob(town, level, index);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/**
+ * The making of a chunk as steps: each `next()` does a bounded piece (at most `STEP_BUDGET` samples of the ground, and a phase's other work: the valleys' records, the highway's line, the railroad's spans, one valley's road and water)
+ * and each yields the ground samples made so far, and the last answers the chunk, bit for bit the one `makeChunk` makes whole.
+ */
+export function* chunkJob(town: CoastTown, level: number, index: number): Generator<number, CoastChunk, void> {
   const lv = COAST_LEVELS[level] as CoastLevel;
   const calls: CoastCalls = { ground: 0, road: 0, inland: 0, estuary: 0, spans: 0 };
   const { z0, z1 } = chunkRange(town, level, index);
@@ -268,6 +314,10 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
 
   const spans = bridgeSpansIn(seed, z0 - lv.step, z1 + lv.step);
   calls.spans++;
+  let mark = 0;
+  const worst = Math.floor(SHORE_REACH / lv.scan) + lv.bisect;
+  const room = (): boolean => calls.ground - mark + worst > STEP_BUDGET;
+  yield calls.ground;
 
   // The shore: a sample before and after the chunk's own range, the town's real samples before the first chunk's (where the site ends), the bridges' notches where a valley's mouth is.
   const zs = zGrid(anchor, lv.step, z0 - lv.step, z1 + lv.step, []);
@@ -275,11 +325,6 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
   const realEnd = index > 0 ? (real[real.length - 1] as number) : (real[1] as number);
   const inside = (z: number): BridgeSpan | undefined => spans.find((s) => z > s.zA && z < s.zB);
   const shore: number[] = [];
-  const addShore = (z: number): void => {
-    const s = inside(z);
-    if (s !== undefined) return;
-    shore.push(shoreXAt(town, lv, z, calls), z);
-  };
   let list = zs;
   if (index === 1) {
     // From the site's last real sample on: the grid points between it and the first chunk, then the chunk's.
@@ -292,14 +337,29 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
     const last = zGrid(anchor, lv.step, z1, realEnd, []);
     list = [...zs, ...last.slice(1, -1)];
   }
-  for (const z of list) addShore(z);
+  for (const z of list) {
+    if (inside(z) !== undefined) continue;
+    if (room()) {
+      mark = calls.ground;
+      yield calls.ground;
+    }
+    shore.push(shoreXAt(town, lv, z, calls), z);
+  }
   if (index === -1) {
     for (let i = 0; i < Math.min(real.length, 8); i += 2) shore.push(real[i] as number, real[i + 1] as number);
   }
   // A valley's mouth: the shore runs in to the highway across the bridge's span and out again.
   for (const s of spans) {
     if (s.zB < z0 - lv.step || s.zA > z1 + lv.step) continue;
+    if (room()) {
+      mark = calls.ground;
+      yield calls.ground;
+    }
     const a = shoreXAt(town, lv, s.zA, calls);
+    if (room()) {
+      mark = calls.ground;
+      yield calls.ground;
+    }
     const b = shoreXAt(town, lv, s.zB, calls);
     const ra = roadCenterX(seed, s.zA + 12);
     const rb = roadCenterX(seed, s.zB - 12);
@@ -322,6 +382,8 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
   const east = maxX + LAND_EAST;
   const land: Poly = [...sh, east, sh[sh.length - 1] as number, east, sh[1] as number];
 
+  mark = calls.ground;
+  yield calls.ground;
   // The highway and the railroad by the world's own line for them.
   const cuts: number[] = [];
   for (const s of spans) cuts.push(s.zA, s.zB);
@@ -349,6 +411,7 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
     }
   } else if (lv.trestles === 1) railSpans = bridgeSpans.map((s) => ({ a: s.a - 4, b: s.b + 4 }));
   const rr = runs(rl, railSpans);
+  yield calls.ground;
 
   // The valleys' roads inland and their estuaries' water.
   const roads: number[][] = [];
@@ -362,6 +425,7 @@ export function makeChunk(town: CoastTown, level: number, index: number): CoastC
     if (road !== null) for (const run of clipRuns(road, z0 - 2 * lv.step, z1 + 2 * lv.step)) roads.push(run);
     const w = estuaryWater(seed, k, lv, calls);
     if (w !== null) water.push(w);
+    yield calls.ground;
   }
 
   return { level, index, z0, z1, shore: sh, land, highway: hr.plain, bridges: hr.inside, rails: rr.plain.concat(rr.inside), trestles: rr.inside, roads, water, calls, used: 0 };
