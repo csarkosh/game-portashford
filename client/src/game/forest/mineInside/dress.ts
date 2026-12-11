@@ -92,7 +92,7 @@ export function woodAlbedo(c: Ctx, id: number): Rgb {
 const IRON: Rgb = [0.2, 0.115, 0.07];
 const DARK_IRON: Rgb = [0.13, 0.09, 0.07];
 /** Rock for stones and heaps: as the walls. */
-const STONE_ALBEDO: Rgb = [0.31, 0.29, 0.26];
+const STONE_ALBEDO: Rgb = [0.27, 0.26, 0.24];
 
 /** A round pole of `n` sides and radius `r` from `a` to `b` (room points), its ends capped. */
 export function pole(c: Ctx, a: Vec3, b: Vec3, r: number, n: number, layer: LayerName, albedo: Rgb, more?: Partial<Pick<Surface, "wear" | "wearKind" | "wear2" | "wearKind2">>): void {
@@ -152,8 +152,8 @@ function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number
   };
   const q = (a: number, b: number, e: number): Vec3 => corner(a, b, e);
   const albedo: Rgb = [STONE_ALBEDO[0] * tone * (0.85 + 0.3 * h01(c, id, 3)), STONE_ALBEDO[1] * tone * (0.85 + 0.3 * h01(c, id, 3)), STONE_ALBEDO[2] * tone * (0.85 + 0.3 * h01(c, id, 3))];
-  const sf = surf(c, "gravel", albedo, [1, 0, 0], [0, 1, 0], { wear: 0.3, wearKind: "grime" });
-  const sfTop = surf(c, "gravel", albedo, [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" });
+  const sf = surf(c, c.rock, albedo, [1, 0, 0], [0, 1, 0], { wear: 0.3, wearKind: "grime" });
+  const sfTop = surf(c, c.rock, albedo, [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" });
   face(c, [q(1, -1, -1), q(1, -1, 1), q(1, 1, 1), q(1, 1, -1)], [1, 0, 0], sf);
   face(c, [q(-1, -1, 1), q(-1, -1, -1), q(-1, 1, -1), q(-1, 1, 1)], [-1, 0, 0], sf);
   face(c, [q(-1, 1, -1), q(1, 1, -1), q(1, 1, 1), q(-1, 1, 1)], [0, 1, 0], sfTop);
@@ -183,7 +183,7 @@ export function lampSites(maze: MineMaze): { s: number; d: number }[] {
 
 /** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the panel of daylight (a glow of 0.95, no hours, 0.6 m beyond the door). */
 function mouth(c: Ctx): void {
-  const rock = (u: Vec3, v: Vec3): Surface => surf(c, c.rock, [0.3, 0.28, 0.25], u, v, { wear: 0.3, wearKind: "grime" });
+  const rock = (u: Vec3, v: Vec3): Surface => surf(c, c.rock, [0.27, 0.26, 0.24], u, v, { wear: 0.3, wearKind: "grime" });
   const wallS = rock([1, 0, 0], [0, 1, 0]);
   const s0 = MOUTH_S - 1;
   const s1 = MOUTH_S + 1;
@@ -538,7 +538,7 @@ function heap(c: Ctx, s: number, d: number, ds: number, dd: number, id: number, 
       const b0 = (sheet[row + 1] as Vec3[])[col] as Vec3;
       const tone = 0.8 + 0.4 * h01(c, k, 110);
       const albedo: Rgb = [STONE_ALBEDO[0] * tone, STONE_ALBEDO[1] * tone, STONE_ALBEDO[2] * tone];
-      const sf = surf(c, "gravel", albedo, [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" });
+      const sf = surf(c, c.rock, albedo, [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" });
       if (h01(c, k, 111) < 0.5) {
         face(c, [a0, a1, b1], toward, sf);
         face(c, [a0, b1, b0], toward, sf, 0.94 + 0.12 * h01(c, k, 112));

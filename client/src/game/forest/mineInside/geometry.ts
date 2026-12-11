@@ -10,7 +10,7 @@
  * the rock's normals are smooth (`smoothRock`): the mean of the faces that meet at a point, so light falls off across a wall and over its corner into the roof.
  *
  * **What the rock looks like.** The surface of the rock is a layer of the town's (`ROCK_LAYER` for the walls and the roof, `FLOOR_LAYER` for the floor; `mineInsideMesh` takes another for the walls, for the lead to compare), tinted to the albedo of mid-dark
- * rock (0.2 to 0.35: the torch lights a surface by its own colour, so a near black one shows nothing), with grime over it, damp low on some walls and rust on the roof under the lamps. Nothing glows but the mouth's daylight (`dress.ts`) and the first 4 m
+ * rock (0.22 to 0.30: the torch lights a surface by its own colour, so a near black one shows nothing), with grime over it, damp low on some walls and rust on the roof under the lamps. Nothing glows but the mouth's daylight (`dress.ts`) and the first 4 m
  * of floor and walls round it, which take a faint spill by their distance from it.
  *
  * Positions are in the world, so the mesh needs no placing; in `Float32` that is about a millimetre at the far side of a forest cell, which is why the tests that compare against the maze's cells allow 3 mm.
@@ -23,12 +23,12 @@ import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
 import { MOUTH_ROOF, MOUTH_S, dress, lampSites, raiseSquare, surf, type Ctx, type Lamp } from "./dress.js";
 
-/** The layer the walls and the roof are drawn on (the lead compares `gravel`, `mud` and `asphalt_dark` in stills), and the floor's. */
-export const ROCK_LAYER: LayerName = "mud";
+/** The layer the walls, the roof, the mouth's sleeve and the raise are drawn on (a dark fractured rock face, mean linear colour 0.034, which the tint lifts), and the floor's. */
+export const ROCK_LAYER: LayerName = "rock";
 export const FLOOR_LAYER: LayerName = "gravel";
 
-/** The albedos a torch shows: mid-dark rock, a little warmer and lighter on the walls than on the floor it wears. */
-export const WALL_ALBEDO: Rgb = [0.3, 0.28, 0.25];
+/** The albedos a torch shows: mid-dark rock, neutral grey with a slight warm cast (mean 0.257; `surf` divides by the layer's mean, so this is what the surface comes out), a little lighter on the walls than on the floor it wears. */
+export const WALL_ALBEDO: Rgb = [0.27, 0.26, 0.24];
 export const FLOOR_ALBEDO: Rgb = [0.22, 0.205, 0.18];
 
 export type MineInsideMesh = {

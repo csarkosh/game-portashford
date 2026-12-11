@@ -18,6 +18,8 @@ import {
   THING_RAILS, TIE_H, TIE_L, TIE_W, declineFloor, dumpHalf, type MineDecline, type MinePlan, type MineThing,
 } from "../../sim/forest/mine.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb } from "../town/meshBuilder.js";
+import { withMat } from "../town/materials.js";
+import { flatNook } from "../town/skyShade.js";
 import { frameCx, type Cx, type Look } from "./cabinGeometry.js";
 import { TOP5 } from "./cabinRoomGeometry.js";
 
@@ -30,7 +32,8 @@ export const MINE_FAR_MOST = 300;
 
 /** The black backing's colour (and the collar's dark inner faces): flat, nearly black. */
 export const BACKING_COL: Rgb = [0.004, 0.004, 0.005];
-const FLOOR_COL: Rgb = [0.035, 0.032, 0.028];
+/** The collar's floor behind the closure, seen through the opened lower half: near black like the backing (at most 0.012, 0.012, 0.014). */
+const FLOOR_COL: Rgb = [0.01, 0.01, 0.012];
 /** The waste rock: the town's gravel layer, tinted paler and greyer than the hill's rock, a mossy green toward the skirt's foot. */
 export const ROCK_COL: Rgb = [0.58, 0.56, 0.52];
 export const ROCK_TINT: Rgb = [1.55, 1.5, 1.42];
@@ -212,10 +215,20 @@ function inside(c: Cx, p: MinePlan): void {
     return;
   }
   const f0 = BACKING_F;
-  c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f1, y], [-0.7, f1, y]], [0, 0, 1], FLOOR_COL);
-  c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f0, y + OPEN_H], [-0.7, f0, y + OPEN_H]], [0, 1, 0], BACKING_COL);
-  for (const sg of [-1, 1]) c.face([[sg * 0.82, f0, y], [sg * 0.82, f1, y], [sg * (0.82 - BATTER), f1, y + OPEN_H], [sg * (0.82 - BATTER), f0, y + OPEN_H]], [-sg, 0, 0], BACKING_COL);
-  c.face([[-0.6, f0, y + OPEN_H + 0.03], [-0.6, f1, y + OPEN_H + 0.03], [0.6, f1, y + OPEN_H + 0.03], [0.6, f0, y + OPEN_H + 0.03]], [0, 0, -1], BACKING_COL);
+  shutOut(c, () => {
+    c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f1, y], [-0.7, f1, y]], [0, 0, 1], FLOOR_COL);
+    c.face([[-0.7, f0, y], [0.7, f0, y], [0.7, f0, y + OPEN_H], [-0.7, f0, y + OPEN_H]], [0, 1, 0], BACKING_COL);
+    for (const sg of [-1, 1]) c.face([[sg * 0.82, f0, y], [sg * 0.82, f1, y], [sg * (0.82 - BATTER), f1, y + OPEN_H], [sg * (0.82 - BATTER), f0, y + OPEN_H]], [-sg, 0, 0], BACKING_COL);
+    c.face([[-0.6, f0, y + OPEN_H + 0.03], [-0.6, f1, y + OPEN_H + 0.03], [0.6, f1, y + OPEN_H + 0.03], [0.6, f0, y + OPEN_H + 0.03]], [0, 0, -1], BACKING_COL);
+  });
+}
+
+/**
+ * Runs `lay` with what it lays shut out from the sky and the sun (`flatNook(1)`, `skyShade.ts`: the share of the light a recess takes) and on the town's tar, whose layer is the darkest the
+ * material table has: a flat colour is otherwise laid on the fallback material's (sidewalk) layer, which the sky lights pale, and the sheet behind a boarded mine's boards read as pale by day and bright under the torch.
+ */
+function shutOut(c: Cx, lay: () => void): void {
+  withMat("tar", () => c.m.withShade(flatNook(1), lay));
 }
 
 // ---------------------------------------------------------------------------------------------------------------- the closure
@@ -278,13 +291,17 @@ export const PANE_TOP = OPEN_H - 0.05;
  */
 export const SHEET_BEHIND = 0.38;
 export const SHEET_F = PANE_F - SHEET_BEHIND;
-const SHEET_BANDS: readonly (readonly [number, number, Rgb])[] = [[0, 0.5, [0.016, 0.017, 0.024]], [0.5, 1.1, [0.01, 0.011, 0.017]], [1.1, OPEN_H, [0.006, 0.007, 0.012]]];
+const SHEET_BANDS: readonly (readonly [number, number, Rgb])[] = [[0, 0.5, [0.012, 0.012, 0.014]], [0.5, 1.1, [0.009, 0.009, 0.011]], [1.1, OPEN_H, [0.006, 0.006, 0.008]]];
 /** What is hinted at behind the closure: cold, near black, a little over the walls' own. */
-const HINT_TIMBER: Rgb = [0.01, 0.011, 0.016];
-const HINT_RAIL: Rgb = [0.014, 0.014, 0.02];
+const HINT_TIMBER: Rgb = [0.01, 0.01, 0.012];
+const HINT_RAIL: Rgb = [0.012, 0.012, 0.014];
 
 /** What gives the dark its depth: the painted sheet, the rails run on to it, one more set of dark prisms, a slumped heap of rock on one side. In the standing layer, dark, low in contrast. */
 function dark(c: Cx, p: MinePlan): void {
+  shutOut(c, () => darkSheet(c, p));
+}
+
+function darkSheet(c: Cx, p: MinePlan): void {
   const y = p.sill;
   for (const [a, b, col] of SHEET_BANDS) c.face([[-0.7, SHEET_F, y + a], [0.7, SHEET_F, y + a], [0.7, SHEET_F, y + b], [-0.7, SHEET_F, y + b]], [0, 1, 0], col);
   // Liners: the lit timber of the sets' posts and caps behind the closure is hidden by black faces. A jamb on each side, following the posts' lean, and a ceiling under the caps.
@@ -604,7 +621,7 @@ function track(c: Cx, p: MinePlan): void {
       if (t.f < dl.f0 - 0.05) return;
       tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
     } else if (t.f < SHEET_F - 0.35) return;
-    else if (t.f < PANE_F) turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5);
+    else if (t.f < PANE_F) shutOut(c, () => turned(c, 0, t.f, Math.cos(a), Math.sin(a), TIE_L / 2, TIE_W / 2, y - 0.02 - t.sunk, y + TIE_H - 0.02 - t.sunk, HINT_TIMBER, TOP5));
     else tie(0, t.f, Math.cos(a), Math.sin(a), t.sunk, p.hash + 400 + k);
   });
   const iron = rust(p.hash + 410, RAIL_RUST);
@@ -615,7 +632,7 @@ function track(c: Cx, p: MinePlan): void {
     const s0 = sg * GAUGE / 2 - RAIL_W / 2;
     const s1 = sg * GAUGE / 2 + RAIL_W / 2;
     const from = dl === null ? PANE_F : dl.f0;
-    if (dl === null) bx(c, s0, s1, SHEET_F - 0.3, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]);
+    if (dl === null) shutOut(c, () => bx(c, s0, s1, SHEET_F - 0.3, PANE_F, top, top + RAIL_H, HINT_RAIL, [true, true, true, true, true, false]));
     c.box((s0 + s1) / 2, (from + end) / 2, 1, 0, (s1 - s0) / 2, (end - from) / 2, top, top + RAIL_H, [true, true, true, true, true, false], ironTop, iron);
   }
   // The left rail's end, bent down over the lip.
