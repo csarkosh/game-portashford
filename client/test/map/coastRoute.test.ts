@@ -375,9 +375,12 @@ describe("the slim line outside the town's streets", () => {
     expect(coastStreetName(data, rows, hx + 25, pr.zA + 5)).toBe("PARKER MEADOWS");
     expect(coastStreetName(data, rows, roadCenterX(SEED, pr.zB + 30) + 30, pr.zB + 30)).toBe("PARKER MEADOWS");
     expect(coastStreetName(data, rows, roadCenterX(SEED, pr.zB + 60) + 30, pr.zB + 60)).toBe("");
-    // On the highway, and on the lane beside it (14 m), the highway's name stands.
+    // On the highway itself the highway's name stands; more than 6 m inland of its centre line (the lane is 14 m) the village's.
     expect(coastStreetName(data, rows, hx, pr.z)).toBe(highwayNameOf(data));
-    expect(coastStreetName(data, rows, hx + 14, pr.z)).toBe(highwayNameOf(data));
+    expect(coastStreetName(data, rows, hx + 5.5, pr.z)).toBe(highwayNameOf(data));
+    expect(coastStreetName(data, rows, hx - 8, pr.z)).toBe(highwayNameOf(data));
+    expect(coastStreetName(data, rows, hx + 6.5, pr.z)).toBe("PARKER MEADOWS");
+    expect(coastStreetName(data, rows, hx + 14, pr.z)).toBe("PARKER MEADOWS");
     const er = row(elk);
     expect(coastStreetName(data, rows, er.x + 100, er.z + 60)).toBe("ELKHORN FORD");
     expect(coastStreetName(data, rows, er.x + 240, er.z)).toBe("ELKHORN FORD");

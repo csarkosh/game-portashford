@@ -50,6 +50,8 @@ export type RoadWorld = {
 export type RoadCalls = { hw: number; valley: number };
 /** The last route's calls (a test's). */
 export const LAST_CALLS: RoadCalls = { hw: 0, valley: 0 };
+/** How many routes `planWorldRoute` has made in all, and how many highway centres the distance tables have asked for (a test's counters: no frame's distances plan a route, and a table asks a few centres at a time). */
+export const PLANNED = { routes: 0, tableCalls: 0 };
 
 type Town = { readonly seed: number; readonly ax: number; readonly z0: number; readonly z1: number; readonly hwName: string; readonly valleyName: string; readonly x0: number };
 const TOWNS = new WeakMap<MapData, Town>();
@@ -429,6 +431,7 @@ function lengthOf(pts: readonly number[]): number {
 export function planWorldRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number): Route {
   LAST_CALLS.hw = 0;
   LAST_CALLS.valley = 0;
+  PLANNED.routes++;
   if (townSide(w.data, sx, sz) && townSide(w.data, gx, gz)) return planRoute(w.graph, profile, sx, sz, gx, gz);
   const c: Counter = { hw: 0, valley: 0 };
   const r = coastRoute(w, profile, sx, sz, gx, gz, c);
@@ -451,19 +454,206 @@ export function roadLengths(w: RoadWorld, profile: Profile, sx: number, sz: numb
  */
 export function coastStreetName(data: MapData, villages: readonly VillageRow[], x: number, z: number): string {
   const t = townOf(data);
-  if (!(z >= t.z0 && z <= t.z1)) {
-    if (Math.abs(x - roadCenterX(t.seed, z)) <= 18) return t.hwName;
+  const outside = !(z >= t.z0 && z <= t.z1);
+  const hx = outside ? roadCenterX(t.seed, z) : NaN;
+  const onHighway = outside && Math.abs(x - hx) <= 18;
+  // In a village's reach the village's name stands, except on the highway itself (within `HIGHWAY_EDGE` m inland of its centre line, or seaward of it).
+  if (!onHighway || x - hx > HIGHWAY_EDGE) {
+    for (const r of villages) {
+      if (r.site === SITE_HIGHWAY ? z >= r.zA - 40 && z <= r.zB + 40 && Math.abs(x - r.x) <= 150 : Math.hypot(x - r.x, z - r.z) <= 250) return r.name;
+    }
   }
+  if (onHighway) return t.hwName;
   if (x > t.x0 - 100) {
     for (let k = Math.round(z / VALLEY_SPACING) - 1; k <= Math.round(z / VALLEY_SPACING) + 1; k++) {
       const s = valleyStart(t, k);
       if (s === null || x < s.x) continue;
-      const r = inlandRoadAt(t.seed, k, x);
-      if (r !== null && Math.abs(r.centreZ - z) <= 18 && k === 0 && t.valleyName !== "") return t.valleyName;
+      const r = inlandRoad(t, k, x);
+      if (r !== null && Math.abs(r - z) <= 18 && k === 0 && t.valleyName !== "") return t.valleyName;
     }
   }
   for (const r of villages) {
     if (r.site === SITE_HIGHWAY ? z >= r.zA - 40 && z <= r.zB + 40 && Math.abs(x - r.x) <= 150 : Math.hypot(x - r.x, z - r.z) <= 250) return r.name;
   }
   return "";
+}
+
+/** How far inland of the highway's centre line a player is on the highway itself and not in the village's lane beside it, metres. */
+export const HIGHWAY_EDGE = 6;
+
+function inlandRoad(t: Town, k: number, x: number): number | null {
+  const r = inlandRoadAt(t.seed, k, x);
+  return r === null ? null : r.centreZ;
+}
+
+/** How many highway centres a step of the tables asks at the most (a frame's), and the tables' sample step along the highway, metres. */
+export const TABLE_CALLS = 16;
+export const TABLE_STEP = 64;
+
+/** The highway out from one of the town's ports, as a cumulative table of arc length at every `TABLE_STEP` metres of z, made a few samples at a time. */
+type Spine = { readonly dir: 1 | -1; readonly z0: number; readonly zs: number[]; readonly xs: number[]; readonly cum: number[]; want: number };
+
+/**
+ * The road distances the map says every second, without making a route (`planWorldRoute` is for the one destination): from far out on the highway to a place of the town it is the highway's arc length from the player's
+ * point to the town's nearer port (a cumulative table by `TABLE_STEP` metres from each port outward, extended by `step` at most `TABLE_CALLS` centres a frame as the player or a village needs it) plus that place's distance from the port by the
+ * town's streets (made once for each port and profile). A highway village's distance is the arc to its z; a valley village's adds its road's length from the highway (made once for each village, one a call). Where a table does not reach yet
+ * the answer is null and the caller says the straight line. Off the highway the straight distance to the road's point at the same z is added.
+ */
+export class RoadTables {
+  private readonly t: Town;
+  private readonly north: Spine;
+  private readonly south: Spine;
+  private readonly ports = new Map<string, number[]>();
+  private readonly across = new Map<Profile, number>();
+  private readonly valleys = new Map<number, number | null>();
+  private near: { profile: Profile; x: number; z: number; to: number[] } | null = null;
+
+  constructor(private readonly data: MapData) {
+    this.t = townOf(data);
+    this.north = this.spine(1, this.t.z1);
+    this.south = this.spine(-1, this.t.z0);
+  }
+
+  private spine(dir: 1 | -1, z0: number): Spine {
+    PLANNED.tableCalls++;
+    return { dir, z0, zs: [z0], xs: [roadCenterX(this.t.seed, z0)], cum: [0], want: z0 };
+  }
+
+  /** Asks for the table out to z (a player's, a village's). */
+  need(z: number): void {
+    if (z > this.t.z1) this.north.want = Math.max(this.north.want, z + TABLE_STEP);
+    else if (z < this.t.z0) this.south.want = Math.min(this.south.want, z - TABLE_STEP);
+  }
+
+  /** Extends the tables toward what was asked, at most `TABLE_CALLS` highway centres. */
+  step(): void {
+    let left = TABLE_CALLS;
+    for (const sp of [this.north, this.south]) {
+      while (left > 0 && (sp.want - (sp.zs[sp.zs.length - 1] as number)) * sp.dir > 0) {
+        const i = sp.zs.length;
+        const z = sp.z0 + sp.dir * TABLE_STEP * i;
+        const x = roadCenterX(this.t.seed, z);
+        PLANNED.tableCalls++;
+        left--;
+        sp.cum.push((sp.cum[i - 1] as number) + Math.hypot(x - (sp.xs[i - 1] as number), z - (sp.zs[i - 1] as number)));
+        sp.zs.push(z);
+        sp.xs.push(x);
+      }
+    }
+  }
+
+  /** The arc length from the port to z along the highway and the road's x there, or null where the table does not reach z. */
+  private arc(sp: Spine, z: number): { s: number; x: number } | null {
+    const u = ((z - sp.z0) * sp.dir) / TABLE_STEP;
+    const i = Math.floor(u);
+    if (i < 0 || i + 1 >= sp.zs.length) return null;
+    const f = u - i;
+    return { s: (sp.cum[i] as number) + f * ((sp.cum[i + 1] as number) - (sp.cum[i] as number)), x: (sp.xs[i] as number) + f * ((sp.xs[i + 1] as number) - (sp.xs[i] as number)) };
+  }
+
+  private side(z: number): Spine | null {
+    return z > this.t.z1 ? this.north : z < this.t.z0 ? this.south : null;
+  }
+
+  /** Each place's distance from a port by the town's streets, made once for the port and the profile. */
+  private fromPort(graph: Graph, profile: Profile, sp: Spine): number[] {
+    const key = `${sp.dir}|${profile}`;
+    let v = this.ports.get(key);
+    if (v === undefined) {
+      v = routeLengths(graph, profile, sp.xs[0] as number, sp.z0, this.data.places);
+      this.ports.set(key, v);
+    }
+    return v;
+  }
+
+  private portToPort(graph: Graph, profile: Profile): number {
+    let v = this.across.get(profile);
+    if (v === undefined) {
+      v = (routeLengths(graph, profile, this.north.xs[0] as number, this.t.z1, [{ x: this.south.xs[0] as number, z: this.t.z0 }]) as number[])[0] as number;
+      this.across.set(profile, v);
+    }
+    return v;
+  }
+
+  /** How far each place of the data is from (sx, sz) by road, or null where a table does not reach the player (or the player is in valley 0's road, past the town). */
+  places(graph: Graph, profile: Profile, sx: number, sz: number): number[] | null {
+    if (townSide(this.data, sx, sz)) return routeLengths(graph, profile, sx, sz, this.data.places);
+    const sp = this.side(sz);
+    if (sp === null) return null;
+    this.need(sz);
+    const a = this.arc(sp, sz);
+    if (a === null) return null;
+    const off = Math.abs(sx - a.x);
+    return this.fromPort(graph, profile, sp).map((l) => a.s + off + l);
+  }
+
+  /** The length of valley `k`'s road from the highway to x, made once (null where it has no road). */
+  private valleyArc(k: number, x: number): number | null {
+    const kept = this.valleys.get(k);
+    if (kept !== undefined) return kept;
+    const s = valleyStart(this.t, k);
+    const line = s === null ? null : valleyLine(this.t, k, s.x, x, { hw: 0, valley: 0 });
+    const len = line === null ? null : lengthOf(line);
+    this.valleys.set(k, len);
+    return len;
+  }
+
+  /** Makes the valley road lengths of the rows that lack them, one a call. */
+  warm(rows: readonly VillageRow[]): void {
+    for (const r of rows) {
+      if (r.site === SITE_VALLEY && !this.valleys.has(r.k)) {
+        this.valleyArc(r.k, r.x);
+        return;
+      }
+    }
+  }
+
+  /** How far a village is from (sx, sz) by road, or null where a table or a valley's length is not made yet. */
+  village(graph: Graph, profile: Profile, sx: number, sz: number, row: VillageRow): number | null {
+    const t = this.t;
+    let tz = row.z;
+    let tail = 0;
+    if (row.site === SITE_VALLEY) {
+      const s = valleyStart(t, row.k);
+      const up = this.valleys.get(row.k);
+      if (s === null || up === undefined || up === null) return null;
+      tz = s.z;
+      tail = up;
+    }
+    const ts = this.side(tz);
+    if (ts === null) return null;
+    this.need(tz);
+    const at = this.arc(ts, tz);
+    if (at === null) return null;
+    if (row.site === SITE_HIGHWAY) tail = Math.abs(row.x - at.x);
+    let head: number;
+    if (townSide(this.data, sx, sz)) {
+      const n = this.near;
+      if (n === null || n.profile !== profile || Math.hypot(n.x - sx, n.z - sz) > 20) {
+        this.near = { profile, x: sx, z: sz, to: routeLengths(graph, profile, sx, sz, [{ x: this.north.xs[0] as number, z: t.z1 }, { x: this.south.xs[0] as number, z: t.z0 }]) };
+      }
+      head = ((this.near as { to: number[] }).to[ts === this.north ? 0 : 1]) as number;
+    } else {
+      const ps = this.side(sz);
+      if (ps === null) return null;
+      this.need(sz);
+      const ap = this.arc(ps, sz);
+      if (ap === null) return null;
+      head = Math.abs(sx - ap.x) + (ps === ts ? Math.abs(ap.s - at.s) : ap.s + this.portToPort(graph, profile) + at.s);
+      return head + tail;
+    }
+    return head + at.s + tail;
+  }
+}
+
+const TABLES = new WeakMap<MapData, RoadTables>();
+
+/** The distance tables of a map's data, made on first asking. */
+export function roadTablesFor(data: MapData): RoadTables {
+  let t = TABLES.get(data);
+  if (t === undefined) {
+    t = new RoadTables(data);
+    TABLES.set(data, t);
+  }
+  return t;
 }

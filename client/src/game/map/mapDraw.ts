@@ -1172,7 +1172,7 @@ export class MapDrawer {
       raw.push({ x: o.x, y: o.y, border: o.border });
     }
     const dest = s.destination !== null && s.destination.kind === "place" ? s.destination.id : -1;
-    const dist = (i: number): number => Math.hypot((data.places[i] as MapPlace).x - s.player.x, (data.places[i] as MapPlace).z - s.player.z);
+    const dist = (i: number): number => s.placeMetres?.[i] ?? Math.hypot((data.places[i] as MapPlace).x - s.player.x, (data.places[i] as MapPlace).z - s.player.z);
     const parent = raw.map((_, i) => i);
     const find = (i: number): number => ((parent[i] as number) === i ? i : (parent[i] = find(parent[i] as number)));
     for (let i = 0; i < n; i++) {
@@ -1299,21 +1299,43 @@ export class MapDrawer {
     this.ops += s.e < 0.5 ? 3 : 2;
   }
 
-  /** The pins of the shops of the villages drawn up close: at the door, in the town's pin style for a bar and a cafe and a store's own; the name beside it as a place's is. */
+  /**
+   * The pins of the shops of the villages drawn up close: at the door, in the town's pin style for a bar and a cafe and a store's own. A name stands beside its pin as a place's does, but where two pins' boxes meet the names are dropped but the destination's, and a name is never drawn over
+   * another pin.
+   */
   private shopMarks(s: Scene, pal: Palette, pin: number, small: boolean): void {
     const { view: v } = s;
     const q = { x: 0, y: 0 };
+    const shown: ShopPin[] = [];
     for (const sp of this.shopPins) {
       worldToScreen(v, sp.shop.x, sp.shop.z, q);
       sp.x = q.x;
       sp.y = q.y;
       if (q.x < 6 || q.x > v.w - 6 || q.y < 24 || q.y > v.h - 4) continue;
+      shown.push(sp);
+    }
+    const box = (sp: ShopPin): { x0: number; y0: number; x1: number; y1: number } => ({ x0: sp.x - 12 * pin, x1: sp.x + 12 * pin, y0: sp.y - 30 * pin, y1: sp.y + 6 * pin });
+    const boxes = shown.map(box);
+    const meets = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    shown.forEach((sp) => {
       const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === sp.shop.place;
       const scale = (chosen ? 1.35 : 1) * pin;
-      drawPin(this.ctx, pal, sp.shop.kind, q.x, q.y, scale);
+      drawPin(this.ctx, pal, sp.shop.kind, sp.x, sp.y, scale);
       this.ops += 3;
-      if (!small || chosen) this.placeName(s, pal, { name: tr(sp.shop.name) }, q.x, q.y, scale);
-    }
+    });
+    shown.forEach((sp, i) => {
+      const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === sp.shop.place;
+      if (small && !chosen) return;
+      const crowded = boxes.some((b, j) => j !== i && meets(b, boxes[i] as (typeof boxes)[number]));
+      if (crowded && !chosen) return;
+      const scale = (chosen ? 1.35 : 1) * pin;
+      const size = s.soft ? 10 : 11;
+      const name = tr(sp.shop.name);
+      const left = sp.x + 10 * scale + 2;
+      const label = { x0: left, x1: left + this.ctx.measure(name, size, !s.soft), y0: sp.y - 8 * scale * 1.1 - size / 2, y1: sp.y - 8 * scale * 1.1 + size / 2 };
+      if (boxes.some((b, j) => j !== i && meets(b, label))) return;
+      this.placeName(s, pal, { name }, sp.x, sp.y, scale);
+    });
   }
 
   /** A place's name beside its pin, when there is room for it in the view. */

@@ -19,7 +19,7 @@ import type { VillageIndex } from "./mapVillages.js";
 import type { VillageRow } from "./villageRow.js";
 import { warmedNear } from "../town/villageWarm.js";
 import type { Village } from "../../sim/villages/record.js";
-import { coastStreetName, roadLengths, type RoadWorld } from "./mapRoads.js";
+import { coastStreetName, roadTablesFor, type RoadWorld } from "./mapRoads.js";
 import { createParty } from "./partyLook.js";
 import { createPhone, type Phone } from "./phoneScreen.js";
 import { SLIDE_SECONDS, phoneLayout, pointerOnCanvas, type PhoneLayout } from "./phoneShape.js";
@@ -664,6 +664,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       drawer.built = drawer.buildMs = 0;
     }
     const graph = graphIfMade(data);
+    const tables = roadTablesFor(data);
     const wantPaused = mapAsk.open || (!f.engaged && everEngaged);
     pausedFrames = wantPaused ? pausedFrames + 1 : 0;
     const opened = env.spread === true ? pausedFrames : Infinity;
@@ -741,7 +742,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (now - listAt >= 1 && opened >= 4) {
         listAt = now;
         // Until the streets' graph is made the places are listed by the straight line, with no distance said.
-        lens = graph === null ? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz)) : roadLengths(roadWorldFor(graph, f.seed, ox, oz, null, null), profile, ox, oz, data.places);
+        lens = (graph === null ? null : tables.places(graph, profile, ox, oz)) ?? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz));
         if (graph === null) listAt = -Infinity;
       }
       let nearest = -1;
@@ -754,7 +755,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         listed.length = 0;
         for (const r of nearRows) listed.push(r);
         // How far each is by road (the village's row is its place on the highway or the valley's road).
-        villageLens = graph === null ? listed.map((r) => Math.hypot(r.x - ox, r.z - oz)) : roadLengths(roadWorldFor(graph, f.seed, ox, oz, null, null), profile, ox, oz, listed);
+        tables.warm(listed);
+        villageLens = listed.map((r) => (graph === null ? null : tables.village(graph, profile, ox, oz, r)) ?? Math.hypot(r.x - ox, r.z - oz));
         phone.setVillages(listed.map((r, i) => ({ name: r.name, distance: formatDistance(villageLens[i] ?? Math.hypot(r.x - ox, r.z - oz)) })));
       }
       data.places.forEach((p, i) => phone?.setRow(p.id, graph === null || lens.length === 0 ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
@@ -768,10 +770,15 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (mode !== "large") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
 
+    // The distance tables reach out toward the player a few samples a frame (`RoadTables`); no frame makes a route for a distance.
+    if (mode !== "off") {
+      tables.need(f.z);
+      tables.step();
+    }
     // How far each place is by road, once a second (the border pins say it): where the streets' graph is made and the map is shown.
     if (graph !== null && mode !== "off" && !paused && now - lensAt >= 1) {
       lensAt = now;
-      pinLens = roadLengths(roadWorldFor(graph, f.seed, ox, oz, null, null), profile, ox, oz, data.places);
+      pinLens = tables.places(graph, profile, ox, oz) ?? [];
     }
     // Redraw policy: the minimap when something it shows changed by a pixel (or the looks are easing), at most 30 a second; the large map on input and when the mark moves.
     if (mode === "off" || (paused && opened < 3)) return;
