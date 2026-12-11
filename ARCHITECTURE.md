@@ -3004,7 +3004,7 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   `globalThis.__engineReady()` at that ask, each left out where the engine in use does not say it (`engineFields`): `scenery` and
   `settled` in ms from the card, `waitModules`, `waitPipelines`, `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`,
   `compileLast`, `blockMs`, `blockMaxMs`, `settleBlockMs`, `deviceKept` and `deviceKeptOff`. The server keeps 40 fields a row and
-  the engine's context takes 4, so the row carries at most `DRIVE_IN_FIELDS` (35) before `cutMs`; past it the fields named later in
+  the engine's context uses 4, so the row carries at most `DRIVE_IN_FIELDS` (35) before `cutMs`; past it the fields named later in
   `EXTRA_ORDER` are the ones left out, never the stages, the heap or `cutMs`.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.

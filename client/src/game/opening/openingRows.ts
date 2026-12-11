@@ -137,7 +137,7 @@ export const EXTRA_ORDER = [
   "deviceKeptOff",
 ] as const;
 
-/** The most fields `drive_in` carries before the cut adds `cutMs`: the server keeps 40 a row, the engine's context takes 4, and `cutMs` is one. */
+/** The most fields `drive_in` carries before the cut adds `cutMs`: the server keeps 40 a row, the engine's context uses 4, and `cutMs` is one. */
 export const DRIVE_IN_FIELDS = 35;
 
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);

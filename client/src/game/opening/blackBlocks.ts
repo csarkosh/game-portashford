@@ -9,7 +9,7 @@
 
 /** A block is a task of at least this long (ms), the `longtask` entry's own threshold. */
 export const BLOCK_MS = 50;
-/** One frame (ms), taken off a gap between animation frames to leave the block. */
+/** One frame (ms), left out of a gap between animation frames to leave the block. */
 export const FRAME_MS = 16;
 
 /** What a watch read: the sum and the longest of the blocks, and which of the two methods measured them. */
@@ -95,7 +95,7 @@ export function createBlockWatch(src: BlockSources): BlockWatch {
   };
 }
 
-/** The page's own sources: `PerformanceObserver` for `longtask` where it takes that type, else `requestAnimationFrame`; nothing where neither exists. */
+/** The page's own sources: `PerformanceObserver` for `longtask` where it supports that type, else `requestAnimationFrame`; nothing where neither exists. */
 export function browserBlockSources(): BlockSources {
   return {
     now: () => performance.now(),
