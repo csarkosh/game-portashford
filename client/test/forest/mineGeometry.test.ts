@@ -6,14 +6,16 @@
 import "../../src/terrain.js";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { describe, expect, it } from "vitest";
-import { BACKING_COL, MINE_FAR_MOST, MINE_NEAR_MOST, STAIN_COL, capTop, footY, joinArrays, mineArrays, mineGroups, moundGrid, vertexCount, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
+import { BACKING_COL, LOWER_BOARD, MINE_FAR_MOST, MINE_NEAR_MOST, STAIN_COL, capTop, footY, joinArrays, mineArrays, mineGroups, moundGrid, vertexCount, type MeshArrays } from "../../src/game/forest/mineGeometry.js";
 import { frameCx } from "../../src/game/forest/cabinGeometry.js";
 import { MeshBuilder } from "../../src/game/town/meshBuilder.js";
-import { BACKING_F, CLOSURE_F, LIP_OVER, OPEN_H, POST_R, SET_F, SKIRT_N, dumpHalf, type MinePlan } from "../../src/sim/forest/mine.js";
+import { BACKING_F, CLOSURE_F, LIP_OVER, OPEN_H, OPEN_W, POST_R, SET_F, SKIRT_N, dumpHalf, type MinePlan } from "../../src/sim/forest/mine.js";
 import { deviation } from "../roadside/deviation.js";
 import { trianglesOf, type Tri } from "../townWorld/nearPlanes.js";
 import { unsafePatches } from "../townWorld/townFaces.js";
 import { manyMines, type FoundMine } from "./mines.js";
+import { minePlan } from "../../src/sim/forest/mine.js";
+import { ALL_SEEDS } from "../town/estuaryZones.js";
 
 const MINES: FoundMine[] = manyMines();
 const nearOf = (p: MinePlan): MeshArrays => mineArrays(p, 0).solid as MeshArrays;
@@ -103,6 +105,64 @@ describe("an adit's mesh", () => {
       expect(mineGroups(p, 1).boards).toBeNull();
     }
     expect(new Set(MINES.map((m) => m.plan.closure)).size).toBe(2);
+  }, 280_000);
+
+  it("takes a boarded mine's lower boards off: none stands under 1.25 m, the same boards are drawn, each fallen one lies on the collar's floor inside its width, and no two faces about the closure are within the depth buffer's reach", () => {
+    const boarded: MinePlan[] = [];
+    for (const seed of ALL_SEEDS) {
+      for (let i = 0; i < 12 && boarded.length < 30; i++) {
+        for (let j = -6; j < 6 && boarded.length < 30; j++) {
+          const plan = minePlan(seed, i, j);
+          if (plan !== null && plan.closure === 0) boarded.push(plan);
+        }
+      }
+    }
+    expect(boarded.length).toBe(30);
+    let laid = 0;
+    let standing = 0;
+    for (const p of boarded) {
+      const g = mineGroups(p, 0);
+      const verts = [...local(g.boards, p)];
+      // A lying board is a box of five faces (20 vertices), a standing one a slab of four (16), in the plan's order.
+      const lyingOf = (b: MinePlan["boards"][number]): boolean => b.fallen || b.y < LOWER_BOARD;
+      expect(verts.length, `v${p.variant}: the same boards drawn`).toBe(p.boards.reduce((n, b) => n + (lyingOf(b) ? 20 : 16), 0));
+      let at = 0;
+      for (const b of p.boards) {
+        const n = lyingOf(b) ? 20 : 16;
+        const vs = verts.slice(at, at + n);
+        at += n;
+        if (lyingOf(b)) {
+          laid++;
+          const low = Math.min(...vs.map((v) => v.y));
+          expect(low, "on the floor").toBeGreaterThanOrEqual(-0.001);
+          expect(low).toBeLessThanOrEqual(0.02);
+          expect(Math.max(...vs.map((v) => v.y))).toBeLessThan(0.4);
+          for (const v of vs) {
+            expect(Math.abs(v.s), "inside the collar's width").toBeLessThanOrEqual(OPEN_W / 2 + 0.02);
+            expect(v.f).toBeGreaterThan(CLOSURE_F);
+            expect(v.f).toBeLessThan(CLOSURE_F + 1.6);
+          }
+        } else {
+          standing++;
+          expect(vs.reduce((m, v) => m + v.y, 0) / n, "a standing board's centre").toBeGreaterThanOrEqual(LOWER_BOARD - 1e-6);
+        }
+      }
+      // The backing sheet behind the closure is the body's, and stays.
+      expect(g.body, "the body").not.toBeNull();
+      const tris: Tri[] = [];
+      const all = nearOf(p);
+      const shifted = new Float32Array(all.positions.length);
+      for (let i = 0; i < shifted.length; i += 3) {
+        shifted[i] = (all.positions[i] as number) - p.x;
+        shifted[i + 1] = all.positions[i + 1] as number;
+        shifted[i + 2] = (all.positions[i + 2] as number) - p.z;
+      }
+      trianglesOf({ ...all, positions: shifted }, "solid", tris);
+      const found = unsafePatches({ tris, seed: p.seed, detail: "full", vertices: 0, triangles: 0 } as never, (x, z) => elevationSampleAt(p.seed, x + p.x, z + p.z).h, -100);
+      expect(found.found.filter((f) => f.patch.area >= 0.0025 && f.patch.at[0]! * p.fx + f.patch.at[2]! * p.fz > CLOSURE_F - 0.2 && f.patch.at[0]! * p.fx + f.patch.at[2]! * p.fz < CLOSURE_F + 1.8).length, `v${p.variant}: faces too near one another: ${found.found.map((f) => `${(f.patch.area * 1e4).toFixed(0)}cm2 at s ${(-f.patch.at[0]! * p.fz + f.patch.at[2]! * p.fx).toFixed(2)} f ${(f.patch.at[0]! * p.fx + f.patch.at[2]! * p.fz).toFixed(2)} y ${(f.patch.at[1]! - p.sill).toFixed(3)} gap ${f.patch.gap.toFixed(4)}`).join("; ")}`).toBe(0);
+    }
+    expect(laid).toBeGreaterThan(30);
+    expect(standing).toBeGreaterThan(0);
   }, 280_000);
 
   it("has the black backing across the opening (in the last set where no decline fits, as the decline's end wall where one does), and the collar's inner faces dark", () => {
@@ -221,7 +281,7 @@ describe("an adit's mesh", () => {
         trianglesOf(shiftedTo(mineArrays(p, lod).solid as MeshArrays, p), "solid", tris);
         total += tris.length;
         const found = unsafePatches({ tris, seed, detail: "full", vertices: 0, triangles: 0 } as never, (x, z) => elevationSampleAt(seed, x + p.x, z + p.z).h, -100);
-        for (const f of found.found) if (f.patch.area >= 0.0025) bad.push(`v${p.variant}: ${(f.patch.area * 1e4).toFixed(0)} cm2 at ${f.patch.at.map((x) => x.toFixed(2)).join(",")} gap ${f.patch.gap.toFixed(4)}`);
+        for (const f of found.found) if (f.patch.area >= 0.0025) bad.push(`v${p.variant}: ${(f.patch.area * 1e4).toFixed(0)} cm2 at s ${(-f.patch.at[0]! * p.fz + f.patch.at[2]! * p.fx).toFixed(2)} f ${(f.patch.at[0]! * p.fx + f.patch.at[2]! * p.fz).toFixed(2)} y ${(f.patch.at[1]! - p.sill).toFixed(3)} gap ${f.patch.gap.toFixed(4)}`);
       }
       expect(total).toBeGreaterThan(500);
       expect(bad.slice(0, 12).join("; "), `lod ${lod}: ${bad.length} patches`).toBe("");

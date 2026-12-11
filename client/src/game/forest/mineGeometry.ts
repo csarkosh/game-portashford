@@ -220,6 +220,13 @@ function inside(c: Cx, p: MinePlan): void {
 
 // ---------------------------------------------------------------------------------------------------------------- the closure
 
+/** The boards whose centres are under this height over the sill are the lower ones: they lie on the collar's floor (`closureOf`). */
+export const LOWER_BOARD = 1.25;
+/** The least thickness of a board lying on the collar's floor: its top stands over the track's rails (0.19 m), the ties' tops (0.13 m or less) and every other lying board's by at least 2 cm, since the track runs through the collar under them. */
+const LYING_T = 0.22;
+/** The tangents of the turns of the boards lying on the collar's floor, in order. */
+const LYING_TAN: readonly number[] = [0.5, -0.6, 0.85, -0.7, 1.1, -1.3];
+
 /** The closure, a group of its own: a rough barricade across the second set, or a steel bat gate. */
 function closureOf(c: Cx, p: MinePlan): void {
   const f = CLOSURE_F + POST_R + 0.03;
@@ -234,10 +241,20 @@ function closureOf(c: Cx, p: MinePlan): void {
     for (const sg of [-1, 1]) slab(c, [sg * (half(0) + 0.03), f + 0.02, p.sill], [sg * (half(OPEN_H) + 0.03), f + 0.02, p.sill + OPEN_H], 0.025, 0.03, iron);
     return;
   }
+  // The lower boards are off: every board that stood under `LOWER_BOARD` m, and the one that had fallen, lies flat on the collar's floor in front of the closure, each skewed by its own hash and a little thicker than the one before (so that no two
+  // tops are within the depth buffer's reach where they cross). The boards above are left where they stand, and the black backing behind the closure stays, so the opening is dark.
+  const lying = p.boards.filter((b) => b.fallen || b.y < LOWER_BOARD).length;
+  let at = 0;
   p.boards.forEach((b, k) => {
     const look = timber(p.hash + 200 + 7 * k, 0.95 + 0.2 * hash01(p.hash, 260 + k));
-    if (b.fallen) {
-      slab(c, [-0.55, CLOSURE_F + 0.6 + 0.3 * hash01(p.hash, 270), p.sill + 0.04], [0.5, CLOSURE_F + 0.9 + 0.3 * hash01(p.hash, 271), p.sill + 0.07], 0.025, b.h / 2 > 0.08 ? 0.07 : b.h / 2, look);
+    if (b.fallen || b.y < LOWER_BOARD) {
+      // Each lies at its own turn, 26 to 50 degrees off the opening's across (the ties run across it, up to 17 degrees off, and their faces must not be alike), no two within 9 degrees of one another or of a right angle apart,
+      // a little shorter and thinner than the one after and in its own place along `f`.
+      const tan = (LYING_TAN[at % LYING_TAN.length] as number) + (hash01(p.hash, 270 + k) - 0.5) * 0.04;
+      const as = 1 / Math.sqrt(1 + tan * tan);
+      const t = LYING_T + 0.03 * at;
+      turned(c, 0, CLOSURE_F + 0.65 + (0.4 * (at + 0.5)) / lying, as, tan * as, 0.25 + 0.04 * at, Math.min(b.h / 2, 0.3), p.sill + 0.002, p.sill + 0.002 + t, look);
+      at++;
       return;
     }
     const h = half(b.y) + 0.12;
