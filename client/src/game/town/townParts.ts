@@ -33,6 +33,9 @@ import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
+import { ATMOSPHERE_PRIORITY } from "@csarkosh/engine/game/lite/atmospherePlugin";
+import { caveClearPlugin, caveDarkPlugin } from "../forest/caveMaterial.js";
+import { createMineInsideParts, type MineInsideParts } from "../forest/mineInside/parts.js";
 import { townStart } from "../../sim/town/start.js";
 import { AWAY, CARD, awayMark } from "./away.js";
 import { modelsAhead } from "./modelsAhead.js";
@@ -454,6 +457,7 @@ export const townPartsWith = (
   const handAxes = restAxes();
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
   let inside: InsideParts | null = null;
+  let mineInside: MineInsideParts | null = null;
   let whereNow = 0;
   /** The few people of a village room, posed for the room the player enters (`villagePeople.ts`). */
   let villageSpares: VillageSpares | null = null;
@@ -781,6 +785,14 @@ export const townPartsWith = (
       orders.take(indoor);
       if (wearsTextures) textured.push(indoor);
       flashReaders.push(indoor);
+      // The material of a mine's inside (`../forest/caveMaterial.ts`): the same, with only the torch's beam and the glow kept. Where the town has no textures there is no mine part, and the mine's door does nothing.
+      const cave = wearsTextures && textures !== null ? createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: PROP_ROUGHNESS, usePhysicalLightFalloff: true }) : null;
+      if (cave !== null && textures !== null) {
+        cave.plugins = [baseColourPlugin(), caveDarkPlugin(), townSurfacePlugin(textures, readied, low, undefined, false, undefined, true), surfaceSplitPlugin(), air(), caveClearPlugin(ATMOSPHERE_PRIORITY)];
+        orders.take(cave);
+        textured.push(cave);
+        flashReaders.push(cave);
+      }
       // The arms (`../hand/handModels.ts`): each a real model, loaded the first time it is wanted, drawn with the engine's lighting, the air, the street lamps near the player and
       // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
       handHost = {
@@ -929,6 +941,7 @@ export const townPartsWith = (
         : null;
       const roomsThrough = seeThrough?.through ?? null;
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
+      mineInside = cave === null ? null : createMineInsideParts({ engine, scene, material: cave, order: orders.of(cave) ?? DRAW_ORDER.scenery, seed: worldSeed, uploads: host.uploads });
       lamps = lampsLitBy(lampSites(ground), opts.windowLight);
       lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
@@ -1132,6 +1145,7 @@ export const townPartsWith = (
       // Where the local player is by the rooms: the room is built or let go, the people and the town follow.
       const by = (me as { inside?: Inside } | undefined)?.inside;
       inside?.frame(by, (me as { key?: boolean } | undefined)?.key === true);
+      mineInside?.frame(by);
       // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
       const mine = me as { order?: { item: number; ticks: number } } | undefined;
       const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
@@ -1483,6 +1497,8 @@ export const townPartsWith = (
       streaks = null;
       inside?.dispose();
       inside = null;
+      mineInside?.dispose();
+      mineInside = null;
       whereNow = 0;
       townHidden = false;
       lamps = [];
