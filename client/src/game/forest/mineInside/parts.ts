@@ -19,6 +19,7 @@ import { wantedOf } from "../../town/insideParts.js";
 import { packSurface } from "../../town/surfacePack.js";
 import { createPackedMesh, packedBytes } from "../../town/vertexPack.js";
 import { mineInsideMesh } from "./geometry.js";
+import type { TownLayerName } from "../../town/townLayers.js";
 
 export type MineInsideHost = { engine: EngineContext; scene: SceneContext; material: PbrMaterialProps; order: number; seed: number; uploads: RenderHost["uploads"] };
 export type MineInsideParts = { frame(inside: Inside | undefined): void; built(): number; dispose(): void };
@@ -54,7 +55,9 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       missing = true;
       return;
     }
-    const a = mineInsideMesh(room, mineMaze(host.seed, plan.hash), plan).arrays;
+    // Development only: `__mineRock` names another layer for the rock, for comparing surfaces in stills.
+    const rock = import.meta.env.DEV ? (globalThis as { __mineRock?: TownLayerName }).__mineRock : undefined;
+    const a = mineInsideMesh(room, mineMaze(host.seed, plan.hash), plan, rock === undefined ? undefined : { rock }).arrays;
     const m = createPackedMesh(host.engine, `mine_inside_${place}`, a);
     m.pluginVertexData = packSurface(a.surface);
     m.material = host.material;
