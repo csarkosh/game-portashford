@@ -139,7 +139,6 @@ describe("mineMaze", () => {
   });
 
   it("mazes differ", () => {
-    const keys = new Set(mazes.map((m) => Array.from(m.kind).join("")));
     expect(new Set(small.map((m) => Array.from(m.kind).join(""))).size).toBeGreaterThanOrEqual(190);
     expect(new Set(mazes.map((m) => m.drifts)).size).toBeGreaterThanOrEqual(3);
     expect(new Set(mazes.map((m) => m.legs)).size).toBeGreaterThanOrEqual(3);
