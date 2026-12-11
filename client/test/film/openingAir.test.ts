@@ -42,6 +42,6 @@ describe("the films' fog and light in the air", () => {
   });
 
   it("the digests fold in the fog and a light's size, offset and strength", () => {
-    expect(OPENING_AIR).toEqual({ mist: 0.3, radius: 2.2, out: 0.4, strength: 1 });
+    expect(OPENING_AIR).toEqual({ mist: 0.3, radius: 2.2, out: 0.05, strength: 1 });
   });
 });

@@ -19,8 +19,8 @@ describe("the title look", () => {
     expect(PORTASHTON_LOOK.palette?.keepWarm).toBeUndefined();
     expect(litGainAt(23)).toBeGreaterThan(2);
   });
-  it("hangs the red windows' light softly in the air, as chosen on the rig: the sky stays dark blue", () => {
-    expect(TITLE_LOOK.air).toEqual({ scatter: 0.008, fog: 0.4, lobe: 1 });
+  it("throws each red window's light into the air as a shaft 16 m long that widens like a cone: the sky stays dark blue", () => {
+    expect(TITLE_LOOK.air).toEqual({ scatter: 0.12, fog: 0.4, lobe: 1, reach: 16, spread: 0.4 });
   });
   it("holds the sky at 19:30 with the sun well down: no sunset in the frame", () => {
     expect(TITLE_HOUR).toBe(19.5);
@@ -33,7 +33,7 @@ describe("the title look", () => {
     expect(TITLE_LOOK.finish.line).toBe(0);
   });
   it("pins its rain: faint streaks, far rings and splashes of their own light, drops on the lens", () => {
-    expect(TITLE_LOOK.rain).toEqual({ speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1 });
+    expect(TITLE_LOOK.rain).toEqual({ speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1, splashFade: 20 });
   });
   it("pulls the frame hard to a deep blue and keeps a saturated red out of it, taken back to its hue", () => {
     const p = TITLE_LOOK.palette;
@@ -46,10 +46,11 @@ describe("the title look", () => {
   it("has no grade, so its glow gain is 1 at its hour (the film's own, not play's dusk grade)", () => {
     expect(litGainAt(TITLE_LOOK.hour, TITLE_LOOK)).toBe(1);
   });
-  it("throws a halo round the red windows and dims the other night lights", () => {
+  it("throws a halo round the red windows and puts the other night lights and the storefronts out", () => {
     expect(TITLE_LOOK.glow).toEqual({ threshold: 0.5, strength: 3, radius: 3, mist: 1, warm: 1 });
     expect(TITLE_LOOK.water).toEqual({ bed: true, gloss: 0.6, ripple: 2, reflect: 3.5, chop: 1, skyline: 0.45, deep: 0.75, haze: 0.5 });
-    expect(TITLE_WINDOWS.others).toBe(0.25);
+    expect(TITLE_WINDOWS.others).toBe(0);
+    expect(TITLE_WINDOWS.shops).toBe(0);
   });
   it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of a fifth of the never-lit ones too", () => {
     expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 50);

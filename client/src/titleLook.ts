@@ -24,9 +24,10 @@ const WEATHER: WeatherParams = { cloudCover: 0.85, mist: 0, rain: 0.45, wetness:
  * harbour that read at a distance; splashes on the streets, roofs and quay out to 150 m, a soft speckle of their own light; and drops on
  * the lens in a level shot. The streaks' and the splashes' light keep the frame at the dry film's darkness. Chosen by eye on clips of the
  * film (2026-11-29). Past 20 m the splashes lie a tenth as thick as near the eye, and their light is 0.3: at the engine's spread all the
- * way out, and 0.4, the far streets read as flooded (2026-11-29).
+ * way out, and 0.4, the far streets read as flooded (2026-11-29). And they fade with distance: a ring d metres past those 20 m is drawn
+ * at 1/(1+(d/20)²) of its strength, so the far streets and roofs no longer read as noise (2026-12-10).
  */
-const RAIN: LookRain = { speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1 };
+const RAIN: LookRain = { speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, width: 0.4, alpha: 0.42, ripples: 2, splashes: 150, lensFloor: 0.7, splashLight: 0.3, splashFar: 0.1, splashFade: 20 };
 
 /**
  * The palette: everything pulled hard to a deep blue (a band's pull is its density times 0.35 of the way, so 2.6 is about 90 %), the shadows to
@@ -76,15 +77,18 @@ export const TITLE_LOOK: GameLook = gameLook({
   glow: GLOW,
   water: WATER,
   rain: RAIN,
-  // The ground fog's and the red windows' light in the air (the scene sets them: `game/sceneAir.ts`). Chosen by eye on the rig
-  // (2026-12-08, "Medium"): a soft red haze off the near windows that keeps the sky dark blue; the trial's 0.025 and 1.3 washed
-  // the whole frame magenta once the glow's maths was right.
-  air: { scatter: 0.008, fog: 0.4, lobe: 1 },
+  // The ground fog's and the red windows' light in the air (the scene sets them: `game/sceneAir.ts`). Each red window throws a shaft the
+  // shape of its own opening straight out of its wall, with rigid edges, 16 m long and widening like a cone (0.4 m a metre), bright enough
+  // to read and no more, so the sky and the far walls stay the palette's navy. Chosen by eye on stills of both films (2026-12-11); the
+  // soft round glows before it (2026-12-08) either did not show or washed the whole frame magenta.
+  air: { scatter: 0.12, fog: 0.4, lobe: 1, reach: 16, spread: 0.4 },
 });
 
 /**
  * The windows' light in the film: a pure red, the one warm colour. The night lights are lit as at 21:00 while the sky stays at 19:30;
- * the rooms seen through the shops' and offices' windows take the red; 20 % of the windows never lit in play (above the shops and offices)
- * are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is at a quarter.
+ * the storefronts are dark (`shops` 0: no room behind a shop's glass, no lit sign, no light thrown on the sidewalk or the wall over a
+ * front), so the frame is dark navy with red windows and nothing else (2026-12-11); 20 % of the windows never lit in play (above the
+ * shops and offices) are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is out
+ * (`others` 0, 2026-12-11).
  */
-export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 };
+export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.2, shops: 0 };

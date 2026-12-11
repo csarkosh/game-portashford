@@ -21,14 +21,15 @@ describe("the scene's keep of the town's light", () => {
   it("is everything kept by default, and carries the scene's shops and its on-steps kept to the uniform", () => {
     expect(ON_STEPS).toBe(50);
     expect(keepLightUniform(undefined)).toEqual([1, 50, 0, 0]);
-    expect(keepLightUniform(TITLE_WINDOWS)).toEqual([1, 50, 0, 0]);
+    expect(keepLightUniform(TITLE_WINDOWS)).toEqual([0, 50, 0, 0]);
     expect(keepLightUniform({ colour: [1, 0, 0], gain: 3, shops: 0, litSteps: 10 })).toEqual([0, 10, 0, 0]);
     expect(emptyTownReady().townKeep).toEqual([1, 50, 0, 0]);
     expect(emptyTownReady().townKeepAt).toEqual([0, 0, 0, 0]);
     for (let i = 0; i < MAX_FORCED; i++) for (const k of "ABC") expect(emptyTownReady()[`townForce${k}${i}`]).toEqual([0, 0, 0, 0]);
     expect(MAX_FORCED).toBe(4);
-    // The title film asks none of it.
-    expect("shops" in TITLE_WINDOWS || "litSteps" in TITLE_WINDOWS).toBe(false);
+    // The title film keeps every lit window's on-step and puts its storefronts out.
+    expect("litSteps" in TITLE_WINDOWS).toBe(false);
+    expect(TITLE_WINDOWS.shops).toBe(0);
     expect(src("townParts.ts")).toContain("ready.townKeep = keepLightUniform(opts.windowLight);");
   });
 
@@ -193,7 +194,8 @@ describe("the scene's keep of the town's light", () => {
     const shop = lamp({ open: 9, close: 22 });
     const all = [street, shop];
     expect(lampsLitBy(all, undefined)).toBe(all);
-    expect(lampsLitBy(all, TITLE_WINDOWS)).toBe(all);
+    // The title's other night lights are out, so it throws no lamp's light.
+    expect(lampsLitBy(all, TITLE_WINDOWS)).toEqual([]);
     expect(lampsLitBy(all, { colour: [1, 0, 0], gain: 5, shops: 0 })).toEqual([street]);
     expect(lampsLitBy(all, { colour: [1, 0, 0], gain: 5, others: 0 })).toEqual([]);
     expect(src("townParts.ts")).toContain("lamps = lampsLitBy(lampSites(ground), opts.windowLight);");
