@@ -20,7 +20,14 @@
  *   open of the page) left out; `bound` (the wait's bound came: the road and the car were enough); `kept` (how the session's town found the one the
  *   cold open kept: `hit`, `miss`, `built`, or `none` where its build had not looked); `drive` (the session is the drive in's, not the
  *   detective's a failed town put in its place); `tier`, `low`, `finger`; `keepPhone` and `keepOff` (`KeepFields`); the JS heap where the
- *   browser says (`heap`, `heapTotal`, as the engine's own rows carry them).
+ *   browser says (`heap`, `heapTotal`, as the engine's own rows carry them). It says what the black waited for, too: `last` (the stage that
+ *   stood last, `stageReached`); `blackTown`, `blackEngine`, `blackSettle` and `blackRest` (the black spent waiting for the town, then for
+ *   the engine's ready, of that after the engine's scenery mark, and what none of them explains); `blackBlockMs` and `blackBlockMax` (the
+ *   main-thread blocks of 50 ms or more in the black, `blackBlocks.ts`); and the engine's own account of the session's wait, read from
+ *   its `__engineReady()` at the engage (`engineFields`): `scenery`, `settled` (in ms from the card), `waitModules`, `waitPipelines`,
+ *   `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `blockMs`, `blockMaxMs`, `settleBlockMs`, `deviceKept`,
+ *   `deviceKeptOff`, each left out where the engine in use does not say it. A row holds at most `DRIVE_IN_FIELDS` fields (the server's
+ *   40, less the engine's 4 of context and `cutMs`): past it, the later of `EXTRA_ORDER` are left out, never `cutMs` or the heap.
  * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
@@ -36,6 +43,7 @@
  * under Node with no page.
  */
 import { CARD_BLACK_MS, CARD_MS } from "../coldOpen/titleCard.js";
+import type { BlockRead, BlockWatch } from "./blackBlocks.js";
 
 /** A row's fields, of the kinds the engine's telemetry carries. */
 export type RowFields = Record<string, string | number | boolean>;
@@ -104,6 +112,95 @@ export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built"
   return marks.roadWaitOver === undefined || last === null ? "none" : last.outcome;
 }
 
+/** The fields `drive_in` adds to what the marks say, in the order they are kept when the row would pass `DRIVE_IN_FIELDS`. */
+export const EXTRA_ORDER = [
+  "blackTown",
+  "blackEngine",
+  "blackSettle",
+  "blackRest",
+  "blackBlockMs",
+  "last",
+  "compileMs",
+  "compiles",
+  "waitPipelines",
+  "compileLast",
+  "deviceKept",
+  "scenery",
+  "settled",
+  "blockMs",
+  "settleBlockMs",
+  "blackBlockMax",
+  "blockMaxMs",
+  "compileMaxMs",
+  "waitModules",
+  "waitMakes",
+  "deviceKeptOff",
+] as const;
+
+/** The most fields `drive_in` carries before the cut adds `cutMs`: the server keeps 40 a row, the engine's context takes 4, and `cutMs` is one. */
+export const DRIVE_IN_FIELDS = 35;
+
+const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : undefined);
+
+/**
+ * What the engine says of the session's wait, from its `__engineReady()` as read at the engage (loosely typed: an engine without a field
+ * does not give it, and it is left out). `scenery` and `settled` are the engine's scenery and settled marks in ms from the card: from its
+ * `sceneryMs` and `settledMs` (from the launch, moved by `launched`, the page's ms the session launched at) or, where it has only the marks,
+ * the page's ms of `marks.sceneryReady` and `marks.drawnSettled`.
+ */
+export function engineFields(record: unknown, card: number, launched: number | undefined): RowFields {
+  const out: RowFields = {};
+  const rec = obj(record);
+  if (rec === undefined) return out;
+  const put = (key: string, v: unknown): void => {
+    const n = finite(v);
+    if (n !== undefined) out[key] = Math.round(n);
+  };
+  const stall = obj(rec.stall);
+  const waits = obj(obj(rec.settle)?.waits);
+  const marks = obj(rec.marks);
+  const device = obj(rec.device);
+  const fromLaunch = (v: unknown): number | undefined => {
+    const n = finite(v);
+    return n === undefined || launched === undefined ? undefined : n + launched - card;
+  };
+  const fromMark = (v: unknown): number | undefined => {
+    const n = finite(v);
+    return n === undefined ? undefined : n - card;
+  };
+  put("scenery", fromLaunch(rec.sceneryMs) ?? fromMark(marks?.sceneryReady));
+  put("settled", fromLaunch(rec.settledMs) ?? fromMark(marks?.drawnSettled));
+  put("waitModules", waits?.modules);
+  put("waitPipelines", waits?.pipelines);
+  put("waitMakes", waits?.makes);
+  put("compiles", rec.compiles);
+  for (const key of ["compileMs", "compileMaxMs", "blockMs", "blockMaxMs", "settleBlockMs"]) put(key, stall?.[key]);
+  if (typeof stall?.compileLast === "string" && stall.compileLast !== "") out.compileLast = stall.compileLast.slice(0, 40);
+  if (typeof device?.kept === "boolean") out.deviceKept = device.kept;
+  if (typeof device?.off === "string") out.deviceKeptOff = device.off;
+  return out;
+}
+
+/**
+ * What the black spent, from the stages' ms from the card (`town`, `engineReady`, `scenery`) and the black: `blackTown`, the black waiting
+ * for the town; `blackEngine`, after the town until the engine's ready; `blackSettle`, of that the part after the engine's scenery mark;
+ * `blackRest`, what neither explains. A part whose stage did not stand is left out, and counts nothing in `blackRest`.
+ */
+export function blackParts(at: { town?: number; engineReady?: number; scenery?: number }, black: number): RowFields {
+  const out: RowFields = {};
+  let town = 0;
+  let engine = 0;
+  if (at.town !== undefined) out.blackTown = town = Math.max(0, at.town - CARD_FIXED_MS);
+  if (at.engineReady !== undefined) {
+    const after = Math.max(at.town ?? 0, CARD_FIXED_MS);
+    out.blackEngine = engine = Math.max(0, at.engineReady - after);
+    if (at.scenery !== undefined) out.blackSettle = Math.max(0, at.engineReady - Math.max(at.scenery, after));
+  }
+  out.blackRest = black - town - engine;
+  return out;
+}
+
 /**
  * `drive_in`'s fields at the cut's first `engage`, or null where the card or the engage has no mark. `hidMs`, the ms since the card the
  * page was hidden; `from`, when this cold open started (a stage marked before it stood in an earlier one, and is left out); `cutMs` is
@@ -112,7 +209,18 @@ export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built"
 export function driveInFields(
   marks: Marks,
   m: Machine,
-  flags: { kept: KeptLook; drive: boolean; heap: { heap?: number; heapTotal?: number }; hidMs: number; from: number | null; keep: KeepFields },
+  flags: {
+    kept: KeptLook;
+    drive: boolean;
+    heap: { heap?: number; heapTotal?: number };
+    hidMs: number;
+    from: number | null;
+    keep: KeepFields;
+    /** The engine's `__engineReady()` as read at the engage, if it has one. */
+    engine?: unknown;
+    /** The main-thread blocks in the black (`blackBlocks.ts`), if a watch ran. */
+    blocks?: BlockRead | null;
+  },
 ): RowFields | null {
   const card = marks.card;
   const engage = marks.engage;
@@ -130,8 +238,18 @@ export function driveInFields(
   out.keepOff = flags.keep.keepOff;
   if (flags.heap.heap !== undefined) out.heap = flags.heap.heap;
   if (flags.heap.heapTotal !== undefined) out.heapTotal = flags.heap.heapTotal;
+  const extra: RowFields = { last: stageReached(marks), ...engineFields(flags.engine, card, marks.launched) };
+  const scenery = typeof extra.scenery === "number" ? extra.scenery : undefined;
+  Object.assign(extra, blackParts({ town: num(out.town), engineReady: num(out.engineReady), scenery }, out.black as number));
+  if (flags.blocks) {
+    extra.blackBlockMs = flags.blocks.ms;
+    extra.blackBlockMax = flags.blocks.max;
+  }
+  for (const key of EXTRA_ORDER) if (extra[key] !== undefined && Object.keys(out).length < DRIVE_IN_FIELDS) out[key] = extra[key];
   return out;
 }
+
+const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
 /** The last of the stages to stand at or after the card, by its mark, or `card` where none has. */
 export function stageReached(marks: Marks): string {
@@ -169,6 +287,10 @@ export type OpeningTellDeps = {
   heap(): { heap?: number; heapTotal?: number };
   /** The keep's fields (`keptTown.ts`, `keepRow`); `built`, a town has been offered to the keep since the cold open started, so its budget is known. */
   keep(built: boolean): KeepFields;
+  /** The engine's `__engineReady()` for the session started last (`globalThis.__engineReady`), or undefined where the engine in use has none. */
+  engineReady?(): unknown;
+  /** The watch of the main thread's blocks in the black (`blackBlocks.ts`); with none, the row has no `blackBlockMs`. */
+  blocks?: BlockWatch;
 };
 
 /** What the page tells, called at the opening's transitions. */
@@ -185,6 +307,8 @@ export type OpeningTell = {
   held(more: Promise<void> | null): Promise<void> | null;
   /** The title card is up. */
   card(): void;
+  /** The card's own time (`CARD_FIXED_MS`) is up: the black from here is watched for main-thread blocks, until the engage. Told again, it does nothing. */
+  fixedUp(): void;
   /**
    * The session's controls ask for the mouse at the cut; `drive` whether that session is the drive in's, `hidMs` the ms since the card the
    * page was hidden. The row waits for the cut.
@@ -208,6 +332,8 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
   let cardFrom: number | null = null;
   let cards = 0;
   let driveTold = false;
+  /** The blocks' watch has been started for the first card. */
+  let watched = false;
   /** `drive_in`'s fields at the first engage, sent at the cut. */
   let pending: RowFields | null = null;
 
@@ -280,11 +406,32 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         told("title_card", titleCardFields(deps.marks(), deps.machine(), playedAt), "beacon");
       });
     },
+    fixedUp() {
+      guard(() => {
+        if (!firstCard() || pending !== null || watched) return;
+        watched = true;
+        deps.blocks?.start();
+      });
+    },
     engaging(drive, hidMs) {
       guard(() => {
         if (!firstCard() || pending !== null) return;
         const marks = deps.marks();
-        pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom, keep: deps.keep(true) });
+        // What the engine and the watch say is a bonus to the row: either failing leaves the row without it.
+        let blocks: BlockRead | null = null;
+        let engine: unknown;
+        try {
+          blocks = deps.blocks?.read() ?? null;
+        } catch {
+          blocks = null;
+        }
+        guard(() => deps.blocks?.stop());
+        try {
+          engine = deps.engineReady?.();
+        } catch {
+          engine = undefined;
+        }
+        pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom, keep: deps.keep(true), engine, blocks });
       });
     },
     cut(clicked) {
@@ -303,6 +450,7 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         if (!firstCard()) return;
         driveTold = true;
         pending = null;
+        guard(() => deps.blocks?.stop());
         told("drive_failed", driveFailedFields(deps.marks(), why, deps.now()), "beacon");
       });
     },

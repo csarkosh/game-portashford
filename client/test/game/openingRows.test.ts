@@ -1,14 +1,19 @@
 // What the page tells of the opening (`game/opening/openingRows.ts`): the rows' fields from the marks, and when each row is sent.
 import { describe, expect, it } from "vitest";
+import type { BlockWatch } from "../../src/game/opening/blackBlocks.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import {
   CARD_FIXED_MS,
+  DRIVE_IN_FIELDS,
   DRIVE_STAGES,
+  EXTRA_ORDER,
+  blackParts,
   coldLoadedFields,
   coldStartFields,
   createOpeningTell,
   driveFailedFields,
   driveInFields,
+  engineFields,
   keptLook,
   stageReached,
   titleCardFields,
@@ -170,7 +175,7 @@ describe("the rows' fields", () => {
 });
 
 /** The tell on a clock the test moves, with the marks it reads and what it sent and flushed. */
-function telling(machine: Machine = PHONE) {
+function telling(machine: Machine = PHONE, extra: { engineReady?: () => unknown; blocks?: BlockWatch } = {}) {
   let now = 0;
   const marks: Record<string, number> = {};
   const log: string[] = [];
@@ -192,6 +197,7 @@ function telling(machine: Machine = PHONE) {
       keepAsked.push(built);
       return built ? { keepPhone: true, keepOff: "budget" } : PHONE_KEPT;
     },
+    ...extra,
   });
   return {
     tell,
@@ -431,5 +437,167 @@ describe("the tell never stops the game", () => {
     const failing = Promise.reject(new Error("hold"));
     expect(tell.held(failing)).toBe(failing);
     await expect(failing).rejects.toThrow("hold");
+  });
+});
+
+/** What `__engineReady()` says (the engine's marks in the page's ms, its wait's counts and the stall's sums), for a session launched at CARD_AT + 400. */
+const ENGINE = {
+  marks: { sceneryReady: CARD_AT + 9_000, drawnSettled: CARD_AT + 9_300 },
+  settle: { tries: 20, waits: { modules: 2, pipelines: 5, makes: 3 }, last: "makes" },
+  compiles: 61,
+  device: { kept: false, off: "unasked", maps: 0 },
+  stall: { compileMs: 1_320, compileMaxMs: 240, compileLast: "x".repeat(60), compileLastMs: 9_100, blockMs: 900, blockMaxMs: 300, settleBlockMs: 120, blockBy: "longtask" },
+};
+
+describe("what the engine says of the wait", () => {
+  it("reads the counts, the stall's sums and the device, the marks as ms from the card, and cuts the pipeline's label to 40 characters", () => {
+    const fields = engineFields(ENGINE, CARD_AT, CARD_AT + 400);
+    expect(fields).toEqual({
+      scenery: 9_000,
+      settled: 9_300,
+      waitModules: 2,
+      waitPipelines: 5,
+      waitMakes: 3,
+      compiles: 61,
+      compileMs: 1_320,
+      compileMaxMs: 240,
+      blockMs: 900,
+      blockMaxMs: 300,
+      settleBlockMs: 120,
+      compileLast: "x".repeat(40),
+      deviceKept: false,
+      deviceKeptOff: "unasked",
+    });
+  });
+
+  it("moves the engine's launch-relative scenery and settled to ms from the card by the launched mark", () => {
+    const fields = engineFields({ sceneryMs: 8_000, settledMs: 8_500 }, CARD_AT, CARD_AT + 400);
+    expect(fields).toEqual({ scenery: 8_400, settled: 8_900 });
+    // Without a launched mark there is nothing to move them by.
+    expect(engineFields({ sceneryMs: 8_000 }, CARD_AT, undefined)).toEqual({});
+  });
+
+  it("gives nothing for an engine without the fields, or no engine, or a record of the wrong kind", () => {
+    expect(engineFields(undefined, CARD_AT, 1)).toEqual({});
+    expect(engineFields(null, CARD_AT, 1)).toEqual({});
+    expect(engineFields("record", CARD_AT, 1)).toEqual({});
+    expect(engineFields({ marks: { sceneryReady: null }, compiles: "many", stall: { compileMs: NaN, compileLast: "" } }, CARD_AT, 1)).toEqual({});
+  });
+});
+
+describe("what the black spent", () => {
+  it("is the phone's: town 7399, engine ready 9142, the card's 7050, a black of 2092", () => {
+    expect(blackParts({ town: 7_399, engineReady: 9_142, scenery: 9_000 }, 2_092)).toEqual({ blackTown: 349, blackEngine: 1_743, blackSettle: 142, blackRest: 0 });
+  });
+
+  it("counts a town standing before the card's time as no black, and the engine's wait from the card's time then", () => {
+    expect(blackParts({ town: 5_000, engineReady: 9_000, scenery: 2_000 }, 1_950)).toEqual({ blackTown: 0, blackEngine: 1_950, blackSettle: 1_950, blackRest: 0 });
+  });
+
+  it("leaves what no stage says to the rest, and a part whose stage did not stand out", () => {
+    expect(blackParts({ town: 8_000 }, 3_000)).toEqual({ blackTown: 950, blackRest: 2_050 });
+    expect(blackParts({ engineReady: 9_000 }, 2_500)).toEqual({ blackEngine: 1_950, blackRest: 550 });
+    expect(blackParts({}, 100)).toEqual({ blackRest: 100 });
+  });
+});
+
+describe("drive_in says what the black waited for", () => {
+  const flags = { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE } as const;
+  const marks = { ...ALL_MARKS, town: CARD_AT + 7_399, engineReady: CARD_AT + 9_142, engage: CARD_AT + CARD_FIXED_MS + 2_092 };
+
+  it("carries the derived parts, the last stage, the engine's account and the black's blocks, within the server's budget", () => {
+    const fields = driveInFields(marks, DESKTOP, { ...flags, engine: ENGINE, blocks: { ms: 340, max: 210, by: "longtask" } })!;
+    expect(fields).toMatchObject({
+      black: 2_092,
+      blackTown: 349,
+      blackEngine: 1_743,
+      blackSettle: 142,
+      blackRest: 0,
+      blackBlockMs: 340,
+      last: "stands",
+      scenery: 9_000,
+      compiles: 61,
+      compileMs: 1_320,
+      deviceKept: false,
+    });
+    // The row is at the budget with this many stages standing: the longest block is the first of the fields left out.
+    expect(Object.keys(fields).length).toBe(DRIVE_IN_FIELDS);
+    expect(fields).not.toHaveProperty("blackBlockMax");
+    expectAdmitted("drive_in", { ...fields, cutMs: 0 });
+  });
+
+  it("keeps the later of the fields out before it passes the budget, and never loses the earlier ones", () => {
+    const fields = driveInFields(ALL_MARKS, DESKTOP, { ...flags, heap: { heap: 1, heapTotal: 2 }, engine: ENGINE, blocks: { ms: 1, max: 1, by: "frames" } })!;
+    expect(Object.keys(fields).length).toBe(DRIVE_IN_FIELDS);
+    const kept = EXTRA_ORDER.filter((key) => key in fields);
+    expect(kept).toEqual(EXTRA_ORDER.slice(0, kept.length));
+    expect(kept.length).toBeLessThan(EXTRA_ORDER.length);
+    expect(fields).toHaveProperty("heapTotal");
+  });
+
+  it("leaves the engine's and the blocks' fields out for an engine and a browser that say none, and does not break the old row", () => {
+    const fields = driveInFields(marks, DESKTOP, flags)!;
+    expect(fields).not.toHaveProperty("compiles");
+    expect(fields).not.toHaveProperty("scenery");
+    expect(fields).not.toHaveProperty("blackBlockMs");
+    expect(fields).not.toHaveProperty("blackSettle");
+    expect(fields).toMatchObject({ blackTown: 349, blackEngine: 1_743, last: "stands" });
+    expect(driveInFields(marks, DESKTOP, { ...flags, blocks: null })).not.toHaveProperty("blackBlockMs");
+  });
+});
+
+describe("the tell and the black's blocks", () => {
+  it("starts the watch when the card's time is up, reads and stops it at the engage, and puts what it read and the engine's account in the row", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), { ms: 400, max: 250, by: "frames" }),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, { engineReady: () => ENGINE, blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.fixedUp();
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    expect(calls).toEqual(["start", "read", "stop"]);
+    expect(t.row("drive_in")).toMatchObject({ blackBlockMs: 400, blackBlockMax: 250, compiles: 61 });
+  });
+
+  it("still sends the row where the engine or the watch throws, without what they would have said", () => {
+    const blocks: BlockWatch = {
+      start: () => undefined,
+      read: () => {
+        throw new Error("no");
+      },
+      stop: () => undefined,
+    };
+    const t = telling(PHONE, {
+      engineReady: () => {
+        throw new Error("no");
+      },
+      blocks,
+    });
+    t.mark("card");
+    t.tell.card();
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    expect(t.log).toEqual(["title_card", "beacon", "drive_in", "beacon"]);
+    expect(t.row("drive_in")).not.toHaveProperty("compiles");
+    expect(t.row("drive_in")).not.toHaveProperty("blackBlockMs");
+  });
+
+  it("stops the watch where the drive's session does not come", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = { start: () => void calls.push("start"), read: () => null, stop: () => void calls.push("stop") };
+    const t = telling(PHONE, { blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.failed("town");
+    expect(calls).toEqual(["start", "stop"]);
   });
 });

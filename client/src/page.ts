@@ -41,6 +41,7 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { createLoadHold, LOAD_HOLD_TIMERS } from "./game/opening/loadHold.js";
+import { browserBlockSources, createBlockWatch } from "./game/opening/blackBlocks.js";
 import { createOpeningTell } from "./game/opening/openingRows.js";
 import { memoryFields, readHeap } from "@csarkosh/engine/game/memoryRead";
 import { playSound } from "./game/playSound.js";
@@ -118,6 +119,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     heap: () => memoryFields(readHeap(performance), null),
     // Whether the low tier's or a finger's keep was in force, and what turned it off (`keepRow`); the budget is said once a town has been offered to the keep.
     keep: (built) => keepRow(tierNow === "low", h.lobby !== null, built),
+    // The engine's account of the session's wait, where the engine in use gives one (`__engineReady`), and the black's main-thread blocks.
+    engineReady: () => (globalThis as { __engineReady?: () => unknown }).__engineReady?.(),
+    blocks: createBlockWatch(browserBlockSources()),
   });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
@@ -255,6 +259,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         // What the town of a session on the highway says of itself, and the same session as the detective's where it could not be made.
         away: () => (PORTASHTON_PAGE.game === driveGame ? AWAY : null),
         timeUp: () => {
+          tell.fixedUp();
           CARD.up = true;
         },
         // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn
