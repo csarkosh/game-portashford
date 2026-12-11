@@ -32,9 +32,9 @@ const plane = (u: number, z: number): number => (copy.h0[STOP] as number) + (cop
 const at = (u: number, z: number): { x: number; z: number } => ({ x: roadCenterX(SEED, z) + u, z });
 
 describe("a terrace", () => {
-  it("lays its own plane over the pad and the strip to the road within 5 cm", () => {
+  it("lays its own plane over the pad, from the pad's near edge (the ramp from the road's bed is `terraceRamp.test.ts`'s), within 5 cm", () => {
     for (let dz = -20; dz <= 20; dz += 4) {
-      for (let u = 7; u <= 20; u += 1.5) {
+      for (let u = 10.5; u <= 20; u += 1.5) {
         const p = at(u, ZC + dz);
         const e = Math.abs(elevationSampleAt(SEED, p.x, p.z).h - plane(u, ZC + dz));
         expect(e, `u ${u} dz ${dz}`).toBeLessThan(0.05);

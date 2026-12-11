@@ -367,7 +367,7 @@ export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number,
     distance: distanceToTrailItem,
     *build(it) {
       const kit = it.entry.kit as TrailKit;
-      return yield* pathSlices(it.seed, kit.strip as NonNullable<TrailKit["strip"]>, it.from, it.to, kit.markFrom);
+      return yield* pathSlices(it.seed, kit.strip as NonNullable<TrailKit["strip"]>, it.from, it.to, kit.markFrom, low ? 2 : 1);
     },
     full: STRIP_FULL,
     low: STRIP_LOW,

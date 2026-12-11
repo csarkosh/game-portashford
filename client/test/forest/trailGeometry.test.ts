@@ -9,7 +9,9 @@ import { mkdirSync, writeFileSync } from "./labFs.js";
 import { describe, expect, it } from "vitest";
 import { SHELTER_FAR_MOST, SHELTER_NEAR_MOST, rampOf, shelterArrays, shelterRoofTop, type MeshArrays } from "../../src/game/forest/shelterGeometry.js";
 import { POST_MOST, POST_STAKES_MOST, STAKE_FLAT, STAKE_LEAN_MOST, STAKE_VERTICES, postArrays, postWithStakesArrays, stakeCount } from "../../src/game/forest/trailPostGeometry.js";
-import { FLAT_CLEAR, RAMP_CLEAR, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
+import { DENSE, END_CLEAR, FLAT_CLEAR, LAP, LAP_LIFT, RAMP_CLEAR, START_TAPER, trailKitOf } from "../../src/game/forest/trailKit.js";
+import { drawnGroundAt } from "../../src/game/forest/drawnGround.js";
+import { LOT_INSET } from "../../src/sim/town/roadsideTuning.js";
 import { HALF_MIN, HALF_SPAN, PATH_LIFT, TAPER, pathArrays } from "../../src/game/forest/pathGeometry.js";
 import { BENCH_HEIGHT, RING_OUT, RING_RADIUS, WALL, shelterPlan, shelterWorld, type ShelterPlan } from "../../src/sim/forest/shelter.js";
 import { RAMP_GRADE, shelterSteps } from "../../src/sim/forest/shelterSteps.js";
@@ -514,9 +516,13 @@ describe("the trail stakes up the pull-off's bank", () => {
   }, 120_000);
 });
 
+/** How many 2 m stations the strip had before its first ones were laid densely. */
+const n0 = (kit: { strip: { xs: Float64Array } | null; dense: number }): number => (kit.strip as { xs: Float64Array }).xs.length - kit.dense * (DENSE - 1);
+
 describe("the strip's kit", () => {
-  it("starts 0.3 m or more outside the flat, ends short of the ramp, and lays tape from the record's exit", () => {
+  it("starts a lap onto the lot's gravel at its back or its ends, ends short of the ramp, and lays tape from the record's exit", () => {
     let made = 0;
+    let laps = 0;
     for (const e of ALL.slice(0, 40)) {
       const w = heldWindows(e.seed)[0]!;
       const kit = trailKitOf(e.rec, w);
@@ -529,15 +535,45 @@ describe("the strip's kit", () => {
       const u = x - centreOf(t, z);
       const near = t.near[i] as number;
       const uB = near + (t.depth[i] as number);
-      const du = Math.max(near - u, u - uB, 0);
-      const dz = Math.max(Math.abs(z - (t.z[i] as number)) - (t.length[i] as number) / 2, 0);
-      expect(Math.hypot(du, dz)).toBeGreaterThanOrEqual(FLAT_CLEAR - 1e-9);
+      // On the flat by no more than the gravel's inset and the lap (`FLAT_CLEAR` is negative), and never near the flat's road side, where the apron and the drive are.
+      const inside = Math.min(u - near, uB - u, (t.length[i] as number) / 2 - Math.abs(z - (t.z[i] as number)));
+      expect(FLAT_CLEAR).toBe(-(LOT_INSET + LAP));
+      if (kit.back) {
+        laps++;
+        // By the back edge: within the lap of it, a metre or more inside the flat's ends.
+        expect(uB - u).toBeLessThanOrEqual(-FLAT_CLEAR + 1e-6);
+        expect(uB - u).toBeGreaterThan(-FLAT_CLEAR - 1e-3);
+        // Within the flat's length (most leave at a back corner), and the whole lot's depth from the road side, where the apron and the drive are.
+        expect((t.length[i] as number) / 2 - Math.abs(z - (t.z[i] as number))).toBeGreaterThan(-0.75);
+        expect(u - near).toBeGreaterThan(8);
+      } else {
+        const du = Math.max(near - u, u - uB, 0);
+        const dz = Math.max(Math.abs(z - (t.z[i] as number)) - (t.length[i] as number) / 2, 0);
+        expect(inside).toBeLessThanOrEqual(0);
+        expect(Math.hypot(du, dz), "outside the flat where the route leaves by an end").toBeGreaterThanOrEqual(END_CLEAR - 1e-6);
+      }
       const n = kit.strip.xs.length;
       const end = Math.hypot((kit.strip.xs[n - 1] as number) - e.rec.x, (kit.strip.zs[n - 1] as number) - e.rec.z);
       expect(end).toBeGreaterThanOrEqual(e.plan.depth / 2 + kit.ramp + RAMP_CLEAR - 1e-9);
-      expect(kit.first + kit.markFrom).toBe(Math.max(kit.first, e.rec.exit));
+      // The strip's index of the record's exit: its first `dense` 2 m stations are laid `DENSE` to a station (over the pad's bank) and on the drawn terrain there, wholly at first and by nothing past them; the lap's lift is only near the flat.
+      const exit0 = Math.max(0, e.rec.exit - kit.first);
+      expect(kit.markFrom).toBe(exit0 <= kit.dense ? exit0 * DENSE : kit.dense * DENSE + exit0 - kit.dense);
+      expect(kit.dense).toBeGreaterThanOrEqual(Math.min(exit0, n0(kit) - 1));
+      const drawn = kit.strip.drawn as Float64Array;
+      const rise = kit.strip.rise as Float64Array;
+      expect(drawn[0]).toBe(kit.dense >= 2 ? 1 : drawn[0]);
+      expect(rise[0]).toBe(kit.back ? LAP_LIFT : 0);
+      for (let k = 0; k < n; k++) {
+        expect(drawn[k]).toBeGreaterThanOrEqual(0);
+        expect(drawn[k]).toBeLessThanOrEqual(1);
+        if (k >= kit.dense * DENSE) expect(drawn[k]).toBe(0);
+        expect(rise[k] === 0 || rise[k] === LAP_LIFT).toBe(true);
+      }
+      expect(rise[n - 1]).toBe(0);
       for (let k = 0; k < n; k++) expect(kit.strip.hs[k]).toBe(elevationSampleAt(e.seed, kit.strip.xs[k] as number, kit.strip.zs[k] as number).h);
     }
+    process.stderr.write(`strips that lap the gravel: ${laps} of ${made}\n`);
+    expect(laps).toBeGreaterThan(made / 2);
     expect(made).toBeGreaterThan(20);
   }, 120_000);
 
@@ -545,6 +581,7 @@ describe("the strip's kit", () => {
     let checked = 0;
     let before = 0;
     let far = 0;
+    let worstPost = 0;
     const lines: string[] = [];
     for (const e of ALL.slice(0, 40)) {
       const w = heldWindows(e.seed)[0]!;
@@ -553,12 +590,13 @@ describe("the strip's kit", () => {
       checked++;
       const x0 = kit.strip.xs[0] as number;
       const z0 = kit.strip.zs[0] as number;
-      // The post stands 1.5 m out from the route's first station straight off the edge; the strip's first point is 0.3 m out along the route, so it is 1.2 m from the post where the route leaves square and a little more where it leaves slanting (2.6 at the worst of the four worlds).
+      // The post stands `POST_OUT` (1.5 m) to the side of the route's first station that is 0.3 m or more outside the flat, and the strip begins between that station and the one before it, so the strip's first point is within 2.6 m of the post.
       const dPost = Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ);
-      // On the mixed coast's ground (`ROADSIDE_GEN` 5) more strips begin at the second station: 11 of 38 are over 2.5 m from the post and the worst is 4.58 m (3 m and one in ten before it). Trailheads are closed
-      // (`trailheadsOpen`); bringing the post and the strip's start back together is part of reopening them, and these two bounds go back to 3 m and one in ten then.
-      expect(dPost, "first cross-section to the post").toBeLessThanOrEqual(5);
-      if (dPost > 2.5) far++;
+      // History: 5 m and a third of the strips on the mixed coast's ground (`ROADSIDE_GEN` 5), while trailheads were parked; back to 3 m and one in ten with the post beside the first station outside the flat.
+      // Then 6 m and 3.5 m: a strip that leaves by the flat's back edge begins a lap onto the lot's gravel, a metre before the flat's edge.
+      expect(dPost, "first cross-section to the post").toBeLessThanOrEqual(6);
+      worstPost = Math.max(worstPost, dPost);
+      if (dPost > 3.5) far++;
       expect(kit.first, "the strip begins before the exit").toBeLessThan(e.rec.exit);
       const stationsBefore = e.rec.exit - kit.first;
       before += stationsBefore;
@@ -575,8 +613,51 @@ describe("the strip's kit", () => {
       }
       if (checked <= 6) lines.push(`stop ${e.rec.stop}: strip begins ${Math.hypot(x0 - e.rec.postX, z0 - e.rec.postZ).toFixed(2)} m from the post, ${stationsBefore} stations (${(stationsBefore * 2).toFixed(0)} m) before exit`);
     }
-    writeFileSync(LAB + "fixB-strip.txt", `half width ${HALF_MIN}..${HALF_MIN + HALF_SPAN} m tapering from 0 over the last ${TAPER} m and the first ${START_TAPER} m, lift ${PATH_LIFT} m, flat layer (mud), colour dark earth\n${lines.join("\n")}\nchecked ${checked}, stations before exit ${before}, strips more than 2.5 m from the post ${far}\n`);
+    writeFileSync(LAB + "fixB-strip.txt", `half width ${HALF_MIN}..${HALF_MIN + HALF_SPAN} m tapering from 0 over the last ${TAPER} m and the first ${START_TAPER} m, lift ${PATH_LIFT} m, flat layer (mud), colour dark earth\n${lines.join("\n")}\nchecked ${checked}, stations before exit ${before}, strips more than 2.5 m from the post ${far}, worst ${worstPost.toFixed(2)} m\n`);
     expect(checked).toBeGreaterThan(20);
-    expect(far, "strips beginning more than 2.5 m from the post").toBeLessThanOrEqual(Math.ceil(checked / 3));
+    expect(far, "strips beginning more than 2.5 m from the post").toBeLessThanOrEqual(Math.ceil(checked / 10));
+    process.stderr.write(`strip to post: worst ${worstPost.toFixed(2)} m, ${far} of ${checked} over 3.5 m\n`);
+  }, 120_000);
+
+  it("lays the tread over the pad's bank on the terrain as it is drawn: the drawn terrain is never under the ground's own height at a vertex or the middle of an edge, and no tread vertex there is under it", () => {
+    let over = 0;
+    let most = 0;
+    let checked = 0;
+    for (const e of ALL.slice(0, 12)) {
+      const kept = new Map<string, number>();
+      const w = heldWindows(e.seed)[0]!;
+      const kit = trailKitOf(e.rec, w);
+      if (kit.strip === null || kit.dense < 3) continue;
+      const bx = Math.floor(kit.strip.xs[0] as number);
+      const bz = Math.floor(kit.strip.zs[0] as number);
+      for (let ix = bx - 4; ix <= bx + 4; ix++) {
+        for (let iz = bz - 4; iz <= bz + 4; iz++) {
+          for (const [ox, oz] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5]] as const) {
+            const d = drawnGroundAt(e.seed, ix + ox, iz + oz, kept) - elevationSampleAt(e.seed, ix + ox, iz + oz).h;
+            // (A lift under the engine's 1 mm deadband is not made, and the ring's heights are 32-bit.)
+            expect(d).toBeGreaterThan(-1.5e-3);
+            most = Math.max(most, d);
+            // The low tier's ring, at 2 m: the same guarantee at its own vertices and edge middles.
+            expect(drawnGroundAt(e.seed, (ix + ox) * 2, (iz + oz) * 2, kept, 2) - elevationSampleAt(e.seed, (ix + ox) * 2, (iz + oz) * 2).h).toBeGreaterThan(-1.5e-3);
+          }
+        }
+      }
+      // The stations laid wholly on the drawn terrain: every vertex of theirs is at or over it (by its own lift, a centimetre or more).
+      const full = (kit.dense - 2) * DENSE;
+      const flat = pathArrays(e.seed, kit.strip, 0, full).flat as MeshArrays;
+      for (let i = 0; i < flat.positions.length; i += 3) {
+        const x = flat.positions[i] as number;
+        const z = flat.positions[i + 2] as number;
+        const y = flat.positions[i + 1] as number;
+        expect(y - drawnGroundAt(e.seed, x, z, kept), "tread over the drawn terrain").toBeGreaterThan(-1e-4);
+        expect(y - elevationSampleAt(e.seed, x, z).h, "tread over the ground").toBeLessThan(0.45);
+        if (drawnGroundAt(e.seed, x, z, kept) - elevationSampleAt(e.seed, x, z).h > 0.02) over++;
+        checked++;
+      }
+    }
+    process.stderr.write(`drawn terrain over the ground near the strips' starts: most ${(most * 100).toFixed(1)} cm; ${over} of ${checked} tread vertices where it stands over 2 cm\n`);
+    expect(checked).toBeGreaterThan(500);
+    // (The reason for this: laid at the ground's own height those vertices are under the drawn terrain.)
+    expect(over).toBeGreaterThan(0);
   }, 120_000);
 });

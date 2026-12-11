@@ -4,7 +4,7 @@
  */
 
 /** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. At 7 one in four of the cells that were camps is a table (`sim/forest/table.ts`): a bar over its top, and the cabins stand as they did. At 8 a highway pull-off with a usable trail has a worn strip to a log shelter 150 to 300 m in (`sim/forest/trailhead.ts`, `shelter.ts`): the feature mask shuts the trees along the trail and about the shelter, and the shelter's floor, walls and bench are walked ground and solids. */
-export const FOREST_GEN = 8;
+export const FOREST_GEN = 9;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;
@@ -63,6 +63,12 @@ export const TRAIL_GRID = 4;
 export const TRAIL_CLIMB = 0.7;
 /** A step's cost is its run times `1 + TRAIL_STEEP g g`, g being rise over run: a steep step costs far more than a long level one, so routes traverse and switch back. */
 export const TRAIL_STEEP = 14;
+/** A stop has a trail only where the coast behind it is foothills: the mixed coast's weight (`sim/town/foothill.ts`) at the stop is this or more. A wall stretch's ground is rock from the pad's back edge on. */
+export const TRAIL_FOOT = 0.6;
+/** The trail keeps to soil: the search enters no node, and crosses no step's middle, where the ground's own gradient (the root of dx squared plus dz squared) is over `TRAIL_SOIL`; a record with a station over `TRAIL_ROCK` (the terrain
+ * paints rock from 0.55) is not made. */
+export const TRAIL_SOIL = 0.42;
+export const TRAIL_ROCK = 0.5;
 export const TRAIL_BELT_NEAR = 110;
 export const TRAIL_BELT_FAR = 205;
 /** No tree stands within this of a shelter's site (the floor, its fire ring and the cleared ground about them), and the trees are back to full this much further out. */
@@ -74,5 +80,5 @@ export const SHELTER_COVER = 6;
 export const FOREST_TUNABLES = {
   FOREST_GEN, FOREST_CELL, FOREST_ORIGIN_X, GLADE_MARGIN, GLADE_RADIUS, GLADE_RAMP, GLADE_ODDS, FOREST_SALT, GLADE_COVER, GLADE_COVER_RADIUS, GLADE_CORE, GLADE_CORE_RAMP, GLADE_LOOSE,
   PATH_STEP, PATH_WOBBLE, PATH_WAVE, PATH_END, PATH_EASE, PATH_SALT, PATH_BAND_COVER, PATH_BAND_COVER_RAMP, PATH_BAND_TREE, PATH_BAND_TREE_RAMP, VALLEY_KEEP,
-  TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_CLIMB, TRAIL_STEEP, TRAIL_BELT_NEAR, TRAIL_BELT_FAR, SHELTER_CLEAR, SHELTER_RAMP, SHELTER_COVER,
+  TRAIL_CUT_MOST, TRAIL_GRID, TRAIL_CLIMB, TRAIL_STEEP, TRAIL_FOOT, TRAIL_SOIL, TRAIL_ROCK, TRAIL_BELT_NEAR, TRAIL_BELT_FAR, SHELTER_CLEAR, SHELTER_RAMP, SHELTER_COVER,
 } as const;

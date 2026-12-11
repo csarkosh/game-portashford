@@ -13,6 +13,7 @@ import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../town/meshBuilder.js";
 import { clutterSlices } from "./pathClutter.js";
+import { drawnGroundAt, type DrawnCache } from "./drawnGround.js";
 import { FRINGE_MIN, FRINGE_SPAN, HALF_MIN, HALF_SPAN, PATH_LIFT, TAPER, frameOf, stationHash } from "./pathFrame.js";
 import { surfaceOf } from "./cabinGeometry.js";
 import { markerInto } from "./markerGeometry.js";
@@ -76,8 +77,8 @@ export function crossSection(piece: PathPiece, k: number): { lat: number[]; lift
   return { lat, lift };
 }
 
-/** The strip of a piece between stations `from` and `to` (inclusive), in slices of the scheduler; tape only on the stations from `markFrom` on (a trail's tape begins past the graded reach). */
-export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number, markFrom = 0): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
+/** The strip of a piece between stations `from` and `to` (inclusive), in slices of the scheduler; tape only on the stations from `markFrom` on (a trail's tape begins past the graded reach); `spacing`: the terrain's finest ring's, metres, for the stations laid on the drawn terrain (`piece.drawn`). */
+export function* pathSlices(seed: number, piece: PathPiece, from: number, to: number, markFrom = 0, spacing = 1): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const n = piece.xs.length;
   if (n < 2 || to <= from) return { flat: null, solid: null };
   const f = frameOf(piece);
@@ -85,17 +86,23 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
   const tints: Rgb[][] = [];
   const reach: number[][] = [];
   const phase = 2 * Math.PI * hash01(f.key, 23);
+  const kept: DrawnCache = new Map();
   for (let k = from; k <= to; k++) {
     const x = piece.xs[k] as number;
     const z = piece.zs[k] as number;
     const nx = -(f.tz[k] as number);
     const nz = f.tx[k] as number;
     const { lat, lift } = crossSection(piece, k);
+    const rise = piece.rise === undefined ? 0 : (piece.rise[k] as number);
+    const on = piece.drawn === undefined ? 0 : (piece.drawn[k] as number);
     const row: Vec3[] = [];
     for (let j = 0; j < PATH_COLUMNS; j++) {
       const px = x + nx * (lat[j] as number);
       const pz = z + nz * (lat[j] as number);
-      row.push([px, elevationSampleAt(seed, px, pz).h + (lift[j] as number) * Math.min(1, (f.half[k] as number) / 0.1), pz]);
+      let h = elevationSampleAt(seed, px, pz).h;
+      // Over a pad's bank the vertex stands on the terrain as it is drawn (never under the ground's own height).
+      if (on > 0) h += on * Math.max(0, drawnGroundAt(seed, px, pz, kept, spacing) - h);
+      row.push([px, h + rise + (lift[j] as number) * Math.min(1, (f.half[k] as number) / 0.1), pz]);
     }
     rows.push(row);
     const sk = f.s[k] as number;
@@ -126,7 +133,10 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
     for (let j = 0; j < PATH_COLUMNS - 1; j++) {
       const roll = stationHash(piece, k, 10 + j);
       const edge = j === 0 || j === PATH_COLUMNS - 2;
-      const damp = roll < 1 / 9 ? DAMP : roll > 1 - 1 / 14 ? GRAVEL_LIGHT : 1;
+      // (No leaf or moss on the fringe over a pad's bank: on its short grass the wear shows as yellow patches.)
+      const worn = edge && (piece.drawn === undefined || (piece.drawn[k] as number) === 0);
+      // (No gravelly quad where the stations stand close, over a pad's bank: a quad there is a small pale square.)
+      const damp = roll < 1 / 9 ? DAMP : roll > 1 - 1 / 14 && (piece.drawn === undefined || (piece.drawn[k] as number) === 0) ? GRAVEL_LIGHT : 1;
       const gravel = damp === GRAVEL_LIGHT;
       const centreTint = (tints[i] as Rgb[])[3] as Rgb;
       const k0 = (edge ? FRINGE_TINT : 1) * damp;
@@ -141,7 +151,7 @@ export function* pathSlices(seed: number, piece: PathPiece, from: number, to: nu
             layer: gravel ? "gravel" : "mud",
             tint,
             colour: tint,
-            ...(edge ? { wear: FRINGE_LEAF * (0.7 + 0.3 * (r[0] as number)), kind: "leaf" as const, wear2: FRINGE_MOSS * (0.7 + 0.3 * (r[1] as number)), kind2: "moss" as const } : {}),
+            ...(worn ? { wear: FRINGE_LEAF * (0.7 + 0.3 * (r[0] as number)), kind: "leaf" as const, wear2: FRINGE_MOSS * (0.7 + 0.3 * (r[1] as number)), kind2: "moss" as const } : {}),
           },
           frame,
         ),

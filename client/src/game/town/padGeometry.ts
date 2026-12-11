@@ -13,6 +13,7 @@
  */
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { KNOCK_BOX, KNOCK_RADIUS } from "../../sim/town/knockables.js";
 import {
@@ -113,6 +114,129 @@ export function apronQuadAt(t: StopTable, stop: number, m: number): P2[] {
   ];
 }
 
+/** The cells over a terrace's ramp: how many a row is cut into across it per root metre of its largest offset, and the rows' longest, metres. */
+const RAMP_CELLS_PER_ROOT_METRE = 12;
+const RAMP_ROW = 1;
+/** The far and the low levels' (`coarse`) are coarser. */
+const RAMP_CELLS_COARSE = 8;
+const RAMP_ROW_COARSE = 4;
+
+/**
+ * The cells a flat piece of a terraced station's paving (an apron, the planter) is laid in, from `uA` to `uB` across, over the ground. A terrace's ground between the road's bed and the lot is a ramp (`groundStop.ts`: a smoothstep from the
+ * bed's edge to the lot's edge), which a flat polygon on its corners lay under by up to 0.2 m. Rows of `RAMP_ROW` metres or less along z, each cut across at the bed's edge and over the ramp at stations spread by the smoothstep's
+ * curvature (close at its ends, apart in its middle: equal sag), then on to `uB`; corners take the ground's height, so a cell's chord stays within a few mm of the ground. `zAt(u, f)` is the piece's z at u, f from 0 to 1 across its length.
+ */
+export function rampCells(t: StopTable, stop: number, ground: (x: number, z: number) => number, uA: number, uB: number, zAt: (u: number, f: number) => number, rowsMin: number, coarse = false): P2[][] {
+  const zc = t.z[stop] as number;
+  const near = t.near[stop] as number;
+  const uMid = near + (t.depth[stop] as number) / 2;
+  const width = near + LOT_INSET - ROAD_BED_HALF;
+  /** The plane's offset from the grade line at the bed's edge at z. */
+  const offsetAt = (z: number): number => (t.h0[stop] as number) + (t.sa[stop] as number) * (z - zc) + (t.sc[stop] as number) * (ROAD_BED_HALF - uMid) - ground(padX(t, 0, z), z);
+  const lenA = Math.abs(zAt(uA, 1) - zAt(uA, 0));
+  const lenB = Math.abs(zAt(uB, 1) - zAt(uB, 0));
+  const rows = Math.max(rowsMin, Math.ceil(Math.max(lenA, lenB) / (coarse ? RAMP_ROW_COARSE : RAMP_ROW)));
+  let worst = 0.2;
+  for (let j = 0; j <= rows; j++) worst = Math.max(worst, Math.abs(offsetAt(zAt(Math.min(Math.max(ROAD_BED_HALF, uA), uB), j / rows))));
+  const n = Math.max(4, Math.ceil((coarse ? RAMP_CELLS_COARSE : RAMP_CELLS_PER_ROOT_METRE) * Math.sqrt(worst)));
+  const us: number[] = [uA, ROAD_BED_HALF - LIFT_ROAD_SIDE, ROAD_BED_HALF];
+  for (let k = 1; k < n; k++) {
+    // Equal sag: the cells are close where the smoothstep bends most (its ends), apart in its middle.
+    const x = (2 * k) / n - 1;
+    us.push(ROAD_BED_HALF + width * (0.5 + 0.5 * (x < 0 ? -1 : 1) * Math.pow(Math.abs(x), 2 / 3)));
+  }
+  us.push(ROAD_BED_HALF + width, uB);
+  const out: P2[][] = [];
+  let prev: P2[] | null = null;
+  for (let j = 0; j <= rows; j++) {
+    let last = uA;
+    const row: P2[] = us.map((u0): P2 => {
+      last = Math.min(Math.max(u0, last), uB);
+      const z = zAt(last, j / rows);
+      return [padX(t, last, z), z];
+    });
+    if (prev !== null) {
+      for (let k = 0; k + 1 < row.length; k++) {
+        const quad: P2[] = [prev[k] as P2, prev[k + 1] as P2, row[k + 1] as P2, row[k] as P2];
+        // (A cell with no width, where a point was held at an end, is nothing.)
+        if (Math.abs(quad[1]![0] - quad[0]![0]) + Math.abs(quad[2]![0] - quad[3]![0]) < 2e-3) continue;
+        out.push(quad);
+      }
+    }
+    prev = row;
+  }
+  return out;
+}
+
+const MESH_EDGES: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1], [-1, 1], [1, -1]];
+
+/**
+ * What the engine's terrain draws at a ring of spacing `s` (`clipmap.ts`): each vertex of the world's lattice at the ground's height plus the most the ground rises above the chord at the midpoint of any of its six drawn edges
+ * (the chord-excess lift: an upper envelope), the cell two triangles (a, b, c) and (b, d, c). One ring's surface, with no morph toward the next. Made once per ring and place, which caches its vertices.
+ */
+export function meshModel(ground: (x: number, z: number) => number, s: number): (x: number, z: number) => number {
+  const cache = new Map<number, number>();
+  const lifted = (i: number, j: number): number => {
+    const key = i * 65536 + j;
+    const c = cache.get(key);
+    if (c !== undefined) return c;
+    const own = ground(i * s, j * s);
+    let lift = 1e-3;
+    for (const [ex, ez] of MESH_EDGES) {
+      const e = ground((i + ex / 2) * s, (j + ez / 2) * s) - (own + ground((i + ex) * s, (j + ez) * s)) / 2;
+      if (e > lift) lift = e;
+    }
+    const r = lift > 1e-3 ? own + lift : own;
+    cache.set(key, r);
+    return r;
+  };
+  return (x, z) => {
+    const i = Math.floor(x / s);
+    const j = Math.floor(z / s);
+    const fx = x / s - i;
+    const fz = z / s - j;
+    const a = lifted(i, j);
+    const b = lifted(i + 1, j);
+    const c = lifted(i, j + 1);
+    const d = lifted(i + 1, j + 1);
+    return fx + fz <= 1 ? a + fx * (b - a) + fz * (c - a) : d + (1 - fx) * (c - d) + (1 - fz) * (b - d);
+  };
+}
+
+/** How far in from the lot's edge a terrace's paving takes its full lift over the ground, and how far the lift reaches onto the flat apron before the bed's edge (the terrain's mesh stands over the ground there too, where its triangle takes in the ramp's start). It is the plain lift on the edges, so the joins stay flush. */
+const LIFT_TAPER = 0.3;
+const LIFT_ROAD_SIDE = 1;
+
+/**
+ * The lift over the ground of a terraced station's paving at (x, z): `GRAVEL_LIFT`, and over it the most the terrain mesh of the rings `s` and `2 s` stands above the ground within half a metre (the paving is cut in cells
+ * a quarter metre to a metre wide, the mesh's triangles a metre or two), at most `cap`, eased to nothing at the bed's edge and the lot's. Smooth from cell to cell: a corner takes its one value in every cell it is in.
+ */
+export function rampLift(t: StopTable, stop: number, ground: (x: number, z: number) => number, s: number, cap: number): (x: number, z: number) => number {
+  const meshes = [meshModel(ground, s), meshModel(ground, 2 * s)];
+  const lotU = (t.near[stop] as number) + LOT_INSET;
+  return (x, z) => {
+    const u = x - padX(t, 0, z);
+    const w = Math.min(1, (u - ROAD_BED_HALF + LIFT_ROAD_SIDE) / LIFT_ROAD_SIDE, (lotU - u) / LIFT_TAPER);
+    if (w <= 0) return GRAVEL_LIFT;
+    let over = 0;
+    for (const [dx, dz] of [[0, 0], [0, 0.5], [0, -0.5], [0.5, 0], [-0.5, 0], [0.35, 0.35], [-0.35, 0.35], [0.35, -0.35], [-0.35, -0.35]] as const) {
+      const g = ground(x + dx, z + dz);
+      for (const m of meshes) over = Math.max(over, m(x + dx, z + dz) - g);
+    }
+    // (And 5 mm more where there is any, eased in over the first 4 mm: the paving's chord between corners and the mesh's triangles are not the same lines.)
+    const e = Math.min(cap, over + 0.005 * Math.min(1, over / 0.004));
+    return GRAVEL_LIFT + e * (w * w * (3 - 2 * w));
+  };
+}
+
+/** A gas station's apron as the cells it is paved in: its one trapezoid on a pad at the grade line, and on a terrace the cells that follow the ramp (`rampCells`). */
+export function apronCellsAt(t: StopTable, stop: number, m: number, ground: (x: number, z: number) => number, coarse = false): P2[][] {
+  if (t.terraced[stop] !== 1) return [apronQuadAt(t, stop, m)];
+  const lotU = (t.near[stop] as number) + LOT_INSET;
+  const halfAt = (u: number): number => APRON_ROAD_HALF + ((APRON_LOT_HALF - APRON_ROAD_HALF) * (u - APRON_ROAD_U)) / (lotU - APRON_ROAD_U);
+  return rampCells(t, stop, ground, APRON_ROAD_U, lotU, (u, f) => m + (2 * f - 1) * halfAt(u), coarse ? 3 : 6, coarse);
+}
+
 /**
  * The apron quads of the pull-offs of a world whose z reaches into [z0, z1]: what the highway's cells leave out of their paving there. Empty where this thread holds no table (nothing is made).
  */
@@ -141,6 +265,9 @@ function lotPieces(t: StopTable, l: PadLayout): P2[][] {
   return lotPiecesAt(t, l.stop, [l.mouth]);
 }
 
+/** The longest a lot piece is along z, metres. */
+const LOT_PIECE_MAX = 8;
+
 /** The lot's convex pieces along z, cut at each mouth's apron edges (a gas station's two): every apron's far edge is a piece's edge. */
 export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]): P2[][] {
   const zc = t.z[i] as number;
@@ -152,7 +279,14 @@ export function lotPiecesAt(t: StopTable, i: number, mouths: readonly number[]):
   const cuts = [zc - half];
   for (const m of mouths) cuts.push(m - APRON_LOT_HALF, m + APRON_LOT_HALF);
   cuts.push(zc + half);
-  for (let k = 0; k + 1 < cuts.length; k++) if ((cuts[k + 1] as number) - (cuts[k] as number) > 0.01) out.push(rect(cuts[k] as number, cuts[k + 1] as number));
+  for (let k = 0; k + 1 < cuts.length; k++) {
+    const za = cuts[k] as number;
+    const zb = cuts[k + 1] as number;
+    if (zb - za <= 0.01) continue;
+    // (Each piece is one flat polygon on its corners' heights, and the road bends under it: a chord of 42 m on a curve with a 0.09 cross slope dips 3 to 4 mm under the ground, against 8 mm of lift. At 8 m the dip is under 0.2 mm.)
+    const n = Math.ceil((zb - za) / LOT_PIECE_MAX);
+    for (let s = 0; s < n; s++) out.push(rect(za + ((zb - za) * s) / n, za + ((zb - za) * (s + 1)) / n));
+  }
   return out;
 }
 

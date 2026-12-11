@@ -7,7 +7,7 @@ import { trailheadsOpen } from "../../src/sim/forest/trailSearch.js";
 import { walked } from "../roadside/worlds.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
-// Trailheads are parked (closed in the game): every trail test imports this file, which opens them.
+// Trailheads are open by default (since the foothill ground, `FOREST_GEN` 9); this makes sure of it for every trail test, whatever a test that closed them left behind.
 trailheadsOpen(true);
 
 export const TRAIL_SEEDS: readonly number[] = [-140166046, ...ALL_SEEDS.slice(0, 3)];

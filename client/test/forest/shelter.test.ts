@@ -28,7 +28,7 @@ function digestOf(plans: readonly ShelterPlan[]): string {
 
 describe("the shelter's plan", () => {
   it("has a record to plan for in all four worlds, and the states fall in thirds (counts written to the lab)", () => {
-    expect(PLANS.length).toBeGreaterThanOrEqual(30);
+    expect(PLANS.length).toBeGreaterThanOrEqual(24); // (30 until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 25 records)
     const n = [0, 0, 0];
     for (const q of PLANS) n[q.plan.state] = (n[q.plan.state] as number) + 1;
     mkdirSync(LAB, { recursive: true });
@@ -124,4 +124,5 @@ describe("the shelter's plan", () => {
 
 /** FNV-1a over every plan of the four worlds, to the millimetre. */
 // History: "1e33f4be" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
-const PINNED = "e8e8a9b3";
+// History: "e8e8a9b3" until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
+const PINNED = "9132e484";

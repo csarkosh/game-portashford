@@ -4,7 +4,7 @@
  *
  * **The pad** is the table's: across `u` from `near` to `near + depth` (10 to 20 m from the centre line), along z `length` (40 m) about the station. The stage grades **the strip between the pad and the highway's bed
  * with it** (`PAD_FLAT_NEAR` = 6.5 m on): the engine's corridor is still 95 percent of the ground at the pad's near edge, so there is no berm to build or to drive over between the paving and the lot, and the weight
- * is nothing on the bed and for `PAD_RAMP` beyond it (so a bank never reaches the bed: the corridor holds it). On the three other sides a **bank** falls to the land over the width the railroad's bank has for the
+ * is nothing on the bed and for `PAD_RAMP` beyond it (a terrace's ramp is as wide as the room allows, to the lot's edge) (so a bank never reaches the bed: the corridor holds it). On the three other sides a **bank** falls to the land over the width the railroad's bank has for the
  * difference between the plane and the land there (`bankWidthD`: 2 m on level ground, 20 m for 10 m, at most 30 m), a cubic ease, in the euclidean distance from the flat, so a corner is round.
  *
  * The engine lays the highway's corridor over the place's ground, `w g + (1 - w) S`, `g` the grade line, `S` this stage's answer and `w` the corridor's weight at that offset. To make the engine's final ground
@@ -30,7 +30,7 @@ import { regs, readView } from "../town/regs.js";
 import type { R3 } from "../town/regs.js";
 import { wayNear, WAY_R, PAD_HALF, PAD_H0, PAD_KIND, PAD_SA, PAD_SC, PAD_SIDE, PAD_TERRACED, PAD_U_HI, PAD_U_LO, PAD_Z, loadGrade, loadPad, offsetAt, padAt, padAtU } from "./lookup.js";
 import { readingWithoutStops } from "./reading.js";
-import { CLIFF_KEEP_RAMP, GAS, LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
+import { CLIFF_KEEP_RAMP, GAS, LOT_INSET, LOT_KIND_MASK, PAD_CLUTTER_RAMP, PAD_CLUTTER_SHUT, PAD_FLAT_NEAR, PAD_RAMP, PAD_TREE_RAMP, PAD_TREE_SHUT } from "./tunables.js";
 
 /** Where `padGroundInto` leaves the ground with the pad laid over it. Read at once, before any other call. */
 export const PAD_GROUND_R = regs<R3>(3);
@@ -117,14 +117,33 @@ export function padGroundInto(seed: number, z: number, u: number, uDz: number, s
     kbDx = -ssD * tDx;
     kbDz = -ssD * tDz;
   }
-  // The road's side: no weight on the bed, and a ramp over the next metre (the corridor holds the bed whatever this says).
-  smootherstepInto(ROAD_BED_HALF, RAMP_END, u);
-  const rV = STEP_R[0] as number;
-  const rD = STEP_R[1] as number;
-  const kV = kbV * rV;
-  if (kV === 0) return false;
-  const kDx = kbDx * rV + kbV * rD;
-  const kDz = kbDz * rV + kbV * rD * uDz;
+  // The road's side: no weight on the bed, and a ramp over the next metre (the corridor holds the bed whatever this says). A terrace's ramp is as wide as its offset from the grade line asks (below).
+  let kV: number;
+  let kDx: number;
+  let kDz: number;
+  if (terraced) {
+    // A terrace's ramp is as wide as the room allows, from the bed's edge to the lot's (`PAD_U_LO` and `LOT_INSET`), whatever the offset: a smoothstep of (u - bed) / width, which is as gentle as it can be.
+    const wid = (PAD[PAD_U_LO] as number) + LOT_INSET - ROAD_BED_HALF;
+    const tt = (u - ROAD_BED_HALF) / wid;
+    let rr = 1;
+    let rt = 0;
+    if (tt < 1) {
+      rr = tt * tt * (3 - 2 * tt);
+      rt = 6 * tt * (1 - tt);
+    }
+    kV = kbV * rr;
+    if (kV === 0) return false;
+    kDx = kbDx * rr + (kbV * rt) / wid;
+    kDz = kbDz * rr + (kbV * rt * uDz) / wid;
+  } else {
+    smootherstepInto(ROAD_BED_HALF, RAMP_END, u);
+    const rV = STEP_R[0] as number;
+    const rD = STEP_R[1] as number;
+    kV = kbV * rV;
+    if (kV === 0) return false;
+    kDx = kbDx * rV + kbV * rD;
+    kDz = kbDz * rV + kbV * rD * uDz;
+  }
   // The answer is `staged + k (Q - staged)`; `Q` is the grade line for a pad at the grade line, and `g + (P - g) / (1 - w)` (`1 - w` being `sV`) for a terrace.
   let qH = gH;
   let qDx = 0;

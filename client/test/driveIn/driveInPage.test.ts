@@ -491,13 +491,20 @@ describe("the music made ready in the cold open's spare frames", () => {
     p.bus.dispose();
   }, timeLimit(120_000));
 
-  it("does not ask the engine to keep anything in a party, or where the main pointer is a finger", () => {
-    for (const o of [{ lobby: { state: { role: "host", members: [1] } }, coarse: false }, { lobby: null, coarse: true }]) {
+  it("does not ask the engine to keep anything in a party, nor on a finger where the address says keep=0 or the browser says less than 4 GiB; a finger otherwise does", () => {
+    const cases = [
+      { lobby: { state: { role: "host", members: [1] } }, coarse: false, search: "", memory: undefined, asks: false },
+      { lobby: null, coarse: true, search: "?keep=0", memory: undefined, asks: false },
+      { lobby: null, coarse: true, search: "", memory: 2, asks: false },
+      { lobby: null, coarse: true, search: "", memory: 8, asks: true },
+      { lobby: null, coarse: true, search: "", memory: undefined, asks: true },
+    ];
+    for (const o of cases) {
       installStandInDom();
-      vi.stubGlobal("navigator", {});
+      vi.stubGlobal("navigator", o.memory === undefined ? {} : { deviceMemory: o.memory });
       vi.stubGlobal("matchMedia", (q: string) => ({ matches: o.coarse && q === "(pointer: coarse)" }));
       vi.stubGlobal("requestAnimationFrame", () => 0);
-      vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
+      vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}${o.search}`, search: o.search, pathname: `/game/${TOKEN}` });
       vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
       const keepForNext = vi.fn(() => true);
       const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext, lobby: null as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
@@ -505,7 +512,7 @@ describe("the music made ready in the cold open's spare frames", () => {
       page.played();
       host.lobby = o.lobby;
       cold.hooks!.started();
-      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual([]);
+      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual(o.asks ? [[true]] : []);
       cold.hooks!.stopped();
       page.turnedAway();
     }
@@ -544,14 +551,14 @@ describe("the music made ready in the cold open's spare frames", () => {
 
 describe("the town's first files and its images decoded ahead, on the page", () => {
   /** The page at Play, its opening handed to the cold open's session and told the tier, under a party or a finger. */
-  function atTier(o: { tier?: "low" | "medium" | "high"; lobby?: unknown; coarse?: boolean; skip?: boolean } = {}) {
+  function atTier(o: { tier?: "low" | "medium" | "high"; lobby?: unknown; coarse?: boolean; skip?: boolean; search?: string; memory?: number } = {}) {
     const doc = installStandInDom();
-    vi.stubGlobal("navigator", {});
+    vi.stubGlobal("navigator", o.memory === undefined ? {} : { deviceMemory: o.memory });
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: o.coarse === true && q === "(pointer: coarse)" }));
     vi.stubGlobal("requestAnimationFrame", () => 0);
     // Every image's file fails here: the decode under way is what is watched, not what it decodes.
     vi.stubGlobal("fetch", () => new Promise(() => undefined));
-    vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}`, search: "", pathname: `/game/${TOKEN}` });
+    vi.stubGlobal("location", { href: `http://localhost:5174/game/${TOKEN}${o.search ?? ""}`, search: o.search ?? "", pathname: `/game/${TOKEN}` });
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
     const host = { telemetry: { event: () => undefined, flush: () => undefined }, nextWorld: () => true, keepForNext: () => true, lobby: (o.lobby ?? null) as unknown, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null };
     const page = createPortAshtonPage(host as never);
@@ -568,12 +575,16 @@ describe("the town's first files and its images decoded ahead, on the page", () 
     expect(PORTASHTON_PAGE.filesAhead?.()).toEqual(expect.arrayContaining([townImageUrls()[0], modelUrl(`models/${CAR_MODEL}.glb`)]));
   });
 
-  it("are decoded once the tier is known, for the cold open alone, where the town is kept: not on the low tier, in a party, under a finger, nor for the detective's", () => {
+  it("are decoded once the tier is known, for the cold open alone, where the keep is in force: on the low tier and a finger too, but not in a party, nor for the detective's, nor on a phone where keep=0 or less than 4 GiB", () => {
     const cases: [Parameters<typeof atTier>[0], boolean][] = [
       [{}, true],
-      [{ tier: "low" }, false],
+      [{ tier: "low" }, true],
+      [{ coarse: true }, true],
+      [{ tier: "low", coarse: true, memory: 8 }, true],
+      [{ tier: "low", coarse: true, memory: 2 }, false],
+      [{ tier: "low", coarse: true, search: "?keep=0" }, false],
+      [{ search: "?keep=0" }, true],
       [{ lobby: { state: { role: "host", members: [1] } } }, false],
-      [{ coarse: true }, false],
       [{ skip: true }, false],
     ];
     for (const [o, decoded] of cases) {
