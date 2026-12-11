@@ -12,6 +12,7 @@ import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, ty
 import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
 import { areaBox, areasOf } from "./mapAreas.js";
 import { formatDistance } from "./mapNav.js";
+import type { VillageRow } from "./villageRow.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
 import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
@@ -40,6 +41,8 @@ export type Scene = {
   readonly destination: { readonly kind: "place" | "waypoint"; readonly id: number } | null;
   /** The slim line's words, or none. */
   readonly slim: string | null;
+  /** The villages the map knows that may lie in the view (`mapVillages.ts`): drawn as a dot and a name. */
+  readonly villages?: readonly VillageRow[];
   /** The map is the watch's screen: the slim line stands lower, under the watch's status line, and the border pins keep clear of both. */
   readonly watch?: boolean;
 };
@@ -58,6 +61,8 @@ type CoastPaths = TilePaths & { land: PathLike | null };
 export const OVERVIEW_MPP = 8;
 /** Pins on the border within this many pixels of each other are one marker. */
 export const MERGE_PX = 40;
+/** The large map draws a village's dot from this many metres a pixel; nearer it is the name alone, at the village's centre. The corner map and the watch draw the dot always. */
+export const VILLAGE_DOT_MPP = 4;
 /** Beyond this many metres a pixel the railroad is a thin solid line: its ties (dashes 4.5 px apart) are not drawn. */
 export const TIES_MPP = 4;
 /** How far past the view's z a chunk of the coast is asked for beforehand (made while the player drives toward it), metres. */
@@ -613,6 +618,7 @@ export class MapDrawer {
     // Everything else is in the view's pixels.
     ctx.setTransform(k, 0, 0, k, 0, 0);
     this.labels(s, pal, shown);
+    this.villageMarks(s, pal);
     if (detail) this.namedPlaces(s, pal);
     if (s.route !== null) this.route(s, pal);
     this.marks(s, pal);
@@ -621,6 +627,69 @@ export class MapDrawer {
     if (s.watch === true) {
       drawWatchRim(ctx, v.w, v.h);
       this.ops += 2;
+    }
+  }
+
+  private readonly vCand: { row: VillageRow; x: number; y: number; d: number }[] = [];
+  private readonly vBlock: { x0: number; y0: number; x1: number; y1: number }[] = [];
+
+  /**
+   * The villages the map knows, in the view: a dot (from `VILLAGE_DOT_MPP` on the large map, always on the small maps) and the name, in capitals, over it (at the centre itself where there is no dot). The names nearest the view's middle come
+   * first; one that would lie over another, over the town's name, over a pin, a flag or the player's mark, or that does not lie wholly in the view, is left out.
+   */
+  private villageMarks(s: Scene, pal: Palette): void {
+    const list = s.villages;
+    if (list === undefined || list.length === 0) return;
+    const { view: v } = s;
+    const ctx = this.ctx;
+    const cand = this.vCand;
+    cand.length = 0;
+    const p = { x: 0, y: 0 };
+    for (const row of list) {
+      worldToScreen(v, row.x, row.z, p);
+      if (p.x < 4 || p.x > v.w - 4 || p.y < 4 || p.y > v.h - 4) continue;
+      cand.push({ row, x: p.x, y: p.y, d: Math.hypot(p.x - v.w / 2, p.y - v.h / 2) });
+    }
+    if (cand.length === 0) return;
+    cand.sort((a, b) => a.d - b.d);
+    if (cand.length > 48) cand.length = 48;
+    const dots = !s.large || v.mpp >= VILLAGE_DOT_MPP;
+    if (dots) {
+      const path = ctx.newPath();
+      for (const c of cand) {
+        path.moveTo(c.x + 3.4, c.y);
+        path.arc(c.x, c.y, 3.4, 0, Math.PI * 2);
+      }
+      ctx.stroke(path, pal.halo, 3);
+      ctx.fill(path, pal.text);
+      this.ops += 2;
+    }
+    // What the names keep clear of: the town's, the pins and flags, the player.
+    const block = this.vBlock;
+    block.length = 0;
+    if (s.large) {
+      for (const area of areasOf(s.data)) {
+        const b = this.areaPlace(s, area);
+        if (b !== null) block.push({ x0: b.x0 - 2, y0: b.y0, x1: b.x1 + 2, y1: b.y1 });
+      }
+    }
+    this.placeMarks(s);
+    s.data.places.forEach((place, i) => {
+      const spot = this.spots[i] as Spot;
+      if (this.pinShown(s, i, spot.border)) block.push({ x0: spot.x - 12, y0: spot.y - 30, x1: spot.x + 12, y1: spot.y + 6 });
+    });
+    for (const w of s.waypoints) {
+      worldToScreen(v, w.x, w.z, p);
+      block.push({ x0: p.x - 3, y0: p.y - 22, x1: p.x + 14, y1: p.y });
+    }
+    worldToScreen(v, s.player.x, s.player.z, p);
+    block.push({ x0: p.x - 16, y0: p.y - 16, x1: p.x + 16, y1: p.y + 16 });
+    for (const c of cand) {
+      const b = areaBox(ctx, v, c.row.name, c.row.x, c.row.z, 2, dots ? -13 : 0);
+      if (b === null || block.some((q) => q.x0 < b.x1 && q.x1 > b.x0 && q.y0 < b.y1 && q.y1 > b.y0)) continue;
+      ctx.text(b.text, b.x, b.y, { size: b.size, colour: pal.text, halo: pal.halo, bold: true, align: "center" });
+      this.ops++;
+      block.push({ x0: b.x0 - 2, y0: b.y0, x1: b.x1 + 2, y1: b.y1 });
     }
   }
 

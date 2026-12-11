@@ -6,7 +6,7 @@
  * look from `PHONE_CSS`. No maker's name, logo or wordmark appears anywhere on it: it is "the phone".
  */
 import { tr } from "../../i18n/tr.js";
-import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT } from "../words.js";
+import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT, MAP_VILLAGE } from "../words.js";
 import type { PlaceKind } from "./mapData.js";
 import { sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
 
@@ -71,6 +71,8 @@ export const PHONE_CSS = `
 .capephone .row .kind { grid-column: 1 / span 2; font-size: 11px; opacity: 0.55; letter-spacing: 0.04em; }
 .capephone .row.chosen { background: rgba(66, 133, 244, 0.14); }
 .capephone .row:active { background: rgba(0, 0, 0, 0.07); }
+.capephone .row.village { display: none; }
+.capephone .sheet:not(.collapsed) .row.village.on { display: grid; }
 .capephone .sheet.collapsed .row { display: none; }
 .capephone .sheet.collapsed .row.nearest { display: grid; }
 .capephone .homebar { position: absolute; left: 50%; bottom: 7px; width: 36%; height: 4.5px; margin-left: -18%; border-radius: 3px; background: rgba(0, 0, 0, 0.72); z-index: 3; pointer-events: none; }
@@ -91,7 +93,14 @@ export type PhoneActions = {
   centre(): void;
   clear(): void;
   pick(id: number): void;
+  /** A village of the sheet's second section is pressed: its place in the list. */
+  pickVillage?(index: number): void;
 };
+
+/** How many villages the sheet lists at the most. */
+export const VILLAGE_ROWS = 6;
+/** The sheet's expanded height may take this share of the screen's: the villages listed are as many as fit (none where there is no room), so that the phone's layout on a narrow or short window is what it was. */
+export const SHEET_SHARE = 0.7;
 
 export type PhonePlace = { readonly id: number; readonly name: string; readonly kind: PlaceKind };
 
@@ -128,6 +137,10 @@ export type Phone = {
   setStatus(clock: string, night: boolean): void;
   /** What the search field holds: the destination's name and the distance left, or null for none. */
   setSearch(name: string | null, distance: string | null): void;
+  /** The villages listed under the places (up to `VILLAGE_ROWS`, as many as the screen has room for): name and distance, nearest first. */
+  setVillages(list: readonly { readonly name: string; readonly distance: string }[]): void;
+  /** How many village rows the screen has room for. */
+  villageRoom(): number;
   /** A place's row in the sheet: the distance, whether it is the nearest and whether it is the destination. */
   setRow(id: number, distance: string, nearest: boolean, chosen: boolean): void;
   sheet(): Sheet;
@@ -233,6 +246,29 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
     rowsEl.append(row);
     rows.set(p.id, { row, dist });
   }
+  // The villages: a second section of rows, made once and shown as the list has them.
+  const vrows: { row: HTMLElement; name: HTMLElement; dist: HTMLElement }[] = [];
+  for (let i = 0; i < VILLAGE_ROWS; i++) {
+    const row = doc.createElement("button");
+    row.type = "button";
+    row.className = "row village";
+    const name = doc.createElement("span");
+    name.className = "name";
+    const dist = doc.createElement("span");
+    dist.className = "dist";
+    const kind = doc.createElement("span");
+    kind.className = "kind";
+    kind.textContent = tr(MAP_VILLAGE);
+    row.append(name, dist, kind);
+    row.addEventListener("click", guard((e: Event) => {
+      e.stopPropagation();
+      actions.pickVillage?.(i);
+    }));
+    rowsEl.append(row);
+    vrows.push({ row, name, dist });
+  }
+  let shownVillages = 0;
+  let room = 0;
   sheetEl.append(handle, rowsEl);
   const home = doc.createElement("div");
   home.className = "homebar";
@@ -242,7 +278,7 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
   let sheet: Sheet = "collapsed";
   const applySheet = (): void => {
     sheetEl.classList.toggle("collapsed", sheet === "collapsed");
-    const h = sheetHeight(sheet, places.length);
+    const h = sheetHeight(sheet, places.length + shownVillages);
     sheetEl.style.height = `${h}px`;
     floaters.style.bottom = `${h + 12}px`;
   };
@@ -292,6 +328,12 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
       cutout.style.width = `${l.cutout.w}px`;
       cutout.style.height = `${l.cutout.h}px`;
       statusbar.style.height = `${l.statusH}px`;
+      room = Math.max(0, Math.min(VILLAGE_ROWS, Math.floor((SHEET_SHARE * l.screenH - sheetHeight("expanded", places.length)) / 54)));
+      if (shownVillages > room) {
+        shownVillages = room;
+        vrows.forEach((r, i) => r.row.classList.toggle("on", i < shownVillages));
+      }
+      applySheet();
       search.style.top = `${l.statusH + 4}px`;
     },
     setStatus(text, night) {
@@ -304,6 +346,22 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
       sName.textContent = has ? tr(name) : tr(MAP_SEARCH);
       sDist.textContent = has && distance !== null ? ` · ${distance}` : "";
     },
+    setVillages(list) {
+      const n = Math.min(list.length, room);
+      vrows.forEach((r, i) => {
+        const v = list[i];
+        const on = i < n && v !== undefined;
+        r.row.classList.toggle("on", on);
+        if (!on || v === undefined) return;
+        if (r.name.textContent !== v.name) r.name.textContent = v.name;
+        if (r.dist.textContent !== v.distance) r.dist.textContent = v.distance;
+      });
+      if (n !== shownVillages) {
+        shownVillages = n;
+        applySheet();
+      }
+    },
+    villageRoom: () => room,
     setRow(id, distance, nearest, chosen) {
       const r = rows.get(id);
       if (r === undefined) return;
@@ -316,7 +374,7 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
       sheet = next;
       applySheet();
     },
-    sheetHeightNow: () => sheetHeight(sheet, places.length),
+    sheetHeightNow: () => sheetHeight(sheet, places.length + shownVillages),
     dispose() {
       root.remove();
     },

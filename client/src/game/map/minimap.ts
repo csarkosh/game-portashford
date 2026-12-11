@@ -14,6 +14,9 @@ import { CSS } from "./mapCss.js";
 import { mapDataFor, type MapData } from "./mapData.js";
 import { WATCH_FIXTURE, mapAsk } from "./mapCommand.js";
 import { installMapDebug, mapDebug } from "./mapDebug.js";
+import { pageVillageIndex } from "../../farVillageIndex.js";
+import type { VillageIndex } from "./mapVillages.js";
+import type { VillageRow } from "./villageRow.js";
 import { createParty } from "./partyLook.js";
 import { createPhone, type Phone } from "./phoneScreen.js";
 import { SLIDE_SECONDS, phoneLayout, pointerOnCanvas, type PhoneLayout } from "./phoneShape.js";
@@ -70,6 +73,8 @@ export type MinimapEnv = {
    * distances on the one after, while the phone slides in. Absent, all of it is done at once (a test's).
    */
   readonly spread?: boolean;
+  /** The index of every village the map knows (`mapVillages.ts`); absent, the map knows none. */
+  readonly villages?: VillageIndex | null;
 };
 
 export function realEnv(): MinimapEnv {
@@ -77,6 +82,7 @@ export function realEnv(): MinimapEnv {
     doc: document,
     win: window,
     spread: true,
+    villages: pageVillageIndex(),
     now: () => performance.now() / 1000,
     clock: () => performance.now(),
     context(canvas, scale) {
@@ -156,6 +162,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   let profile: Profile = "foot";
   let streetName = "";
   let streetAt = -Infinity;
+  let villagesAt = -Infinity;
   let listAt = -Infinity;
   let lens: number[] = [];
   let lastFrame: MapFrame | null = null;
@@ -300,6 +307,12 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     dirty = true;
   };
 
+  /** The villages the phone's list shows now (nearest first), and the scratch the nearest are found into once a second. */
+  const listed: VillageRow[] = [];
+  const nearRows: VillageRow[] = [];
+  /** The villages the scene is drawn with, found for each draw. */
+  const sceneRows: VillageRow[] = [];
+
   const makePhone = (d: MapData): Phone =>
     createPhone(doc, d.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), {
       zoomIn: () => zoomBy(1.6),
@@ -313,6 +326,14 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       },
       clear: () => {
         clearDestination();
+        dirty = true;
+      },
+      pickVillage: (i) => {
+        const r = listed[i];
+        if (r === undefined) return;
+        placeWaypoint(r.x, r.z);
+        vs.lcx = r.x;
+        vs.lcz = r.z;
         dirty = true;
       },
       pick: (id) => {
@@ -531,6 +552,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       const g = graphIfMade(data);
       return { counts: data.counts, buildMs: data.buildMs, nodes: g?.nodeX.length ?? 0, edges: g?.edges.length ?? 0, graphMs: g?.buildMs ?? 0 };
     },
+    villages: () => (env.villages == null ? null : env.villages.stats()),
     largeView: () => ({ mpp: vs.lmpp, x: vs.lcx, z: vs.lcz }),
     view(mpp, x, z) {
       vs.lmpp = Math.min(MAX_MPP, Math.max(MIN_MPP, mpp));
@@ -589,6 +611,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
+    env.villages?.step(f.seed, f.z, now);
     ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z);
     if (drawer !== null && drawer.built > 0) {
       last.buildMs = drawer.buildMs;
@@ -678,6 +701,13 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       lens.forEach((l, i) => {
         if (nearest < 0 || l < (lens[nearest] as number)) nearest = i;
       });
+      if (env.villages != null && now - villagesAt >= 1) {
+        villagesAt = now;
+        env.villages.nearest(ox, oz, 6, nearRows);
+        listed.length = 0;
+        for (const r of nearRows) listed.push(r);
+        phone.setVillages(listed.map((r) => ({ name: r.name, distance: formatDistance(Math.hypot(r.x - ox, r.z - oz)) })));
+      }
       data.places.forEach((p, i) => phone?.setRow(p.id, graph === null || lens.length === 0 ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
     }
     // A phone that has slid away is taken out of the page, and the canvas goes back to the root.
@@ -735,8 +765,13 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     const scene: Scene = {
       data, view: v, e: watch ? 0 : eased(vs.look), night: eased(vs.night), dpr: scale, large: paused, soft: !paused && !watch, watch,
       player: { x: f.x, z: f.z, heading: f.heading, driving: f.driving },
-      route, waypoints: nav.waypoints, destination: nav.dest, slim,
+      route, waypoints: nav.waypoints, destination: nav.dest, slim, villages: sceneRows,
     };
+    // The villages the view may show: those within the view's reach in z.
+    if (env.villages != null) {
+      const reach = (Math.hypot(v.w, v.h) * v.mpp) / 2 + 200;
+      env.villages.villagesIn(v.cz - reach, v.cz + reach, sceneRows);
+    } else sceneRows.length = 0;
     // The watch draws its one app, the map; the other places draw the map directly.
     pending = scene;
     if (watch) mapApp.draw(ctx, WATCH_W, WATCH_H, scale);

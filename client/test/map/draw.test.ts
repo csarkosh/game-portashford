@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
 import { CELL, mapDataFor } from "../../src/game/map/mapData.js";
-import { MapDrawer, OPS_FIXED, OPS_PER_TILE, TILE_CELLS, type Scene } from "../../src/game/map/mapDraw.js";
+import { MERGE_PX, MapDrawer, OPS_FIXED, OPS_PER_TILE, TILE_CELLS, type Scene } from "../../src/game/map/mapDraw.js";
 import { pinSpot } from "../../src/game/map/mapMarks.js";
 import { paletteFor, rgbOf, streetWidths } from "../../src/game/map/mapStyle.js";
 import { HIGHWAY, ALLEY, STREET } from "../../src/game/map/mapData.js";
@@ -114,10 +114,36 @@ describe("drawing the map", () => {
               expect(dir.x * there.y - dir.y * there.x).toBeCloseTo(0, 3);
               expect(dir.x * there.x + dir.y * there.y).toBeGreaterThan(0);
               // The distance is said as the slim line says it: to 5 m under 100, to 10 m under a kilometre, then in kilometres.
-              // Its distance, or where it stands near others on the border the one marker for them all: the town's name and the distance to the nearest.
-              const own = formatDistance(Math.hypot(p.x - from.x, p.z - from.z));
-              const marker = ctx.rec.texts.find((t) => t.startsWith("PORT ASHFORD "));
-              expect(ctx.rec.texts.includes(own) || (marker !== undefined && marker.length > 0), p.name).toBe(true);
+              const dist = (q: { x: number; z: number }): number => Math.hypot(q.x - from.x, q.z - from.z);
+              // The pins of places that are not the destination's, standing on the border within `MERGE_PX` of each other (joined end to end), are one marker.
+              const borderOf = (q: { x: number; z: number }): { x: number; y: number; border: boolean } => {
+                const t = worldToScreen(v, q.x, q.z, { x: 0, y: 0 });
+                const o = { x: 0, y: 0, border: false };
+                pinSpot(v.w, v.h, v.markX, v.markY, t.x, t.y, 16, 22, o);
+                return o;
+              };
+              const others = s.data.places.filter((q) => q.id !== 1 && borderOf(q).border);
+              const group = new Set<number>([p.id]);
+              for (let grew = true; grew;) {
+                grew = false;
+                for (const q of others) {
+                  if (group.has(q.id)) continue;
+                  const a = borderOf(q);
+                  if (others.some((r) => group.has(r.id) && Math.hypot(borderOf(r).x - a.x, borderOf(r).y - a.y) < MERGE_PX)) {
+                    group.add(q.id);
+                    grew = true;
+                  }
+                }
+              }
+              const members = others.filter((q) => group.has(q.id));
+              if (p.id === 1 || members.length < 2) {
+                // Alone on the border, or the destination: its own distance, exactly.
+                expect(ctx.rec.texts, p.name).toContain(formatDistance(dist(p)));
+              } else {
+                // Near others: one marker for them all, the town's name and the distance to the nearest, exactly.
+                const nearest = Math.min(...members.map(dist));
+                expect(ctx.rec.texts, p.name).toContain(`PORT ASHFORD ${formatDistance(nearest)}`);
+              }
             }
           }
           // On foot, at least one of the four is off the 180 m map from one of the two places.

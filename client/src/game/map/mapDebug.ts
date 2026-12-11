@@ -3,6 +3,7 @@
  * costs, the canvas's size and what the data holds. Every answer is a copy.
  */
 import type { MapCounts } from "./mapData.js";
+import type { VillageStats } from "./mapVillages.js";
 
 export type MapDebug = {
   /**
@@ -15,6 +16,8 @@ export type MapDebug = {
   /** What the data holds, and how long it took to make, and the street graph's size. */
   data(): { counts: MapCounts; buildMs: number; nodes: number; edges: number; graphMs: number } | null;
   /** The destination and the flags, and the route's length, or null with no route. */
+  /** What the index of villages has done (asks, answers, retries, timeouts, the walk's milliseconds), or null where the map has none. */
+  villages(): VillageStats | null;
   /** The large map's metres a pixel and its centre (world metres). */
   largeView(): { mpp: number; x: number; z: number };
   /** Sets the large map's metres a pixel (held to its limits) and its centre, and has it drawn again (for tools; the player's controls are unchanged). */
@@ -28,6 +31,7 @@ export type MapDebugSource = {
   data(): ReturnType<MapDebug["data"]>;
   nav(): ReturnType<MapDebug["nav"]>;
   largeView(): ReturnType<MapDebug["largeView"]>;
+  villages(): ReturnType<MapDebug["villages"]>;
   view(mpp: number, x: number, z: number): void;
 };
 
@@ -43,6 +47,7 @@ export function mapDebug(source: MapDebugSource): MapDebug {
       return d === null ? null : { ...d, counts: { ...d.counts } };
     },
     largeView: () => ({ ...source.largeView() }),
+    villages: () => source.villages(),
     view: (mpp, x, z) => source.view(mpp, x, z),
     nav() {
       const n = source.nav();

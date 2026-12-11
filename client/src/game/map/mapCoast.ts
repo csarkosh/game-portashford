@@ -18,6 +18,7 @@ import { RAIL_OFFSET } from "../../sim/town/rail.js";
 import { railSpansIn } from "../../sim/town/railSpans.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { siteGround } from "../../sim/town/siteGround.js";
+import { VG_HALF, VG_TO } from "../../sim/town/villageTuning.js";
 import { AVENUE, CELL, HIGHWAY, MAIN, REACH, ROAD, type MapData, type Poly, type Seg } from "./mapData.js";
 
 /** How many steps of its level's sampling a chunk holds. */
@@ -33,6 +34,9 @@ export const HIGHWAY_W = 11;
 /** The shore's scan seaward of the highway reaches this far, metres (as the site's does). */
 const SHORE_REACH = 400;
 
+/** The least a valley's road is carried inland at any level, metres: past the farthest a village's centre stands from the road's start (`VG_TO`), its half length and a margin, so that a village never lies beyond the end of its road. */
+export const ROAD_LEAST = VG_TO + VG_HALF + 2000;
+
 /** A level of detail: the sampling step along z, the metres a pixel up to which it is used, the shore's scan step and bisection, how far inland the valleys' roads run, and their sampling along x. */
 export type CoastLevel = {
   readonly step: number;
@@ -46,8 +50,8 @@ export type CoastLevel = {
   readonly trestles: 0 | 1 | 2;
 };
 export const COAST_LEVELS: readonly CoastLevel[] = [
-  { step: 32, size: 32 * CHUNK_STEPS, maxMpp: 2, scan: 16, bisect: 9, inland: 8000, roadStep: 64, trestles: 0 },
-  { step: 96, size: 96 * CHUNK_STEPS, maxMpp: 6, scan: 24, bisect: 8, inland: 16000, roadStep: 128, trestles: 1 },
+  { step: 32, size: 32 * CHUNK_STEPS, maxMpp: 2, scan: 16, bisect: 9, inland: Math.max(8000, ROAD_LEAST), roadStep: 64, trestles: 0 },
+  { step: 96, size: 96 * CHUNK_STEPS, maxMpp: 6, scan: 24, bisect: 8, inland: Math.max(16000, ROAD_LEAST), roadStep: 128, trestles: 1 },
   { step: 288, size: 288 * CHUNK_STEPS, maxMpp: 18, scan: 32, bisect: 7, inland: 32000, roadStep: 512, trestles: 2 },
   { step: 864, size: 864 * CHUNK_STEPS, maxMpp: Infinity, scan: 32, bisect: 7, inland: 28000, roadStep: 1024, trestles: 2 },
 ];

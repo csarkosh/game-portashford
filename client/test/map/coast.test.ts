@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { bridgeSpanFor, roadCenterX, valleyZAt } from "@csarkosh/engine/sim/olympic";
 import { RAIL_OFFSET } from "../../src/sim/town/rail.js";
 import { siteFor } from "../../src/sim/town/siteFor.js";
-import { COAST_LEVELS, CHUNK_STEPS, CoastLayer, MAX_CHUNKS, STEP_BUDGET, chunkJob, chunkRange, coastTownOf, levelFor, makeChunk, realShore, type CoastChunk } from "../../src/game/map/mapCoast.js";
+import { COAST_LEVELS, CHUNK_STEPS, ROAD_LEAST, CoastLayer, MAX_CHUNKS, STEP_BUDGET, chunkJob, chunkRange, coastTownOf, levelFor, makeChunk, realShore, type CoastChunk } from "../../src/game/map/mapCoast.js";
 import type { MapCtx, PathLike, StrokeOptions } from "../../src/game/map/mapCtx.js";
 import { REACH, mapDataFor } from "../../src/game/map/mapData.js";
 import { MapDrawer, OVERVIEW_MPP, TIES_MPP, type Scene } from "../../src/game/map/mapDraw.js";
@@ -209,6 +209,18 @@ describe("the coast layer", () => {
     // The shore runs in to the highway across the span.
     const c = chunks.find((q) => q.shore.some((_, i) => i % 2 === 1 && Math.abs((q.shore[i] as number) - (sp.zA + 12)) < 1e-6))!;
     expect(c).toBeDefined();
+  });
+
+  it("carries every valley's road inland at every level past where a village's centre can stand, so that a village never lies beyond its road's end", () => {
+    // A village's centre is `VG_TO` (12 km) past the road's start at the most, and it reaches 200 m either way.
+    expect(ROAD_LEAST).toBeGreaterThanOrEqual(12000 + 200);
+    for (const l of COAST_LEVELS) expect(l.inland).toBeGreaterThanOrEqual(ROAD_LEAST);
+    const layer = new CoastLayer(town);
+    const z = valleyZAt(SEED, 1)!;
+    const level0 = layer.indicesIn(0, z - 10, z + 10, 0).filter((i) => i !== 0).map((i) => layer.get(0, i));
+    const road = level0.flatMap((c) => pts(c.roads));
+    // Elkhorn Ford, the village up valley 1 in the played world, stands 6 km east of the highway.
+    expect(Math.max(...road.map((p) => p.x))).toBeGreaterThan(6107 + 200);
   });
 
   it("carries the road inland of valley 0 on past the town's 3 km, from where the town's data leaves it", () => {

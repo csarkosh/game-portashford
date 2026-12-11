@@ -325,7 +325,8 @@ describe("the large map's controls", () => {
   it("lists the five places in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
     const { p, hall } = paused();
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
-    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row"));
+    // (The five places; the villages' rows after them are another section, shown only as the list has villages and the screen room.)
+    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row") && !b.classList.contains("village"));
     expect(rows).toHaveLength(5);
     expect(phoneEl.querySelector("div.sheet")?.classList.contains("collapsed")).toBe(true);
     // The player stands at the office's door: it is the nearest, and the only row shown while the sheet is collapsed.

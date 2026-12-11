@@ -11,8 +11,8 @@ import { planFor } from "../../sim/town/planFor.js";
 /** An area's name and place (world metres), and its importance: 1 for the town, 2 for the smaller places. */
 export type AreaLabel = { readonly name: string; readonly x: number; readonly z: number; readonly importance: number };
 
-/** The metres a pixel from which an area of each importance (1, 2) is named: the town as soon as its streets' names are gone, a smaller place later. */
-export const AREA_FROM_MPP: readonly number[] = [3, 6];
+/** The metres a pixel from which an area of each importance (1, 2) is named: the town as soon as its streets' names are gone, a village at every scale (where it is in view). */
+export const AREA_FROM_MPP: readonly number[] = [3, 0];
 /** The size of an area's lettering, pixels, by importance. */
 export const AREA_SIZE: readonly number[] = [14, 11.5];
 

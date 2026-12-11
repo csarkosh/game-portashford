@@ -5,6 +5,7 @@
  *   (`ensureFarFor`: walked here, 0.1 to 0.2 s, where the page's relay has not brought them yet), so that no sample of the job falls in a window this worker does not hold. The span is remembered as what the job needs.
  * - **The far channel** (`farWire.ts`): the page's first message is the hello with the worker's end of a `MessageChannel`. Over it the page asks this worker to walk a window and send the table (`make`), relays a table another thread
  *   made (`adopt`: held without walking) and tells it to let one go (`drop`). A message that arrives before the worker has served its first request (the terrain's variant is not set until then) waits for it.
+ * - **The villages** (`villages`: `farVillages.ts`): the rows of the villages of a window, for the map; the window is held for the walk and let go after it, unless it was held before.
  * - **A drop** is held back while any request the worker is serving (the latest rings, patches and scene, and the last few clutter strips) reads the window: the page lets a window go only far from every player, but a request in flight is
  *   for a place a moment ago.
  *
@@ -15,6 +16,7 @@ import { setActiveTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import { SPAN_RINGS, ensureFarFor, adoptFar, dropFar } from "./sim/roadside/farHold.js";
 import { FAR_LENGTH } from "./sim/roadside/farLattice.js";
 import { holdFarWindow } from "./sim/roadside/farWalk.js";
+import { villagesOfWindow } from "./farVillages.js";
 import { isFarHello, type FarFromWorker, type FarToWorker } from "./farWire.js";
 
 /** The rock faces' cells are 16 m square and read the ground a few metres past their edge. */
@@ -133,7 +135,16 @@ export function serveFar(startZ: (seed: number) => number | null): void {
     },
   );
   const serve = (m: FarToWorker): void => {
-    if (m.op !== "drop") holder.keep(m.seed, m.w);
+    if (m.op !== "drop" && m.op !== "villages") holder.keep(m.seed, m.w);
+    if (m.op === "villages") {
+      const t0 = performance.now();
+      const answer = villagesOfWindow(m.seed, m.w);
+      const reply: FarFromWorker = answer.rows === null ? { op: "villagesLater", seed: m.seed, w: m.w } : { op: "villagesOf", seed: m.seed, w: m.w, rows: answer.rows, ms: performance.now() - t0 };
+      port?.postMessage(reply);
+      // A window the walk held for itself is let go (held back while a request in hand reads it, as the page's drops are).
+      if (answer.held) holder.drop(m.seed, m.w);
+      return;
+    }
     if (m.op === "make") {
       const t0 = performance.now();
       const win = holdFarWindow(m.seed, m.w);
