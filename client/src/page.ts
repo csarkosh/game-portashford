@@ -123,6 +123,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     engineReady: () => (globalThis as { __engineReady?: () => unknown }).__engineReady?.(),
     blocks: createBlockWatch(browserBlockSources()),
   });
+  // A page put in the background counts no more blocks (what is made in it is not the black's): the watch stops there, whatever way the hand-off ends.
+  if (typeof document !== "undefined")
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) tell.stopBlocks();
+    });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
   const currentMode = (): string => modeChoice.mode();
@@ -250,6 +255,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         sound: playSound,
         // The cut's row: how long the black was, and where the session under it stood.
         engaging: (away, hidMs) => tell.engaging(away, hidMs),
+        finished: () => tell.stopBlocks(),
         cut: (clicked) => {
           tell.cut(clicked);
           const begin = beginDrive;

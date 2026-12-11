@@ -23,11 +23,14 @@
  *   browser says (`heap`, `heapTotal`, as the engine's own rows carry them). It says what the black waited for, too: `last` (the stage that
  *   stood last, `stageReached`); `blackTown`, `blackEngine`, `blackSettle` and `blackRest` (the black spent waiting for the town, then for
  *   the engine's ready, of that after the engine's scenery mark, and what none of them explains); `blackBlockMs` and `blackBlockMax` (the
- *   main-thread blocks of 50 ms or more in the black, `blackBlocks.ts`); and the engine's own account of the session's wait, read from
- *   its `__engineReady()` at the engage (`engineFields`): `scenery`, `settled` (in ms from the card), `waitModules`, `waitPipelines`,
- *   `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `blockMs`, `blockMaxMs`, `settleBlockMs`, `deviceKept`,
- *   `deviceKeptOff`, each left out where the engine in use does not say it. A row holds at most `DRIVE_IN_FIELDS` fields (the server's
- *   40, less the engine's 4 of context and `cutMs`): past it, the later of `EXTRA_ORDER` are left out, never `cutMs` or the heap.
+ *   main-thread blocks of 50 ms or more in the black, `blackBlocks.ts`); and `deviceKept` (the session started on the device the one before
+ *   kept), each left out where its source does not say it. The server keeps 40 fields a row and the engine's context uses 4, so the row
+ *   holds these and no more (a test pins the count with every stage standing); the engine's whole account goes in the next row.
+ * - **`drive_why`**: told beside `drive_in`, at the same moment, so the same session joins them: `black` again and what the engine says of the
+ *   session's wait, read from its `__engineReady()` at the engage (`engineFields`): `scenery`, `settled` (in ms from the card), `waitModules`,
+ *   `waitPipelines`, `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `compileLastMs` (ms from the launch), `blockMs`,
+ *   `blockMaxMs`, `settleBlockMs`, `blockBy`, `deviceKept`, `deviceKeptOff`, each left out where the engine in use does not say it; and the
+ *   machine's three.
  * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
@@ -112,34 +115,6 @@ export function keptLook(marks: Marks, last: { outcome: "hit" | "miss" | "built"
   return marks.roadWaitOver === undefined || last === null ? "none" : last.outcome;
 }
 
-/** The fields `drive_in` adds to what the marks say, in the order they are kept when the row would pass `DRIVE_IN_FIELDS`. */
-export const EXTRA_ORDER = [
-  "blackTown",
-  "blackEngine",
-  "blackSettle",
-  "blackRest",
-  "blackBlockMs",
-  "last",
-  "compileMs",
-  "compiles",
-  "waitPipelines",
-  "compileLast",
-  "deviceKept",
-  "scenery",
-  "settled",
-  "blockMs",
-  "settleBlockMs",
-  "blackBlockMax",
-  "blockMaxMs",
-  "compileMaxMs",
-  "waitModules",
-  "waitMakes",
-  "deviceKeptOff",
-] as const;
-
-/** The most fields `drive_in` carries before the cut adds `cutMs`: the server keeps 40 a row, the engine's context uses 4, and `cutMs` is one. */
-export const DRIVE_IN_FIELDS = 35;
-
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : undefined);
 
@@ -171,14 +146,18 @@ export function engineFields(record: unknown, card: number, launched: number | u
   };
   put("scenery", fromLaunch(rec.sceneryMs) ?? fromMark(marks?.sceneryReady));
   put("settled", fromLaunch(rec.settledMs) ?? fromMark(marks?.drawnSettled));
-  put("waitModules", waits?.modules);
-  put("waitPipelines", waits?.pipelines);
-  put("waitMakes", waits?.makes);
+  // The waits flat on the record, or under `settle.waits`.
+  put("waitModules", rec.waitModules ?? waits?.modules);
+  put("waitPipelines", rec.waitPipelines ?? waits?.pipelines);
+  put("waitMakes", rec.waitMakes ?? waits?.makes);
   put("compiles", rec.compiles);
-  for (const key of ["compileMs", "compileMaxMs", "blockMs", "blockMaxMs", "settleBlockMs"]) put(key, stall?.[key]);
+  for (const key of ["compileMs", "compileMaxMs", "compileLastMs", "blockMs", "blockMaxMs", "settleBlockMs"]) put(key, stall?.[key]);
+  if (typeof stall?.blockBy === "string" && stall.blockBy !== "") out.blockBy = stall.blockBy.slice(0, 16);
   if (typeof stall?.compileLast === "string" && stall.compileLast !== "") out.compileLast = stall.compileLast.slice(0, 40);
   if (typeof device?.kept === "boolean") out.deviceKept = device.kept;
+  else if (typeof rec.deviceKept === "boolean") out.deviceKept = rec.deviceKept;
   if (typeof device?.off === "string") out.deviceKeptOff = device.off;
+  else if (typeof rec.deviceKeptOff === "string") out.deviceKeptOff = rec.deviceKeptOff;
   return out;
 }
 
@@ -238,15 +217,27 @@ export function driveInFields(
   out.keepOff = flags.keep.keepOff;
   if (flags.heap.heap !== undefined) out.heap = flags.heap.heap;
   if (flags.heap.heapTotal !== undefined) out.heapTotal = flags.heap.heapTotal;
-  const extra: RowFields = { last: stageReached(marks), ...engineFields(flags.engine, card, marks.launched) };
-  const scenery = typeof extra.scenery === "number" ? extra.scenery : undefined;
-  Object.assign(extra, blackParts({ town: num(out.town), engineReady: num(out.engineReady), scenery }, out.black as number));
+  const engine = engineFields(flags.engine, card, marks.launched);
+  out.last = stageReached(marks);
+  const scenery = typeof engine.scenery === "number" ? engine.scenery : undefined;
+  Object.assign(out, blackParts({ town: num(out.town), engineReady: num(out.engineReady), scenery }, out.black as number));
   if (flags.blocks) {
-    extra.blackBlockMs = flags.blocks.ms;
-    extra.blackBlockMax = flags.blocks.max;
+    out.blackBlockMs = flags.blocks.ms;
+    out.blackBlockMax = flags.blocks.max;
   }
-  for (const key of EXTRA_ORDER) if (extra[key] !== undefined && Object.keys(out).length < DRIVE_IN_FIELDS) out[key] = extra[key];
+  if (engine.deviceKept !== undefined) out.deviceKept = engine.deviceKept;
   return out;
+}
+
+/**
+ * `drive_why`'s fields, told beside `drive_in` at the same engage: `black` again, what the engine says of the session's wait (`engineFields`),
+ * and the machine's three; or null where the card or the engage has no mark.
+ */
+export function driveWhyFields(marks: Marks, m: Machine, engine: unknown): RowFields | null {
+  const card = marks.card;
+  const engage = marks.engage;
+  if (card === undefined || engage === undefined) return null;
+  return { black: Math.round(engage - card - CARD_FIXED_MS), ...engineFields(engine, card, marks.launched), ...machineFields(m) };
 }
 
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
@@ -309,6 +300,8 @@ export type OpeningTell = {
   card(): void;
   /** The card's own time (`CARD_FIXED_MS`) is up: the black from here is watched for main-thread blocks, until the engage. Told again, it does nothing. */
   fixedUp(): void;
+  /** The hand-off is over, by any road (the cut, a failure, the session's disposal, the page hidden for good): the black's blocks are counted no more. */
+  stopBlocks(): void;
   /**
    * The session's controls ask for the mouse at the cut; `drive` whether that session is the drive in's, `hidMs` the ms since the card the
    * page was hidden. The row waits for the cut.
@@ -336,6 +329,8 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
   let watched = false;
   /** `drive_in`'s fields at the first engage, sent at the cut. */
   let pending: RowFields | null = null;
+  /** `drive_why`'s fields at the same engage, sent beside it. */
+  let pendingWhy: RowFields | null = null;
 
   const told = (name: string, fields: RowFields, flush: "no" | "send" | "beacon"): void => {
     deps.send(name, fields);
@@ -366,6 +361,7 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         coldRun = runs;
         coldAt = deps.now();
         end = "none";
+        guard(() => deps.blocks?.stop());
         told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }, deps.keep(false)), "send");
       });
     },
@@ -413,6 +409,9 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         deps.blocks?.start();
       });
     },
+    stopBlocks() {
+      guard(() => deps.blocks?.stop());
+    },
     engaging(drive, hidMs) {
       guard(() => {
         if (!firstCard() || pending !== null) return;
@@ -432,6 +431,11 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
           engine = undefined;
         }
         pending = driveInFields(marks, deps.machine(), { kept: keptLook(marks, deps.lastLook()), drive, heap: deps.heap(), hidMs, from: cardFrom, keep: deps.keep(true), engine, blocks });
+        try {
+          pendingWhy = driveWhyFields(marks, deps.machine(), engine);
+        } catch {
+          pendingWhy = null;
+        }
       });
     },
     cut(clicked) {
@@ -442,7 +446,12 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         driveTold = true;
         const engage = deps.marks().engage;
         fields.cutMs = clicked && engage !== undefined ? Math.max(0, Math.round(deps.now() - engage)) : 0;
-        told("drive_in", fields, "beacon");
+        const why = pendingWhy;
+        pendingWhy = null;
+        // `drive_why` beside it, at the same moment, one beacon for both; its own failure costs the game nothing and `drive_in` nothing.
+        told("drive_in", fields, "no");
+        if (why !== null) guard(() => deps.send("drive_why", why));
+        deps.flush(true);
       });
     },
     failed(why) {
@@ -450,6 +459,7 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         if (!firstCard()) return;
         driveTold = true;
         pending = null;
+        pendingWhy = null;
         guard(() => deps.blocks?.stop());
         told("drive_failed", driveFailedFields(deps.marks(), why, deps.now()), "beacon");
       });

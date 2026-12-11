@@ -4,15 +4,14 @@ import type { BlockWatch } from "../../src/game/opening/blackBlocks.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import {
   CARD_FIXED_MS,
-  DRIVE_IN_FIELDS,
   DRIVE_STAGES,
-  EXTRA_ORDER,
   blackParts,
   coldLoadedFields,
   coldStartFields,
   createOpeningTell,
   driveFailedFields,
   driveInFields,
+  driveWhyFields,
   engineFields,
   keptLook,
   stageReached,
@@ -251,7 +250,7 @@ describe("when the rows are sent", () => {
     // The row waits for the cut, which comes at once where the controls took the mouse.
     expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon"]);
     t.tell.cut(false);
-    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "beacon"]);
+    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "drive_why", "beacon"]);
     expect(t.row("title_card")).toEqual({ ms: 89_000, tier: "low", low: true, finger: true });
     expect(t.row("drive_in")).toMatchObject({ black: 3_000, hidMs: 0, cutMs: 0, launched: 400, roadWaitOver: 1_500, stands: 8_000, kept: "built", drive: true, heap: 300 });
     // The phone's keep: the cold open's start says it before any town was offered to the keep, the drive in's with the budget known.
@@ -333,7 +332,7 @@ describe("when the rows are sent", () => {
     t.tell.engaging(true, 0);
     t.tell.cut(false);
     t.tell.failed("start");
-    expect(t.log).toEqual(["cold_start", "flush", "title_card", "beacon", "drive_in", "beacon", "cold_start", "flush"]);
+    expect(t.log).toEqual(["cold_start", "flush", "title_card", "beacon", "drive_in", "drive_why", "beacon", "cold_start", "flush"]);
     expect(t.rows.filter((r) => r.name === "cold_start").map((r) => r.fields.run)).toEqual([1, 2]);
   });
 
@@ -461,6 +460,8 @@ describe("what the engine says of the wait", () => {
       compiles: 61,
       compileMs: 1_320,
       compileMaxMs: 240,
+      compileLastMs: 9_100,
+      blockBy: "longtask",
       blockMs: 900,
       blockMaxMs: 300,
       settleBlockMs: 120,
@@ -501,48 +502,76 @@ describe("what the black spent", () => {
   });
 });
 
-describe("drive_in says what the black waited for", () => {
+describe("drive_in says what the black waited for, and drive_why the engine's account", () => {
   const flags = { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE } as const;
   const marks = { ...ALL_MARKS, town: CARD_AT + 7_399, engineReady: CARD_AT + 9_142, engage: CARD_AT + CARD_FIXED_MS + 2_092 };
 
-  it("carries the derived parts, the last stage, the engine's account and the black's blocks, within the server's budget", () => {
+  it("carries the derived parts, the last stage, the black's blocks and whether the device was kept", () => {
     const fields = driveInFields(marks, DESKTOP, { ...flags, engine: ENGINE, blocks: { ms: 340, max: 210, by: "longtask" } })!;
-    expect(fields).toMatchObject({
-      black: 2_092,
-      blackTown: 349,
-      blackEngine: 1_743,
-      blackSettle: 142,
-      blackRest: 0,
-      blackBlockMs: 340,
-      last: "stands",
-      scenery: 9_000,
-      compiles: 61,
-      compileMs: 1_320,
-      deviceKept: false,
-    });
-    // The row is at the budget with this many stages standing: the longest block is the first of the fields left out.
-    expect(Object.keys(fields).length).toBe(DRIVE_IN_FIELDS);
-    expect(fields).not.toHaveProperty("blackBlockMax");
+    expect(fields).toMatchObject({ black: 2_092, last: "stands", blackTown: 349, blackEngine: 1_743, blackSettle: 142, blackRest: 0, blackBlockMs: 340, blackBlockMax: 210, deviceKept: false });
+    // The engine's account is the other row's.
+    for (const key of ["scenery", "compiles", "compileMs", "blockMs", "waitPipelines"]) expect(fields).not.toHaveProperty(key);
     expectAdmitted("drive_in", { ...fields, cutMs: 0 });
   });
 
-  it("keeps the later of the fields out before it passes the budget, and never loses the earlier ones", () => {
-    const fields = driveInFields(ALL_MARKS, DESKTOP, { ...flags, heap: { heap: 1, heapTotal: 2 }, engine: ENGINE, blocks: { ms: 1, max: 1, by: "frames" } })!;
-    expect(Object.keys(fields).length).toBe(DRIVE_IN_FIELDS);
-    const kept = EXTRA_ORDER.filter((key) => key in fields);
-    expect(kept).toEqual(EXTRA_ORDER.slice(0, kept.length));
-    expect(kept.length).toBeLessThan(EXTRA_ORDER.length);
-    expect(fields).toHaveProperty("heapTotal");
+  it("fits the server's 40 fields with every stage standing, the heap, the engine's 4 of context and cutMs", () => {
+    const fields = driveInFields(ALL_MARKS, PHONE, { ...flags, heap: { heap: 1, heapTotal: 2 }, engine: ENGINE, blocks: { ms: 1, max: 1, by: "frames" }, keep: PHONE_KEPT })!;
+    fields.cutMs = 0;
+    // Pinned: a field added to the row must be a field taken from the room, not past the server's limit.
+    expect(Object.keys(fields)).toHaveLength(34);
+    expect(Object.keys(fields).length + CONTEXT_FIELDS).toBeLessThanOrEqual(MAX_FIELDS);
+    for (const key of ["last", "blackTown", "blackEngine", "blackSettle", "blackRest", "blackBlockMs", "blackBlockMax", "deviceKept"]) expect(fields, key).toHaveProperty(key);
   });
 
-  it("leaves the engine's and the blocks' fields out for an engine and a browser that say none, and does not break the old row", () => {
+  it("leaves the engine's and the blocks' fields out for an engine and a browser that say none", () => {
     const fields = driveInFields(marks, DESKTOP, flags)!;
-    expect(fields).not.toHaveProperty("compiles");
-    expect(fields).not.toHaveProperty("scenery");
-    expect(fields).not.toHaveProperty("blackBlockMs");
-    expect(fields).not.toHaveProperty("blackSettle");
+    for (const key of ["blackSettle", "blackBlockMs", "blackBlockMax", "deviceKept"]) expect(fields).not.toHaveProperty(key);
     expect(fields).toMatchObject({ blackTown: 349, blackEngine: 1_743, last: "stands" });
     expect(driveInFields(marks, DESKTOP, { ...flags, blocks: null })).not.toHaveProperty("blackBlockMs");
+  });
+
+  it("drive_why says the black again, every field the engine gives, and the machine, within the limit", () => {
+    const fields = driveWhyFields(marks, PHONE, { ...ENGINE, stall: { ...ENGINE.stall, blockBy: "longtask" } })!;
+    expect(fields).toEqual({
+      black: 2_092,
+      scenery: 9_000,
+      settled: 9_300,
+      waitModules: 2,
+      waitPipelines: 5,
+      waitMakes: 3,
+      compiles: 61,
+      compileMs: 1_320,
+      compileMaxMs: 240,
+      compileLastMs: 9_100,
+      blockMs: 900,
+      blockMaxMs: 300,
+      settleBlockMs: 120,
+      blockBy: "longtask",
+      compileLast: "x".repeat(40),
+      deviceKept: false,
+      deviceKeptOff: "unasked",
+      tier: "low",
+      low: true,
+      finger: true,
+    });
+    expect(Object.keys(fields).length + CONTEXT_FIELDS).toBeLessThanOrEqual(MAX_FIELDS);
+    expectAdmitted("drive_why", fields);
+  });
+
+  it("drive_why with an engine that says nothing is the black and the machine, and is nothing without a card or an engage", () => {
+    expect(driveWhyFields(marks, DESKTOP, undefined)).toEqual({ black: 2_092, tier: "high", low: false, finger: false });
+    expect(driveWhyFields({ card: 1 }, DESKTOP, ENGINE)).toBeNull();
+    expect(driveWhyFields({ engage: 1 }, DESKTOP, ENGINE)).toBeNull();
+  });
+
+  it("reads the waits flat on the record as well as under settle.waits", () => {
+    expect(engineFields({ waitModules: 4, waitPipelines: 1, waitMakes: 0, deviceKept: true, deviceKeptOff: "lost" }, CARD_AT, undefined)).toEqual({
+      waitModules: 4,
+      waitPipelines: 1,
+      waitMakes: 0,
+      deviceKept: true,
+      deviceKeptOff: "lost",
+    });
   });
 });
 
@@ -563,7 +592,8 @@ describe("the tell and the black's blocks", () => {
     t.tell.engaging(true, 0);
     t.tell.cut(false);
     expect(calls).toEqual(["start", "read", "stop"]);
-    expect(t.row("drive_in")).toMatchObject({ blackBlockMs: 400, blackBlockMax: 250, compiles: 61 });
+    expect(t.row("drive_in")).toMatchObject({ blackBlockMs: 400, blackBlockMax: 250, deviceKept: false });
+    expect(t.row("drive_why")).toMatchObject({ compiles: 61, compileMs: 1_320 });
   });
 
   it("still sends the row where the engine or the watch throws, without what they would have said", () => {
@@ -585,8 +615,9 @@ describe("the tell and the black's blocks", () => {
     t.mark("engage");
     t.tell.engaging(true, 0);
     t.tell.cut(false);
-    expect(t.log).toEqual(["title_card", "beacon", "drive_in", "beacon"]);
-    expect(t.row("drive_in")).not.toHaveProperty("compiles");
+    expect(t.log).toEqual(["title_card", "beacon", "drive_in", "drive_why", "beacon"]);
+    expect(t.row("drive_why")).toEqual({ black: expect.any(Number), tier: "low", low: true, finger: true });
+    expect(t.row("drive_in")).not.toHaveProperty("deviceKept");
     expect(t.row("drive_in")).not.toHaveProperty("blackBlockMs");
   });
 
@@ -599,5 +630,33 @@ describe("the tell and the black's blocks", () => {
     t.tell.fixedUp();
     t.tell.failed("town");
     expect(calls).toEqual(["start", "stop"]);
+  });
+
+  it("stops the watch when the hand-off is over by any road, and where a new cold open starts, and counts no more after it", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = { start: () => void calls.push("start"), read: () => null, stop: () => void calls.push("stop") };
+    const t = telling(PHONE, { blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.stopBlocks();
+    // Not started again after: the page was hidden, or the hand-off ended.
+    t.tell.fixedUp();
+    expect(calls).toEqual(["start", "stop"]);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    expect(calls).toEqual(["start", "stop", "stop"]);
+  });
+
+  it("does not let a watch that throws on stop reach the game", () => {
+    const blocks: BlockWatch = {
+      start: () => undefined,
+      read: () => null,
+      stop: () => {
+        throw new Error("no");
+      },
+    };
+    const t = telling(PHONE, { blocks });
+    expect(() => t.tell.stopBlocks()).not.toThrow();
+    expect(() => t.tell.coldStarted({ keeps: true, alone: true })).not.toThrow();
   });
 });
