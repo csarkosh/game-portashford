@@ -81,8 +81,7 @@ function makeRoom(seed: number, place: number): InsideRoom | null {
   const doorS = cellS(MOUTH_COL);
   return {
     id: place,
-    // Task 3 adds "mine" to the union of `InsideRoom["name"]`.
-    name: "mine" as InsideRoom["name"],
+    name: "mine",
     building: -3,
     unit: -1,
     site: id,

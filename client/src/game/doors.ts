@@ -7,6 +7,7 @@ import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import { FOOT } from "../sim/car/types.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { deskAt, lockLineAt } from "../sim/inside/checkIn.js";
+import { nearestOpenMine } from "../sim/inside/mineRooms.js";
 import { BUYING, GOING_IN, GOING_OUT, INSIDE, isInRoom, insideRooms, OUTSIDE, roomDoorAt, roomOf, SITTING, streetDoorAt, type InsideRoom } from "../sim/inside/rooms.js";
 import { spotAt } from "../sim/needs/spots.js";
 import { roomOpenAt } from "../sim/inside/storeHours.js";
@@ -60,11 +61,12 @@ export function darkFor(self: Walker | undefined): boolean {
 }
 
 /** The places `goin` names: the rooms' names, and `out` for the street. */
-export const GOIN_PLACES: readonly string[] = ["bar", "cafe", "lodging", "office", "restaurant", "out"];
+export const GOIN_PLACES: readonly string[] = ["bar", "cafe", "lodging", "office", "restaurant", "mine", "out"];
 
-/** The room id `goin` names in a world, 0 for the street, or undefined when the name is not a place or the world has no such room. */
-export function goinTarget(seed: number, name: string): number | undefined {
+/** The room id `goin` names in a world, 0 for the street, or undefined when the name is not a place or the world has no such room. `mine` is the open mine nearest to `at` (the player), or undefined where none is within reach. */
+export function goinTarget(seed: number, name: string, at?: { x: number; z: number }): number | undefined {
   if (name === "out") return 0;
+  if (name === "mine") return at === undefined ? undefined : nearestOpenMine(seed, at.x, at.z)?.id;
   const rooms = insideRooms(seed);
   for (let i = 0; i < rooms.length; i++) if (rooms[i]?.name === name) return rooms[i]?.id;
   return undefined;
@@ -74,7 +76,7 @@ export function goinTarget(seed: number, name: string): number | undefined {
 export const GOIN_FACES: readonly string[] = ["front", "back", "left", "right"];
 
 /**
- * The console's `goin bar`, `goin cafe`, `goin lodging`, `goin office`, `goin restaurant` and `goin out`, with an optional named spot of the room after the place (`goin lodging room`, `goin bar back`: the place a design names, see
+ * The console's `goin bar`, `goin cafe`, `goin lodging`, `goin office`, `goin restaurant`, `goin mine` (the nearest open mine; `goin mine deep` at its deepest chamber) and `goin out`, with an optional named spot of the room after the place (`goin lodging room`, `goin bar back`: the place a design names, see
  * `spotOf`) and an optional word for the way to look after that (`goin cafe back front`): kept in the address, so a link opens there, and `out` (its default) is left out of it.
  */
 export const INSIDE_COMMANDS: readonly CommandSpec[] = [
@@ -84,7 +86,7 @@ export const INSIDE_COMMANDS: readonly CommandSpec[] = [
     validate: (args) =>
       args.length >= 1 && args.length <= 3 && GOIN_PLACES.includes(args[0] as string) && (args.length < 2 || /^[a-z0-9]+$/.test(args[1] as string)) && (args.length < 3 || GOIN_FACES.includes(args[2] as string)) && (args.length === 1 || args[0] !== "out")
         ? null
-        : "goin takes bar, cafe, lodging, office, restaurant or out, then a place of the room and a way to look (front, back, left or right)",
+        : "goin takes bar, cafe, lodging, office, restaurant, mine or out, then a place of the room and a way to look (front, back, left or right)",
     scriptValue: (args) => args.join(" "),
     defaultValue: "out",
   },

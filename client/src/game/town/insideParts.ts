@@ -27,7 +27,7 @@
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, isVillagePlace, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, isMinePlace, isVillagePlace, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
@@ -306,6 +306,11 @@ export function createInsideParts(host: InsideHost): InsideParts {
   return {
     frame(inside, keyed = false) {
       const here = whereOf(inside);
+      // A mine is not drawn here (the forest's own part draws it, and says whether it is drawn): this part holds nothing of it, builds nothing, and leaves `setRoomDrawn` to that part.
+      if (isMinePlace(here) || isMinePlace(wantedOf(inside)) || (inside !== undefined && inside.phase === GOING_IN && isMinePlace(inside.place))) {
+        if (room !== 0) drop();
+        return;
+      }
       // The rooms' arrays are asked for as the player starts to walk into a designed room, or finds themselves in one.
       const going = inside !== undefined && inside.phase === GOING_IN ? inside.place : here;
       if (going !== 0) {

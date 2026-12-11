@@ -433,7 +433,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         goin = null;
         if (world !== hostWorld) host.hud.flash(HOST_PUTS_IN, FLASH_MS);
         else {
-          const target = goinTarget(seed as number, asked[0] as string);
+          const target = goinTarget(seed as number, asked[0] as string, (world as WalkWorld).state.players.get(localId)?.pos);
           const mine = (world as WalkWorld).state.players.get(localId);
           if (target !== undefined && mine !== undefined && insidePut(world as WalkWorld, mine, target, asked[1]) && asked[2] !== undefined && target !== 0) {
             const room = roomOf(seed as number, target);

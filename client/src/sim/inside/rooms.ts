@@ -21,10 +21,12 @@ import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
 import { restaurantDesign } from "./designs/restaurant.js";
+import { MINE_PLACE, isMinePlaceId, mineDoorAt, mineRoomOf } from "./mineRooms.js";
 import { VILLAGE_PLACE, isVillagePlaceId, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
 export { FRONT_WALL };
 export { VILLAGE_PLACE, isVillagePlace } from "./villageRooms.js";
+export { MINE_PLACE, isMinePlace } from "./mineRooms.js";
 export { PLACE_MAKES_MAX, PLACE_WINDOW_MAX, isVillagePlaceId, villageRoomCount } from "./villageRooms.js";
 
 const { abs, floor } = Math;
@@ -65,7 +67,7 @@ export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: n
 export type InsideRoom = {
   /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
   readonly id: number;
-  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "store";
+  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "store" | "mine";
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
@@ -112,12 +114,13 @@ export const TOWN_ROOMS = 5;
 
 /** Whether a number can be a room id: 0 (the street), a town room's, or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
 export function isPlaceId(place: number): boolean {
-  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place);
+  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place) || isMinePlaceId(place);
 }
 
 /** The room of an id, or undefined. */
 export function roomOf(seed: number, id: number): InsideRoom | undefined {
   // A village's room (`villageRooms.ts`): undefined is "not now" as well as "none"; `isVillagePlace` says which ids a caller must wait on.
+  if (id >= MINE_PLACE) return mineRoomOf(seed, id);
   if (id >= VILLAGE_PLACE) return villageRoomOf(seed, id);
   const rooms = insideRooms(seed);
   for (let i = 0; i < rooms.length; i++) if ((rooms[i] as InsideRoom).id === id) return rooms[i];
@@ -233,7 +236,7 @@ export function streetDoorAt(seed: number, pos: { x: number; y: number; z: numbe
     if (abs(at.s - room.doorS) > room.doorWidth / 2 + DOOR_SIDE) continue;
     return room;
   }
-  return villageDoorAt(seed, pos);
+  return villageDoorAt(seed, pos) ?? mineDoorAt(seed, pos);
 }
 
 /** Whether a hull in a room is at its door. */

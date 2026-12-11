@@ -70,6 +70,6 @@ describe("the version", () => {
   it("is a tunable of the place (the level id), and the wire's protocol stands at 9", () => {
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);
     expect(PORTASHTON_PLACE.tunables?.CAR_SURFACE_RULE).toBe(7);
-    expect(WALK_PROTOCOL).toBe(12);
+    expect(WALK_PROTOCOL).toBe(13);
   });
 });

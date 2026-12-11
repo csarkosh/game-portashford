@@ -302,8 +302,8 @@ describe("seated ordering elsewhere is unchanged", () => {
 });
 
 describe("the wire", () => {
-  it("is protocol 12 and round-trips a player at a counter, and refuses a spot with no phase to hold it", () => {
-    expect(WALK_PROTOCOL).toBe(12);
+  it("is protocol 13 and round-trips a player at a counter, and refuses a spot with no phase to hold it", () => {
+    expect(WALK_PROTOCOL).toBe(13);
     const mover: WalkMover = {
       id: 1, pos: { x: 0, y: 3, z: 4 }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, ride: { car: 0, seat: 0, phase: 0, ticks: 0 }, inside: { place: VILLAGE_PLACE + 40, phase: BUYING, ticks: 0, spot: 7 },
       needs: newNeeds(), order: { item: 2, ticks: 100 }, key: false,

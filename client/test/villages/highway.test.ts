@@ -58,7 +58,7 @@ describe("the versions", () => {
     expect(ROADSIDE_GROUND).toBe(4);
     expect(VALLEY_STOP_GEN).toBe(3);
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);
-    expect(WALK_PROTOCOL).toBe(12);
+    expect(WALK_PROTOCOL).toBe(13);
     expect(TOWN_GEN).toBe(44);
     expect(VERGE_GEN).toBe(5);
   });

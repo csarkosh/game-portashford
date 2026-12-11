@@ -151,8 +151,11 @@ function standOut(world: InsideWorld, room: InsideRoom, p: Insider): void {
   NO_VEL.z = 0;
   constrainByCars(world, SPOT, NO_VEL);
   // The street of a village's room is the village's: its buildings hold the hull out (`things.ts`), as the town's solids do in the town.
-  if (room.site !== undefined) constrainVillage(world.forest.seed, SPOT, NO_VEL, HULL_RADIUS);
-  else townConstrain(world, SPOT, NO_VEL);
+  // A mine's street is the forest's, a few metres off its boards: nothing of the town or a village is there to hold the hull.
+  if (room.name !== "mine") {
+    if (room.site !== undefined) constrainVillage(world.forest.seed, SPOT, NO_VEL, HULL_RADIUS);
+    else townConstrain(world, SPOT, NO_VEL);
+  }
   const ground = world.ground;
   const y = (ground === null ? room.streetY : ground.heightAt(SPOT.x, SPOT.z)) + PLAYER_HALF.y;
   p.pos = { x: SPOT.x, y, z: SPOT.z };

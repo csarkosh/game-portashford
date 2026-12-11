@@ -28,9 +28,9 @@ const { abs, floor } = Math;
 /** The first id of a village's room: the town's rooms are below it. */
 export const VILLAGE_PLACE = 256;
 
-/** Whether an `Inside.place` names a village's room (a room of the town, 1 to 5, is not). */
+/** Whether an `Inside.place` names a village's room (a room of the town, 1 to 5, is not, nor is a mine's, from 2^30: `MINE_PLACE` of `mineRooms.ts`). */
 export function isVillagePlace(place: number): boolean {
-  return place >= VILLAGE_PLACE;
+  return place >= VILLAGE_PLACE && place < 1073741824;
 }
 
 /** The room id of a village's building (the record's `B_ID`). */

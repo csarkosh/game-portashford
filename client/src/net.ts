@@ -23,9 +23,10 @@ import { ASLEEP, BUYING, GOING_IN, GOING_OUT, INSIDE, isPlaceId, newInside, OUTS
 import { WALK_RULES, type Order, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 /** What two ends must share to drive and walk together: the wire's layout and the rules the step runs by (the car has a drivetrain, and no speed limit by place), so an end with other rules is refused at the welcome. */
+/** 13: a boarded mine is a room (`sim/inside/mineRooms.ts`); a peer on 12 would leave a player who walked into one standing at its boards. */
 /** 12: a village store's counter holds a player in phase 7 (`BUYING`, `sim/needs/rules.ts`), a phase a peer on 11 reads as no phase at all. */
 /** 11: a village's room is built `VILLAGE_LIFT` (160 m) over its street, not 60 m (`sim/inside/rooms.ts`), so a peer on 10 would draw and place a player in it at the wrong height. */
-export const WALK_PROTOCOL = 12;
+export const WALK_PROTOCOL = 13;
 
 export type WalkMover = SnapshotMover & { pitch: number; ride: Ride; inside: Inside; needs: Needs; order: Order; key: boolean };
 export type WalkSnapshot = { tick: number; lastProcessedInput: number; clockShift: number; players: WalkMover[]; cars: Car[] };
