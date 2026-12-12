@@ -46,7 +46,7 @@ import { createOpeningTell } from "./game/opening/openingRows.js";
 import { memoryFields, readHeap } from "@csarkosh/engine/game/memoryRead";
 import { playSound } from "./game/playSound.js";
 import { AWAY, AWAY_TIMES, CARD, awayMark } from "./game/town/away.js";
-import { coarsePointer, dropImagesAhead, dropKeptTown, keepRow, keepsHere, lastTownLook } from "./game/town/keptTown.js";
+import { coarsePointer, dropImagesAhead, dropKeptTown, keepDeviceHere, keepRow, keepsHere, lastTownLook } from "./game/town/keptTown.js";
 import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -221,7 +221,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             driveModelsQueued = false;
             // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
             // game keeps its own town for it (`keepsHere`: on a finger too, but not where `keep=0` or the memory says no), never in a party.
-            if (h.lobby === null && keepsHere(false)) h.keepForNext(true);
+            // The graphics device too where the address asks for it (`keepdevice=1`): off otherwise, until it has been seen on players' machines.
+            if (h.lobby === null && keepsHere(false)) {
+              if (keepDeviceHere()) h.keepForNext(true, { device: true });
+              else h.keepForNext(true);
+            }
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);

@@ -498,6 +498,10 @@ describe("the music made ready in the cold open's spare frames", () => {
       { lobby: null, coarse: true, search: "", memory: 2, asks: false },
       { lobby: null, coarse: true, search: "", memory: 8, asks: true },
       { lobby: null, coarse: true, search: "", memory: undefined, asks: true },
+      // The device is asked for only where the address says so, and never where nothing is kept.
+      { lobby: null, coarse: true, search: "?keepdevice=1", memory: 8, asks: true, device: true },
+      { lobby: null, coarse: true, search: "?keepdevice=0", memory: 8, asks: true },
+      { lobby: null, coarse: true, search: "?keep=0&keepdevice=1", memory: 8, asks: false },
     ];
     for (const o of cases) {
       installStandInDom();
@@ -512,7 +516,7 @@ describe("the music made ready in the cold open's spare frames", () => {
       page.played();
       host.lobby = o.lobby;
       cold.hooks!.started();
-      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual(o.asks ? [[true]] : []);
+      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual(o.asks ? [(o as { device?: boolean }).device === true ? [true, { device: true }] : [true]] : []);
       cold.hooks!.stopped();
       page.turnedAway();
     }

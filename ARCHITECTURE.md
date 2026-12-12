@@ -2589,7 +2589,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
   trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: a finger
   too, but not where the address says `keep=0` or the browser says less than 4 GiB; the engine decides for the low tier itself)
-  and never in a party. It is let go
+  and never in a party. With `keepdevice=1` in the address (`keepDeviceAsked`) it asks for the graphics device to be kept for that
+  session too (`keepForNext(true, { device: true })`), so the pipelines the cold open compiled are not compiled again; without it
+  each session has a new device. It is let go
   (`keepForNext(false)`) where the game lets its kept town go or withdraws the world asked ahead: a failed hand-off, the
   drive in's town failing (the detective's session starts in the town), and the title page or a visitor turned away; the
   engine also lets it go once the drive in is ready. The page asks the shell, where the session to come is the drive

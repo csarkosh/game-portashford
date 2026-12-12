@@ -108,6 +108,24 @@ export function keepSwitchOff(search: string): boolean {
   }
 }
 
+/** Whether the address asks for the graphics device to be kept for the session after the cold open too: `keepdevice=1` in its query. */
+export function keepDeviceAsked(search: string): boolean {
+  try {
+    return new URLSearchParams(search).get("keepdevice") === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** `keepDeviceAsked` of this page's address, read now; false where it cannot be read. */
+export function keepDeviceHere(): boolean {
+  try {
+    return typeof location !== "undefined" && keepDeviceAsked(location.search);
+  } catch {
+    return false;
+  }
+}
+
 /** This page's `KeepEnv`, read now. Nothing it reads may throw into the game: what cannot be read is taken as absent. */
 export function pageKeepEnv(): KeepEnv {
   let memory: number | undefined;
