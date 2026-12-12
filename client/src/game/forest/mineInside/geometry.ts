@@ -83,8 +83,8 @@ const RELIEF = 0.04;
  * The daylight's spill: the rock, timber and track within `SPILL_REACH` metres of `SPILL_AT` (the pane's centre, room frame) take a glow by their distance from it, `SPILL_PEAK` at the pane and falling smoothly to nothing (a glow under 1 is day-lit: no hours code, so
  * the town's shader keeps it by the day's light and puts it out at night; the cave's shader keeps only a glow). Set per vertex, so it is a gradient and not a step from polygon to polygon.
  */
-export const SPILL_REACH = 9;
-export const SPILL_PEAK = 3;
+export const SPILL_REACH = 6.5;
+export const SPILL_PEAK = 2.2;
 export const SPILL_AT = { s: MOUTH_S, y: 1.15, d: -MOUTH_BEHIND } as const;
 /** How far the sleeve's floor sinks over its length (the apron beyond it is 1.5 cm under the room's floor). */
 const SLEEVE_SINK = 0.0125;
@@ -376,7 +376,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
       }
       for (let k = 0; k < rimO.length - 1; k++) {
         const id = 3200000 + k;
-        rockQuad(rimO[k] as Vec3, rimO[k + 1] as Vec3, rimI[k + 1] as Vec3, rimI[k] as Vec3, [0, 0, 1], surf(ctx, wallLayer, vary(WALL_ALBEDO, 0.68 + 0.12 * hash01(id, salt + 9)), [1, 0, 0], [0, 1, 0], { wear: 0.45, wearKind: "grime" }), id);
+        rockQuad(rimO[k] as Vec3, rimO[k + 1] as Vec3, rimI[k + 1] as Vec3, rimI[k] as Vec3, [0, 0, 1], surf(ctx, wallLayer, vary(WALL_ALBEDO, 0.68 + 0.12 * hash01(id, salt + 9)), [1, 0, 0], [0, 1, 0], { wear: 0.15, wearKind: "grime" }), id);
       }
     }
     // The floor: the cell's floor columns carried out on, level, then 5 cm more to the pane's plane.
@@ -514,7 +514,7 @@ function smoothRock(a: MeshArrays, rockTriangles: number, floorY: number): void 
 }
 
 /**
- * The daylight's spill (`SPILL_AT`): every textured vertex of the mesh that glows by nothing of its own is given a glow of `SPILL_PEAK * (1 - t)^3` (over 1 at the opening: the day's glow is the colour times it, so the rock there is nearly white and the opening's edge melts into the light), `t` its distance from the pane's centre over `SPILL_REACH`, none past it; and a slight cool cast on its tint by the
+ * The daylight's spill (`SPILL_AT`): every textured vertex of the mesh that glows by nothing of its own is given a glow of `SPILL_PEAK * (1 - t)^4` (over 1 at the opening: the day's glow is the colour times it, so the rock there is nearly white and the opening's edge melts into the light), `t` its distance from the pane's centre over `SPILL_REACH`, none past it; and a slight cool cast on its tint by the
  * same share. Vertex by vertex, so it is a smooth gradient along the walls, roof and floor; the lens of a lamp or the panel keep their own glow.
  */
 function spillDaylight(a: MeshArrays, room: InsideRoom): void {
@@ -528,7 +528,7 @@ function spillDaylight(a: MeshArrays, room: InsideRoom): void {
     const y = (a.positions[i * 3 + 1] as number) - room.floorY;
     const t = Math.hypot(s - SPILL_AT.s, y - SPILL_AT.y, d - SPILL_AT.d) / SPILL_REACH;
     if (t >= 1) continue;
-    const share = (1 - t) * (1 - t) * (1 - t);
+    const share = (1 - t) * (1 - t) * (1 - t) * (1 - t);
     a.surface[i * 12 + 3] = SPILL_PEAK * share;
     a.surface[i * 12 + 4] = (a.surface[i * 12 + 4] as number) * (1 - 0.1 * min(1, 3 * share));
     a.surface[i * 12 + 6] = (a.surface[i * 12 + 6] as number) * (1 + 0.12 * min(1, 3 * share));
