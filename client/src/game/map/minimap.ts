@@ -16,7 +16,7 @@ import { WATCH_FIXTURE, mapAsk } from "./mapCommand.js";
 import { installMapDebug, mapDebug } from "./mapDebug.js";
 import { pageVillageIndex } from "../../farVillageIndex.js";
 import type { VillageIndex } from "./mapVillages.js";
-import type { VillageRow } from "./villageRow.js";
+import { rowOf, type VillageRow } from "./villageRow.js";
 import { warmedNear } from "../town/villageWarm.js";
 import type { Village } from "../../sim/villages/record.js";
 import { coastStreetName, roadTablesFor, type RoadWorld } from "./mapRoads.js";
@@ -328,6 +328,11 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   /** The villages the phone's list shows now (nearest first), and the scratch the nearest are found into once a second. */
   const listed: VillageRow[] = [];
   const nearRows: VillageRow[] = [];
+  // The player's speed, the last place, the activity the index is given, and the villages at hand it is shown.
+  let speed = 0, lastX = 0, lastZ = 0, seenAt = -Infinity;
+  const activity = { speed: 0, mapOpen: false };
+  const seenVillages: Village[] = [];
+  const seenRows: VillageRow[] = [];
   const flagRow: VillageRow[] = [];
   const villageAt = (x: number, z: number): string | null => {
     if (env.villages == null || env.villages.nearest(x, z, 1, flagRow) < 1) return null;
@@ -671,7 +676,21 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     }
     if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
     budget.begin();
-    env.villages?.step(f.seed, f.z, now, () => !budget.exhausted());
+    // How fast the player moves (smoothed over a few frames) and whether the large map is open: the index asks the workers only while the map is open or the player has been still (`mapVillages.ts`).
+    if (dt > 0) speed += (Math.min(80, Math.hypot(f.x - lastX, f.z - lastZ) / dt) - speed) * Math.min(1, dt * 3);
+    lastX = f.x;
+    lastZ = f.z;
+    activity.speed = speed;
+    activity.mapOpen = paused;
+    env.villages?.step(f.seed, f.z, now, () => !budget.exhausted(), activity);
+    // The villages whose records are at hand (made within 4 km by the drawing side) stand in the index at no worker's cost, once a second.
+    if (env.villages != null && env.villagesNear != null && now - seenAt >= 1) {
+      seenAt = now;
+      const n = env.villagesNear(f.seed, f.x, f.z, 4000, seenVillages);
+      seenRows.length = 0;
+      for (let i = 0; i < n; i++) seenRows.push(rowOf(seenVillages[i] as Village));
+      env.villages.see(seenRows);
+    }
     ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z, budget);
     if (drawer !== null && drawer.built > 0) {
       last.buildMs = drawer.buildMs;

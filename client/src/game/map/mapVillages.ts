@@ -30,6 +30,11 @@ export const INDEX_GAP_MS = 2000;
 export const INDEX_GAP_SLOW_MS = 4000;
 /** After this many `later` answers for a window an ask tells the worker to make the home stops' table itself (a worker without it answers `later` otherwise). */
 export const BUILD_AFTER = 3;
+/** The player's slowness that lets the index ask the workers while the map is closed: slower than this, metres a second, for `STILL_FOR` seconds. */
+export const STILL_SPEED = 1.5;
+export const STILL_FOR = 3;
+/** What the index is told each frame of the player: how fast they move and whether the large map (the phone) is open. The index asks the workers only while the map is open or the player has been still. */
+export type Activity = { readonly speed: number; readonly mapOpen: boolean };
 export type VillagePace = { slow(): boolean; busy(): boolean };
 
 /** How long to wait before asking again when no worker could take an ask, seconds. */
@@ -43,6 +48,8 @@ export type VillageReply =
 export type VillageLink = { ask(seed: number, w: number, build?: boolean): boolean; listen(f: (m: VillageReply) => void): void };
 
 export type VillageStats = { asked: number; answered: number; later: number; timeouts: number; gaveUp: number; rejected: number; noChannel: number; ms: number; msMost: number; windows: number; villages: number;
+  /** Asks sent while the player moved with the map closed (never), while the map was open, and while the player was still; and the villages seen on the page (records at hand) that stand in the index without an ask. */
+  asksMoving: number; asksMapOpen: number; asksStill: number; seenRows: number;
   /** The slowest single turn of any answer, milliseconds, and what it did (a worker's op runs in turns: the walk, the highway village, each valley's); and the last answer's turns, each with its own milliseconds and kind. */
   turnMsMost: number; turnKindMost: string; turnMs: number[]; turnKinds: string[] };
 
@@ -54,7 +61,9 @@ const near: number[] = [];
 
 export type VillageIndex = {
   /** Brings the index up to date for a player at z (`spare`, when given, says whether the frame has budget left for the cache's writing, which is put off to a frame that has): reads the cache on a new seed, asks for the nearest unknown window if none is asked, writes the cache when it is time. `now` in seconds. */
-  step(seed: number, playerZ: number, now: number, spare?: () => boolean): void;
+  step(seed: number, playerZ: number, now: number, spare?: () => boolean, activity?: Activity): void;
+  /** Puts villages whose records are at hand on the page (their rows made by `rowOf`, at no worker's cost) among the known, kept apart from the windows: a window is not known by them, and one the windows have is not doubled. Reads see them. */
+  see(rows: readonly VillageRow[]): void;
   /** Fills `out` with the known villages whose z lies in `z0` to `z1`, and answers how many. */
   villagesIn(z0: number, z1: number, out: VillageRow[]): number;
   /** Fills `out` with the `n` known villages nearest (x, z) by straight distance, nearest first. */
@@ -82,13 +91,22 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
   let dirty = false;
   let dirtyAt = 0;
   let dirtyFrom = 0;
-  const st: VillageStats = { asked: 0, answered: 0, later: 0, timeouts: 0, gaveUp: 0, rejected: 0, noChannel: 0, ms: 0, msMost: 0, windows: 0, villages: 0, turnMsMost: 0, turnKindMost: "", turnMs: [], turnKinds: [] };
+  // The villages seen on the page, by site and k; and the keys of the windows' rows (to leave a seen one out where a window has it).
+  const seen = new Map<string, VillageRow>();
+  let keys = new Set<string>();
+  const keyOf = (r: VillageRow): string => `${r.site}|${r.k}`;
+  // Since when the player has been slower than `STILL_SPEED`, seconds, or NaN while they move.
+  let stillSince = NaN;
+  const st: VillageStats = { asked: 0, answered: 0, later: 0, timeouts: 0, gaveUp: 0, rejected: 0, noChannel: 0, ms: 0, msMost: 0, windows: 0, villages: 0, asksMoving: 0, asksMapOpen: 0, asksStill: 0, seenRows: 0, turnMsMost: 0, turnKindMost: "", turnMs: [], turnKinds: [] };
 
   const count = (): void => {
     let n = 0;
     for (const rows of windows.values()) n += rows.length;
     st.windows = windows.size;
     st.villages = n;
+    keys = new Set();
+    for (const rows of windows.values()) for (const r of rows) keys.add(keyOf(r));
+    st.seenRows = seen.size;
   };
 
   const trim = (): void => {
@@ -198,8 +216,21 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
 
   return {
     windowOf: (z) => Math.floor(z / WINDOW),
-    step(s, z, t, spare) {
+    see(rows) {
+      for (const r of rows) {
+        const k = keyOf(r);
+        if (seen.has(k)) continue;
+        seen.set(k, r);
+        while (seen.size > 64) seen.delete(seen.keys().next().value as string);
+      }
+      st.seenRows = seen.size;
+    },
+    step(s, z, t, spare, activity) {
       now = t;
+      if (activity !== undefined) {
+        if (activity.speed >= STILL_SPEED) stillSince = NaN;
+        else if (Number.isNaN(stillSince)) stillSince = t;
+      }
       lastZ = z;
       if (s !== seed) {
         seed = s;
@@ -208,6 +239,8 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
         outstanding = null;
         tries.clear();
         gaveUp.clear();
+        seen.clear();
+        stillSince = NaN;
         load();
         count();
       }
@@ -219,7 +252,11 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
         outstanding = null;
       }
       if (now < waitUntil) return;
-      if (pace !== undefined && (now - firstAt < INDEX_START_MS / 1000 || now - answeredAt < (pace.slow() ? INDEX_GAP_SLOW_MS : INDEX_GAP_MS) / 1000 || pace.busy())) return;
+      // With the map open the asks go at full pace (one at a time, the keeper's rule kept); with it closed, only while the player has been still for a few seconds, at the paced gaps; never while they move.
+      const open = activity?.mapOpen === true;
+      const still = !Number.isNaN(stillSince) && now - stillSince >= STILL_FOR;
+      if (activity !== undefined && !open && !still) return;
+      if (pace !== undefined && (now - firstAt < INDEX_START_MS / 1000 || (!open && now - answeredAt < (pace.slow() ? INDEX_GAP_SLOW_MS : INDEX_GAP_MS) / 1000) || pace.busy())) return;
       // The nearest unknown window within reach.
       const here = Math.floor(z / WINDOW);
       const span = Math.ceil(INDEX_REACH / WINDOW);
@@ -242,35 +279,41 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
       }
       outstanding = { w: best, at: now };
       st.asked++;
+      if (activity !== undefined) {
+        if (open) st.asksMapOpen++;
+        else if (still) st.asksStill++;
+        else st.asksMoving++;
+      }
     },
     villagesIn(z0, z1, out) {
       out.length = 0;
       for (let w = Math.floor(z0 / WINDOW); w <= Math.floor(z1 / WINDOW); w++) {
         for (const r of windows.get(w) ?? NONE) if (r.z >= z0 && r.z <= z1) out.push(r);
       }
+      for (const r of seen.values()) if (r.z >= z0 && r.z <= z1 && !keys.has(keyOf(r))) out.push(r);
       return out.length;
     },
     nearest(x, z, n, out) {
       out.length = 0;
       near.length = 0;
-      for (const rows of windows.values()) {
-        for (const r of rows) {
-          const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);
-          if (out.length >= n && d >= (near[n - 1] as number)) continue;
-          let i = out.length < n ? out.length : n - 1;
-          while (i > 0 && (near[i - 1] as number) > d) {
-            out[i] = out[i - 1] as VillageRow;
-            near[i] = near[i - 1] as number;
-            i--;
-          }
-          out[i] = r;
-          near[i] = d;
+      const add = (r: VillageRow): void => {
+        const d = (r.x - x) * (r.x - x) + (r.z - z) * (r.z - z);
+        if (out.length >= n && d >= (near[n - 1] as number)) return;
+        let i = out.length < n ? out.length : n - 1;
+        while (i > 0 && (near[i - 1] as number) > d) {
+          out[i] = out[i - 1] as VillageRow;
+          near[i] = near[i - 1] as number;
+          i--;
         }
-      }
+        out[i] = r;
+        near[i] = d;
+      };
+      for (const rows of windows.values()) for (const r of rows) add(r);
+      for (const r of seen.values()) if (!keys.has(keyOf(r))) add(r);
       return out.length;
     },
     known: (w) => windows.has(w),
-    stats: () => ({ ...st, turnMs: st.turnMs.slice(), turnKinds: st.turnKinds.slice() }),
+    stats: () => ({ ...st, seenRows: seen.size, turnMs: st.turnMs.slice(), turnKinds: st.turnKinds.slice() }),
   };
 }
 
