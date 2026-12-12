@@ -1,6 +1,6 @@
 /**
  * What stands in a mine besides its rock (`geometry.ts` lays the rock): the timber sets and their lagging, the track (ties, two rails, a connector round each turn) with its ore car, loose rock at the caved ends and on the floor, an ore chute,
- * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set as a frame, a lintel and jambs, and a panel of daylight behind it). Pure: arrays in, polygons out.
+ * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set as a frame, a lintel and jambs, and a pane of the rooms' through glass or a panel of daylight behind it). Pure: arrays in, polygons out.
  *
  * It follows how a small working was kept, 1890 to 1940, and stood 60 to 100 years: round poles a little out of true (a leaning set, a cracked cap), iron that is a dark rust, boards that are grey. Never a word, letter, number or symbol on
  * anything, and no glow but the mouth's panel and its spill (`geometry.ts`).
@@ -17,6 +17,7 @@ import { CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, type FittingCar, type FittingChute, 
 import { MeshBuilder, hash01, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { Fx } from "../../town/townSurface.js";
 import { meanOf } from "../../town/materials.js";
+import { glassSheet } from "../../town/roomGlass.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
 
@@ -49,6 +50,8 @@ export type Ctx = {
   readonly drawn: DrawnFitting[];
   /** The layer the rock's walls are on (the jambs of the mouth and the shaft of a raise are of it too). */
   readonly rock: LayerName;
+  /** The builder of marked glass (`MeshBuilder.marked`'s kind), where the mouth lays a pane of the rooms' through glass in place of the white panel; null keeps the panel. */
+  readonly glass: MeshBuilder | null;
 };
 
 /** The mouth: the door's centre along the room's front, and its opening. */
@@ -189,7 +192,7 @@ export function lampSites(maze: MineMaze): { s: number; d: number }[] {
 
 // ---------------------------------------------------------------------------------------------------------------- the mouth
 
-/** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the panel of daylight (a glow of 0.95, no hours, 0.6 m beyond the door). */
+/** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the daylight: a pane of the rooms' through glass 0.6 m beyond the door (`roomGlass.ts`), or, where the renderer keeps no frame to read, a plain panel (a glow of 0.95, no hours). */
 function mouth(c: Ctx): void {
   const rock = (u: Vec3, v: Vec3): Surface => surf(c, c.rock, [0.27, 0.26, 0.24], u, v, { wear: 0.3, wearKind: "grime" });
   const wallS = rock([1, 0, 0], [0, 1, 0]);
@@ -199,13 +202,14 @@ function mouth(c: Ctx): void {
   face(c, [[s0, 0, 0], [MOUTH_S - DOOR_HALF, 0, 0], [MOUTH_S - DOOR_HALF, DOOR_HEAD, 0], [s0, DOOR_HEAD, 0]], [0, 0, 1], wallS);
   face(c, [[MOUTH_S + DOOR_HALF, 0, 0], [s1, 0, 0], [s1, DOOR_HEAD, 0], [MOUTH_S + DOOR_HALF, DOOR_HEAD, 0]], [0, 0, 1], wallS);
   face(c, [[s0, DOOR_HEAD, 0], [s1, DOOR_HEAD, 0], [s1, MOUTH_ROOF, 0], [s0, MOUTH_ROOF, 0]], [0, 0, 1], wallS);
-  // The daylight: a plain flat sheet, no layer, of a bright cool white (a colour past 1: the colours are half floats), a glow just under 1 and no hours code, so the shader keeps it by day and puts it out at night. It stands 0.6 m beyond the door plane, behind
+  // The daylight: with a glass builder, one through pane (the blurred kept frame with its ink line); else a plain flat sheet, no layer, of a bright cool white (a colour past 1: the colours are half floats), a glow just under 1 and no hours code, so the shader keeps it by day and puts it out at night. It stands 0.6 m beyond the door plane, behind
   // the frame, and a sleeve of rock runs from the door plane to it so that no gap shows.
   const out = -MOUTH_BEHIND;
   const l = MOUTH_S - DOOR_HALF;
   const r = MOUTH_S + DOOR_HALF;
   const pts: Vec3[] = [c.p(l, 0, out), c.p(r, 0, out), c.p(r, DOOR_HEAD, out), c.p(l, DOOR_HEAD, out)];
-  c.b.sheet(pts, [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 0, 2, 3], c.v(0, 0, 1), PANEL_COLOUR, { glow: PANEL_GLOW });
+  if (c.glass !== null) glassSheet(c.glass, [pts[0] as Vec3, pts[1] as Vec3, pts[2] as Vec3, pts[3] as Vec3], c.v(0, 0, 1), c.salt, [DOOR_HEAD, 2 * DOOR_HALF]);
+  else c.b.sheet(pts, [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 0, 2, 3], c.v(0, 0, 1), PANEL_COLOUR, { glow: PANEL_GLOW });
   face(c, [[l, 0, 0], [l, 0, out], [l, DOOR_HEAD, out], [l, DOOR_HEAD, 0]], [1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
   face(c, [[r, 0, out], [r, 0, 0], [r, DOOR_HEAD, 0], [r, DOOR_HEAD, out]], [-1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
   face(c, [[l, DOOR_HEAD, 0], [l, DOOR_HEAD, out], [r, DOOR_HEAD, out], [r, DOOR_HEAD, 0]], [0, -1, 0], rock([1, 0, 0], [0, 0, 1]));

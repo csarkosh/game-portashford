@@ -17,6 +17,7 @@ import { FLOOR_LAYER, ROCK_LAYER, mineInsideMesh, type MineInsideMesh } from "..
 import { MOUTH_S } from "../../src/game/forest/mineInside/dress.js";
 import { meanOf } from "../../src/game/town/materials.js";
 import { TOWN_LAYERS } from "../../src/game/town/townLayers.js";
+import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { nearPairs, trianglesOf } from "../townWorld/nearPlanes.js";
 
 const SEEDS = [7, 20261121];
@@ -376,5 +377,41 @@ describe("the mine's inside", () => {
         }
       }
     });
+  });
+
+  it("shows the exit through the rooms' glass when asked: one pane, a small forest outside, no white panel and no rock beyond the pane", () => {
+    for (let k = 0; k < 3; k++) {
+      const m = MINES[k] as Mine;
+      const plain = BUILT[k] as MineInsideMesh;
+      expect(plain.through, "the default keeps the white panel").toBeNull();
+      expect(plain.outside).toBeNull();
+      const t = mineInsideMesh(m.room, m.maze, m.plan, { through: true });
+      const through = t.through as MeshArrays;
+      expect(through.positions.length / 3, `mine ${k}: one pane`).toBe(4);
+      expect(through.indices.length / 3).toBe(2);
+      // Its corners: the door's width and head, 0.6 m beyond the door plane; its normal faces into the mine.
+      for (let i = 0; i < 4; i++) {
+        const p = toRoom(m.room, through.positions[i * 3] as number, through.positions[i * 3 + 1] as number, through.positions[i * 3 + 2] as number);
+        expect(p.d).toBeCloseTo(-0.6, 2);
+        expect(Math.abs(p.s - MOUTH_S)).toBeCloseTo(0.7, 2);
+        expect([0, 1.9].some((y) => Math.abs(p.y - y) < 0.01)).toBe(true);
+        const n = toRoom(m.room, m.room.ox + (through.normals[i * 3] as number), m.room.floorY + (through.normals[i * 3 + 1] as number), m.room.oz + (through.normals[i * 3 + 2] as number));
+        expect(n.d).toBeCloseTo(1, 3);
+      }
+      const out = t.outside as MeshArrays;
+      expect(out.positions.length / 3).toBeLessThan(1500);
+      expect(out.positions.length).toBeGreaterThan(0);
+      for (let i = 0; i < out.positions.length / 3; i++) expect(out.surface[i * 12 + 3], "no glow outside").toBe(0);
+      // Beyond the pane only: no vertex of the outside stands nearer than its plane.
+      for (let i = 0; i < out.positions.length / 3; i++) expect(toRoom(m.room, out.positions[i * 3] as number, out.positions[i * 3 + 1] as number, out.positions[i * 3 + 2] as number).d).toBeLessThanOrEqual(-0.6 + TOL);
+      // No glow in the main mesh at the mouth (the panel is gone), and no vertex of it out beyond the pane's plane within the opening.
+      const a = t.arrays;
+      for (let i = 0; i < a.positions.length / 3; i++) {
+        const p = toRoom(m.room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
+        if ((a.surface[i * 12] as number) < 0) expect(a.surface[i * 12 + 3] as number, `mine ${k} vertex ${i}`).toBeLessThan(0.5);
+        if (Math.abs(p.s - MOUTH_S) < 0.7 + TOL && p.y < 1.9 + TOL) expect(p.d, `mine ${k} vertex ${i}`).toBeGreaterThanOrEqual(-0.6 - TOL);
+      }
+      expect(t.triangles).toBe(plain.triangles - 2);
+    }
   });
 });

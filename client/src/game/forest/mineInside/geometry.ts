@@ -13,6 +13,9 @@
  * rock (0.22 to 0.30: the torch lights a surface by its own colour, so a near black one shows nothing), with grime over it, damp low on some walls and rust on the roof under the lamps. Nothing glows but the mouth's daylight (`dress.ts`) and the first 4 m
  * of floor and walls round it, which take a faint spill by their distance from it.
  *
+ * **The exit.** The mouth's opening is shown as the rooms' windows are (`town/roomGlass.ts`): one pane of through glass 0.6 m beyond the door plane, facing into the mine, returned as `through` for the rooms' glass material to draw (the blurred kept frame with its ink line), with a small
+ * forest standing beyond it (`mineOutside.ts`, returned as `outside`), so that the glass shows a place. With `opts.through` off there is no pane: the opening is a plain white panel of glow 0.95 (where the renderer keeps no frame to read), and `through` and `outside` are null.
+ *
  * Positions are in the world, so the mesh needs no placing; in `Float32` that is about a millimetre at the far side of a forest cell, which is why the tests that compare against the maze's cells allow 3 mm.
  */
 import type { MinePlan } from "../../../sim/forest/mine.js";
@@ -22,6 +25,7 @@ import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../..
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
 import { MOUTH_ROOF, MOUTH_S, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
+import { mineOutside } from "./mineOutside.js";
 import { mineFittings } from "../../../sim/forest/mineFittings.js";
 
 /** The layer the walls, the roof, the mouth's sleeve and the raise are drawn on (a dark fractured rock face, mean linear colour 0.034, which the tint lifts), and the floor's. */
@@ -42,9 +46,17 @@ export type MineInsideMesh = {
   readonly lamps: readonly Lamp[];
   /** The runs of vertices that draw the solid fittings (the car, each fall's body, the chute's trough), for the tests that hold them to the walking's blocks. */
   readonly drawn: readonly DrawnFitting[];
+  /** The mouth's pane of through glass, drawn by the rooms' glass material; null where the white panel is laid instead. */
+  readonly through: MeshArrays | null;
+  /** The apron, the forest floor and the trees seen through the pane, lit by the scene; null where the white panel is laid instead. */
+  readonly outside: MeshArrays | null;
 };
 
-export type MineInsideOpts = { readonly rock?: LayerName };
+export type MineInsideOpts = {
+  readonly rock?: LayerName;
+  /** Lay the mouth's daylight as one pane of the rooms' through glass (`roomGlass.ts`) with a small forest outside it (`mineOutside.ts`), returned as `through` and `outside`, in place of the plain white panel. */
+  readonly through?: boolean;
+};
 
 /** The lattice's step, its squares along the room's side, its points, and the rows of a wall (the foot, five between, the roof's edge). */
 const Q = 0.5;
@@ -97,6 +109,7 @@ const spread = (x: number, y: number, salt: number): number => clamp01((rough(x,
 export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan, opts?: MineInsideOpts): MineInsideMesh {
   const wallLayer = opts?.rock ?? ROCK_LAYER;
   const b = new MeshBuilder(false);
+  const glass = opts?.through === true ? new MeshBuilder() : null;
   const salt = plan.hash | 0;
   const h = (i: number, j: number, k: number): number => hash01(Math.imul(i, 97) + Math.imul(j, 8191) + salt, k);
   const p = (s: number, y: number, d: number): Vec3 => [room.ox + room.tx * s - room.nx * d, room.floorY + y, room.oz + room.tz * s - room.nz * d];
@@ -235,7 +248,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   };
 
   const drawn: DrawnFitting[] = [];
-  const ctx: Ctx = { b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, fittings: mineFittings(maze, plan.hash), drawn, rock: wallLayer };
+  const ctx: Ctx = { b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, fittings: mineFittings(maze, plan.hash), drawn, rock: wallLayer, glass };
 
   // Rust on the roof under the lamps.
   const sites = lampSites(maze).map((q) => p(q.s, 0, q.d));
@@ -333,7 +346,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   dress(ctx, raiseAt, (i, j) => at(2 * i, 2 * j, TOP));
   const arrays = b.take();
   smoothRock(arrays, rockTriangles, room.floorY);
-  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps, drawn };
+  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
 }
 
 /**

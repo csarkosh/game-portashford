@@ -98,7 +98,7 @@ function aMine(): number {
 }
 
 const noop = (): void => undefined;
-const host = (): Parameters<typeof createMineInsideParts>[0] => ({ engine: {} as never, scene: {} as never, material: {} as never, order: 7, seed: SEED, uploads: { count: noop, made: noop, dropped: noop } as never });
+const host = (): Parameters<typeof createMineInsideParts>[0] => ({ engine: {} as never, scene: {} as never, material: {} as never, order: 7, seed: SEED, uploads: { count: noop, made: noop, dropped: noop } as never, through: null, outside: null });
 
 describe("the mine drawer", () => {
   it("builds the mine the player stands in once, says it is drawn, and lets it go when they are out", () => {

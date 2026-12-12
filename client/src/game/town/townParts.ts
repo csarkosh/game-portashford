@@ -941,7 +941,7 @@ export const townPartsWith = (
         : null;
       const roomsThrough = seeThrough?.through ?? null;
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
-      mineInside = cave === null ? null : createMineInsideParts({ engine, scene, material: cave, order: orders.of(cave) ?? DRAW_ORDER.scenery, seed: worldSeed, uploads: host.uploads });
+      mineInside = cave === null ? null : createMineInsideParts({ engine, scene, material: cave, order: orders.of(cave) ?? DRAW_ORDER.scenery, seed: worldSeed, uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, outside: { material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery } });
       lamps = lampsLitBy(lampSites(ground), opts.windowLight);
       lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
