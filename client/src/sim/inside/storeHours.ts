@@ -32,10 +32,25 @@ export function storeOpenAt(planId: number, hour: number): boolean {
   return t >= open && t < close;
 }
 
+/** The grocery trade's table hours (`TABLE.grocery` of `hours.ts`). */
+export const GROCERY_OPEN = 7;
+export const GROCERY_CLOSE = 22;
+
+/** The hours a town's grocery in unit `unitId` of building `buildingId` keeps: [open, close], whole hours, the unit's seed being `buildingId * 31 + unitId` as `unitHours` has it. */
+export function groceryHoursOf(buildingId: number, unitId: number): readonly [number, number] {
+  const seed = buildingId * 31 + unitId;
+  return [GROCERY_OPEN + nudge(seed, 1), GROCERY_CLOSE + nudge(seed, 2)];
+}
+
 const PLAN_IDS = new Map<InsideRoom, number>();
 
-/** Whether a room is open for buying at `hour`: a store at its hours, and any other room always (a bar's and cafe's seats are not held to hours). A store whose village cannot be made now is shut. */
+/** Whether a room is open for buying at `hour`: a village store or a town grocery at its hours, and any other room always (a bar's and cafe's seats are not held to hours). A store whose village cannot be made now is shut. */
 export function roomOpenAt(seed: number, room: InsideRoom, hour: number): boolean {
+  if (room.name === "grocery") {
+    const [open, close] = groceryHoursOf(room.building, room.unit);
+    const t = hour - 24 * Math.floor(hour / 24);
+    return t >= open && t < close;
+  }
   if (room.name !== "store") return true;
   let id = PLAN_IDS.get(room);
   if (id === undefined) {

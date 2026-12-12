@@ -15,6 +15,8 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  */
 export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/inside/townShops.test.ts": 40,
+  "test/inside/groceryHours.test.ts": 30,
+  "test/inside/groceryBuy.test.ts": 15,
   "test/roadside/pullOffGround.test.ts": 757,
   "test/townWorld/openFaces.test.ts": 563,
   "test/townWorld/geometry.test.ts": 533,
