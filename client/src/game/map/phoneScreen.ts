@@ -269,6 +269,22 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
   }
   let shownVillages = 0;
   let room = 0;
+  /** The list as last given: the rows are made from it alone, whenever it or the room for them changes. */
+  let listed: readonly { readonly name: string; readonly distance: string }[] = [];
+  const showVillages = (): void => {
+    let n = 0;
+    vrows.forEach((r, i) => {
+      const v = listed[i];
+      const on = i < room && v !== undefined && v.name !== "" && v.distance !== "";
+      if (on) n = i + 1;
+      r.row.classList.toggle("on", on);
+      const name = on && v !== undefined ? v.name : "";
+      const dist = on && v !== undefined ? v.distance : "";
+      if (r.name.textContent !== name) r.name.textContent = name;
+      if (r.dist.textContent !== dist) r.dist.textContent = dist;
+    });
+    shownVillages = n;
+  };
   sheetEl.append(handle, rowsEl);
   const home = doc.createElement("div");
   home.className = "homebar";
@@ -329,10 +345,8 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
       cutout.style.height = `${l.cutout.h}px`;
       statusbar.style.height = `${l.statusH}px`;
       room = Math.max(0, Math.min(VILLAGE_ROWS, Math.floor((SHEET_SHARE * l.screenH - sheetHeight("expanded", places.length)) / 54)));
-      if (shownVillages > room) {
-        shownVillages = room;
-        vrows.forEach((r, i) => r.row.classList.toggle("on", i < shownVillages));
-      }
+      // The rows shown are the list's own again (its first `room`): a row is on only with a name and a distance in it.
+      showVillages();
       applySheet();
       search.style.top = `${l.statusH + SEARCH_GAP}px`;
     },
@@ -347,19 +361,10 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
       sDist.textContent = has && distance !== null ? ` · ${distance}` : "";
     },
     setVillages(list) {
-      const n = Math.min(list.length, room);
-      vrows.forEach((r, i) => {
-        const v = list[i];
-        const on = i < n && v !== undefined;
-        r.row.classList.toggle("on", on);
-        if (!on || v === undefined) return;
-        if (r.name.textContent !== v.name) r.name.textContent = v.name;
-        if (r.dist.textContent !== v.distance) r.dist.textContent = v.distance;
-      });
-      if (n !== shownVillages) {
-        shownVillages = n;
-        applySheet();
-      }
+      listed = list.slice();
+      const before = shownVillages;
+      showVillages();
+      if (shownVillages !== before) applySheet();
     },
     villageRoom: () => room,
     setRow(id, distance, nearest, chosen) {

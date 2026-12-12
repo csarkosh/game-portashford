@@ -30,7 +30,7 @@ import { MapDrawer, OVERVIEW_MPP, type Scene } from "./mapDraw.js";
 import { FrameBudget } from "./mapBudget.js";
 import { TEXT_NEW_MAX } from "./mapCtx.js";
 import type { MapFrame } from "./mapFeed.js";
-import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
+import { ARRIVED, VILLAGE_FLAG_NEAR, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
 import { createMapReady, type MapReady } from "./mapReady.js";
 import { graphIfMade, type Graph, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
@@ -328,6 +328,12 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   /** The villages the phone's list shows now (nearest first), and the scratch the nearest are found into once a second. */
   const listed: VillageRow[] = [];
   const nearRows: VillageRow[] = [];
+  const flagRow: VillageRow[] = [];
+  const villageAt = (x: number, z: number): string | null => {
+    if (env.villages == null || env.villages.nearest(x, z, 1, flagRow) < 1) return null;
+    const r = flagRow[0] as VillageRow;
+    return Math.hypot(r.x - x, r.z - z) <= VILLAGE_FLAG_NEAR ? r.name : null;
+  };
   /** The villages the scene is drawn with, found for each draw. */
   const sceneRows: VillageRow[] = [];
   /** The villages with records at hand: near the view (drawn up close), and near the two ends of a route (their shops' doors and side streets are on it). */
@@ -471,7 +477,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     }
     // A village shop's pin (the last frame's), chosen as a town place is.
     for (const sp of (drawer as MapDrawer).shopPins) {
-      if (Math.abs(x - sp.x) <= 13 && y >= sp.y - 36 && y <= sp.y + 5 && sp.x >= 6 && sp.y >= 24) {
+      if (sp.drawn && Math.abs(x - sp.x) <= 13 && y >= sp.y - 36 && y <= sp.y + 5) {
         chooseDestination("place", sp.shop.place);
         return;
       }
@@ -718,7 +724,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     profile = driving ? "drive" : "foot";
 
     // The destination, and the route to it from the player (from their building's street door inside one).
-    const goal = goalOf(data);
+    const goal = goalOf(data, villageAt);
     const room = f.place > 0 ? data.places.find((p) => p.id === f.place) : undefined;
     const ox = room === undefined ? f.x : room.x;
     const oz = room === undefined ? f.z : room.z;
@@ -728,7 +734,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       clearDestination();
       dirty = true;
     }
-    const goal2 = goalOf(data);
+    const goal2 = goalOf(data, villageAt);
     // At rest (no destination and no waypoint) the small map is quiet and see-through; with one it comes up. CSS fades between the two.
     // (The dimming is the screen's alone: the canvas carries it, the bezel and the mount stay solid.)
     canvas.classList.toggle("active", nav.dest !== null || nav.waypoints.length > 0);

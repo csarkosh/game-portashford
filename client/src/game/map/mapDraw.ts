@@ -10,9 +10,9 @@
 import { TextGate, type MapCtx, type PathLike } from "./mapCtx.js";
 import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
 import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
-import { areaBox, areasOf, type Inset } from "./mapAreas.js";
+import { AREA_SIZE, areaBox, areasOf, type Inset } from "./mapAreas.js";
 import { formatDistance } from "./mapNav.js";
-import type { VillageRow } from "./villageRow.js";
+import { rowOf, type VillageRow } from "./villageRow.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
 import { VILLAGE_STEP, villageGeo, villageJob, type VillageGeo, type VillageShop } from "./mapVillageGeo.js";
 import type { Village } from "../../sim/villages/record.js";
@@ -87,8 +87,45 @@ export const MAX_VILLAGE_LAYERS = 8;
 /** What a village up close costs a frame at the most: two fills and two edges for its buildings (the shops' apart) and two strokes that make them stand out of open land, two groups of streets, and a pin of three operations and a name for each of three shops. */
 export const OPS_PER_VILLAGE = 4 + 4 + 2 + 3 * 4;
 
+/**
+ * The widths of the driving route's band, pixels, as its casing and its fill: 10 and 6.5 up to the overview's scale; beyond it (the town a few pixels across, the highway and the shore the map's subject) 4 and 2.4, and from 64 m a pixel 3 and 1.8, so that the
+ * band stays a blue line over the highway's yellow (3 px with a 5 px casing) and does not hide it or the shore.
+ */
+export function routeBand(mpp: number): readonly [number, number] {
+  if (mpp <= OVERVIEW_MPP) return [10, 6.5];
+  return mpp < 64 ? [4, 2.4] : [3, 1.8];
+}
+
 /** A village's pin as the last frame drew it: the shop, and where its tip stood on the screen. */
-export type ShopPin = { readonly shop: VillageShop; x: number; y: number };
+export type ShopPin = { readonly shop: VillageShop; readonly village: Village; x: number; y: number; /** Whether the last frame drew this pin itself (not in the view, under the phone's field, or merged into its village's one pin: not). */ drawn: boolean };
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+const boxesMeet = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+/** A village's pins as a frame lays them out: its shown pins, whether they are one pin of the village's now, the village's centre and the box of its buildings on the screen, and the boxes its pins take. */
+type PinGroup = { readonly village: Village; readonly pins: ShopPin[]; merged: boolean; cx: number; cy: number; extent: Box | null; readonly boxes: Box[] };
+
+const EXTENTS = new WeakMap<VillageGeo, Box | null>();
+/** The box of a village's houses and shops in world metres (x0, z0 to x1, z1), kept with the geometry; null for none. */
+function extentOf(geo: VillageGeo | null): Box | null {
+  if (geo === null) return null;
+  let e = EXTENTS.get(geo);
+  if (e === undefined) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const list of [geo.houses, geo.shopFootprints]) {
+      for (const poly of list) {
+        for (let i = 0; i + 1 < poly.length; i += 2) {
+          x0 = Math.min(x0, poly[i] as number);
+          x1 = Math.max(x1, poly[i] as number);
+          z0 = Math.min(z0, poly[i + 1] as number);
+          z1 = Math.max(z1, poly[i + 1] as number);
+        }
+      }
+    }
+    e = Number.isFinite(x0) ? { x0, y0: z0, x1, y1: z1 } : null;
+    EXTENTS.set(geo, e);
+  }
+  return e === null ? null : e;
+}
 
 /** A village up close as the drawing keeps it: its making (a generator, until it is done), its geometry and its paths. */
 type VillageLayer = { job: Generator<number, VillageGeo, void> | null; geo: VillageGeo | null; paths: TilePaths | null };
@@ -594,7 +631,7 @@ export class MapDrawer {
       }
       list.push(l.paths);
       this.drawnVillages.push(l.paths);
-      for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, x: 0, y: 0 });
+      for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, village: v, x: 0, y: 0, drawn: false });
     }
   }
 
@@ -758,6 +795,7 @@ export class MapDrawer {
     // Everything else is in the view's pixels.
     ctx.setTransform(k, 0, 0, k, 0, 0);
     this.labels(s, pal, shown);
+    this.pinLayout(s);
     this.villageMarks(s, pal);
     if (detail) this.namedPlaces(s, pal);
     if (s.route !== null) this.route(s, pal);
@@ -769,6 +807,82 @@ export class MapDrawer {
       this.ops += 2;
     }
     this.textPending = this.gate.deferred;
+  }
+
+  /** Where the village pins stand this frame: each village's drawn pins, or its one pin where they would meet, and the screen box of its buildings. */
+  private readonly groups: PinGroup[] = [];
+  /** The boxes of every village pin drawn this frame (a shop's pin, or a village's one), which the town's border marker's words keep clear of. */
+  private readonly pinBoxes: Box[] = [];
+
+  /**
+   * Lays out the shop pins of the villages drawn up close: each pin's place on the screen, which of them are drawn, and, where two or more of a village's pins would meet on the screen (their boxes touch), one pin for the village at its centre
+   * in place of them (a dot with a halo), except the destination's, which is always drawn itself. Pins come back one by one when the view is near enough that they do not meet.
+   */
+  private pinLayout(s: Scene): void {
+    const { view: v } = s;
+    this.groups.length = 0;
+    this.pinBoxes.length = 0;
+    const pin = s.soft ? 0.85 : 1;
+    const q = { x: 0, y: 0 };
+    const dest = s.destination !== null && s.destination.kind === "place" ? s.destination.id : -1;
+    const byVillage = new Map<Village, PinGroup>();
+    for (const sp of this.shopPins) {
+      sp.drawn = false;
+      worldToScreen(v, sp.shop.x, sp.shop.z, q);
+      sp.x = q.x;
+      sp.y = q.y;
+      let g = byVillage.get(sp.village);
+      if (g === undefined) {
+        g = { village: sp.village, pins: [], merged: false, cx: 0, cy: 0, extent: null, boxes: [] };
+        byVillage.set(sp.village, g);
+        this.groups.push(g);
+        const e = extentOf(this.vlayers.get(sp.village)?.geo ?? null);
+        if (e !== null) {
+          // The buildings' box on the screen: the corners of the world box carried through the view.
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const [wx, wz] of [[e.x0, e.y0], [e.x1, e.y0], [e.x0, e.y1], [e.x1, e.y1]] as const) {
+            worldToScreen(v, wx, wz, q);
+            x0 = Math.min(x0, q.x);
+            x1 = Math.max(x1, q.x);
+            y0 = Math.min(y0, q.y);
+            y1 = Math.max(y1, q.y);
+          }
+          g.extent = { x0, y0, x1, y1 };
+        }
+        const row = rowOf(sp.village);
+        worldToScreen(v, row.x, row.z, q);
+        g.cx = q.x;
+        g.cy = q.y;
+        worldToScreen(v, sp.shop.x, sp.shop.z, q);
+      }
+      // A pin's head stands 26 px over its tip: none under the search field or the sheet.
+      if (q.x < 6 || q.x > v.w - 6 || q.y - 26 * pin < Math.max(0, s.inset?.top ?? 0) || q.y < 24 || q.y > v.h - Math.max(4, s.inset?.bottom ?? 0)) continue;
+      g.pins.push(sp);
+    }
+    const box = (sp: ShopPin): Box => ({ x0: sp.x - 12 * pin, x1: sp.x + 12 * pin, y0: sp.y - 30 * pin, y1: sp.y + 6 * pin });
+    for (const g of this.groups) {
+      let meet = false;
+      for (let i = 0; i < g.pins.length && !meet; i++) for (let j = i + 1; j < g.pins.length; j++) if (boxesMeet(box(g.pins[i] as ShopPin), box(g.pins[j] as ShopPin))) meet = true;
+      const alone: ShopPin[] = [];
+      if (meet) {
+        g.merged = true;
+        for (const sp of g.pins) if (sp.shop.place === dest) alone.push(sp);
+        const rest = g.pins.length - alone.length;
+        if (rest < 1) g.merged = false;
+      }
+      const draw = g.merged ? alone : g.pins;
+      for (const sp of draw) {
+        sp.drawn = true;
+        const b = box(sp);
+        g.boxes.push(b);
+        this.pinBoxes.push(b);
+      }
+      if (g.merged) {
+        const b = { x0: g.cx - 7, x1: g.cx + 7, y0: g.cy - 7, y1: g.cy + 7 };
+        g.boxes.push(b);
+        this.pinBoxes.push(b);
+      }
+    }
   }
 
   private readonly vCand: { row: VillageRow; x: number; y: number; d: number }[] = [];
@@ -795,15 +909,27 @@ export class MapDrawer {
     cand.sort((a, b) => a.d - b.d);
     if (cand.length > 48) cand.length = 48;
     const dots = !s.large || v.mpp >= VILLAGE_DOT_MPP;
-    if (dots) {
+    // A village whose pins meet has one pin of its own at its centre (a larger dot), which stands in for the plain one.
+    const groupOf = (row: VillageRow): PinGroup | undefined => this.groups.find((g) => g.village.k === row.k && g.village.site === row.site);
+    const merged = this.groups.filter((g) => g.merged);
+    if (dots || merged.length > 0) {
       const path = ctx.newPath();
+      const big = ctx.newPath();
       for (const c of cand) {
-        path.moveTo(c.x + 3.4, c.y);
-        path.arc(c.x, c.y, 3.4, 0, Math.PI * 2);
+        const g = groupOf(c.row);
+        if (g !== undefined && g.merged) {
+          big.moveTo(g.cx + 4.8, g.cy);
+          big.arc(g.cx, g.cy, 4.8, 0, Math.PI * 2);
+        } else if (dots) {
+          path.moveTo(c.x + 3.4, c.y);
+          path.arc(c.x, c.y, 3.4, 0, Math.PI * 2);
+        }
       }
       ctx.stroke(path, pal.halo, 3);
       ctx.fill(path, pal.text);
-      this.ops += 2;
+      ctx.stroke(big, pal.halo, 3.5);
+      ctx.fill(big, pal.text);
+      this.ops += 4;
     }
     // What the names keep clear of: the town's, the pins and flags, the player.
     const block = this.vBlock;
@@ -826,12 +952,56 @@ export class MapDrawer {
     worldToScreen(v, s.player.x, s.player.z, p);
     block.push({ x0: p.x - 16, y0: p.y - 16, x1: p.x + 16, y1: p.y + 16 });
     for (const c of cand) {
-      const b = areaBox(ctx, v, c.row.name, c.row.x, c.row.z, 2, dots ? -13 : 0, s.inset);
+      const g = groupOf(c.row);
+      const b = g === undefined ? areaBox(ctx, v, c.row.name, c.row.x, c.row.z, 2, dots ? -13 : 0, s.inset) : this.nameClear(ctx, s, c.row, g, block);
       if (b === null || block.some((q) => q.x0 < b.x1 && q.x1 > b.x0 && q.y0 < b.y1 && q.y1 > b.y0)) continue;
       ctx.text(b.text, b.x, b.y, { size: b.size, colour: pal.text, halo: pal.halo, bold: true, align: "center" });
       this.ops++;
       block.push({ x0: b.x0 - 2, y0: b.y0, x1: b.x1 + 2, y1: b.y1 });
     }
+  }
+
+  /**
+   * The box of a village's name where its pins are drawn: clear of its own pins and buildings, tried above its extent, then below, then on the land side (to the east of it); null where none is free (the name is dropped, the pins win).
+   * `block` holds what other names, pins and marks take.
+   */
+  private nameClear(ctx: MapCtx, s: Scene, row: VillageRow, g: PinGroup, block: readonly Box[]): ReturnType<typeof areaBox> {
+    const v = s.view;
+    const size = AREA_SIZE[1] as number;
+    const text = row.name.toUpperCase();
+    const tw = ctx.measure(text, size, true);
+    const h = size + 4;
+    // Everything of the village's that the name keeps off: its buildings' box, its pins and its one pin.
+    let x0 = g.cx - 5, x1 = g.cx + 5, y0 = g.cy - 5, y1 = g.cy + 5;
+    if (g.extent !== null) {
+      x0 = Math.min(x0, g.extent.x0);
+      x1 = Math.max(x1, g.extent.x1);
+      y0 = Math.min(y0, g.extent.y0);
+      y1 = Math.max(y1, g.extent.y1);
+    }
+    for (const b of g.boxes) {
+      x0 = Math.min(x0, b.x0);
+      x1 = Math.max(x1, b.x1);
+      y0 = Math.min(y0, b.y0);
+      y1 = Math.max(y1, b.y1);
+    }
+    const mid = (x0 + x1) / 2;
+    const cands: { cx: number; cy: number }[] = [
+      { cx: mid, cy: y0 - 3 - h / 2 },
+      { cx: mid, cy: y1 + 3 + h / 2 },
+      { cx: x1 + 6 + tw / 2, cy: (y0 + y1) / 2 },
+    ];
+    const top = s.inset?.top ?? 0;
+    const bottom = v.h - (s.inset?.bottom ?? 0);
+    for (const c of cands) {
+      const b = { x0: c.cx - tw / 2, x1: c.cx + tw / 2, y0: c.cy - h / 2, y1: c.cy + h / 2 };
+      if (b.x0 < 4 || b.x1 > v.w - 4 || b.y0 < Math.max(0, top) || b.y1 > bottom) continue;
+      if (boxesMeet(b, { x0, y0, x1, y1 }) && c !== cands[2]) continue;
+      if (c === cands[2] && g.boxes.some((q) => boxesMeet(b, q))) continue;
+      if (block.some((q) => boxesMeet(b, q))) continue;
+      return { ...b, x: c.cx, y: c.cy, size, text };
+    }
+    return null;
   }
 
   /** The railroad's detail, in the view's world transform: the swing span's housing across the line and a crossbuck at each grade crossing. */
@@ -1147,8 +1317,9 @@ export class MapDrawer {
         lx = p.x;
         ly = p.y;
       }
-      ctx.stroke(band, pal.routeEdge, 10, { cap: "round" });
-      ctx.stroke(band, pal.route, 6.5, { cap: "round" });
+      const [edge, fill] = routeBand(v.mpp);
+      ctx.stroke(band, pal.routeEdge, edge, { cap: "round" });
+      ctx.stroke(band, pal.route, fill, { cap: "round" });
       this.ops += 2;
       return;
     }
@@ -1327,8 +1498,12 @@ export class MapDrawer {
           const text = this.borderText(s, i);
           const tw = ctx.measure(text, size, !s.soft);
           const lx = Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
-          ctx.text(text, lx, spot.ly, { size, colour: pal.text, halo: pal.halo, bold: !s.soft });
-          this.ops++;
+          // A village's pin wins over the marker's words: they are left off where they would lie over one.
+          const words = { x0: lx - tw / 2, x1: lx + tw / 2, y0: spot.ly - size / 2, y1: spot.ly + size / 2 };
+          if (!this.pinBoxes.some((b) => boxesMeet(b, words))) {
+            ctx.text(text, lx, spot.ly, { size, colour: pal.text, halo: pal.halo, bold: !s.soft });
+            this.ops++;
+          }
         }
         return;
       }
@@ -1357,17 +1532,7 @@ export class MapDrawer {
    * another pin.
    */
   private shopMarks(s: Scene, pal: Palette, pin: number, small: boolean): void {
-    const { view: v } = s;
-    const q = { x: 0, y: 0 };
-    const shown: ShopPin[] = [];
-    for (const sp of this.shopPins) {
-      worldToScreen(v, sp.shop.x, sp.shop.z, q);
-      sp.x = q.x;
-      sp.y = q.y;
-      // A pin's head stands 26 px over its tip: none under the search field or the sheet.
-      if (q.x < 6 || q.x > v.w - 6 || q.y - 26 * pin < Math.max(0, s.inset?.top ?? 0) || q.y < 24 || q.y > v.h - Math.max(4, s.inset?.bottom ?? 0)) continue;
-      shown.push(sp);
-    }
+    const shown = this.shopPins.filter((sp) => sp.drawn);
     const box = (sp: ShopPin): { x0: number; y0: number; x1: number; y1: number } => ({ x0: sp.x - 12 * pin, x1: sp.x + 12 * pin, y0: sp.y - 30 * pin, y1: sp.y + 6 * pin });
     const boxes = shown.map(box);
     const meets = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
