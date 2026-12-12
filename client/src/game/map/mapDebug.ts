@@ -22,6 +22,8 @@ export type MapDebug = {
   largeView(): { mpp: number; x: number; z: number };
   /** Sets the large map's metres a pixel (held to its limits) and its centre, and has it drawn again (for tools; the player's controls are unchanged). */
   view(mpp: number, x: number, z: number): void;
+  /** Switches the fan of a village's shop pins on or off (off at the start): on, pins that would meet are drawn apart, with leaders, at 2 m a pixel or nearer. */
+  fan(on: boolean): void;
   nav(): { destination: { kind: string; id: number } | null; waypoints: { id: number; x: number; z: number }[]; routeMetres: number | null };
 };
 
@@ -33,6 +35,7 @@ export type MapDebugSource = {
   largeView(): ReturnType<MapDebug["largeView"]>;
   villages(): ReturnType<MapDebug["villages"]>;
   view(mpp: number, x: number, z: number): void;
+  fan(on: boolean): void;
 };
 
 export function mapDebug(source: MapDebugSource): MapDebug {
@@ -49,6 +52,7 @@ export function mapDebug(source: MapDebugSource): MapDebug {
     largeView: () => ({ ...source.largeView() }),
     villages: () => source.villages(),
     view: (mpp, x, z) => source.view(mpp, x, z),
+    fan: (on) => source.fan(on),
     nav() {
       const n = source.nav();
       return { destination: n.destination === null ? null : { ...n.destination }, waypoints: n.waypoints.map((w) => ({ ...w })), routeMetres: n.routeMetres };

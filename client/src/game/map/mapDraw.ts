@@ -97,10 +97,87 @@ export function routeBand(mpp: number): readonly [number, number] {
 }
 
 /** A village's pin as the last frame drew it: the shop, and where its tip stood on the screen. */
-export type ShopPin = { readonly shop: VillageShop; readonly village: Village; x: number; y: number; /** Whether the last frame drew this pin itself (not in the view, under the phone's field, or merged into its village's one pin: not). */ drawn: boolean };
+export type ShopPin = { readonly shop: VillageShop; readonly village: Village; x: number; y: number; /** Where the shop's door stood on the screen in the last frame, and whether the pin was moved from it by the fan (`pinFan`). */ tx: number; ty: number; fanned: boolean; /** Whether the last frame drew this pin itself (not in the view, under the phone's field, or merged into its village's one pin: not). */ drawn: boolean };
+
+/**
+ * The switch that fans a village's shop pins apart (for comparison stills; off unless a tool sets it, through the map's debug handle): where a village's pins would meet and the view is at `FAN_MPP` metres a pixel or nearer, they are
+ * each drawn, moved apart on the screen only as far as their boxes need, with a thin leader to the shop's true place, in place of the village's one pin.
+ */
+export const pinFan = { on: false };
+/** The farthest view, metres a pixel, at which the fan applies. */
+export const FAN_MPP = 2;
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 const boxesMeet = (a: Box, b: Box): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+/**
+ * Moves pins apart on the screen until no two of their boxes meet, each as close to where it stood as it can be: along the line through them that their spread follows (the village's lane, as far as the pins say; a level line where they stand
+ * on one point), in the order they stand along it, by the least that keeps each from the one before (the nearest fit to where they stood, and so level about their middle). The spacing is made larger a step at a time if boxes of pins not next to one another still meet.
+ */
+function fanApart(pins: readonly ShopPin[], pin: number): void {
+  const n = pins.length;
+  if (n < 2) return;
+  const w = 24 * pin, h = 36 * pin;
+  let mx = 0, my = 0;
+  for (const sp of pins) {
+    mx += sp.x;
+    my += sp.y;
+  }
+  mx /= n;
+  my /= n;
+  let sxx = 0, sxy = 0, syy = 0;
+  for (const sp of pins) {
+    sxx += (sp.x - mx) ** 2;
+    sxy += (sp.x - mx) * (sp.y - my);
+    syy += (sp.y - my) ** 2;
+  }
+  // The principal axis of the spread; a level line where there is none to speak of.
+  let ux = 1, uy = 0;
+  if (sxx + syy > 1e-6) {
+    const a = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    ux = Math.cos(a);
+    uy = Math.sin(a);
+  }
+  const order = pins.map((sp, i) => ({ sp, t: (sp.x - mx) * ux + (sp.y - my) * uy, i })).sort((a, b) => a.t - b.t || a.sp.shop.place - b.sp.shop.place);
+  const box = (x: number, y: number): Box => ({ x0: x - w / 2, x1: x + w / 2, y0: y - 30 * pin, y1: y + 6 * pin });
+  // The spacing along the axis at which two boxes stand clear: across a box's width or its height, whichever the line meets first.
+  let gap = Math.min(Math.abs(ux) < 1e-9 ? Infinity : w / Math.abs(ux), Math.abs(uy) < 1e-9 ? Infinity : h / Math.abs(uy)) + 0.5;
+  const at = new Array<number>(n);
+  for (let round = 0; round < 12; round++) {
+    // The nearest positions in order, a gap apart at the least: the pool-adjacent-violators fit of each position less its place in the row.
+    const blocks: { sum: number; count: number }[] = [];
+    order.forEach((o, k) => {
+      blocks.push({ sum: o.t - k * gap, count: 1 });
+      while (blocks.length > 1) {
+        const b = blocks[blocks.length - 1] as { sum: number; count: number };
+        const a = blocks[blocks.length - 2] as { sum: number; count: number };
+        if (a.sum / a.count <= b.sum / b.count) break;
+        blocks.splice(blocks.length - 2, 2, { sum: a.sum + b.sum, count: a.count + b.count });
+      }
+    });
+    let k = 0;
+    for (const b of blocks) for (let c = 0; c < b.count; c++, k++) at[k] = b.sum / b.count + k * gap;
+    let clear = true;
+    for (let i = 0; i < n && clear; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const oi = order[i] as (typeof order)[number], oj = order[j] as (typeof order)[number];
+        const di = (at[i] as number) - oi.t, dj = (at[j] as number) - oj.t;
+        if (boxesMeet(box(oi.sp.x + di * ux, oi.sp.y + di * uy), box(oj.sp.x + dj * ux, oj.sp.y + dj * uy))) {
+          clear = false;
+          break;
+        }
+      }
+    }
+    if (clear) break;
+    gap *= 1.25;
+  }
+  order.forEach((o, k) => {
+    const d = (at[k] as number) - o.t;
+    o.sp.x += d * ux;
+    o.sp.y += d * uy;
+    o.sp.fanned = Math.abs(d) > 0.01;
+  });
+}
+
 /** A village's pins as a frame lays them out: its shown pins, whether they are one pin of the village's now, the village's centre and the box of its buildings on the screen, and the boxes its pins take. */
 type PinGroup = { readonly village: Village; readonly pins: ShopPin[]; merged: boolean; cx: number; cy: number; extent: Box | null; readonly boxes: Box[] };
 
@@ -136,8 +213,8 @@ export const TILE_CELLS = 4;
 /** What a tile's paths cost at the most: a fill for each of its ten classes of ground and building, a stroke for the edges of three, two for the rails, two for a trestle and one for the stairs, and a casing and a fill for each group of streets (eleven at the most, from the classes and widths there are, a bridge's apart): the bound a frame is held to is this for each tile it shows. */
 export const OPS_PER_TILE = 44;
 
-/** How many drawing operations a frame has besides its tiles': the water, the land, the quays, the detail's few (a crossing's marks, the swing span, three landmarks' names), the route's two, the slim line, and the marks: three for a pin (four at the border) of each of four places, two for each of five flags, three for the player. The street names are one each besides, and a tile has at most as many as it has labels. */
-export const OPS_FIXED = 70;
+/** How many drawing operations a frame has besides its tiles': the water, the land, the quays, the detail's few (a crossing's marks, the swing span, three landmarks' names), the route's two, the slim line, and the marks: three for a pin (four at the border) of each of four places, two for each of five flags, three for the player, and two for the fan's leaders (one stroke for their halos and one for the lines, all in one path each). The street names are one each besides, and a tile has at most as many as it has labels. */
+export const OPS_FIXED = 72;
 
 /** The survey grid's squares, pixels of the view. */
 const GRID_PX = 30;
@@ -631,7 +708,7 @@ export class MapDrawer {
       }
       list.push(l.paths);
       this.drawnVillages.push(l.paths);
-      for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, village: v, x: 0, y: 0, drawn: false });
+      for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, village: v, x: 0, y: 0, tx: 0, ty: 0, fanned: false, drawn: false });
     }
   }
 
@@ -828,9 +905,12 @@ export class MapDrawer {
     const byVillage = new Map<Village, PinGroup>();
     for (const sp of this.shopPins) {
       sp.drawn = false;
+      sp.fanned = false;
       worldToScreen(v, sp.shop.x, sp.shop.z, q);
       sp.x = q.x;
       sp.y = q.y;
+      sp.tx = q.x;
+      sp.ty = q.y;
       let g = byVillage.get(sp.village);
       if (g === undefined) {
         g = { village: sp.village, pins: [], merged: false, cx: 0, cy: 0, extent: null, boxes: [] };
@@ -864,7 +944,9 @@ export class MapDrawer {
       let meet = false;
       for (let i = 0; i < g.pins.length && !meet; i++) for (let j = i + 1; j < g.pins.length; j++) if (boxesMeet(box(g.pins[i] as ShopPin), box(g.pins[j] as ShopPin))) meet = true;
       const alone: ShopPin[] = [];
-      if (meet) {
+      if (meet && pinFan.on && v.mpp <= FAN_MPP) {
+        fanApart(g.pins, pin);
+      } else if (meet) {
         g.merged = true;
         for (const sp of g.pins) if (sp.shop.place === dest) alone.push(sp);
         const rest = g.pins.length - alone.length;
@@ -1538,6 +1620,20 @@ export class MapDrawer {
     const box = (sp: ShopPin): { x0: number; y0: number; x1: number; y1: number } => ({ x0: sp.x - 12 * pin, x1: sp.x + 12 * pin, y0: sp.y - 30 * pin, y1: sp.y + 6 * pin });
     const boxes = shown.map(box);
     const meets = (a: { x0: number; y0: number; x1: number; y1: number }, b: { x0: number; y0: number; x1: number; y1: number }): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+    // A pin the fan moved has a thin leader from its foot to the shop's true place (under the pins): one path, stroked twice.
+    const moved = shown.filter((sp) => sp.fanned);
+    if (moved.length > 0) {
+      const lead = this.ctx.newPath();
+      for (const sp of moved) {
+        lead.moveTo(sp.x, sp.y);
+        lead.lineTo(sp.tx, sp.ty);
+        lead.moveTo(sp.tx + 2, sp.ty);
+        lead.arc(sp.tx, sp.ty, 2, 0, Math.PI * 2);
+      }
+      this.ctx.stroke(lead, pal.halo, 2.5);
+      this.ctx.stroke(lead, pal.text, 1);
+      this.ops += 2;
+    }
     shown.forEach((sp) => {
       const chosen = s.destination !== null && s.destination.kind === "place" && s.destination.id === sp.shop.place;
       const scale = (chosen ? 1.35 : 1) * pin;

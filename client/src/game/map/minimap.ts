@@ -26,7 +26,7 @@ import { SLIDE_SECONDS, phoneInsets, phoneLayout, pointerOnCanvas, type PhoneLay
 import { WATCH_SEEN, type WatchSeen } from "../hand/watchSeen.js";
 import { paletteFor } from "./mapStyle.js";
 import { WATCH_H, WATCH_W, createPlacement, drawWatchStart, drawWatchStatus, START_FADE, fadeFor, formatClock, watchBacking, type WatchApp } from "./watchScreen.js";
-import { MapDrawer, OVERVIEW_MPP, type Scene } from "./mapDraw.js";
+import { MapDrawer, OVERVIEW_MPP, pinFan, type Scene } from "./mapDraw.js";
 import { FrameBudget } from "./mapBudget.js";
 import { TEXT_NEW_MAX } from "./mapCtx.js";
 import type { MapFrame } from "./mapFeed.js";
@@ -613,6 +613,10 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       vs.lmpp = Math.min(MAX_MPP, Math.max(MIN_MPP, mpp));
       vs.lcx = x;
       vs.lcz = z;
+      dirty = true;
+    },
+    fan(on) {
+      pinFan.on = on;
       dirty = true;
     },
     nav: () => ({ destination: nav.dest === null ? null : { ...nav.dest }, waypoints: nav.waypoints.map((w) => ({ ...w })), routeMetres: tracker.route === null ? null : tracker.route.length }),
