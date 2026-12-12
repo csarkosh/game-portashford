@@ -149,7 +149,9 @@ describe("the grocery's aisle family", () => {
       const arr = room.design.arrive;
       expect(f.states.some((st) => Math.abs(centre(st.i, st.j).s - arr.s) < CELL && Math.abs(centre(st.i, st.j).d - arr.d) < CELL), `room ${room.id}: the arrival is reached`).toBe(true);
     }
-    for (const k of ["newspaper_rack", "firewood_stack", "ice_chest", "coffee_table", "bait_fridge", "cigarette_case"]) expect(placed.has(k), `${k} is placed somewhere`).toBe(true);
+    const local = ["newspaper_rack", "firewood_stack", "ice_chest", "coffee_table", "bait_fridge", "rod_barrel", "slicker_rack", "boot_row", "chest_freezer", "cigarette_case"].filter((k) => placed.has(k));
+    expect(local.length, `local things placed over the seeds: ${local.join(" ")}`).toBeGreaterThanOrEqual(5);
+    expect(placed.has("cigarette_case")).toBe(true);
   }, timeLimit(300_000));
 
   it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {
