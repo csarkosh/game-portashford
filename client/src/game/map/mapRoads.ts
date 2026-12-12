@@ -21,7 +21,8 @@ import { siteFor } from "../../sim/town/siteFor.js";
 import { SITE_HIGHWAY, SITE_VALLEY, villageCentreAt, type Village } from "../../sim/villages/record.js";
 import type { FrameBudget } from "./mapBudget.js";
 import { HIGHWAY, REACH, type MapData } from "./mapData.js";
-import { finishRoute, planRoute, routeLengths, SNAP_START, type Graph, type Profile, type Route } from "./mapRoute.js";
+import { finishRoute, planRoute, planRouteJob, routeLengths, SEARCH_END, routeLengthsJob, SNAP_START, type Graph, type Profile, type Route } from "./mapRoute.js";
+import type { FrameBudget } from "./mapBudget.js";
 import { shopsOf, type Joint } from "./mapVillageGeo.js";
 import type { VillageRow } from "./villageRow.js";
 
@@ -235,7 +236,22 @@ type Line = { pts: number[]; names: string[] };
 type Edge = { readonly a: string; readonly b: string; readonly make: () => Line | null };
 
 /** The shortest way from one point to another over the town's graph and the roads of the coast: a route, or null where there is none (the search found no way). */
-function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number, c: Counter): Route | null {
+/** A leg of the town's streets between two of a world route's nodes, made whole by `planRoute` or, by a frame's budget, in slices beforehand (`planWorldRouteJob`). */
+type Leg = { readonly a: { readonly x: number; readonly z: number }; readonly b: { readonly x: number; readonly z: number } };
+const LEGS = new WeakMap<Graph, Map<string, Line>>();
+const LEGS_MAX = 64;
+const legKey = (profile: Profile, l: Leg): string => `${profile}|${l.a.x.toFixed(2)},${l.a.z.toFixed(2)}|${l.b.x.toFixed(2)},${l.b.z.toFixed(2)}`;
+function legsOf(g: Graph): Map<string, Line> {
+  let m = LEGS.get(g);
+  if (m === undefined) {
+    m = new Map();
+    LEGS.set(g, m);
+  }
+  if (m.size > LEGS_MAX) m.clear();
+  return m;
+}
+
+function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number, c: Counter, missing?: Leg[]): Route | null {
   const t = townOf(w.data);
   const A = attach(w, t, sx, sz, c);
   const B = attach(w, t, gx, gz, c);
@@ -333,8 +349,20 @@ function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: 
     edges.push({
       a, b,
       make: () => {
-        const r = planRoute(w.graph, profile, na.x, na.z, nb.x, nb.z);
-        return { pts: r.pts.slice(), names: r.names.slice() };
+        const legs = legsOf(w.graph);
+        const key = legKey(profile, { a: na, b: nb });
+        let l = legs.get(key);
+        if (l === undefined) {
+          // A frame's budget asks for the legs it lacks first (a dry pass over the world's roads), and makes them in slices.
+          if (missing !== undefined) {
+            if (!missing.some((m) => legKey(profile, m) === key)) missing.push({ a: na, b: nb });
+            return { pts: [na.x, na.z, nb.x, nb.z], names: [""] };
+          }
+          const r = planRoute(w.graph, profile, na.x, na.z, nb.x, nb.z);
+          l = { pts: r.pts.slice(), names: r.names.slice() };
+          legs.set(key, l);
+        }
+        return { pts: l.pts.slice(), names: l.names.slice() };
       },
     });
   };
@@ -442,6 +470,33 @@ export function planWorldRoute(w: RoadWorld, profile: Profile, sx: number, sz: n
 }
 
 /**
+ * The same route as `planWorldRoute` in slices, for a frame that has a budget: the town's legs between the world's nodes (the ports, the ends) are searched in slices (`planRouteJob`), a dry pass over the roads asking which are lacking and the last pass using them,
+ * and each pass yields. Where both ends are in the town it is `planRouteJob`. The last `next()` answers the route.
+ */
+export function* planWorldRouteJob(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: number, gz: number): Generator<number, Route, void> {
+  if (townSide(w.data, sx, sz) && townSide(w.data, gx, gz)) return yield* planRouteJob(w.graph, profile, sx, sz, gx, gz);
+  PLANNED.routes++;
+  const legs = legsOf(w.graph);
+  for (let pass = 0; pass < 16; pass++) {
+    const missing: Leg[] = [];
+    const c: Counter = { hw: 0, valley: 0 };
+    const r = coastRoute(w, profile, sx, sz, gx, gz, c, missing);
+    if (missing.length === 0) {
+      LAST_CALLS.hw = c.hw;
+      LAST_CALLS.valley = c.valley;
+      return r ?? finishRoute([sx, sz, gx, gz], [""], profile, false, true);
+    }
+    yield 0;
+    for (const m of missing) {
+      const route = yield* planRouteJob(w.graph, profile, m.a.x, m.a.z, m.b.x, m.b.z);
+      legs.set(legKey(profile, m), { pts: route.pts.slice(), names: route.names.slice() });
+      yield SEARCH_END;
+    }
+  }
+  return finishRoute([sx, sz, gx, gz], [""], profile, false, true);
+}
+
+/**
  * How far each goal is from a start by road, metres: the whole route's length. Where the start and the goals are all in the town's data it is `routeLengths`, one search; otherwise each goal's route.
  */
 export function roadLengths(w: RoadWorld, profile: Profile, sx: number, sz: number, goals: readonly { x: number; z: number }[]): number[] {
@@ -490,6 +545,9 @@ function inlandRoad(t: Town, k: number, x: number): number | null {
 /** How many highway centres a step of the tables asks at the most (a frame's), and the tables' sample step along the highway, metres. */
 export const TABLE_CALLS = 16;
 export const TABLE_STEP = 64;
+/** The town's distances from a point are said for a player this near it, metres, and are made again from the player's point when the player is farther than `HERE_FRESH`. */
+export const HERE_NEAR = 60;
+export const HERE_FRESH = 15;
 
 /** The highway out from one of the town's ports, as a cumulative table of arc length at every `TABLE_STEP` metres of z, made a few samples at a time. */
 type Spine = { readonly dir: 1 | -1; readonly z0: number; readonly zs: number[]; readonly xs: number[]; readonly cum: number[]; want: number };
@@ -508,6 +566,10 @@ export class RoadTables {
   private readonly across = new Map<Profile, number>();
   private readonly valleys = new Map<number, number | null>();
   private near: { profile: Profile; x: number; z: number; to: number[] } | null = null;
+  /** The town's own distances from the player's point (to the places, by `places`), made in slices and kept while the player stays near the point they were made for. */
+  private here: { profile: Profile; x: number; z: number; to: number[] } | null = null;
+  /** Searches asked for and not made yet, in the order asked: the first is the one worked on, a slice at a time (`step`). A search is asked for once, by its key. */
+  private readonly queue: { readonly key: string; readonly gen: Generator<number, void, void> }[] = [];
 
   constructor(private readonly data: MapData) {
     this.t = townOf(data);
@@ -541,6 +603,8 @@ export class RoadTables {
         sp.xs.push(x);
       }
     }
+    // The searches asked for (a port's places, the town's distances from the player), a slice at a time.
+    this.work(budget);
   }
 
   /** The arc length from the port to z along the highway and the road's x there, or null where the table does not reach z. */
@@ -556,36 +620,81 @@ export class RoadTables {
     return z > this.t.z1 ? this.north : z < this.t.z0 ? this.south : null;
   }
 
-  /** Each place's distance from a port by the town's streets, made once for the port and the profile. */
-  private fromPort(graph: Graph, profile: Profile, sp: Spine): number[] {
-    const key = `${sp.dir}|${profile}`;
-    let v = this.ports.get(key);
-    if (v === undefined) {
-      v = routeLengths(graph, profile, sp.xs[0] as number, sp.z0, this.data.places);
-      this.ports.set(key, v);
-    }
-    return v;
+  /** Asks for a search to be made in slices, once (`step` works on it); `done` gets its answer. */
+  private ask(key: string, make: () => Generator<number, void, void>): void {
+    if (!this.queue.some((q) => q.key === key)) this.queue.push({ key, gen: make() });
   }
 
-  private portToPort(graph: Graph, profile: Profile): number {
-    let v = this.across.get(profile);
+  /** Each place's distance from a port by the town's streets, made once for the port and the profile (in slices; null until then). */
+  private fromPort(graph: Graph, profile: Profile, sp: Spine): number[] | null {
+    const key = `${sp.dir}|${profile}`;
+    const v = this.ports.get(key);
     if (v === undefined) {
-      v = (routeLengths(graph, profile, this.north.xs[0] as number, this.t.z1, [{ x: this.south.xs[0] as number, z: this.t.z0 }]) as number[])[0] as number;
-      this.across.set(profile, v);
+      this.ask(`port|${key}`, function* (this: RoadTables) {
+        this.ports.set(key, yield* routeLengthsJob(graph, profile, sp.xs[0] as number, sp.z0, this.data.places));
+      }.bind(this));
     }
-    return v;
+    return v ?? null;
+  }
+
+  private portToPort(graph: Graph, profile: Profile): number | null {
+    const v = this.across.get(profile);
+    if (v === undefined) {
+      this.ask(`across|${profile}`, function* (this: RoadTables) {
+        const d = yield* routeLengthsJob(graph, profile, this.north.xs[0] as number, this.t.z1, [{ x: this.south.xs[0] as number, z: this.t.z0 }]);
+        this.across.set(profile, d[0] as number);
+      }.bind(this));
+    }
+    return v ?? null;
+  }
+
+  /** The searches the tables have asked for and not finished (a test's count). */
+  get pending(): number {
+    return this.queue.length;
+  }
+
+  /** Works the asked-for searches to the end (a test's, or a tool's: no frame does). */
+  settle(): void {
+    while (this.queue.length > 0) this.work(undefined);
+  }
+
+  /** A slice of the first search asked for (a frame's budget lets more slices follow while it has time, and a frame that has already searched gives it none). */
+  private work(budget?: FrameBudget): void {
+    const q = this.queue[0];
+    if (q === undefined || (budget !== undefined && budget.searched)) return;
+    if (budget !== undefined) budget.searched = true;
+    do {
+      const r = q.gen.next();
+      if (budget !== undefined) budget.units++;
+      if (r.done === true) {
+        this.queue.shift();
+        return;
+      }
+    } while (budget !== undefined && !budget.exhausted());
   }
 
   /** How far each place of the data is from (sx, sz) by road, or null where a table does not reach the player (or the player is in valley 0's road, past the town). */
   places(graph: Graph, profile: Profile, sx: number, sz: number): number[] | null {
-    if (townSide(this.data, sx, sz)) return routeLengths(graph, profile, sx, sz, this.data.places);
+    if (townSide(this.data, sx, sz)) {
+      // In the town: the streets' distances from the point where the last search began, in slices, while the player is within `HERE_NEAR` of it; a search for the point now is asked for when it has gone farther (a player in a room is at the door, so does not move).
+      const h = this.here;
+      const stale = h === null || h.profile !== profile || Math.hypot(h.x - sx, h.z - sz) > HERE_FRESH;
+      if (stale) {
+        this.ask(`here|${profile}`, function* (this: RoadTables) {
+          this.here = { profile, x: sx, z: sz, to: yield* routeLengthsJob(graph, profile, sx, sz, this.data.places) };
+        }.bind(this));
+      }
+      return h !== null && h.profile === profile && Math.hypot(h.x - sx, h.z - sz) <= HERE_NEAR ? h.to : null;
+    }
     const sp = this.side(sz);
     if (sp === null) return null;
     this.need(sz);
     const a = this.arc(sp, sz);
     if (a === null) return null;
+    const from = this.fromPort(graph, profile, sp);
+    if (from === null) return null;
     const off = Math.abs(sx - a.x);
-    return this.fromPort(graph, profile, sp).map((l) => a.s + off + l);
+    return from.map((l) => a.s + off + l);
   }
 
   /** The length of valley `k`'s road from the highway to x, made once (null where it has no road). */
@@ -630,17 +739,26 @@ export class RoadTables {
     let head: number;
     if (townSide(this.data, sx, sz)) {
       const n = this.near;
-      if (n === null || n.profile !== profile || Math.hypot(n.x - sx, n.z - sz) > 20) {
-        this.near = { profile, x: sx, z: sz, to: routeLengths(graph, profile, sx, sz, [{ x: this.north.xs[0] as number, z: t.z1 }, { x: this.south.xs[0] as number, z: t.z0 }]) };
+      if (n === null || n.profile !== profile || Math.hypot(n.x - sx, n.z - sz) > HERE_FRESH) {
+        this.ask(`near|${profile}`, function* (this: RoadTables) {
+          this.near = { profile, x: sx, z: sz, to: yield* routeLengthsJob(graph, profile, sx, sz, [{ x: this.north.xs[0] as number, z: t.z1 }, { x: this.south.xs[0] as number, z: t.z0 }]) };
+        }.bind(this));
       }
-      head = ((this.near as { to: number[] }).to[ts === this.north ? 0 : 1]) as number;
+      if (n === null || n.profile !== profile || Math.hypot(n.x - sx, n.z - sz) > HERE_NEAR) return null;
+      head = n.to[ts === this.north ? 0 : 1] as number;
     } else {
       const ps = this.side(sz);
       if (ps === null) return null;
       this.need(sz);
       const ap = this.arc(ps, sz);
       if (ap === null) return null;
-      head = Math.abs(sx - ap.x) + (ps === ts ? Math.abs(ap.s - at.s) : ap.s + this.portToPort(graph, profile) + at.s);
+      let across = 0;
+      if (ps !== ts) {
+        const p = this.portToPort(graph, profile);
+        if (p === null) return null;
+        across = p;
+      }
+      head = Math.abs(sx - ap.x) + (ps === ts ? Math.abs(ap.s - at.s) : ap.s + across + at.s);
       return head + tail;
     }
     return head + at.s + tail;

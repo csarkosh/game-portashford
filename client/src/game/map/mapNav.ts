@@ -7,9 +7,9 @@ import { currentLanguage, tr, trf } from "../../i18n/tr.js";
 import type { MapData } from "./mapData.js";
 import { MAP_WAYPOINT } from "../words.js";
 import { VILLAGE_PLACE, villageOfRoom } from "../../sim/inside/villageRooms.js";
-import { advanceRoute, nearRoute, planRoute, planRouteJob, type Graph, type Profile, type Route } from "./mapRoute.js";
+import { advanceRoute, nearRoute, planRoute, planRouteJob, SEARCH_END, type Graph, type Profile, type Route } from "./mapRoute.js";
 import type { FrameBudget } from "./mapBudget.js";
-import { planWorldRoute, townSide, type RoadWorld } from "./mapRoads.js";
+import { planWorldRoute, planWorldRouteJob, type RoadWorld } from "./mapRoads.js";
 import { shopsOf } from "./mapVillageGeo.js";
 import type { Waypoint } from "./mapDraw.js";
 
@@ -121,7 +121,7 @@ function shopGoal(seed: number, id: number): { x: number; z: number; name: strin
 }
 
 /** The destination as a point and a name, or null for none. */
-export function goalOf(data: MapData): { x: number; z: number; name: string } | null {
+export function goalOf(data: MapData, villageAt?: (x: number, z: number) => string | null): { x: number; z: number; name: string } | null {
   const d = nav.dest;
   if (d === null) return null;
   if (d.kind === "place" && d.id >= VILLAGE_PLACE) return shopGoal(data.seed, d.id);
@@ -130,8 +130,14 @@ export function goalOf(data: MapData): { x: number; z: number; name: string } | 
     return p === undefined ? null : { x: p.x, z: p.z, name: p.name };
   }
   const w = nav.waypoints.find((q) => q.id === d.id);
-  return w === undefined ? null : { x: w.x, z: w.z, name: tr(MAP_WAYPOINT) };
+  if (w === undefined) return null;
+  // A flag within `VILLAGE_FLAG_NEAR` of a known village's centre (the one a village's row in the phone's list puts) is called by the village's name, worked out here from the flag's place and what the index knows: nothing more is kept or saved.
+  const village = villageAt === undefined ? null : villageAt(w.x, w.z);
+  return { x: w.x, z: w.z, name: village ?? tr(MAP_WAYPOINT) };
 }
+
+/** A flag this near a known village's centre is called by its name, metres. */
+export const VILLAGE_FLAG_NEAR = 60;
 
 /** A distance as the slim line says it: to 5 m under 100, to 10 m under a kilometre, then in tenths of a kilometre. */
 export function formatDistance(m: number): string {
@@ -165,10 +171,10 @@ export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number
   const remake = (): void => {
     // Outside the town's data the route follows the coast's roads (`mapRoads.ts`); inside it, the streets, as it always did.
     const w = world === undefined ? null : world();
-    if (budget !== undefined && (w === null || (townSide(w.data, x, z) && townSide(w.data, goal.x, goal.z)))) {
-      // With a frame's budget the town's search is made in slices (`planRouteJob`), a few each frame; the route in hand (if the goal is the same) stays until the new one is done.
+    if (budget !== undefined) {
+      // With a frame's budget every search is made in slices (`planRouteJob`, and `planWorldRouteJob` for the roads outside the town, whose legs through the town are searched the same way), a few each frame; the route in hand (if the goal is the same) stays until the new one is done.
       if (t.key !== key) t.route = null;
-      t.job = { gen: planRouteJob(g(), profile, x, z, goal.x, goal.z), key };
+      t.job = { gen: w === null ? planRouteJob(g(), profile, x, z, goal.x, goal.z) : planWorldRouteJob(w, profile, x, z, goal.x, goal.z), key };
       t.at = now;
       return;
     }
@@ -185,6 +191,7 @@ export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number
   if (t.job !== null) {
     // A route being planned: its slices until the budget is spent (the first of them in the call that began it).
     const budgeted = budget as FrameBudget;
+    budgeted.searched = true;
     do {
       const r = t.job.gen.next();
       budgeted.units++;
@@ -194,6 +201,8 @@ export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number
         t.job = null;
         break;
       }
+      // A route of several searches takes the frame's slices of one of them.
+      if (r.value === SEARCH_END) break;
     } while (!budgeted.exhausted());
   }
   return t.route;

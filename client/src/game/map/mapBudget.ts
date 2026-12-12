@@ -18,12 +18,15 @@ export class FrameBudget {
   private t0 = 0;
   /** The units of work done in the frame (a test's count). */
   units = 0;
+  /** Whether a graph search (a route's, a table's distances) has already been given its slices this frame: one search a frame, so that two do not add up. */
+  searched = false;
 
   constructor(readonly clock: Clock = () => performance.now(), readonly frameMs: number = FRAME_BUDGET_MS) {}
 
   /** A frame begins. */
   begin(): void {
     this.units = 0;
+    this.searched = false;
     this.t0 = this.clock();
   }
 
