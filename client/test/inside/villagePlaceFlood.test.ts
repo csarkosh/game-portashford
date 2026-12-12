@@ -27,16 +27,17 @@ const idOf = (k: number, index: number): number => VILLAGE_PLACE + (k + VG_K_BIA
 
 describe("which numbers are places", () => {
   it("are 0, the town's rooms, and village ids of a valley or a highway window the world can address", () => {
-    expect(TOWN_ROOMS).toBe(insideRooms(SEED).length);
-    for (const ok of [0, 1, 5, idOf(1, 0), idOf(-1023, 31), idOf(1023, 3), idOf(VH_K0 + 3, 7), idOf(VH_K0 - 6, 2), idOf(VH_K0 + PLACE_WINDOW_MAX, 31)]) expect(isPlaceId(ok), String(ok)).toBe(true);
-    for (const bad of [-1, 6, 100, 255, 2.5, NaN, Infinity, 4294967296, 2 ** 40, idOf(0, 1), idOf(1024, 0), idOf(-1024, 0), idOf(5000, 0), idOf(VH_K0 / 2, 0), idOf(VH_K0 + PLACE_WINDOW_MAX + 1, 0), idOf(VH_K0 - PLACE_WINDOW_MAX - 1, 0)]) {
+    expect(TOWN_ROOMS).toBe(5);
+    for (const ok of [0, 1, 5, 6, 255, idOf(1, 0), idOf(-1023, 31), idOf(1023, 3), idOf(VH_K0 + 3, 7), idOf(VH_K0 - 6, 2), idOf(VH_K0 + PLACE_WINDOW_MAX, 31)]) expect(isPlaceId(ok), String(ok)).toBe(true);
+    for (const bad of [-1, 256, 2.5, NaN, Infinity, 4294967296, 2 ** 40, idOf(0, 1), idOf(1024, 0), idOf(-1024, 0), idOf(5000, 0), idOf(VH_K0 / 2, 0), idOf(VH_K0 + PLACE_WINDOW_MAX + 1, 0), idOf(VH_K0 - PLACE_WINDOW_MAX - 1, 0)]) {
       expect(isPlaceId(bad), String(bad)).toBe(false);
     }
     expect(isVillagePlaceId(5)).toBe(false);
+    expect(isVillagePlaceId(255)).toBe(false);
   });
 
   it("a snapshot with a player in a room no world has is refused, as a malformed mover is", () => {
-    for (const place of [6, 200, idOf(5000, 0), 4294967295]) expect(() => decodeWalkSnapshot(snap({ place, phase: INSIDE, ticks: 0, spot: 0 })), String(place)).toThrow();
+    for (const place of [256, idOf(5000, 0), 4294967295]) expect(() => decodeWalkSnapshot(snap({ place, phase: INSIDE, ticks: 0, spot: 0 })), String(place)).toThrow();
     const real = (shops([SEED])[0] as ReturnType<typeof shops>[number]).place;
     expect(decodeWalkSnapshot(snap({ place: real, phase: INSIDE, ticks: 0, spot: 0 })).players[0]?.inside.place).toBe(real);
   });
@@ -52,7 +53,7 @@ describe("which numbers are places", () => {
     expect(w).toBeDefined();
     expect(parseSave(text(real))?.room.place).toBe(real);
     expect(parseSave(text(2))?.room.place).toBe(2);
-    for (const bad of [6, idOf(5000, 0), 4294967295, 1.5]) expect(parseSave(text(bad)), String(bad)).toBeNull();
+    for (const bad of [256, idOf(5000, 0), 4294967295, 1.5]) expect(parseSave(text(bad)), String(bad)).toBeNull();
   });
 });
 

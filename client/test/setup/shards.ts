@@ -14,6 +14,7 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  * under `client/`. Worth refreshing from a run's log when the shards' times drift apart.
  */
 export const FILE_SECONDS: Readonly<Record<string, number>> = {
+  "test/inside/townShops.test.ts": 40,
   "test/roadside/pullOffGround.test.ts": 757,
   "test/townWorld/openFaces.test.ts": 563,
   "test/townWorld/geometry.test.ts": 533,

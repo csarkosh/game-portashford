@@ -1415,7 +1415,7 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
 
 ## Walking into a building
 
-The bar, the cafe, the lodging and the municipal building (where the player's office is) can be walked into: the first three are rooms of the plan, the fourth is made from the building's frame (below). A click
+Rooms 6 to 255 are the town's open downtown groceries (`sim/inside/townShops.ts`: the shop list from the plan alone, in plan order, those whose room holds the smallest aisle arrangement, at most 250; the village general store is separate). Beyond them, the bar, the cafe, the lodging and the municipal building (where the player's office is) can be walked into: the first three are rooms of the plan, the fourth is made from the building's frame (below). A click
 at a building's street door holds the player still while the screen goes dark, the host then moves the player into a copy of
 the room, and a click at the room's own door fades back out to the street. The buildings stay solid to everyone outside: no
 one in the street ever sees a room, and no one in a room sees the street.
@@ -1450,7 +1450,7 @@ in `GOING_IN` and `GOING_OUT`, never the click, so the screen is black before th
 ### On the wire
 
 Three bytes more for each player after the ride: the room's id, the phase and its ticks; the player's record ends with the room key, one byte at offset 58
-(`MOVER_BYTES` is 59, `WALK_PROTOCOL` 9). A read refuses a phase outside the seven, a room's id that is 0 unless the phase is `OUTSIDE`, and a key byte
+(`MOVER_BYTES` is 59; `WALK_PROTOCOL` is 14, which made room ids 6 to 255 valid: one room for each open downtown grocery that fits, `sim/inside/townShops.ts`). A read refuses a phase outside the seven, a room's id that is 0 unless the phase is `OUTSIDE`, and a key byte
 other than 0 or 1. The host's word
 corrects the local player's `inside` as it does the ride. `view` leaves out of the frame every other player who is not where
 the local player is (the room's id for `INSIDE` and `GOING_OUT`, else the street), since a player in a room is 60 m up and
