@@ -7,18 +7,19 @@
  *
  * Drawing operations are counted (`ops`), so that what a frame costs can be read.
  */
-import type { MapCtx, PathLike } from "./mapCtx.js";
+import { TextGate, type MapCtx, type PathLike } from "./mapCtx.js";
 import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
 import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
-import { areaBox, areasOf } from "./mapAreas.js";
+import { areaBox, areasOf, type Inset } from "./mapAreas.js";
 import { formatDistance } from "./mapNav.js";
 import type { VillageRow } from "./villageRow.js";
 import { PIN_R, drawDriver, drawFlag, drawPin, drawWalker, placeSpots, ringSpots, type Spot } from "./mapMarks.js";
-import { villageGeo, villageJob, type VillageGeo, type VillageShop } from "./mapVillageGeo.js";
+import { VILLAGE_STEP, villageGeo, villageJob, type VillageGeo, type VillageShop } from "./mapVillageGeo.js";
 import type { Village } from "../../sim/villages/record.js";
 import { tr } from "../../i18n/tr.js";
+import { COAST_STEP_MS, type FrameBudget } from "./mapBudget.js";
 import { WATCH_KEEP_OUT, WATCH_RING, drawWatchRim } from "./watchScreen.js";
-import { namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
+import { mixColour, namedAt, paletteFor, streetColours, streetWidths, type Palette } from "./mapStyle.js";
 import { directionOnScreen, worldToScreen, type MapView } from "./mapView.js";
 
 export type Waypoint = { readonly id: number; readonly x: number; readonly z: number };
@@ -50,6 +51,8 @@ export type Scene = {
   readonly nearVillages?: readonly Village[];
   /** The road distance to each place of the data, metres, where the minimap has them (the border pins say it); else the straight line is said. */
   readonly placeMetres?: readonly number[];
+  /** On the phone's large map, the rows at its top and bottom that its own text and pins keep clear of (`phoneInsets`): none elsewhere. */
+  readonly inset?: Inset;
   /** The map is the watch's screen: the slim line stands lower, under the watch's status line, and the border pins keep clear of both. */
   readonly watch?: boolean;
 };
@@ -81,8 +84,8 @@ export const DETAIL_MPP = 2.5;
 /** How many villages are kept drawn up close at once: the nearest of those the minimap names. */
 export const MAX_VILLAGE_LAYERS = 8;
 
-/** What a village up close costs a frame at the most: two fills and two edges for its buildings (the shops' apart), two groups of streets, and a pin of three operations and a name for each of three shops. */
-export const OPS_PER_VILLAGE = 4 + 4 + 3 * 4;
+/** What a village up close costs a frame at the most: two fills and two edges for its buildings (the shops' apart) and two strokes that make them stand out of open land, two groups of streets, and a pin of three operations and a name for each of three shops. */
+export const OPS_PER_VILLAGE = 4 + 4 + 2 + 3 * 4;
 
 /** A village's pin as the last frame drew it: the shop, and where its tip stood on the screen. */
 export type ShopPin = { readonly shop: VillageShop; x: number; y: number };
@@ -157,10 +160,10 @@ export function boxesOverlap(a: TextBox, b: TextBox): boolean {
 }
 
 /** Whether a turned box lies wholly inside a view `w` by `h` pixels, `margin` in from its edges. */
-export function boxInside(b: TextBox, w: number, h: number, margin: number): boolean {
+export function boxInside(b: TextBox, w: number, h: number, margin: number, inset?: Inset): boolean {
   const ex = b.hu * Math.abs(b.ux) + b.hv * Math.abs(b.uy);
   const ey = b.hu * Math.abs(b.uy) + b.hv * Math.abs(b.ux);
-  return b.cx - ex >= margin && b.cx + ex <= w - margin && b.cy - ey >= margin && b.cy + ey <= h - margin;
+  return b.cx - ex >= margin && b.cx + ex <= w - margin && b.cy - ey >= Math.max(margin, inset?.top ?? 0) && b.cy + ey <= h - Math.max(margin, inset?.bottom ?? 0);
 }
 
 /** What a street's name keeps clear round its letters on the large map, pixels: along the text, and across it (the halo and a little air), and from the view's edge. */
@@ -222,6 +225,8 @@ export class MapDrawer {
   /** The villages drawn up close, by record: made in steps by `makeExtra` and dropped as soon as a frame does not ask for them. */
   private readonly vlayers = new Map<Village, VillageLayer>();
   private readonly wantVillages: Village[] = [];
+  /** The paths of the villages the last frame drew. */
+  private readonly drawnVillages: TilePaths[] = [];
   /** Whether the last frame left out a village whose geometry was not made yet. */
   pending = false;
   /** The shop pins the last frame drew. */
@@ -248,7 +253,26 @@ export class MapDrawer {
   private readonly cands = new Map<number, Cand[]>();
   private readonly left = new Map<string, number>();
 
-  constructor(private readonly ctx: MapCtx, private readonly clock: () => number = () => performance.now()) {}
+  /** The context's text, cached and (once `textBudget` is set) held to a few new strings a frame. */
+  private readonly gate: TextGate;
+  private readonly ctx: MapCtx;
+  /** Whether the last frame left a string out (its measure or its first drawing) for the next: the frame is drawn again until none is. */
+  textPending = false;
+
+  constructor(ctx: MapCtx, private readonly clock: () => number = () => performance.now()) {
+    this.gate = new TextGate(ctx);
+    this.ctx = this.gate;
+  }
+
+  /** Holds the text to this many strings a frame that it has not measured or drawn before (the minimap's: `TEXT_NEW_MAX`); unlimited by default. */
+  set textBudget(n: number) {
+    this.gate.max = n;
+  }
+
+  /** How many strings the last frame measured and drew for the first time. */
+  textFresh(): { measured: number; drawn: number } {
+    return { measured: this.gate.measures, drawn: this.gate.fresh };
+  }
 
   /** The tiles of a map's data, made on its first asking. */
   private tilesOf(data: MapData): Map<number, Tile> {
@@ -335,13 +359,24 @@ export class MapDrawer {
   }
 
   /** One step of a village's making (at most `VILLAGE_STEP` units of work). */
-  private stepVillage(v: Village, l: VillageLayer): void {
+  private stepVillage(v: Village, l: VillageLayer, budget?: FrameBudget): void {
     l.job ??= villageJob(v);
-    const r = l.job.next();
-    if (r.done === true) {
-      l.geo = r.value;
-      l.paths = this.villagePaths(r.value);
-      l.job = null;
+    const t0 = budget?.clock();
+    let units = 0;
+    for (;;) {
+      const r = l.job.next();
+      if (r.done === true) {
+        l.geo = r.value;
+        l.paths = this.villagePaths(r.value);
+        l.job = null;
+        return;
+      }
+      units += r.value;
+      if (units >= VILLAGE_STEP) return;
+      if (budget !== undefined) {
+        const now = budget.clock();
+        if (now - (t0 as number) >= COAST_STEP_MS || budget.over(now)) return;
+      }
     }
   }
 
@@ -386,7 +421,7 @@ export class MapDrawer {
   /**
    * Makes what the last frame wanted and had not (the town's overview, a chunk of the coast): one piece a call, the overview first and then the chunks in the order they were asked. Answers false when there is nothing to make.
    */
-  makeExtra(): boolean {
+  makeExtra(budget?: FrameBudget): boolean {
     const data = this.wantOverview;
     if (data !== null) {
       this.wantOverview = null;
@@ -403,14 +438,14 @@ export class MapDrawer {
         this.wanted.shift();
         continue;
       }
-      if (layer.step(w.level, w.index) !== undefined) this.wanted.shift();
+      if (layer.step(w.level, w.index, budget) !== undefined) this.wanted.shift();
       return true;
     }
     // A village up close, a step a call.
     for (const v of this.wantVillages) {
       const l = this.vlayers.get(v);
       if (l === undefined || l.paths !== null) continue;
-      this.stepVillage(v, l);
+      this.stepVillage(v, l, budget);
       return true;
     }
     return false;
@@ -540,6 +575,7 @@ export class MapDrawer {
     this.wantVillages.length = 0;
     this.pending = false;
     this.shopPins.length = 0;
+    this.drawnVillages.length = 0;
     for (const v of want) {
       let l = this.vlayers.get(v);
       if (l === undefined) {
@@ -557,6 +593,7 @@ export class MapDrawer {
         l.paths = this.villagePaths(geo);
       }
       list.push(l.paths);
+      this.drawnVillages.push(l.paths);
       for (const shop of (l.geo as VillageGeo).shops) this.shopPins.push({ shop, x: 0, y: 0 });
     }
   }
@@ -570,6 +607,7 @@ export class MapDrawer {
     this.ops = 0;
     this.built = 0;
     this.buildMs = 0;
+    this.gate.begin();
     const tiles = this.tilesInView(data, v, this.tiles);
     const mpp = v.mpp;
     this.wanted.length = 0;
@@ -702,6 +740,20 @@ export class MapDrawer {
     if (edges) edgeAll("landmark", pal.landmarkEdge, mpp);
     fillAll("enterable", pal.enterable);
     edgeAll("enterable", pal.enterableEdge, 1.5 * mpp);
+    // A village stands on open land, not on the town's blocks: its buildings are edged in a colour well off the land's in both looks (the driving look draws the town's with no edges and a fill a shade off the land's, which a lone house on bare ground is lost in).
+    if (this.drawnVillages.length > 0) {
+      const edge = mixColour(pal.building, pal.text, 0.5);
+      for (const vp of this.drawnVillages) {
+        if (vp.building !== null) {
+          ctx.stroke(vp.building, edge, 1.3 * mpp);
+          this.ops++;
+        }
+        if (vp.enterable !== null) {
+          ctx.stroke(vp.enterable, mixColour(pal.enterableEdge, pal.text, 0.25), 1.5 * mpp);
+          this.ops++;
+        }
+      }
+    }
 
     // Everything else is in the view's pixels.
     ctx.setTransform(k, 0, 0, k, 0, 0);
@@ -716,6 +768,7 @@ export class MapDrawer {
       drawWatchRim(ctx, v.w, v.h);
       this.ops += 2;
     }
+    this.textPending = this.gate.deferred;
   }
 
   private readonly vCand: { row: VillageRow; x: number; y: number; d: number }[] = [];
@@ -773,7 +826,7 @@ export class MapDrawer {
     worldToScreen(v, s.player.x, s.player.z, p);
     block.push({ x0: p.x - 16, y0: p.y - 16, x1: p.x + 16, y1: p.y + 16 });
     for (const c of cand) {
-      const b = areaBox(ctx, v, c.row.name, c.row.x, c.row.z, 2, dots ? -13 : 0);
+      const b = areaBox(ctx, v, c.row.name, c.row.x, c.row.z, 2, dots ? -13 : 0, s.inset);
       if (b === null || block.some((q) => q.x0 < b.x1 && q.x1 > b.x0 && q.y0 < b.y1 && q.y1 > b.y0)) continue;
       ctx.text(b.text, b.x, b.y, { size: b.size, colour: pal.text, halo: pal.halo, bold: true, align: "center" });
       this.ops++;
@@ -1009,7 +1062,7 @@ export class MapDrawer {
           if (angle > Math.PI / 2) angle -= Math.PI;
           else if (angle < -Math.PI / 2) angle += Math.PI;
           const box: TextBox = { cx: p.x, cy: p.y, ux: Math.cos(angle), uy: Math.sin(angle), hu: tw / 2 + NAME_PAD_ALONG, hv: size * 0.6 + NAME_PAD_ACROSS };
-          if (!boxInside(box, v.w, v.h, NAME_EDGE)) continue;
+          if (!boxInside(box, v.w, v.h, NAME_EDGE, s.inset)) continue;
           const list = cands.get(l.line as number);
           const cand: Cand = { l, box, angle };
           if (list === undefined) cands.set(l.line as number, [cand]);
@@ -1161,7 +1214,7 @@ export class MapDrawer {
     }
     const slide = (list: readonly { x: number; y: number }[], out: Spot[]): void => {
       if (s.watch === true) ringSpots(v.w / 2, v.h / 2, WATCH_RING, m.x, m.y, list, out, 30, avoid, WATCH_KEEP_OUT);
-      else placeSpots(v.w, v.h, m.x, m.y, list, out);
+      else placeSpots(v.w, v.h, m.x, m.y, list, out, Math.max(22, (s.inset === undefined ? 0 : s.inset.top + 22) - 16), s.inset === undefined ? 0 : s.inset.bottom + 10);
     };
     // Where each would stand on the border, before the pins are slid apart.
     const raw: { x: number; y: number; border: boolean }[] = [];
@@ -1229,7 +1282,7 @@ export class MapDrawer {
     const v = s.view;
     const wide = v.mpp > OVERVIEW_MPP;
     let dy = wide ? 0 : -24;
-    let b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy);
+    let b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy, s.inset);
     if (b === null || !wide) return b;
     const p = { x: 0, y: 0 };
     const stuff: { x0: number; y0: number; x1: number; y1: number }[] = [];
@@ -1248,7 +1301,7 @@ export class MapDrawer {
       const box = b;
       if (!stuff.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) break;
       dy -= 22;
-      b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy);
+      b = areaBox(this.ctx, v, area.name, area.x, area.z, area.importance, dy, s.inset);
     }
     return b;
   }
@@ -1311,7 +1364,8 @@ export class MapDrawer {
       worldToScreen(v, sp.shop.x, sp.shop.z, q);
       sp.x = q.x;
       sp.y = q.y;
-      if (q.x < 6 || q.x > v.w - 6 || q.y < 24 || q.y > v.h - 4) continue;
+      // A pin's head stands 26 px over its tip: none under the search field or the sheet.
+      if (q.x < 6 || q.x > v.w - 6 || q.y - 26 * pin < Math.max(0, s.inset?.top ?? 0) || q.y < 24 || q.y > v.h - Math.max(4, s.inset?.bottom ?? 0)) continue;
       shown.push(sp);
     }
     const box = (sp: ShopPin): { x0: number; y0: number; x1: number; y1: number } => ({ x0: sp.x - 12 * pin, x1: sp.x + 12 * pin, y0: sp.y - 30 * pin, y1: sp.y + 6 * pin });

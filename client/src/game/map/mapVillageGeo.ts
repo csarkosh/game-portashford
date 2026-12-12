@@ -2,7 +2,7 @@
  * A village up close, as the map draws and routes it: the footprints of its buildings (shops apart from houses), the gravel lane of a highway village or the side street of a valley village as street segments, and the three shops' doors, each with the way
  * from the door to the road (`shopsOf`). Made from a village's record (`sim/villages/record.ts`) and nothing else, pure, and cached by village: the drawing keeps a village's geometry only while the village is near, and the shops' doors are kept as long as the record is.
  *
- * - **Made in slices** (`villageJob`): each step does at most `VILLAGE_STEP` units of work (a unit is a sample of a lane, a building, or three for a shop's door), the coast chunk's `STEP_BUDGET`, and the last gives the same geometry `villageGeo` makes whole.
+ * - **Made in slices** (`villageJob`): it yields after every unit of work (a piece of a lane, a building, or four for a shop's door), and a step (`MapDrawer`'s) runs it until `COAST_STEP_MS` have passed or `VILLAGE_STEP` units are made, the coast chunk's `STEP_BUDGET` being the ceiling; the last gives the same geometry `villageGeo` makes whole.
  * - **The valley's road is not here**: the main street of a valley village is the valley's road, which the coast layer draws. The side street starts at the road's edge.
  * - **A shop's door** is the point `arriveOut` puts a player at, 0.9 m in front of the door (the rooms' own: `sim/inside/villageRooms.ts`), made from the same front frame and bays (`shopFrame.ts`), so a pin stands where the room's door is. A building too shallow for its room has none.
  */
@@ -162,14 +162,6 @@ export function* waysJob(v: Village): Generator<number, Seg[]> {
  * (`MapDrawer.makeExtra`).
  */
 export function* villageJob(v: Village): Generator<number, VillageGeo, void> {
-  let units = 0;
-  const flush = function* (n: number): Generator<number, void, void> {
-    if (units + n > VILLAGE_STEP) {
-      yield units;
-      units = 0;
-    }
-    units += n;
-  };
   const ways: Seg[] = [];
   for (const g = waysJob(v); ;) {
     const r = g.next();
@@ -177,21 +169,21 @@ export function* villageJob(v: Village): Generator<number, VillageGeo, void> {
       ways.push(...r.value);
       break;
     }
-    yield* flush(1);
+    yield 1;
   }
   const houses: Poly[] = [];
   const fronts: Poly[] = [];
   const shops: VillageShop[] = [];
   for (let i = 0; i < v.buildingCount; i++) {
     const shop = kindOf(v.buildings[i * BUILDING_STRIDE + B_KIND] as number) !== null;
-    yield* flush(shop ? 4 : 1);
     (shop ? fronts : houses).push(footprint(v, i));
     if (shop) {
       const s = shopAt(v, i);
       if (s !== null) shops.push(s);
     }
+    // A building is a unit (a shop's door costs four): a step stops on the clock or at `VILLAGE_STEP` units.
+    yield shop ? 4 : 1;
   }
-  yield units;
   SHOPS.set(v, shops);
   return { village: v, houses, shopFootprints: fronts, ways, shops };
 }

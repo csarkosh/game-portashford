@@ -40,8 +40,8 @@ const NONE: readonly VillageRow[] = [];
 const near: number[] = [];
 
 export type VillageIndex = {
-  /** Brings the index up to date for a player at z: reads the cache on a new seed, asks for the nearest unknown window if none is asked, writes the cache when it is time. `now` in seconds. */
-  step(seed: number, playerZ: number, now: number): void;
+  /** Brings the index up to date for a player at z (`spare`, when given, says whether the frame has budget left for the cache's writing, which is put off to a frame that has): reads the cache on a new seed, asks for the nearest unknown window if none is asked, writes the cache when it is time. `now` in seconds. */
+  step(seed: number, playerZ: number, now: number, spare?: () => boolean): void;
   /** Fills `out` with the known villages whose z lies in `z0` to `z1`, and answers how many. */
   villagesIn(z0: number, z1: number, out: VillageRow[]): number;
   /** Fills `out` with the `n` known villages nearest (x, z) by straight distance, nearest first. */
@@ -171,7 +171,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
 
   return {
     windowOf: (z) => Math.floor(z / WINDOW),
-    step(s, z, t) {
+    step(s, z, t, spare) {
       now = t;
       lastZ = z;
       if (s !== seed) {
@@ -183,7 +183,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
         count();
       }
       // Written once the answers have been quiet for `SAVE_EVERY` seconds (or, for a long run of them, `SAVE_LONGEST`).
-      if (dirty && (now - dirtyAt >= SAVE_EVERY || now - dirtyFrom >= SAVE_LONGEST)) save();
+      if (dirty && (now - dirtyAt >= SAVE_EVERY || now - dirtyFrom >= SAVE_LONGEST) && (spare === undefined || spare())) save();
       if (outstanding !== null) {
         if (now - outstanding.at < ASK_TIMEOUT) return;
         st.timeouts++;

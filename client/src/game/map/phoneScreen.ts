@@ -8,7 +8,7 @@
 import { tr } from "../../i18n/tr.js";
 import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT, MAP_VILLAGE } from "../words.js";
 import type { PlaceKind } from "./mapData.js";
-import { sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
+import { SEARCH_GAP, sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
 
 export const PHONE_CSS = `
 .capephone {
@@ -334,7 +334,7 @@ export function createPhone(doc: Document, places: readonly PhonePlace[], action
         vrows.forEach((r, i) => r.row.classList.toggle("on", i < shownVillages));
       }
       applySheet();
-      search.style.top = `${l.statusH + 4}px`;
+      search.style.top = `${l.statusH + SEARCH_GAP}px`;
     },
     setStatus(text, night) {
       if (clock.textContent !== text) clock.textContent = text;

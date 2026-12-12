@@ -47,8 +47,8 @@ describe("driving down the highway with the dash map on", () => {
       }
       expect(worst).toBeLessThanOrEqual(TABLE_CALLS);
       // (The tables are kept for the data: the second run finds them made.)
-      if (!dest) expect(built, "the tables reached the player while the map was made").toBeGreaterThan(40);
-      void total;
+      // (The tables get what the map's other work leaves of the frame's budget: some are made before the loop, the rest in it.)
+      if (!dest) expect(built + total, "the tables reached the player").toBeGreaterThan(90);
       expect(p.logs).toHaveLength(0);
       expect(p.map.info().broken).toBe(false);
       expect(PLANNED.routes - routes).toBeLessThanOrEqual(dest ? 1 : 0);

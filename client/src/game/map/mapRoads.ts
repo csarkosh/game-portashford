@@ -19,6 +19,7 @@ import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { SITE_HIGHWAY, SITE_VALLEY, villageCentreAt, type Village } from "../../sim/villages/record.js";
+import type { FrameBudget } from "./mapBudget.js";
 import { HIGHWAY, REACH, type MapData } from "./mapData.js";
 import { finishRoute, planRoute, routeLengths, SNAP_START, type Graph, type Profile, type Route } from "./mapRoute.js";
 import { shopsOf, type Joint } from "./mapVillageGeo.js";
@@ -525,11 +526,11 @@ export class RoadTables {
     else if (z < this.t.z0) this.south.want = Math.min(this.south.want, z - TABLE_STEP);
   }
 
-  /** Extends the tables toward what was asked, at most `TABLE_CALLS` highway centres. */
-  step(): void {
+  /** Extends the tables toward what was asked, at most `TABLE_CALLS` highway centres, and with a frame's budget no more than it has left (a centre is a unit). */
+  step(budget?: FrameBudget): void {
     let left = TABLE_CALLS;
     for (const sp of [this.north, this.south]) {
-      while (left > 0 && (sp.want - (sp.zs[sp.zs.length - 1] as number)) * sp.dir > 0) {
+      while (left > 0 && (sp.want - (sp.zs[sp.zs.length - 1] as number)) * sp.dir > 0 && (budget === undefined || !budget.exhausted())) {
         const i = sp.zs.length;
         const z = sp.z0 + sp.dir * TABLE_STEP * i;
         const x = roadCenterX(this.t.seed, z);

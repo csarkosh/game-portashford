@@ -153,11 +153,11 @@ export function drawDriver(ctx: MapCtx, p: Palette, x: number, y: number, dx: nu
  * within the view's edge (kept `inset` pixels in; `top` more at the top, for a pin's head), else on the border, on the line from the mark
  * to the point. `border` says which.
  */
-export function pinSpot(w: number, h: number, mx: number, my: number, tx: number, ty: number, inset: number, top: number, out: { x: number; y: number; border: boolean }): void {
+export function pinSpot(w: number, h: number, mx: number, my: number, tx: number, ty: number, inset: number, top: number, out: { x: number; y: number; border: boolean }, bottom = 0): void {
   const minX = inset;
   const maxX = w - inset;
   const minY = inset + top;
-  const maxY = h - inset;
+  const maxY = h - inset - bottom;
   if (tx >= minX && tx <= maxX && ty >= minY && ty <= maxY) {
     out.x = tx;
     out.y = ty;
@@ -188,13 +188,13 @@ export const GAP_SIDE = 34, GAP_ALONG = 40;
  * no two (nor their distance labels) lie over one another. Where there is no room to slide them all, the nearer keeps its label and the
  * farther loses it. The result is written into `out`, one spot to a place.
  */
-export function placeSpots(w: number, h: number, mx: number, my: number, at: readonly { x: number; y: number }[], out: Spot[], top = 22): void {
+export function placeSpots(w: number, h: number, mx: number, my: number, at: readonly { x: number; y: number }[], out: Spot[], top = 22, bottom = 0): void {
   const inset = 16;
   const tmp = { x: 0, y: 0, border: false };
   out.length = at.length;
   for (let i = 0; i < at.length; i++) {
     const a = at[i] as { x: number; y: number };
-    pinSpot(w, h, mx, my, a.x, a.y, inset, top, tmp);
+    pinSpot(w, h, mx, my, a.x, a.y, inset, top, tmp, bottom);
     const o = out[i] ?? (out[i] = { x: 0, y: 0, border: false, label: true, lx: 0, ly: 0 });
     o.x = tmp.x;
     o.y = tmp.y;
@@ -218,7 +218,7 @@ export function placeSpots(w: number, h: number, mx: number, my: number, at: rea
       else (out[i] as Spot).x = v;
     };
     const lo = vertical ? inset + top : inset;
-    const hi = vertical ? h - inset : w - inset;
+    const hi = vertical ? h - inset - bottom : w - inset;
     const gap = vertical ? GAP_SIDE : GAP_ALONG;
     list.sort((a, b) => key(a) - key(b));
     for (let k = 1; k < list.length; k++) set(list[k] as number, Math.max(key(list[k] as number), key(list[k - 1] as number) + gap));

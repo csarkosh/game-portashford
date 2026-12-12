@@ -19,10 +19,13 @@ import { railSpansIn } from "../../sim/town/railSpans.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { siteGround } from "../../sim/town/siteGround.js";
 import { VG_HALF, VG_TO } from "../../sim/town/villageTuning.js";
+import { COAST_STEP_MS, type FrameBudget } from "./mapBudget.js";
 import { AVENUE, CELL, HIGHWAY, MAIN, REACH, ROAD, type MapData, type Poly, type Seg } from "./mapData.js";
 
 /** How many steps of its level's sampling a chunk holds. */
 export const CHUNK_STEPS = 64;
+/** The most yields of a chunk's job one step runs (the valleys' roads and the estuaries yield without samples of the ground): a ceiling beside `STEP_BUDGET`. */
+export const STEP_UNITS = 128;
 /** How many chunks the layer keeps half made at once. */
 export const MAX_JOBS = 6;
 /** How many chunks the layer keeps, of every level together: the one used longest ago goes first. */
@@ -151,10 +154,11 @@ export class CoastLayer {
   private readonly jobs = new Map<number, Generator<number, CoastChunk, void>>();
 
   /**
-   * Does one step of making a chunk that is not made (begun if it is not begun): answers the chunk when that step finished it, or undefined while there is more to do. A chunk's steps are each bounded (`STEP_BUDGET`);
-   * at most `MAX_JOBS` chunks are kept half made (the oldest begun goes).
+   * Does one step of making a chunk that is not made (begun if it is not begun): answers the chunk when that step finished it, or undefined while there is more to do. A step runs the chunk's job until `COAST_STEP_MS` have passed by the budget's clock (or the
+   * frame's budget is spent), or, with no budget, until it has made `STEP_BUDGET` samples of the ground: the sample count is a ceiling either way, and the job yields after every sample, so a step is never more than one sample over its time. At most `MAX_JOBS`
+   * chunks are kept half made (the oldest begun goes).
    */
-  step(level: number, index: number): CoastChunk | undefined {
+  step(level: number, index: number, budget?: FrameBudget): CoastChunk | undefined {
     const have = this.peek(level, index);
     if (have !== undefined) return have;
     const key = CoastLayer.key(level, index);
@@ -167,10 +171,23 @@ export class CoastLayer {
         this.jobs.delete(first);
       }
     }
-    const r = job.next();
-    if (r.done !== true) return undefined;
-    this.jobs.delete(key);
-    return this.install(level, index, r.value);
+    const t0 = budget?.clock();
+    let base = -1;
+    let yields = 0;
+    for (;;) {
+      const r = job.next();
+      if (r.done === true) {
+        this.jobs.delete(key);
+        return this.install(level, index, r.value);
+      }
+      if (base < 0) base = r.value;
+      yields++;
+      if (r.value - base >= STEP_BUDGET || yields >= STEP_UNITS) return undefined;
+      if (budget !== undefined) {
+        const now = budget.clock();
+        if (now - (t0 as number) >= COAST_STEP_MS || budget.over(now)) return undefined;
+      }
+    }
   }
 
   /** The chunk, made at once if it is not. */
@@ -228,8 +245,11 @@ export function chunkRange(town: Pick<CoastTown, "z0" | "z1">, level: number, in
   return { z0: town.z0 - -index * size, z1: town.z0 - (-index - 1) * size };
 }
 
-/** The shore at a z: the first ground at or under the sea going seaward from the highway's centre, found by a scan and a fixed number of bisection steps (the site's own search, at a coarser step). */
-function shoreXAt(town: CoastTown, lv: CoastLevel, z: number, calls: CoastCalls): number {
+/**
+ * The shore at a z: the first ground at or under the sea going seaward from the highway's centre, found by a scan and a fixed number of bisection steps (the site's own search, at a coarser step). A generator: it yields after every sample of the ground, so that a step
+ * of a chunk can stop on the clock (`CoastLayer.step`); it answers the shore's x.
+ */
+function* shoreSteps(town: CoastTown, lv: CoastLevel, z: number, calls: CoastCalls): Generator<number, number, void> {
   const from = roadCenterX(town.seed, z);
   calls.road++;
   let land = from;
@@ -237,7 +257,9 @@ function shoreXAt(town: CoastTown, lv: CoastLevel, z: number, calls: CoastCalls)
   for (let k = 1; k * lv.scan <= SHORE_REACH; k++) {
     const x = from - k * lv.scan;
     calls.ground++;
-    if (siteGround(town.seed, x, z).h <= SEA_LEVEL) {
+    const wet = siteGround(town.seed, x, z).h <= SEA_LEVEL;
+    yield calls.ground;
+    if (wet) {
       sea = x;
       break;
     }
@@ -248,6 +270,7 @@ function shoreXAt(town: CoastTown, lv: CoastLevel, z: number, calls: CoastCalls)
     calls.ground++;
     if (siteGround(town.seed, mid, z).h > SEA_LEVEL) land = mid;
     else sea = mid;
+    yield calls.ground;
   }
   return (land + sea) / 2;
 }
@@ -311,16 +334,13 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   const empty: number[][] = [];
   if (centre) {
     const roads: number[][] = [];
-    const road = valleyRoad(town, lv, 0, calls, z0, z1, true);
+    const road = yield* valleyRoadSteps(town, lv, 0, calls, z0, z1, true);
     if (road !== null) roads.push(road);
     return { level, index, z0, z1, shore: [], land: [], highway: empty, bridges: empty, rails: empty, trestles: empty, roads, water: [], calls, used: 0 };
   }
 
   const spans = bridgeSpansIn(seed, z0 - lv.step, z1 + lv.step);
   calls.spans++;
-  let mark = 0;
-  const worst = Math.floor(SHORE_REACH / lv.scan) + lv.bisect;
-  const room = (): boolean => calls.ground - mark + worst > STEP_BUDGET;
   yield calls.ground;
 
   // The shore: a sample before and after the chunk's own range, the town's real samples before the first chunk's (where the site ends), the bridges' notches where a valley's mouth is.
@@ -343,11 +363,7 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   }
   for (const z of list) {
     if (inside(z) !== undefined) continue;
-    if (room()) {
-      mark = calls.ground;
-      yield calls.ground;
-    }
-    shore.push(shoreXAt(town, lv, z, calls), z);
+    shore.push(yield* shoreSteps(town, lv, z, calls), z);
   }
   if (index === -1) {
     for (let i = 0; i < Math.min(real.length, 8); i += 2) shore.push(real[i] as number, real[i + 1] as number);
@@ -355,16 +371,8 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   // A valley's mouth: the shore runs in to the highway across the bridge's span and out again.
   for (const s of spans) {
     if (s.zB < z0 - lv.step || s.zA > z1 + lv.step) continue;
-    if (room()) {
-      mark = calls.ground;
-      yield calls.ground;
-    }
-    const a = shoreXAt(town, lv, s.zA, calls);
-    if (room()) {
-      mark = calls.ground;
-      yield calls.ground;
-    }
-    const b = shoreXAt(town, lv, s.zB, calls);
+    const a = yield* shoreSteps(town, lv, s.zA, calls);
+    const b = yield* shoreSteps(town, lv, s.zB, calls);
     const ra = roadCenterX(seed, s.zA + 12);
     const rb = roadCenterX(seed, s.zB - 12);
     calls.road += 2;
@@ -386,7 +394,6 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   const east = maxX + LAND_EAST;
   const land: Poly = [...sh, east, sh[sh.length - 1] as number, east, sh[1] as number];
 
-  mark = calls.ground;
   yield calls.ground;
   // The highway and the railroad by the world's own line for them.
   const cuts: number[] = [];
@@ -425,9 +432,9 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   for (let k = kLo; k <= kHi; k++) {
     const mouth = valleyZAt(seed, k);
     if (mouth === null || k === 0 || mouth < z0 - 2500 || mouth > z1 + 2500) continue;
-    const road = valleyRoad(town, lv, k, calls, z0 - 2 * lv.step, z1 + 2 * lv.step, false);
+    const road = yield* valleyRoadSteps(town, lv, k, calls, z0 - 2 * lv.step, z1 + 2 * lv.step, false);
     if (road !== null) for (const run of clipRuns(road, z0 - 2 * lv.step, z1 + 2 * lv.step)) roads.push(run);
-    const w = estuaryWater(seed, k, lv, calls);
+    const w = yield* estuaryWaterSteps(seed, k, lv, calls);
     if (w !== null) water.push(w);
     yield calls.ground;
   }
@@ -459,7 +466,7 @@ function clipRuns(line: readonly number[], lo: number, hi: number): number[][] {
  * Valley `k`'s road inland as a polyline from where it leaves the highway (the bridge's end on its bank) to `lv.inland` metres east of it, sampled every `lv.roadStep` along x. Valley 0's begins 40 m short of where the town's data
  * ends it (3 km east of the anchor) and runs on from there.
  */
-function valleyRoad(town: CoastTown, lv: CoastLevel, k: number, calls: CoastCalls, zLo: number, zHi: number, past: boolean): number[] | null {
+function* valleyRoadSteps(town: CoastTown, lv: CoastLevel, k: number, calls: CoastCalls, zLo: number, zHi: number, past: boolean): Generator<number, number[] | null, void> {
   const seed = town.seed;
   let x0: number;
   if (past) x0 = town.ax + REACH - 40;
@@ -482,6 +489,7 @@ function valleyRoad(town: CoastTown, lv: CoastLevel, k: number, calls: CoastCall
   for (let x = x0 + (past ? 0 : lv.roadStep); x <= end; x += lv.roadStep) {
     const r = inlandRoadAt(seed, k, x);
     calls.inland++;
+    if ((calls.inland & 3) === 0) yield calls.ground;
     if (r === null) {
       if (past) continue;
       break;
@@ -494,7 +502,7 @@ function valleyRoad(town: CoastTown, lv: CoastLevel, k: number, calls: CoastCall
 }
 
 /** The water of valley `k`'s estuary, from the narrows to the head of tide, as a polygon on the middle of each station's wet and dry half widths; null if it has none. */
-function estuaryWater(seed: number, k: number, lv: CoastLevel, calls: CoastCalls): Poly | null {
+function* estuaryWaterSteps(seed: number, k: number, lv: CoastLevel, calls: CoastCalls): Generator<number, Poly | null, void> {
   const sp = bridgeSpanFor(seed, k);
   if (sp === null) return null;
   const at = estuaryProfileAt(seed, k, Math.max(sp.xA, sp.xB) + 10);
@@ -506,6 +514,7 @@ function estuaryWater(seed: number, k: number, lv: CoastLevel, calls: CoastCalls
   for (let x = at.narrowsX; x <= at.headX + step; x += step) {
     const e = estuaryProfileAt(seed, k, x);
     calls.estuary++;
+    if ((calls.estuary & 3) === 0) yield calls.ground;
     if (e === null) continue;
     north.push(x, e.axisZ + (e.wetP + e.dryP) / 2);
     south.push(x, e.axisZ - (e.wetM + e.dryM) / 2);

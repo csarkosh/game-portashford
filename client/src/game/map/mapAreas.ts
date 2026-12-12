@@ -8,6 +8,9 @@ import type { Palette } from "./mapStyle.js";
 import { worldToScreen, type MapView } from "./mapView.js";
 import { planFor } from "../../sim/town/planFor.js";
 
+/** Rows of the view the map's own text and pins keep clear of at the top and the bottom (the phone's search field and sheet), pixels. */
+export type Inset = { readonly top: number; readonly bottom: number };
+
 /** An area's name and place (world metres), and its importance: 1 for the town, 2 for the smaller places. */
 export type AreaLabel = { readonly name: string; readonly x: number; readonly z: number; readonly importance: number };
 
@@ -42,7 +45,7 @@ export function areaShown(importance: number, mpp: number): boolean {
 }
 
 /** The box an area's name takes on the screen (left, top, right, bottom, pixels), or null where the scale does not name it or the word would not lie wholly inside the view. */
-export function areaBox(ctx: MapCtx, v: MapView, name: string, x: number, z: number, importance: number, dy = -24): { x0: number; y0: number; x1: number; y1: number; x: number; y: number; size: number; text: string } | null {
+export function areaBox(ctx: MapCtx, v: MapView, name: string, x: number, z: number, importance: number, dy = -24, inset?: Inset): { x0: number; y0: number; x1: number; y1: number; x: number; y: number; size: number; text: string } | null {
   if (!areaShown(importance, v.mpp)) return null;
   const p = { x: 0, y: 0 };
   worldToScreen(v, x, z, p);
@@ -51,6 +54,7 @@ export function areaBox(ctx: MapCtx, v: MapView, name: string, x: number, z: num
   const tw = ctx.measure(text, size, true);
   const y = p.y + dy;
   if (p.x - tw / 2 < 4 || p.x + tw / 2 > v.w - 4 || y < size || y > v.h - 4) return null;
+  if (inset !== undefined && (y - size / 2 - 2 < inset.top || y + size / 2 + 2 > v.h - inset.bottom)) return null;
   return { x0: p.x - tw / 2, y0: y - size / 2 - 2, x1: p.x + tw / 2, y1: y + size / 2 + 2, x: p.x, y, size, text };
 }
 

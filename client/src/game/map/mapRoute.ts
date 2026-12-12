@@ -272,7 +272,24 @@ export function snapTo(g: Graph, profile: Profile, x: number, z: number): Snap |
 }
 
 /** The shortest way over the graph from a snapped start to every node: the cost to each, and the edge each is reached by (-1 for the start's own ends). */
-function search(g: Graph, profile: Profile, s: Snap): { dist: Float64Array; via: Int32Array; metres: Float64Array } {
+type Found = { dist: Float64Array; via: Int32Array; metres: Float64Array };
+
+/** How many nodes a slice of a route's search settles at the most. */
+export const POPS_A_SLICE = 128;
+/** What the routes planned cost, in all: how many searches were begun and how many nodes they settled (a test's counters). */
+export const ROUTE_STATS = { searches: 0, pops: 0 };
+
+function search(g: Graph, profile: Profile, s: Snap): Found {
+  const job = searchJob(g, profile, s);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/** The search as slices: each yields after `POPS_A_SLICE` nodes settled; the last answers what `search` answers. */
+function* searchJob(g: Graph, profile: Profile, s: Snap): Generator<number, Found, void> {
+  ROUTE_STATS.searches++;
   const n = g.nodeX.length;
   const dist = new Float64Array(n).fill(Infinity);
   const via = new Int32Array(n).fill(-1);
@@ -324,10 +341,13 @@ function search(g: Graph, profile: Profile, s: Snap): { dist: Float64Array; via:
   push(dist[e.a] as number, e.a);
   push(dist[e.b] as number, e.b);
   const done = new Uint8Array(n);
+  let popped = 0;
   while (hc.length > 0) {
     const u = pop();
     if (done[u] === 1) continue;
     done[u] = 1;
+    ROUTE_STATS.pops++;
+    if (++popped % POPS_A_SLICE === 0) yield popped;
     for (const ei of g.around[u] as readonly number[]) {
       const ed = g.edges[ei] as Edge;
       if (!allowed(profile, ed.cls)) continue;
@@ -374,11 +394,20 @@ export function finishRoute(pts: number[], names: string[], profile: Profile, of
 
 /** The route from (`sx`, `sz`) to (`gx`, `gz`): to the nearest point of a street each way, along the streets between, then straight to the goal. */
 export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx: number, gz: number): Route {
+  const job = planRouteJob(g, profile, sx, sz, gx, gz);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/** The same route in slices (the search yields every `POPS_A_SLICE` nodes it settles), for a frame that has a budget: the last `next()` answers the route. */
+export function* planRouteJob(g: Graph, profile: Profile, sx: number, sz: number, gx: number, gz: number): Generator<number, Route, void> {
   const s = snapTo(g, profile, sx, sz);
   const t = snapTo(g, profile, gx, gz);
   const straight = (): Route => finishRoute([sx, sz, gx, gz], [""], profile, false, true);
   if (s === null || t === null) return straight();
-  const found = search(g, profile, s);
+  const found = yield* searchJob(g, profile, s);
   const se = g.edges[s.edge] as Edge;
   const te = g.edges[t.edge] as Edge;
   const tw = cost(profile, te.cls);

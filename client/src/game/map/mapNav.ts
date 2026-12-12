@@ -7,8 +7,9 @@ import { currentLanguage, tr, trf } from "../../i18n/tr.js";
 import type { MapData } from "./mapData.js";
 import { MAP_WAYPOINT } from "../words.js";
 import { VILLAGE_PLACE, villageOfRoom } from "../../sim/inside/villageRooms.js";
-import { advanceRoute, nearRoute, planRoute, type Graph, type Profile, type Route } from "./mapRoute.js";
-import { planWorldRoute, type RoadWorld } from "./mapRoads.js";
+import { advanceRoute, nearRoute, planRoute, planRouteJob, type Graph, type Profile, type Route } from "./mapRoute.js";
+import type { FrameBudget } from "./mapBudget.js";
+import { planWorldRoute, townSide, type RoadWorld } from "./mapRoads.js";
 import { shopsOf } from "./mapVillageGeo.js";
 import type { Waypoint } from "./mapDraw.js";
 
@@ -141,10 +142,10 @@ export function formatDistance(m: number): string {
 }
 
 /** The route to the destination, kept as the player moves. */
-export type Tracker = { route: Route | null; key: string; at: number };
+export type Tracker = { route: Route | null; key: string; at: number; /** A route being planned in slices (with a frame's budget), and the key it is for. */ job: { readonly gen: Generator<number, Route, void>; readonly key: string } | null };
 
 export function newTracker(): Tracker {
-  return { route: null, key: "", at: -Infinity };
+  return { route: null, key: "", at: -Infinity, job: null };
 }
 
 /**
@@ -153,22 +154,47 @@ export function newTracker(): Tracker {
  * in `REMAKE_EVERY` seconds); otherwise the part already travelled is dropped. `world` makes the roads the route may follow outside the town's data (`mapRoads.ts`; without it the route is the town's streets alone), and `sig` changes when what it would make does (a village's
  * record arriving at the goal). The coast's stretches are about 64 m, so "off the route" is measured against them as in the town. `now` is in seconds. Answers the route, or null with no goal.
  */
-export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number, z: number, profile: Profile, goal: { x: number; z: number } | null, world?: () => RoadWorld | null, sig = ""): Route | null {
+export function updateTracker(t: Tracker, g: () => Graph, now: number, x: number, z: number, profile: Profile, goal: { x: number; z: number } | null, world?: () => RoadWorld | null, sig = "", budget?: FrameBudget): Route | null {
   if (goal === null) {
     t.route = null;
     t.key = "";
+    t.job = null;
     return null;
   }
   const key = `${goal.x.toFixed(2)},${goal.z.toFixed(2)}|${profile}|${sig}`;
   const remake = (): void => {
     // Outside the town's data the route follows the coast's roads (`mapRoads.ts`); inside it, the streets, as it always did.
     const w = world === undefined ? null : world();
+    if (budget !== undefined && (w === null || (townSide(w.data, x, z) && townSide(w.data, goal.x, goal.z)))) {
+      // With a frame's budget the town's search is made in slices (`planRouteJob`), a few each frame; the route in hand (if the goal is the same) stays until the new one is done.
+      if (t.key !== key) t.route = null;
+      t.job = { gen: planRouteJob(g(), profile, x, z, goal.x, goal.z), key };
+      t.at = now;
+      return;
+    }
     t.route = w === null ? planRoute(g(), profile, x, z, goal.x, goal.z) : planWorldRoute(w, profile, x, z, goal.x, goal.z);
     t.key = key;
     t.at = now;
   };
-  if (t.route === null || t.key !== key) remake();
-  else if (nearRoute(t.route, x, z).d > OFF_ROUTE && now - t.at >= REMAKE_EVERY) remake();
-  else advanceRoute(t.route, x, z);
+  if (t.job !== null && t.job.key !== key) t.job = null;
+  if (t.job === null) {
+    if (t.route === null || t.key !== key) remake();
+    else if (nearRoute(t.route, x, z).d > OFF_ROUTE && now - t.at >= REMAKE_EVERY) remake();
+    else advanceRoute(t.route, x, z);
+  }
+  if (t.job !== null) {
+    // A route being planned: its slices until the budget is spent (the first of them in the call that began it).
+    const budgeted = budget as FrameBudget;
+    do {
+      const r = t.job.gen.next();
+      budgeted.units++;
+      if (r.done === true) {
+        t.route = r.value;
+        t.key = key;
+        t.job = null;
+        break;
+      }
+    } while (!budgeted.exhausted());
+  }
   return t.route;
 }
