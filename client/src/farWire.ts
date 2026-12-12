@@ -30,6 +30,6 @@ export type FarFromWorker =
   /** The window holds nothing (it meets the home stretch) or could not be made. */
   | { readonly op: "none"; readonly seed: number; readonly w: number }
   /** The rows of the villages of window `w` (none: an empty list), and the milliseconds the walk took. */
-  | { readonly op: "villagesOf"; readonly seed: number; readonly w: number; readonly rows: readonly VillageRow[]; readonly ms: number }
+  | { readonly op: "villagesOf"; readonly seed: number; readonly w: number; readonly rows: readonly VillageRow[]; readonly ms: number; /** Each turn's milliseconds and what it did (`farVillages.ts`), for the page's counters. */ readonly turnMs?: readonly number[]; readonly turnKinds?: readonly string[] }
   /** A village of the window could not be made now: ask again later. */
-  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number; /** Because this worker lacks the home stops' table and was not told to make it. */ readonly home?: boolean };
+  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number; /** Because this worker lacks the home stops' table and was not told to make it. */ readonly home?: boolean; readonly turnMs?: readonly number[]; readonly turnKinds?: readonly string[] };

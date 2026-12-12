@@ -122,13 +122,17 @@ export function createFarHolder(hold: (seed: number, lo: number, hi: number) => 
  * Runs a window's villages in turns (`villagesTurns`): the first now, each next in a macrotask of its own (`schedule`), so that whatever the worker has queued (the engine's requests, the far keeper's `make`, a drop) runs between them. `done` is given the answer and the
  * milliseconds the turns themselves took (not the time between them).
  */
-export function runVillageTurns(job: Generator<void, WindowVillages, void>, o: { schedule(fn: () => void): void; now(): number; done(answer: WindowVillages, ms: number): void }): void {
+export function runVillageTurns(job: Generator<unknown, WindowVillages, void>, o: { schedule(fn: () => void): void; now(): number; done(answer: WindowVillages, ms: number, turns: { readonly ms: number[]; readonly kinds: string[] }): void }): void {
   let spent = 0;
+  const turns = { ms: [] as number[], kinds: [] as string[] };
   const turn = (): void => {
     const t0 = o.now();
     const r = job.next();
-    spent += o.now() - t0;
-    if (r.done === true) o.done(r.value, spent);
+    const took = o.now() - t0;
+    spent += took;
+    turns.ms.push(took);
+    turns.kinds.push(r.done === true ? "end" : typeof r.value === "string" ? r.value : "turn");
+    if (r.done === true) o.done(r.value, spent, turns);
     else o.schedule(turn);
   };
   turn();
@@ -156,8 +160,8 @@ export function serveFar(startZ: (seed: number) => number | null): void {
       runVillageTurns(villagesTurns(m.seed, m.w, m.build === true), {
         schedule: (fn) => void setTimeout(fn, 0),
         now: () => performance.now(),
-        done(answer, ms) {
-          const reply: FarFromWorker = answer.rows === null ? (answer.home === true ? { op: "villagesLater", seed: m.seed, w: m.w, home: true } : { op: "villagesLater", seed: m.seed, w: m.w }) : { op: "villagesOf", seed: m.seed, w: m.w, rows: answer.rows, ms };
+        done(answer, ms, turns) {
+          const reply: FarFromWorker = answer.rows === null ? (answer.home === true ? { op: "villagesLater", seed: m.seed, w: m.w, home: true, turnMs: turns.ms, turnKinds: turns.kinds } : { op: "villagesLater", seed: m.seed, w: m.w, turnMs: turns.ms, turnKinds: turns.kinds }) : { op: "villagesOf", seed: m.seed, w: m.w, rows: answer.rows, ms, turnMs: turns.ms, turnKinds: turns.kinds };
           port?.postMessage(reply);
           // A window the walk held for itself is let go (held back while a request in hand reads it, as the page's drops are).
           if (answer.held) holder.drop(m.seed, m.w);

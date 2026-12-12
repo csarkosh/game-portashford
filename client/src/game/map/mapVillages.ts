@@ -36,13 +36,15 @@ export type VillagePace = { slow(): boolean; busy(): boolean };
 const NO_CHANNEL_WAIT = 1;
 
 export type VillageReply =
-  | { readonly op: "villagesOf"; readonly seed: number; readonly w: number; readonly rows: readonly unknown[]; readonly ms: number }
-  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number };
+  | { readonly op: "villagesOf"; readonly seed: number; readonly w: number; readonly rows: readonly unknown[]; readonly ms: number; readonly turnMs?: readonly number[]; readonly turnKinds?: readonly string[] }
+  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number; readonly turnMs?: readonly number[]; readonly turnKinds?: readonly string[] };
 
 /** The far channel as the index sees it: ask a worker for a window's villages (false where no worker could take it), and be told what comes back. */
 export type VillageLink = { ask(seed: number, w: number, build?: boolean): boolean; listen(f: (m: VillageReply) => void): void };
 
-export type VillageStats = { asked: number; answered: number; later: number; timeouts: number; gaveUp: number; rejected: number; noChannel: number; ms: number; msMost: number; windows: number; villages: number };
+export type VillageStats = { asked: number; answered: number; later: number; timeouts: number; gaveUp: number; rejected: number; noChannel: number; ms: number; msMost: number; windows: number; villages: number;
+  /** The slowest single turn of any answer, milliseconds, and what it did (a worker's op runs in turns: the walk, the highway village, each valley's); and the last answer's turns, each with its own milliseconds and kind. */
+  turnMsMost: number; turnKindMost: string; turnMs: number[]; turnKinds: string[] };
 
 type Store = Pick<Storage, "getItem" | "setItem"> | null;
 
@@ -80,7 +82,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
   let dirty = false;
   let dirtyAt = 0;
   let dirtyFrom = 0;
-  const st: VillageStats = { asked: 0, answered: 0, later: 0, timeouts: 0, gaveUp: 0, rejected: 0, noChannel: 0, ms: 0, msMost: 0, windows: 0, villages: 0 };
+  const st: VillageStats = { asked: 0, answered: 0, later: 0, timeouts: 0, gaveUp: 0, rejected: 0, noChannel: 0, ms: 0, msMost: 0, windows: 0, villages: 0, turnMsMost: 0, turnKindMost: "", turnMs: [], turnKinds: [] };
 
   const count = (): void => {
     let n = 0;
@@ -149,6 +151,16 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
   link.listen((m) => {
     if (m.seed !== seed) return;
     answeredAt = now;
+    if (Array.isArray(m.turnMs) && Array.isArray(m.turnKinds)) {
+      st.turnMs = m.turnMs.slice(0, 64);
+      st.turnKinds = m.turnKinds.slice(0, 64);
+      m.turnMs.forEach((t, i) => {
+        if (typeof t === "number" && t > st.turnMsMost) {
+          st.turnMsMost = t;
+          st.turnKindMost = String(m.turnKinds?.[i] ?? "");
+        }
+      });
+    }
     if (m.op === "villagesLater") {
       if (outstanding !== null && outstanding.w === m.w) outstanding = null;
       st.later++;
@@ -258,7 +270,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
       return out.length;
     },
     known: (w) => windows.has(w),
-    stats: () => ({ ...st }),
+    stats: () => ({ ...st, turnMs: st.turnMs.slice(), turnKinds: st.turnKinds.slice() }),
   };
 }
 

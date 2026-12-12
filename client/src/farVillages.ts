@@ -40,7 +40,7 @@ export function valleysOfWindow(seed: number, w: number): number[] {
  * between them (`farWorker.ts`). `held` says whether this call held the window's table (and so should let it go: `dropFar` through the worker's holder). The home stops' table is made only where `build` is set: a thread that lacks it and is not told to make it answers `later` with
  * `home` (the index asks another worker, and tells one to build it after a few such answers).
  */
-export function* villagesTurns(seed: number, w: number, build: boolean): Generator<void, WindowVillages, void> {
+export function* villagesTurns(seed: number, w: number, build: boolean): Generator<string, WindowVillages, void> {
   if (villageMaking()) return { rows: null, held: false };
   const needsHome = (farIsEmpty(w - 1) || farIsEmpty(w) || farIsEmpty(w + 1)) && homeWindow(seed) === null;
   if (needsHome && !build) return { rows: null, held: false, home: true };
@@ -52,7 +52,8 @@ export function* villagesTurns(seed: number, w: number, build: boolean): Generat
     held = true;
   }
   if (needsHome) stopsFor(seed);
-  yield;
+  // Each turn is named by what it did, so that the page's counters say which one was the slow one (`turnKinds` of the answer).
+  yield needsHome ? "walk+home" : "walk";
   const rows: VillageRow[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     rows.length = 0;
@@ -60,13 +61,13 @@ export function* villagesTurns(seed: number, w: number, build: boolean): Generat
     const hw = highwayVillageOf(seed, w);
     if (hw !== null) rows.push(rowOf(hw));
     else if (!highwayHeld(seed, w)) again = true;
-    yield;
+    yield attempt === 0 ? "highway" : "highway again";
     for (const k of valleysOfWindow(seed, w)) {
       if (!wantsVillage(seed, k)) continue;
       const v = villageOf(seed, k);
       if (v !== null) rows.push(rowOf(v));
       else if (!villageHeld(seed, k)) again = true;
-      yield;
+      yield `valley ${k}`;
     }
     if (!again) return { rows: rows.slice(), held };
   }

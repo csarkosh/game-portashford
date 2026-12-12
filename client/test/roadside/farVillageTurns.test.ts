@@ -78,3 +78,27 @@ describe("the villages of a window in turns", () => {
     expect(windows.homeWindow(SEED)).not.toBeNull();
   }, 60_000);
 });
+
+describe("what each turn did and how long it took", () => {
+  it("is given with the answer: one entry for each turn, named by what it did, the last `end`", () => {
+    stopsFor(SEED);
+    const queue: (() => void)[] = [];
+    let got: { ms: number[]; kinds: string[] } | null = null;
+    runVillageTurns(villagesTurns(SEED, 2, true), {
+      schedule: (fn) => void queue.push(fn),
+      now: () => performance.now(),
+      done: (_answer, _ms, turns) => {
+        got = turns;
+      },
+    });
+    while (queue.length > 0) (queue.shift() as () => void)();
+    const turns = got as unknown as { ms: number[]; kinds: string[] };
+    expect(turns).not.toBeNull();
+    expect(turns.ms).toHaveLength(turns.kinds.length);
+    expect(turns.kinds[0]).toMatch(/^walk/);
+    expect(turns.kinds[1]).toBe("highway");
+    expect(turns.kinds[turns.kinds.length - 1]).toBe("end");
+    for (const k of turns.kinds.slice(2, -1)) expect(k).toMatch(/^valley |^highway again/);
+    for (const t of turns.ms) expect(t).toBeGreaterThanOrEqual(0);
+  }, 60_000);
+});
