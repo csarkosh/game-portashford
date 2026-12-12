@@ -57,12 +57,12 @@ let villageTurn = 0;
 
 /** The map's index of villages over the channels (`game/map/mapVillages.ts`): an ask goes to the next worker, a reply goes to the listeners. */
 export const VILLAGE_LINK: VillageLink = {
-  ask(seed, w) {
+  ask(seed, w, build) {
     for (let k = 0; k < CHANNELS.length; k++) {
       const c = CHANNELS[(villageTurn + k) % CHANNELS.length] as Channel;
       if (c.worker.deref() === undefined) continue;
       villageTurn = (villageTurn + k + 1) % CHANNELS.length;
-      post(c, { op: "villages", seed, w });
+      post(c, build === true ? { op: "villages", seed, w, build: true } : { op: "villages", seed, w });
       return true;
     }
     return false;

@@ -5,7 +5,7 @@
  *   (`ensureFarFor`: walked here, 0.1 to 0.2 s, where the page's relay has not brought them yet), so that no sample of the job falls in a window this worker does not hold. The span is remembered as what the job needs.
  * - **The far channel** (`farWire.ts`): the page's first message is the hello with the worker's end of a `MessageChannel`. Over it the page asks this worker to walk a window and send the table (`make`), relays a table another thread
  *   made (`adopt`: held without walking) and tells it to let one go (`drop`). A message that arrives before the worker has served its first request (the terrain's variant is not set until then) waits for it.
- * - **The villages** (`villages`: `farVillages.ts`): the rows of the villages of a window, for the map; the window is held for the walk and let go after it, unless it was held before.
+ * - **The villages** (`villages`: `farVillages.ts`): the rows of the villages of a window, for the map; the window is held for the walk and let go after it, unless it was held before. They are made in turns (the window's walk, the highway village, each valley's village), a macrotask between them, so that no turn is longer than one walk and the requests and the keeper's asks queued meanwhile run between; a worker with no home stops' table answers `later` (`home`) unless told to build it.
  * - **A drop** is held back while any request the worker is serving (the latest rings, patches and scene, and the last few clutter strips) reads the window: the page lets a window go only far from every player, but a request in flight is
  *   for a place a moment ago.
  *
@@ -16,7 +16,7 @@ import { setActiveTerrainVariant } from "@csarkosh/engine/sim/terrain";
 import { SPAN_RINGS, ensureFarFor, adoptFar, dropFar } from "./sim/roadside/farHold.js";
 import { FAR_LENGTH } from "./sim/roadside/farLattice.js";
 import { holdFarWindow } from "./sim/roadside/farWalk.js";
-import { villagesOfWindow } from "./farVillages.js";
+import { villagesTurns, type WindowVillages } from "./farVillages.js";
 import { isFarHello, type FarFromWorker, type FarToWorker } from "./farWire.js";
 
 /** The rock faces' cells are 16 m square and read the ground a few metres past their edge. */
@@ -118,6 +118,22 @@ export function createFarHolder(hold: (seed: number, lo: number, hi: number) => 
   };
 }
 
+/**
+ * Runs a window's villages in turns (`villagesTurns`): the first now, each next in a macrotask of its own (`schedule`), so that whatever the worker has queued (the engine's requests, the far keeper's `make`, a drop) runs between them. `done` is given the answer and the
+ * milliseconds the turns themselves took (not the time between them).
+ */
+export function runVillageTurns(job: Generator<void, WindowVillages, void>, o: { schedule(fn: () => void): void; now(): number; done(answer: WindowVillages, ms: number): void }): void {
+  let spent = 0;
+  const turn = (): void => {
+    const t0 = o.now();
+    const r = job.next();
+    spent += o.now() - t0;
+    if (r.done === true) o.done(r.value, spent);
+    else o.schedule(turn);
+  };
+  turn();
+}
+
 /** Wraps the worker's `self.onmessage` (set by `serveWorldWork`) for the far windows. Only inside a worker. `startZ` is where the world's first scene is centred (null: nowhere). */
 export function serveFar(startZ: (seed: number) => number | null): void {
   if (typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== "function") return;
@@ -137,12 +153,16 @@ export function serveFar(startZ: (seed: number) => number | null): void {
   const serve = (m: FarToWorker): void => {
     if (m.op !== "drop" && m.op !== "villages") holder.keep(m.seed, m.w);
     if (m.op === "villages") {
-      const t0 = performance.now();
-      const answer = villagesOfWindow(m.seed, m.w);
-      const reply: FarFromWorker = answer.rows === null ? { op: "villagesLater", seed: m.seed, w: m.w } : { op: "villagesOf", seed: m.seed, w: m.w, rows: answer.rows, ms: performance.now() - t0 };
-      port?.postMessage(reply);
-      // A window the walk held for itself is let go (held back while a request in hand reads it, as the page's drops are).
-      if (answer.held) holder.drop(m.seed, m.w);
+      runVillageTurns(villagesTurns(m.seed, m.w, m.build === true), {
+        schedule: (fn) => void setTimeout(fn, 0),
+        now: () => performance.now(),
+        done(answer, ms) {
+          const reply: FarFromWorker = answer.rows === null ? (answer.home === true ? { op: "villagesLater", seed: m.seed, w: m.w, home: true } : { op: "villagesLater", seed: m.seed, w: m.w }) : { op: "villagesOf", seed: m.seed, w: m.w, rows: answer.rows, ms };
+          port?.postMessage(reply);
+          // A window the walk held for itself is let go (held back while a request in hand reads it, as the page's drops are).
+          if (answer.held) holder.drop(m.seed, m.w);
+        },
+      });
       return;
     }
     if (m.op === "make") {

@@ -20,7 +20,7 @@ import { wantsVillage } from "./sim/villages/record.js";
 import { rowOf, type VillageRow } from "./game/map/villageRow.js";
 
 /** The rows (null where a village could not be made now: `later`), and whether the call held the window's table and so should let it go. */
-export type WindowVillages = { readonly rows: readonly VillageRow[] | null; readonly held: boolean };
+export type WindowVillages = { readonly rows: readonly VillageRow[] | null; readonly held: boolean; /** The answer is `later` because the window needs the home stops' table and this thread has none (and was not told to make it). */ readonly home?: boolean };
 
 /** The valleys whose mouth lies in window `w`, nearest the window's start first. */
 export function valleysOfWindow(seed: number, w: number): number[] {
@@ -36,18 +36,23 @@ export function valleysOfWindow(seed: number, w: number): number[] {
 }
 
 /**
- * Window `w`'s villages as rows, or null rows (`later`) where one could not be made now. `held` says whether this call held the window's table (and so should let it go: `dropFar` through the worker's holder). Makes the home stops where the window
- * needs them and this thread has none.
+ * Window `w`'s villages as rows, or null rows (`later`) where one could not be made now, in turns: a generator that yields between the window's walk, the highway village and each valley village, so that a worker can run its other work (the engine's requests, the far keeper's `make`)
+ * between them (`farWorker.ts`). `held` says whether this call held the window's table (and so should let it go: `dropFar` through the worker's holder). The home stops' table is made only where `build` is set: a thread that lacks it and is not told to make it answers `later` with
+ * `home` (the index asks another worker, and tells one to build it after a few such answers).
  */
-export function villagesOfWindow(seed: number, w: number): WindowVillages {
+export function* villagesTurns(seed: number, w: number, build: boolean): Generator<void, WindowVillages, void> {
   if (villageMaking()) return { rows: null, held: false };
+  const needsHome = (farIsEmpty(w - 1) || farIsEmpty(w) || farIsEmpty(w + 1)) && homeWindow(seed) === null;
+  if (needsHome && !build) return { rows: null, held: false, home: true };
   const wasHeld = farIsEmpty(w) || farHeld(seed, w);
   let held = false;
+  // The first turn: the window's walk, and the home stops' table where it is wanted and was asked for.
   if (!wasHeld) {
     holdFarWindow(seed, w);
     held = true;
   }
-  if ((farIsEmpty(w - 1) || farIsEmpty(w) || farIsEmpty(w + 1)) && homeWindow(seed) === null) stopsFor(seed);
+  if (needsHome) stopsFor(seed);
+  yield;
   const rows: VillageRow[] = [];
   for (let attempt = 0; attempt < 2; attempt++) {
     rows.length = 0;
@@ -55,13 +60,24 @@ export function villagesOfWindow(seed: number, w: number): WindowVillages {
     const hw = highwayVillageOf(seed, w);
     if (hw !== null) rows.push(rowOf(hw));
     else if (!highwayHeld(seed, w)) again = true;
+    yield;
     for (const k of valleysOfWindow(seed, w)) {
       if (!wantsVillage(seed, k)) continue;
       const v = villageOf(seed, k);
       if (v !== null) rows.push(rowOf(v));
       else if (!villageHeld(seed, k)) again = true;
+      yield;
     }
     if (!again) return { rows: rows.slice(), held };
   }
   return { rows: null, held };
+}
+
+/** The same, made at once (the page's check, a test's): the home stops' table is made where it is wanted. */
+export function villagesOfWindow(seed: number, w: number, build = true): WindowVillages {
+  const job = villagesTurns(seed, w, build);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
 }

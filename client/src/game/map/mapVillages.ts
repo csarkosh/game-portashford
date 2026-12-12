@@ -21,6 +21,17 @@ export const LATER_TRIES = 5;
 export const SAVE_EVERY = 2;
 export const SAVE_LONGEST = 10;
 export const MAX_WINDOWS = 256;
+/**
+ * The pace (`VillagePace`, given by the page): the index is a convenience and must never delay the terrain or the far keeper, which share the workers it asks. No ask before `INDEX_START_MS` after the first frame of the world, `INDEX_GAP_MS` (`INDEX_GAP_SLOW_MS` on the low tier
+ * or a touch device) between an answer and the next ask, and none while the keeper has an ask out. All 11 windows of the reach are then known within about `INDEX_START_MS` + 11 x (the gap + the op): 8 s + 11 x (2 s + 0.6 s), some 37 s.
+ */
+export const INDEX_START_MS = 8000;
+export const INDEX_GAP_MS = 2000;
+export const INDEX_GAP_SLOW_MS = 4000;
+/** After this many `later` answers for a window an ask tells the worker to make the home stops' table itself (a worker without it answers `later` otherwise). */
+export const BUILD_AFTER = 3;
+export type VillagePace = { slow(): boolean; busy(): boolean };
+
 /** How long to wait before asking again when no worker could take an ask, seconds. */
 const NO_CHANNEL_WAIT = 1;
 
@@ -29,7 +40,7 @@ export type VillageReply =
   | { readonly op: "villagesLater"; readonly seed: number; readonly w: number };
 
 /** The far channel as the index sees it: ask a worker for a window's villages (false where no worker could take it), and be told what comes back. */
-export type VillageLink = { ask(seed: number, w: number): boolean; listen(f: (m: VillageReply) => void): void };
+export type VillageLink = { ask(seed: number, w: number, build?: boolean): boolean; listen(f: (m: VillageReply) => void): void };
 
 export type VillageStats = { asked: number; answered: number; later: number; timeouts: number; gaveUp: number; rejected: number; noChannel: number; ms: number; msMost: number; windows: number; villages: number };
 
@@ -53,8 +64,11 @@ export type VillageIndex = {
   windowOf(z: number): number;
 };
 
-export function createVillageIndex(opts: { link: VillageLink; store: Store; key: string; stamp: string }): VillageIndex {
-  const { link, store, key, stamp } = opts;
+export function createVillageIndex(opts: { link: VillageLink; store: Store; key: string; stamp: string; pace?: VillagePace }): VillageIndex {
+  const { link, store, key, stamp, pace } = opts;
+  // When the world's first frame was (the start delay counts from it) and when the last answer came, seconds.
+  let firstAt = NaN;
+  let answeredAt = -Infinity;
   let seed = NaN;
   let windows = new Map<number, readonly VillageRow[]>();
   let outstanding: { w: number; at: number } | null = null;
@@ -134,6 +148,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
 
   link.listen((m) => {
     if (m.seed !== seed) return;
+    answeredAt = now;
     if (m.op === "villagesLater") {
       if (outstanding !== null && outstanding.w === m.w) outstanding = null;
       st.later++;
@@ -176,6 +191,8 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
       lastZ = z;
       if (s !== seed) {
         seed = s;
+        firstAt = t;
+        answeredAt = -Infinity;
         outstanding = null;
         tries.clear();
         gaveUp.clear();
@@ -190,6 +207,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
         outstanding = null;
       }
       if (now < waitUntil) return;
+      if (pace !== undefined && (now - firstAt < INDEX_START_MS / 1000 || now - answeredAt < (pace.slow() ? INDEX_GAP_SLOW_MS : INDEX_GAP_MS) / 1000 || pace.busy())) return;
       // The nearest unknown window within reach.
       const here = Math.floor(z / WINDOW);
       const span = Math.ceil(INDEX_REACH / WINDOW);
@@ -205,7 +223,7 @@ export function createVillageIndex(opts: { link: VillageLink; store: Store; key:
         best = w;
       }
       if (Number.isNaN(best)) return;
-      if (!link.ask(seed, best)) {
+      if (!link.ask(seed, best, (tries.get(best)?.n ?? 0) >= BUILD_AFTER)) {
         st.noChannel++;
         waitUntil = now + NO_CHANNEL_WAIT;
         return;

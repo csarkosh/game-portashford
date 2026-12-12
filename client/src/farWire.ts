@@ -22,7 +22,7 @@ export type FarToWorker =
   /** Let the window go (when no job of the worker's still needs it). */
   | { readonly op: "drop"; readonly seed: number; readonly w: number }
   /** Make the villages of window `w` (its highway village and the valleys' whose mouths lie in it) and send their rows: the map's index (`game/map/mapVillages.ts`, `farVillages.ts`). The window is held for it and let go after, unless it was held. */
-  | { readonly op: "villages"; readonly seed: number; readonly w: number };
+  | { readonly op: "villages"; readonly seed: number; readonly w: number; /** Make the home stops' table if this worker has none (else answer `later`). */ readonly build?: boolean };
 
 /** Worker to page. */
 export type FarFromWorker =
@@ -32,4 +32,4 @@ export type FarFromWorker =
   /** The rows of the villages of window `w` (none: an empty list), and the milliseconds the walk took. */
   | { readonly op: "villagesOf"; readonly seed: number; readonly w: number; readonly rows: readonly VillageRow[]; readonly ms: number }
   /** A village of the window could not be made now: ask again later. */
-  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number };
+  | { readonly op: "villagesLater"; readonly seed: number; readonly w: number; /** Because this worker lacks the home stops' table and was not told to make it. */ readonly home?: boolean };
