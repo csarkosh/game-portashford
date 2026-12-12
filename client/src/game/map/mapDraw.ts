@@ -1233,8 +1233,8 @@ export class MapDrawer {
       if (spot.border) {
         if (spot.label) {
           const tw = this.ctx.measure(this.borderText(s, i), 11, true);
-          const lx = Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
-          keep(lx - tw / 2, spot.ly - 7, lx + tw / 2, spot.ly + 7);
+          const lx = this.labelX(s, spot, tw, 14);
+          if (lx !== null) keep(lx - tw / 2, spot.ly - 7, lx + tw / 2, spot.ly + 7);
         }
         return;
       }
@@ -1515,6 +1515,21 @@ export class MapDrawer {
     for (let i = 0; i < n; i++) if (this.hidden[i]) this.spots[i] = { ...(this.spots[rep.find((r) => find(r) === find(i)) as number] as Spot) };
   }
 
+  /**
+   * Where a border pin's words are centred along their line, or null where they cannot be drawn. On a rectangle they are held inside the view's width; on the watch's round face they are held inside the circle's chord at
+   * the height of their line (the box's far corner), and where the words are wider than that chord there is no place for them and the pin stands alone.
+   */
+  private labelX(s: Scene, spot: Spot, tw: number, size: number): number | null {
+    const v = s.view;
+    if (s.watch !== true) return Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
+    const cx = v.w / 2, cy = v.h / 2, r = Math.min(v.w, v.h) / 2 - 2;
+    const dy = Math.abs(spot.ly - cy) + size / 2;
+    if (dy >= r) return null;
+    const room = Math.sqrt(r * r - dy * dy) - tw / 2;
+    if (room < 0) return null;
+    return cx + Math.min(room, Math.max(-room, spot.lx - cx));
+  }
+
   /** The words at a border pin: its distance, or for a marker that stands for several places the town's name and the distance to the nearest. */
   private borderText(s: Scene, i: number): string {
     const place = s.data.places[i] as MapPlace;
@@ -1583,10 +1598,10 @@ export class MapDrawer {
           const size = s.large ? 11 : 9.5;
           const text = this.borderText(s, i);
           const tw = ctx.measure(text, size, !s.soft);
-          const lx = Math.min(v.w - tw / 2 - 2, Math.max(tw / 2 + 2, spot.lx));
+          const lx = this.labelX(s, spot, tw, size);
           // A village's pin wins over the marker's words: they are left off where they would lie over one.
-          const words = { x0: lx - tw / 2, x1: lx + tw / 2, y0: spot.ly - size / 2, y1: spot.ly + size / 2 };
-          if (!this.pinBoxes.some((b) => boxesMeet(b, words))) {
+          const words = { x0: (lx ?? 0) - tw / 2, x1: (lx ?? 0) + tw / 2, y0: spot.ly - size / 2, y1: spot.ly + size / 2 };
+          if (lx !== null && !this.pinBoxes.some((b) => boxesMeet(b, words))) {
             ctx.text(text, lx, spot.ly, { size, colour: pal.text, halo: pal.halo, bold: !s.soft });
             this.ops++;
           }
