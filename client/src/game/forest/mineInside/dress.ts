@@ -59,13 +59,13 @@ export const MOUTH_S = MOUTH_COL * 2 + 1;
 export const DOOR_HALF = 0.7;
 export const DOOR_HEAD = 1.9;
 /** The daylight's pane: how far beyond the door plane it stands, its glow (just under 1: a lens is 1 or more), and its colour (a cool white past 1). */
-export const MOUTH_BEHIND = 1.3;
+export const MOUTH_BEHIND = 4.05;
 export const PANEL_GLOW = 0.95;
 const PANEL_COLOUR: Rgb = [1.5, 1.65, 1.8];
 /** The roof over the mouth's front row of lattice points: over the door's head. */
 export const MOUTH_ROOF = 2.3;
 /** The sleeve of rock that runs from the mouth cell's front (d = 0) out to the pane (`geometry.ts`): its length (the pane stands 5 cm beyond its end), how much wider (a share of the passage's metre half width) and higher (a share of `MOUTH_ROOF`) it opens, and how far the pane overlaps the sleeve's widest and highest. */
-export const SLEEVE_LEN = 1.25;
+export const SLEEVE_LEN = 4;
 export const SLEEVE_FLARE = 0.28;
 export const SLEEVE_RISE = 0.1;
 const PANE_MARGIN = 0.15;

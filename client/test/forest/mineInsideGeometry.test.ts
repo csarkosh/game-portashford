@@ -148,7 +148,7 @@ describe("the mine's inside", () => {
         // The nearest open cell's box (floor to a roof out of reach).
         let best = Infinity;
         const c0 = Math.floor(c.s / 2);
-        const r0 = Math.floor(c.d / 2);
+        const r0 = Math.max(0, Math.floor(c.d / 2));
         for (let dr = -1; dr <= 1; dr++) {
           for (let dc = -1; dc <= 1; dc++) {
             if (!isOpen(maze, c0 + dc, r0 + dr)) continue;
@@ -161,7 +161,8 @@ describe("the mine's inside", () => {
             }
           }
         }
-        expect(best, `mine ${k} triangle ${t}: an open cell is by`).toBeLessThan(1.6);
+        // The sleeve runs out from the mouth cell's front to the pane: its faces are as far from the cell as they are along it.
+        expect(best, `mine ${k} triangle ${t}: an open cell is by`).toBeLessThan(1.6 + Math.max(0, -c.d));
         // The face's own normal (its corners' turn, turned to the side the stored normal is on: the stored ones are smooth, a mean of the faces that meet at a point), in the room's frame.
         const P3 = (q: number, e: number): number => a.positions[(i[q] as number) * 3 + e] as number;
         const ux = P3(1, 0) - P3(0, 0);
@@ -193,7 +194,7 @@ describe("the mine's inside", () => {
           for (let dr = -2; dr <= 2; dr++) {
             for (let dc = -2; dc <= 2; dc++) {
               const cc = Math.floor(px / 2) + dc;
-              const rr = Math.floor(pd / 2) + dr;
+              const rr = Math.max(0, Math.floor(pd / 2)) + dr;
               if (!isOpen(maze, cc, rr)) continue;
               m = Math.min(m, Math.hypot(Math.min(Math.max(px, cc * 2), cc * 2 + 2) - px, Math.min(Math.max(py, 0), 9) - py, Math.min(Math.max(pd, rr * 2), rr * 2 + 2) - pd));
             }
@@ -236,9 +237,8 @@ describe("the mine's inside", () => {
           expect(a.surface[i * 12 + 10] as number).toBe(0);
           continue;
         }
-        expect(glow, `mine ${k} vertex ${i}: a lens is a glow of 1 or more`).toBeLessThan(1);
         expect(glow, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(SPILL_PEAK + 1e-6);
-        if (away > 6) expect(glow, `mine ${k} vertex ${i}`).toBe(0);
+        if (away > SPILL_REACH) expect(glow, `mine ${k} vertex ${i}`).toBe(0);
         if (away < 1.6) {
           near++;
           expect(glow, `mine ${k} vertex ${i} at ${away.toFixed(2)} m`).toBeGreaterThan(0);
@@ -317,7 +317,7 @@ describe("the mine's inside", () => {
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
         expect(p.s).toBeGreaterThan(-1);
         expect(p.s).toBeLessThan(81);
-        expect(p.d).toBeGreaterThan(-1.5);
+        expect(p.d).toBeGreaterThan(-MOUTH_BEHIND - 0.2);
         expect(p.d).toBeLessThan(81);
         expect(p.y).toBeGreaterThan(-RELIEF - TOL);
         expect(p.y).toBeLessThan(8);
@@ -445,7 +445,7 @@ describe("the mine's inside", () => {
       const a = t.arrays;
       for (let i = 0; i < a.positions.length / 3; i++) {
         const p = toRoom(m.room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
-        expect(a.surface[i * 12 + 3] as number, `mine ${k} vertex ${i}`).toBeLessThan(0.5 + 1e-6);
+        expect(a.surface[i * 12 + 3] as number, `mine ${k} vertex ${i}`).toBeLessThan(SPILL_PEAK + 1e-6);
         if (Math.abs(p.s - MOUTH_S) < PANE_HALF && p.y > PANE_BOTTOM - TOL && p.y < PANE_TOP + TOL) expect(p.d, `mine ${k} vertex ${i}`).toBeGreaterThanOrEqual(-MOUTH_BEHIND - TOL);
       }
       expect(t.triangles).toBeGreaterThan(plain.triangles - 2 - 1);
