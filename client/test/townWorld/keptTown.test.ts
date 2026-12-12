@@ -16,6 +16,7 @@ import {
   keepPlan,
   keepRow,
   keepsHere,
+  keepDeviceAsked,
   keepSwitchOff,
   keepsTown,
   keepTown,
@@ -290,6 +291,10 @@ describe("where a town is kept", () => {
     expect(keepSwitchOff("?keep=0")).toBe(true);
     expect(keepSwitchOff("?seed=4&keep=0")).toBe(true);
     for (const search of ["", "?keep=1", "?keep=", "?keeps=0", "?tier=low"]) expect(keepSwitchOff(search), search).toBe(false);
+    // The device's switch is its own, and on only at 1.
+    expect(keepDeviceAsked("?keepdevice=1")).toBe(true);
+    expect(keepDeviceAsked("?keep=0&keepdevice=1")).toBe(true);
+    for (const search of ["", "?keepdevice=0", "?keepdevice=", "?keep=1", "?keepdevices=1"]) expect(keepDeviceAsked(search), search).toBe(false);
   });
 
   it("reads the page's inputs without throwing where there is no page: no finger, no memory said, no switch", () => {

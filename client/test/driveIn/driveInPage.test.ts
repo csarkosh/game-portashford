@@ -193,7 +193,7 @@ describe("the cut from the card to the drive in", () => {
     expect(p.log).toEqual(["hold card 0", "hold scene 0", "uncovered", "free card 0", "on card 0", "on scene 1"]);
     expect(p.contexts()).toBe(1);
     // The cold open's start, the card and the cut were told, each sent at once.
-    expect(p.rows).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "flush"]);
+    expect(p.rows).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "drive_why", "flush"]);
     expect(p.car.speed).toBe(0);
     p.frame();
     expect(Math.abs(p.car.speed - run.speed)).toBeLessThan(0.05);
@@ -498,6 +498,10 @@ describe("the music made ready in the cold open's spare frames", () => {
       { lobby: null, coarse: true, search: "", memory: 2, asks: false },
       { lobby: null, coarse: true, search: "", memory: 8, asks: true },
       { lobby: null, coarse: true, search: "", memory: undefined, asks: true },
+      // The device is asked for only where the address says so, and never where nothing is kept.
+      { lobby: null, coarse: true, search: "?keepdevice=1", memory: 8, asks: true, device: true },
+      { lobby: null, coarse: true, search: "?keepdevice=0", memory: 8, asks: true },
+      { lobby: null, coarse: true, search: "?keep=0&keepdevice=1", memory: 8, asks: false },
     ];
     for (const o of cases) {
       installStandInDom();
@@ -512,7 +516,7 @@ describe("the music made ready in the cold open's spare frames", () => {
       page.played();
       host.lobby = o.lobby;
       cold.hooks!.started();
-      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual(o.asks ? [[true]] : []);
+      expect(keepForNext.mock.calls.filter((c) => (c as unknown[])[0] === true), JSON.stringify(o)).toEqual(o.asks ? [(o as { device?: boolean }).device === true ? [true, { device: true }] : [true]] : []);
       cold.hooks!.stopped();
       page.turnedAway();
     }

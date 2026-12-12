@@ -353,6 +353,28 @@ describe("the hand-off: black, the title card, then the detective's session", ()
     expect(handOff.live()).toBe(false);
   });
 
+  it("tells once that it is over, by whatever way it ends, and a telling that throws does not keep it from ending", () => {
+    const finished = vi.fn();
+    const out = createHandOff({ card: fakeCard([]), pointer: fakePointer(true), finished, later: clockTimers().later });
+    out.begin();
+    out.end();
+    out.end();
+    expect(finished).toHaveBeenCalledTimes(1);
+    expect(out.live()).toBe(false);
+    const log: string[] = [];
+    const bad = createHandOff({
+      card: fakeCard(log),
+      pointer: fakePointer(true),
+      finished: () => {
+        throw new Error("no");
+      },
+      later: clockTimers().later,
+    });
+    bad.begin();
+    expect(() => bad.end()).not.toThrow();
+    expect(log).toContain("removed");
+  });
+
   it("holds the session's sound from the card's first frame, and has it on once at the cut, after the cover lifts, and by no other way out", async () => {
     const sound = (log: string[]) => ({ hold: () => void log.push("hold"), on: () => void log.push("on"), free: () => void log.push("free") });
     const log: string[] = [];

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { blackOf, deviceRow, lineName, openingLines } from "../../src/admin/opening.js";
+import { blackOf, deviceRow, lineName, OPENING_WHY, openingLines, whyOf } from "../../src/admin/opening.js";
 import { funnelSentence, reachOf } from "../../src/admin/views.js";
 import { SAMPLE } from "../../src/admin/sample.js";
 import type { Row } from "../../src/admin/source.js";
@@ -69,6 +69,36 @@ describe("openingLines", () => {
   });
 });
 
+describe("where the time went", () => {
+  const at = (key: string): number => OPENING_WHY.findIndex((w) => w.key === key);
+  it("writes a pair of seconds, a pair of counts, one median, a share and a word, each from the query's own column", () => {
+    const why = whyOf(
+      line({ black_town_s_median: "0.35", black_town_s_p90: 1.2, compile_s_median: 4.2, compile_s_p90: 6.5, compiles_median: 59, compiles_p90: "64.4", device_kept_share: 0, first_block_max_s_median: 1.97, first_stall_share: "0.62", last: "engineReady", models_left_share: 0.25 }),
+    );
+    expect(why[at("black_town")]).toBe("0.35 s / 1.20 s");
+    expect(why[at("compile_s")]).toBe("4.20 s / 6.50 s");
+    expect(why[at("compiles")]).toBe("59 / 64");
+    expect(why[at("device_kept_share")]).toBe("0%");
+    expect(why[at("first_block_max_s_median")]).toBe("1.97 s");
+    expect(why[at("first_stall_share")]).toBe("62%");
+    expect(why[at("last")]).toBe("engineReady");
+    expect(why[at("models_left_share")]).toBe("25%");
+  });
+  it("writes a dash for what a line's drives did not say, a pair with one half too", () => {
+    const why = whyOf(line({ black_engine_s_median: 1.74, black_engine_s_p90: null }));
+    expect(why[at("black_engine")]).toBe("1.74 s / –");
+    for (const key of ["black_town", "compiles", "device_kept_share", "last", "compile_last", "handed_block_max_s_median", "handed_stall_share"]) expect(why[at(key)], key).toBe("–");
+    expect(why).toHaveLength(OPENING_WHY.length);
+    expect(openingLines([line({})])[0]!.why.every((w) => w === "–")).toBe(true);
+  });
+  it("names every column the query gives for it, once each", () => {
+    expect(new Set(OPENING_WHY.map((w) => w.key)).size).toBe(OPENING_WHY.length);
+    expect(OPENING_WHY.map((w) => w.key)).toEqual(
+      expect.arrayContaining(["black_town", "black_engine", "black_settle", "black_rest", "black_block", "compiles", "compile_s", "wait_pipelines", "device_kept_share", "last", "compile_last", "first_block_s_median", "first_block_max_s_median", "first_stall_share", "handed_block_max_s_median", "handed_stall_share", "models_left_share"]),
+    );
+  });
+});
+
 describe("the sample", () => {
   it("is shaped as the views read it", () => {
     expect(funnelSentence(SAMPLE.funnel[0]!)).toContain("58 drive");
@@ -76,5 +106,6 @@ describe("the sample", () => {
     expect(reachOf(SAMPLE.players[1]!)).toBe("played");
     expect(openingLines(SAMPLE.transition).length).toBe(SAMPLE.transition.length);
     expect(blackOf(deviceRow(SAMPLE.transition, "phone"))).toBe(6.1);
+    expect(whyOf(deviceRow(SAMPLE.transition, "phone")!)[OPENING_WHY.findIndex((w) => w.key === "handed_stall_share")]).toBe("40%");
   });
 });

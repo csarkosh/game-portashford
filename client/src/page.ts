@@ -41,11 +41,12 @@ import { createFootage, openingFootageUrls, type Footage } from "./game/opening/
 import { createOpening, domPointer, pageResources, startLoadCheck, type LoadCheck, type PortAshtonOpening, type ResourceFeed } from "./game/opening/opening.js";
 import { OPENING_WORDS } from "./game/opening/openingWords.js";
 import { createLoadHold, LOAD_HOLD_TIMERS } from "./game/opening/loadHold.js";
+import { browserBlockSources, createBlockWatch } from "./game/opening/blackBlocks.js";
 import { createOpeningTell } from "./game/opening/openingRows.js";
 import { memoryFields, readHeap } from "@csarkosh/engine/game/memoryRead";
 import { playSound } from "./game/playSound.js";
 import { AWAY, AWAY_TIMES, CARD, awayMark } from "./game/town/away.js";
-import { coarsePointer, dropImagesAhead, dropKeptTown, keepRow, keepsHere, lastTownLook } from "./game/town/keptTown.js";
+import { coarsePointer, dropImagesAhead, dropKeptTown, keepDeviceHere, keepRow, keepsHere, lastTownLook } from "./game/town/keptTown.js";
 import { townAheadWhere, townFilesAhead } from "./game/town/townAhead.js";
 import { modelsAhead } from "./game/town/modelsAhead.js";
 import { PERSON_MODELS } from "./game/town/people.js";
@@ -118,7 +119,23 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     heap: () => memoryFields(readHeap(performance), null),
     // Whether the low tier's or a finger's keep was in force, and what turned it off (`keepRow`); the budget is said once a town has been offered to the keep.
     keep: (built) => keepRow(tierNow === "low", h.lobby !== null, built),
+    // The engine's account of the session's wait, where the engine in use gives one (`__engineReady`), and the black's main-thread blocks.
+    engineReady: () => (globalThis as { __engineReady?: () => unknown }).__engineReady?.(),
+    blocks: createBlockWatch(browserBlockSources()),
+    // The half minute after the cut, watched the same way (`drive_first`).
+    firstBlocks: createBlockWatch(browserBlockSources()),
+    // And the half minute after the drive in hands the car over (`drive_handed`).
+    handedBlocks: createBlockWatch(browserBlockSources()),
+    later: (ms, fn) => {
+      const id = setTimeout(fn, ms);
+      return () => clearTimeout(id);
+    },
   });
+  // A page put in the background counts no more blocks (what is made in it is not the black's): the watch stops there, whatever way the hand-off ends.
+  if (typeof document !== "undefined")
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) tell.hidden();
+    });
   // The mode (`WALK_MODES`), kept the same way as the graphics choice.
   const modeChoice = createModeKeeper(WALK_MODES, pageStorage);
   const currentMode = (): string => modeChoice.mode();
@@ -141,6 +158,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     },
     reducedMotion: prefersReducedMotion,
     party: () => h.lobby !== null,
+    handed: () => tell.handed(),
   });
   driveGame = drive;
   /**
@@ -203,7 +221,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
             driveModelsQueued = false;
             // The engine keeps what this session bakes (the trees' billboard pictures, the rocks' cuts) for the next (`PageHost.keepForNext`), where the
             // game keeps its own town for it (`keepsHere`: on a finger too, but not where `keep=0` or the memory says no), never in a party.
-            if (h.lobby === null && keepsHere(false)) h.keepForNext(true);
+            // The graphics device too where the address asks for it (`keepdevice=1`): off otherwise, until it has been seen on players' machines.
+            if (h.lobby === null && keepsHere(false)) {
+              if (keepDeviceHere()) h.keepForNext(true, { device: true });
+              else h.keepForNext(true);
+            }
             // Whether the session after this one has a run is worked out here, under the opening, as this session is being made: it takes a long
             // frame the first time, and is kept. `fetchDriveModels` asks it in the scene, and the launch under the card again.
             driveInFor(worldSeedHere(), drive, EMPTY_GAME);
@@ -246,6 +268,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         sound: playSound,
         // The cut's row: how long the black was, and where the session under it stood.
         engaging: (away, hidMs) => tell.engaging(away, hidMs),
+        finished: () => tell.stopBlocks(),
         cut: (clicked) => {
           tell.cut(clicked);
           const begin = beginDrive;
@@ -255,6 +278,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
         // What the town of a session on the highway says of itself, and the same session as the detective's where it could not be made.
         away: () => (PORTASHTON_PAGE.game === driveGame ? AWAY : null),
         timeUp: () => {
+          tell.fixedUp();
           CARD.up = true;
         },
         // The detective's session starts in the town: the world asked for at the drive in's start is not its own (`askDriveWorld`), so the ask is withdrawn

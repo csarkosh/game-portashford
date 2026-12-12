@@ -330,7 +330,7 @@ describe("the cold open's rain", () => {
     // The ranges `LookRain`'s comments give (gameLook.ts); `splashes` is 0 or 12 to 150 metres of reach.
     const ranges: Record<keyof LookRain, readonly [number, number]> = {
       speed: [0.1, 3], light: [0, 1], near: [0, 8], lens: [0, 3], length: [1, 8], width: [0.1, 2], alpha: [0, 2],
-      ripples: [0, 3], splashes: [12, 150], lensFloor: [0, 1], splashLight: [0, 1], splashFar: [0.02, 1],
+      ripples: [0, 3], splashes: [12, 150], lensFloor: [0, 1], splashLight: [0, 1], splashFar: [0.02, 1], splashFade: [0, 150],
     };
     for (const key of Object.keys(COLD_RAIN) as (keyof LookRain)[]) {
       const [low, high] = ranges[key];
