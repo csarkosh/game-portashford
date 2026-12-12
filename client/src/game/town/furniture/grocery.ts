@@ -9,7 +9,6 @@
  */
 import type { Decor, Item } from "../../../sim/inside/design.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
-import { glassPanel } from "./glass.js";
 import { CREAM, GREY, LID, WHITE, bottle, panelOf, pack, piece, scale, stockBoard } from "./groceryGoods.js";
 import type { Geo } from "./kit.js";
 
@@ -18,6 +17,9 @@ const WARM: readonly Rgb[] = [[1.7, 0.35, 0.25], [1.6, 1.05, 0.3], [1.2, 0.55, 0
 const COOL: readonly Rgb[] = [[0.25, 0.5, 1.6], [0.3, 1.2, 0.5], [1.3, 1.3, 1.35], [0.85, 0.9, 0.95], [0.2, 0.75, 0.9], [1.5, 0.4, 0.5]];
 /** Apples, oranges, lettuce, lemons and potatoes. */
 const PRODUCE: readonly Rgb[] = [[1.9, 0.3, 0.2], [1.9, 1.0, 0.2], [0.6, 1.5, 0.3], [1.9, 1.6, 0.3], [1.1, 0.72, 0.4]];
+
+/** How deep an end-cap bay is, metres along the gondola. */
+const CAP = 0.22;
 
 /** The heights of the gondola's five boards: the lowest 12 cm up on a plinth, the rest 36 cm apart. */
 const LEVELS: readonly number[] = [0.12, 0.48, 0.84, 1.2, 1.56];
@@ -37,23 +39,37 @@ export function groceryShelf(g: Geo, it: Item): void {
   const ha = single ? 0.22 : 0.3;
   const pal = lean === 0 ? WARM : lean === 1 ? COOL : [...WARM, ...COOL];
   const key = it.id * 7 + g.seed;
+  // An end-cap display (`p4` 1) on the end that looks toward the front of the room (`d` falling): the last `CAP` metres of the gondola's length are a bay open at its end, the end panel moved in behind it.
+  const capEnd = it.p[4] === 1 && it.face.d === 0 && !single ? (it.face.s > 0 ? -1 : 1) : 0;
+  const rl = capEnd < 0 ? -h + CAP : -h;
+  const rh = capEnd > 0 ? h - CAP : h;
   L.box(-ha + 0.02, ha - 0.02, -h, h, 0, 0.1, "painted", { tint: GREY });
-  for (const r of [-h, h - 0.03]) L.box(-ha, ha, r, r + 0.03, 0.1, 1.62, "painted", { tint: panel });
-  if (single) L.box(-ha, -ha + 0.02, -h + 0.03, h - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
-  else L.box(-0.01, 0.01, -h + 0.03, h - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
-  for (const y of LEVELS) L.box(-ha + 0.02, ha - 0.02, -h + 0.03, h - 0.03, y, y + 0.025, "painted", { tint: CREAM });
-  L.box(-ha, ha, -h, h, 1.62, 1.7, "painted", { tint: scale(panel, 1.15) });
+  for (const r of [rl, rh - 0.03]) L.box(-ha, ha, r, r + 0.03, 0.1, 1.62, "painted", { tint: panel });
+  if (single) L.box(-ha, -ha + 0.02, rl + 0.03, rh - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
+  else L.box(-0.01, 0.01, rl + 0.03, rh - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
+  for (const y of LEVELS) L.box(-ha + 0.02, ha - 0.02, rl + 0.03, rh - 0.03, y, y + 0.025, "painted", { tint: CREAM });
+  L.box(-ha, ha, rl, rh, 1.62, 1.7, "painted", { tint: scale(panel, 1.15) });
   for (const sgn of single ? [1] : [1, -1]) {
     const salt = sgn > 0 ? 0 : 977;
     const front = sgn * (ha - 0.019);
     const edge = single ? ha - 0.03 : ha - 0.04;
     for (let z = 0; z < 4; z++) {
       const y = LEVELS[z] as number;
-      // The price strip along the board's front edge, pale, with a small tag at the end of it.
-      L.poly([[front, -h + 0.06, y], [front, h - 0.06, y], [front, h - 0.06, y + 0.025], [front, -h + 0.06, y + 0.025]], [sgn, 0, 0], "painted", { tint: WHITE });
-      stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: -h + 0.07, r1: h - 0.07, yb: y + 0.025, zone: (LEVELS[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean });
+      // The price strip along the board's front edge, pale.
+      L.poly([[front, rl + 0.06, y], [front, rh - 0.06, y], [front, rh - 0.06, y + 0.025], [front, rl + 0.06, y + 0.025]], [sgn, 0, 0], "painted", { tint: WHITE });
+      stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: rl + 0.07, r1: rh - 0.07, yb: y + 0.025, zone: (LEVELS[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean });
     }
   }
+  if (capEnd === 0) return;
+  // The bay: two cheeks in the shop's colour, two short cream shelves between them, goods on them facing out of the end; drawn in a frame that faces along the end.
+  const out = capEnd < 0 ? { s: it.face.d, d: -it.face.s } : { s: -it.face.d, d: it.face.s };
+  const E = g.at(it.s, it.d, out);
+  const w = ha - 0.03;
+  for (const sg of [-1, 1]) E.box(h - CAP, h, sg * w - 0.015, sg * w + 0.015, 0.1, 1.45, "painted", { tint: panel });
+  [0.55, 1.05].forEach((y, k) => {
+    E.box(h - CAP + 0.03, h, -w, w, y, y + 0.025, "painted", { tint: CREAM });
+    stockBoard(E, { s: 1, fFront: h - 0.03, deepMax: 0.15, r0: -w + 0.03, r1: w - 0.03, yb: y + 0.025, zone: 0.36, key: key + 4001 + k * 131, pal, lean });
+  });
 }
 
 /**
@@ -161,7 +177,8 @@ export function chillerWall(g: Geo, it: Item): void {
     L.box(0.36, 0.4, r1 - 0.03, r1, 0.14, 2.0, "painted", { tint: FRAME });
     L.box(0.36, 0.4, r0, r1, 0.14, 0.2, "painted", { tint: FRAME }, true, false);
     L.box(0.36, 0.4, r0, r1, 1.88, 1.94, "painted", { tint: FRAME }, true, false);
-    glassPanel((pts, hint, mat, look) => L.poly(pts, hint, mat, look), [0.396, r0 + 0.03, 0.2], [0.396, r1 - 0.03, 0.2], [0.396, r1 - 0.03, 1.88], [0.396, r0 + 0.03, 1.88], [1, 0, 0]);
+    // The pane: clear, so only a short pale glint at its top corner (not `glass.ts`'s long streaks, which are the steel layer's rust-speckled texture).
+    L.poly([[0.397, r1 - 0.1, 1.8], [0.397, r1 - 0.065, 1.8], [0.397, r1 - 0.045, 1.86], [0.397, r1 - 0.08, 1.86]], [1, 0, 0], "painted", { tint: [1.6, 1.7, 1.8], glow: 0.7 });
     L.box(0.4, 0.43, r1 - 0.09, r1 - 0.07, 0.8, 1.3, "painted", { tint: LID });
   }
 }
