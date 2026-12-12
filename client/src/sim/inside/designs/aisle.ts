@@ -107,8 +107,14 @@ type Layout = { readonly keeper: Place; readonly spot: Spot; readonly browse: re
 
 /** The most free gondolas (the ones with goods on both faces, in the open floor) a room holds, and so the most vertices the stock takes. */
 const MAX_FREE = 8;
+/** The strip lights' columns start at this depth and repeat at this pitch, each 2.0 m long. */
+const STRIP_FROM = 1.6;
+const STRIP_PITCH = 2.6;
 /** A free gondola is 2.4 m long. */
 const GONDOLA = 2.4;
+/** A free gondola is 0.6 m deep: half of it, and how far in front of its face a browsing customer stands (0.55 to 0.7 m). */
+const GONDOLA_HALF = 0.3;
+const STAND_FROM = 0.62;
 
 /** The design; throws for a site under the straight minimum (callers asked `groceryFits` first). */
 export function aisleDesign(site: AisleSite): Design {
@@ -150,25 +156,35 @@ export function aisleDesign(site: AisleSite): Design {
 
   // ---- shared parts of the layouts.
   /** A gondola of `len` metres: `single` against a wall (0.44 m deep, goods on its front) or free (0.6 m, goods on both faces); the stock leans by the goods. */
-  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number): boolean => put("grocery_shelf", s, d, face, [cm(len), single ? 1 : 0, goods, palette], { gap });
+  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number, cap = false): boolean => put("grocery_shelf", s, d, face, cap ? [cm(len), single ? 1 : 0, goods, palette, 1] : [cm(len), single ? 1 : 0, goods, palette], { gap });
   /**
    * Free gondolas end to end, a hand's breadth apart, `total` metres of them in all (no more than the stretch `from` to `to`; as many pieces as 2.4 m goes into it, one at least, none under 1.2 m), centred in that stretch of a run along `d` (at `s`) or along `s` (at `d`).
    * The room's stock is a budget: 8 gondolas of 2.4 m, 19.2 m of free run, shared out among the runs.
    */
-  let aisleNo = 0;
+  /** The aisle signs wanted: the middle of an aisle (the layout's frame) and the way the aisle runs. */
+  const signs: { readonly s: number; readonly d: number; readonly along: "d" | "s" }[] = [];
+  /** The places a customer browses at, one before each free gondola's face (see `stand`). */
+  const stands: Place[] = [];
+  /** A browsing customer's place before a free gondola's face: 0.62 m from it (0.92 from the gondola's middle), at the middle of the piece (at least 0.6 m from its ends), facing it. `side` is the face's side (-1 the low side of the gondola's cross axis). */
+  const stand = (along: "d" | "s", at: number, c: number, side: -1 | 1): void => {
+    const o = GONDOLA_HALF + STAND_FROM;
+    if (along === "d") stands.push({ s: cm(at + side * o), d: cm(c), face: side > 0 ? TOWARD_LEFT : TOWARD_RIGHT });
+    else stands.push({ s: cm(c), d: cm(at + side * o), face: side > 0 ? TOWARD_FRONT : TOWARD_BACK });
+  };
   const run = (along: "d" | "s", at: number, from: number, to: number, face: Spot, total: number, gap = 0.1): void => {
     const length = min(to - from, total);
     const m = max(1, floor(length / GONDOLA + 1e-6));
     const len = (length - (m - 1) * 0.1) / m;
     if (len < 1.2) return;
     const start = from + (to - from - length) / 2;
-    // An aisle sign over the near end of each run, facing along it.
-    if (along === "d") put("aisle_sign", at, cm(start + 0.5), TOWARD_BACK, [++aisleNo, palette], { anywhere: true });
-    else put("aisle_sign", cm(start + 0.5), at, TOWARD_RIGHT, [++aisleNo, palette], { anywhere: true });
     for (let i = 0; i < m; i++) {
       const c = start + i * (len + 0.1) + len / 2;
-      if (along === "d") gondola(at, c, face, len, false, gap);
-      else gondola(c, at, face, len, false, gap);
+      // The first piece of a run along the depth has its end to the door: it wears an end-cap display there.
+      const ok = along === "d" ? gondola(at, c, face, len, false, gap, i === 0) : gondola(c, at, face, len, false, gap);
+      if (!ok) continue;
+      // Along the depth either side of the run is an aisle; across it, the pairs back to back (island, side counter) are stood before on the outer face only.
+      const side: -1 | 1 = along === "d" ? ((stands.length + i) % 2 === 0 ? 1 : -1) : face.d < 0 ? -1 : 1;
+      stand(along, at, c, side);
     }
   };
   /** Shelving down the left wall (`s` 0.26) from `d0` to `d1`, and the right wall's, in gondolas of 2.0 m against the wall. */
@@ -242,7 +258,8 @@ export function aisleDesign(site: AisleSite): Design {
       const start = W - 0.83 - (s + RUN_DEEP / 2) < AISLE_MIN ? max(HALL, binEnd + 0.8) : HALL;
       run("d", s, start, runEnd, TOWARD_RIGHT, (MAX_FREE * GONDOLA) / n);
     }
-    // Customers browse in the aisles after the checkout's own, at the front or the back of them.
+    for (let j = 0; j <= n; j++) signs.push({ s: xL + aisle * (j + 0.5) + RUN_DEEP * j, d: HALL + 1.2, along: "d" });
+    // (Customers browse before the runs' faces: `stands`.)
     const browse: Place[] = [];
     for (let j = 1; j <= n; j++) {
       const s = cm(xL + (aisle + RUN_DEEP) * j + aisle / 2);
@@ -281,6 +298,7 @@ export function aisleDesign(site: AisleSite): Design {
       const dc = cm(3.72 + r * (PAIR_DEEP + AISLE_MIN));
       run("s", cm(dc - 0.31), xa, xb, TOWARD_FRONT, each, 0.02);
       run("s", cm(dc + 0.31), xa, xb, TOWARD_BACK, each, 0.02);
+      signs.push({ s: xa + 1.0, d: dc + PAIR_DEEP / 2 + AISLE_MIN / 2, along: "s" });
       browse.push({ s: cm(xa + (xb - xa) * 0.25), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_FRONT });
       browse.push({ s: cm(xa + (xb - xa) * 0.75), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_BACK });
     }
@@ -311,6 +329,7 @@ export function aisleDesign(site: AisleSite): Design {
     const dc = cm(4.2 + (D - 6.8) * (0.3 + 0.4 * roll(18)));
     run("s", cm(dc - 0.31), s0, s0 + length, TOWARD_FRONT, length, 0.02);
     run("s", cm(dc + 0.31), s0, s0 + length, TOWARD_BACK, length, 0.02);
+    signs.push({ s: s0 + 1.0, d: dc - PAIR_DEEP / 2 - AISLE_MIN / 2, along: "s" }, { s: s0 + 1.0, d: dc + PAIR_DEEP / 2 + AISLE_MIN / 2, along: "s" });
     const browse: Place[] = [
       { s: cm(sa - AISLE_MIN / 2 - 0.1), d: cm(dc - 0.5), face: TOWARD_LEFT },
       { s: cm(sa - AISLE_MIN / 2 - 0.1), d: cm(dc + 0.7), face: TOWARD_LEFT },
@@ -320,13 +339,30 @@ export function aisleDesign(site: AisleSite): Design {
     layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: spotD }, browse };
   }
 
-  // ---- the lights: rows of long strip lights over the room, in columns along its depth, and the lamps that light it.
+  // ---- the lights: rows of long strip lights over the room, in columns along its depth (2.0 m long, 0.6 m apart end to end), and the lamps that light it.
   const cols = max(2, min(5, floor(W / 3.6)));
   const lightRows = D < 9 ? [2.4, D - 2.2] : [2.4, cm(D / 2), D - 2.2];
+  const colS = (i: number): number => cm((W * (i + 0.5)) / cols);
   for (let i = 0; i < cols; i++) {
-    const s = cm((W * (i + 0.5)) / cols);
-    for (let d = 1.6; d + 1.0 <= D - 0.3; d += 2.6) b.item("strip_light", s, cm(d + 1.0), TOWARD_RIGHT, [2.0], { anywhere: true });
-    for (const d of lightRows) b.light({ s, d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: 3.5, reach: 3.4, tone: look.tone });
+    for (let d = STRIP_FROM; d + 1.0 <= D - 0.3; d += STRIP_PITCH) b.item("strip_light", colS(i), cm(d + 1.0), TOWARD_RIGHT, [2.0], { anywhere: true });
+    for (const d of lightRows) b.light({ s: colS(i), d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: 3.5, reach: 3.4, tone: look.tone });
+  }
+  // The aisle signs: one over each aisle, nudged clear of the strip lights (a sign along the depth hangs in the gap between two strips; one across it, off every strip's column), so that no strip passes within 0.15 m of its rods or board.
+  let aisleNo = 0;
+  for (const sg of signs) {
+    let at = sg.d;
+    let sr = X(sg.s);
+    if (sg.along === "d") {
+      const k = max(0, Math.round((sg.d - (STRIP_FROM + 2.3)) / STRIP_PITCH));
+      at = min(D - 1.0, STRIP_FROM + 2.3 + k * STRIP_PITCH);
+    } else {
+      const clear = (v: number): boolean => Array.from({ length: cols }, (_, i) => colS(i)).every((c) => Math.abs(v - c) >= 0.26);
+      for (let off = 0; off <= 1.6 && !clear(sr); off += 0.1) {
+        if (clear(sr + off)) sr += off;
+        else if (clear(sr - off)) sr -= off;
+      }
+    }
+    b.item("aisle_sign", cm(sr), cm(at), sg.along === "d" ? TOWARD_BACK : TOWARD_RIGHT, [++aisleNo, palette], { anywhere: true });
   }
 
   // ---- the walls: a board over the back wall's shelving, and pictures and shelves on the bare stretches of the side walls.
@@ -354,11 +390,12 @@ export function aisleDesign(site: AisleSite): Design {
   const heard = roll(15);
   const customers = heard < 0.3 ? 0 : heard < 0.7 ? 1 : 2;
   const u = roll(16);
-  const count = layout.browse.length;
+  const browse = stands.length > 0 ? stands : layout.browse;
+  const count = browse.length;
   const first = min(count - 1, floor(u * count));
   const second = (first + 1 + floor((u * count - floor(u * count)) * max(1, count - 1))) % count;
   for (let c = 0; c < min(customers, count); c++) {
-    const at = layout.browse[c === 0 ? first : second] as Place;
+    const at = browse[c === 0 ? first : second] as Place;
     b.person({ s: X(at.s), d: at.d, face: F(at.face), activity: "browse", role: "customer", sits: null, family: "chair" });
   }
 

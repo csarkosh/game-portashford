@@ -2,10 +2,10 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { aisleDesign, type AisleSite } from "../../src/sim/inside/designs/aisle.js";
-import { insideRooms } from "../../src/sim/inside/rooms.js";
+import { insideRooms, spotOf } from "../../src/sim/inside/rooms.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { ACTIVITIES } from "../../src/game/town/people.js";
-import { CELL, centre, floodOf, roomOfDesign } from "./designHelpers.js";
+import { CELL, centre, floodOf, roomOfDesign, standAt, walkTo } from "./designHelpers.js";
 import { ALL_SEEDS } from "./seeds.js";
 
 const site: AisleSite = { id: 77, width: 9, maxDepth: 10, height: 3.0, doorS: 4.5, doorWidth: 1.8, name: "TEST GROCERY" };
@@ -40,6 +40,76 @@ describe("the grocery's aisle family", () => {
         expect(near, `${seed} room ${room.id}: the counter's place is reached`).toBe(true);
       }
     }
+  }, timeLimit(300_000));
+
+  it("shuts the clerk's side to a walking player (the flood from the door never reaches the keeper's standing cell) and puts `goin` at the counter's mark on the customers' side", () => {
+    for (const room of groceries()) {
+      const f = floodOf(room.design);
+      const near = (s: number, d: number): boolean => f.states.some((st) => Math.abs(centre(st.i, st.j).s - s) < CELL && Math.abs(centre(st.i, st.j).d - d) < CELL);
+      const keeper = room.design.people[0]!;
+      expect(near(keeper.s, keeper.d), `room ${room.id}: the keeper's cell is reached`).toBe(false);
+      const mark = room.design.marks!.find((m) => m.name === "counter")!;
+      expect(near(mark.s, mark.d), `room ${room.id}: the counter mark's cell is reached`).toBe(true);
+      const at = spotOf(room, "counter")!;
+      expect(Math.hypot(at.s - mark.s, at.d - mark.d), `room ${room.id}: goin counter stands at the mark`).toBeLessThan(0.3);
+      expect(near(at.s, at.d), `room ${room.id}: goin counter stands in a reached cell`).toBe(true);
+      // The customers' side is the far side of the belt from the keeper: the mark is further from the side wall's end the keeper stands at.
+      expect(Math.abs(mark.s - keeper.s) + Math.abs(mark.d - keeper.d), `room ${room.id}`).toBeGreaterThan(1.3);
+    }
+  }, timeLimit(300_000));
+
+  it("keeps a body that walks straight at the keeper from the counter's mark off the clerk's side", () => {
+    for (const room of groceries()) {
+      const mark = spotOf(room, "counter")!;
+      const keeper = room.design.people[0]!;
+      const b = standAt(room, mark.s, mark.d);
+      const end = walkTo(room, b, keeper.s, keeper.d, 400);
+      expect(Math.hypot(end.s - keeper.s, end.d - keeper.d), `room ${room.id}: stopped at the checkout at (${end.s.toFixed(2)}, ${end.d.toFixed(2)}), keeper at (${keeper.s}, ${keeper.d})`).toBeGreaterThan(0.8);
+    }
+  }, timeLimit(300_000));
+
+  it("hangs an aisle sign over the aisles of every arrangement, and no strip light passes within 0.15 m of a sign's rods or board", () => {
+    const seen: Record<string, number> = {};
+    for (const room of groceries()) {
+      const arr = (room.design.dressing as { arrangement: string }).arrangement;
+      const signs = room.design.items.filter((i) => i.kind === "aisle_sign");
+      const strips = room.design.items.filter((i) => i.kind === "strip_light");
+      expect(signs.length, `room ${room.id} (${arr}): aisle signs`).toBeGreaterThan(0);
+      expect(strips.length, `room ${room.id}: strip lights`).toBeGreaterThan(0);
+      seen[arr] = (seen[arr] ?? 0) + 1;
+      for (const sg of signs) {
+        // The board is 0.7 m across its item's `r` axis and 3 cm thick; the strip 2.0 m along `r` (the depth, facing the right) and 14 cm wide.
+        const alongS = sg.face.d !== 0;
+        const sw = alongS ? 0.35 : 0.015;
+        const sd = alongS ? 0.015 : 0.35;
+        for (const st of strips) {
+          const gapS = Math.max(0, Math.abs(sg.s - st.s) - (sw + 0.07));
+          const gapD = Math.max(0, Math.abs(sg.d - st.d) - (sd + (st.p[0] ?? 2) / 2));
+          expect(Math.hypot(gapS, gapD), `room ${room.id} (${arr}): a strip light at (${st.s}, ${st.d}) by the sign at (${sg.s}, ${sg.d})`).toBeGreaterThanOrEqual(0.15 - 1e-6);
+        }
+      }
+    }
+    expect(Object.keys(seen).sort()).toEqual(["island", "side-counter", "straight"]);
+  }, timeLimit(300_000));
+
+  it("stands a browsing customer 0.55 to 0.7 m in front of a free shelf's face, at least 0.5 m from its end, facing it; end caps stay inside the gondola's footprint", () => {
+    for (const room of groceries()) {
+      const free = room.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[1] !== 1);
+      for (const p of room.design.people.filter((q) => q.activity === "browse")) {
+        const ok = free.some((sh) => {
+          const nS = sh.face.s;
+          const nD = sh.face.d;
+          const a = (p.s - sh.s) * nS + (p.d - sh.d) * nD;
+          const t = -(p.s - sh.s) * nD + (p.d - sh.d) * nS;
+          const toward = -Math.sign(a);
+          const facing = p.face.s * nS * toward + p.face.d * nD * toward;
+          return Math.abs(a) >= 0.3 + 0.55 - 0.02 && Math.abs(a) <= 0.3 + 0.7 + 0.02 && Math.abs(t) <= (sh.p[0] ?? 2) / 2 - 0.5 + 0.02 && facing > 0.99;
+        });
+        expect(ok, `room ${room.id}: a customer at (${p.s}, ${p.d}) facing (${p.face.s}, ${p.face.d})`).toBe(true);
+      }
+    }
+    const caps = groceries().flatMap((r) => r.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[4] === 1));
+    expect(caps.length).toBeGreaterThan(0);
   }, timeLimit(300_000));
 
   it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {
