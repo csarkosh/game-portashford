@@ -97,13 +97,11 @@ export function routeBand(mpp: number): readonly [number, number] {
 }
 
 /** A village's pin as the last frame drew it: the shop, and where its tip stood on the screen. */
-export type ShopPin = { readonly shop: VillageShop; readonly village: Village; x: number; y: number; /** Where the shop's door stood on the screen in the last frame, and whether the pin was moved from it by the fan (`pinFan`). */ tx: number; ty: number; fanned: boolean; /** Whether the last frame drew this pin itself (not in the view, under the phone's field, or merged into its village's one pin: not). */ drawn: boolean };
+export type ShopPin = { readonly shop: VillageShop; readonly village: Village; x: number; y: number; /** Where the shop's door stood on the screen in the last frame, and whether the pin was moved from it by the fan. */ tx: number; ty: number; fanned: boolean; /** Whether the last frame drew this pin itself (not in the view, under the phone's field, or merged into its village's one pin: not). */ drawn: boolean };
 
 /**
- * The switch that fans a village's shop pins apart (for comparison stills; off unless a tool sets it, through the map's debug handle): where a village's pins would meet and the view is at `FAN_MPP` metres a pixel or nearer, they are
- * each drawn, moved apart on the screen only as far as their boxes need, with a thin leader to the shop's true place, in place of the village's one pin.
+ * Where a village's pins would meet and the view is at `FAN_MPP` metres a pixel or nearer, they are each drawn, moved apart on the screen only as far as their boxes need, with a thin leader to the shop's true place, in place of the village's one pin.
  */
-export const pinFan = { on: false };
 /** The farthest view, metres a pixel, at which the fan applies. */
 export const FAN_MPP = 2;
 
@@ -892,8 +890,8 @@ export class MapDrawer {
   private readonly pinBoxes: Box[] = [];
 
   /**
-   * Lays out the shop pins of the villages drawn up close: each pin's place on the screen, which of them are drawn, and, where two or more of a village's pins would meet on the screen (their boxes touch), one pin for the village at its centre
-   * in place of them (a dot with a halo), except the destination's, which is always drawn itself. Pins come back one by one when the view is near enough that they do not meet.
+   * Lays out the shop pins of the villages drawn up close: each pin's place on the screen, which of them are drawn, and, where two or more of a village's pins would meet on the screen (their boxes touch), at `FAN_MPP` metres a pixel or nearer
+   * the pins are fanned apart (each moved only as far as its box needs, with a leader to the shop's door), and farther out one pin for the village at its centre (a dot with a halo) stands in place of them, except the destination's, which is always drawn itself.
    */
   private pinLayout(s: Scene): void {
     const { view: v } = s;
@@ -944,7 +942,7 @@ export class MapDrawer {
       let meet = false;
       for (let i = 0; i < g.pins.length && !meet; i++) for (let j = i + 1; j < g.pins.length; j++) if (boxesMeet(box(g.pins[i] as ShopPin), box(g.pins[j] as ShopPin))) meet = true;
       const alone: ShopPin[] = [];
-      if (meet && pinFan.on && v.mpp <= FAN_MPP) {
+      if (meet && v.mpp <= FAN_MPP) {
         fanApart(g.pins, pin);
       } else if (meet) {
         g.merged = true;

@@ -170,7 +170,7 @@ describe("a village's name and its pins", () => {
       });
     }
 
-    it(`${name}: pins that meet are one pin of the village at its centre, the destination's is drawn itself, and all return when zoomed in`, () => {
+    it(`${name}: pins that meet are one pin of the village at its centre, the destination's is drawn itself, and at 2 m a pixel or nearer they are fanned apart`, () => {
       const ctx = new RecordingCtx();
       const d = new MapDrawer(ctx);
       d.draw(scene(v, 4));
@@ -189,8 +189,10 @@ describe("a village's name and its pins", () => {
       // Far enough in, every pin is its own: 0.5 m a pixel for both villages (their pins first meet at 0.8 m a pixel for PARKER MEADOWS and at 1 for ELKHORN FORD, probed).
       d.draw(scene(v, 0.5));
       expect(d.shopPins.filter((pin) => pin.drawn)).toHaveLength(3);
+      // Where they would meet (0.8 m a pixel for PARKER MEADOWS and 1 for ELKHORN FORD) they are fanned apart, all three drawn: at 2 m a pixel or nearer there is no one pin.
       d.draw(scene(v, v === parker ? 0.8 : 1));
-      expect(d.shopPins.filter((pin) => pin.drawn)).toHaveLength(0);
+      expect(d.shopPins.filter((pin) => pin.drawn)).toHaveLength(3);
+      expect(d.shopPins.some((pin) => pin.fanned), "fanned apart").toBe(true);
     });
   }
 
