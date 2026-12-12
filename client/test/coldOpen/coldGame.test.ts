@@ -320,7 +320,7 @@ describe("the cold open's rain", () => {
     expect(COLD_LOOK.rain).toBe(COLD_RAIN);
     expect(COLD_RAIN).toEqual({ ...title, alpha: 0.7, width: 0.6, light: 0.4 });
     // Its fall, its length, the clear space before the lens, the lens's own numbers and the splashes are the title's.
-    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashes", "splashLight", "splashFar"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
+    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashes", "splashLight", "splashFar", "splashFade"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
     // The title's own rain, which the title film and the street film keep, is as it was.
     expect(title).toMatchObject({ alpha: 0.42, width: 0.4, light: 0.25, splashes: 150 });
     expect(code("titleLook.ts")).not.toContain("COLD_RAIN");

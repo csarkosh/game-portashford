@@ -45,8 +45,8 @@ const WASH: readonly [number, number, number] = [HOME_WASH.r, HOME_WASH.g, HOME_
 describe("the cold open's town light", () => {
   it("is the title's red with the storefronts dark, a third of the red windows, and no other night light", () => {
     expect(COLD_WINDOWS).toEqual({ ...TITLE_WINDOWS, others: 0, shops: 0, litSteps: 10, darkWindows: TITLE_WINDOWS.darkWindows! / 3 });
-    // The title film's own is as it was.
-    expect(TITLE_WINDOWS).toEqual({ colour: [1, 0.015, 0.01], gain: 2.1, others: 0.25, lightsHour: 21, rooms: 1, darkWindows: 0.2 });
+    // The title film's own: its storefronts and its other night lights are out too (2026-12-11).
+    expect(TITLE_WINDOWS).toEqual({ colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.2, shops: 0 });
     expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
     // Home's wash is the scene's game's own (its knob is one a game), laid over the same town.
     const knob = homeLightKnob(TITLE_LOOK);
