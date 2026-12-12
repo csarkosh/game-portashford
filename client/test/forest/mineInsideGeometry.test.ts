@@ -13,7 +13,7 @@ import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
 import { MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
 import { mineRoomOf, minePlaceOf } from "../../src/sim/inside/mineRooms.js";
-import { OUT_GLOW } from "../../src/game/forest/mineInside/mineOutside.js";
+import { GLOW_FAR, GLOW_NEAR } from "../../src/game/forest/mineInside/mineOutside.js";
 import { FLOOR_LAYER, ROCK_LAYER, SPILL_AT, SPILL_PEAK, SPILL_REACH, mineInsideMesh, type MineInsideMesh } from "../../src/game/forest/mineInside/geometry.js";
 import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PANE_BOTTOM, PANE_HALF, PANE_TOP, SLEEVE_LEN } from "../../src/game/forest/mineInside/dress.js";
 import { meanOf } from "../../src/game/town/materials.js";
@@ -428,8 +428,9 @@ describe("the mine's inside", () => {
       let tallest = 0;
       let rails = 0;
       for (let i = 0; i < nOut; i++) {
-        // Washed out to daylight: the day's glow (under 1, on a layer, so the night puts it out).
-        expect(out.surface[i * 12 + 3], "the day's glow outside").toBeCloseTo(OUT_GLOW, 5);
+        // Washed out to daylight: the day's glow (on a layer with no hours, so the night puts it out).
+        expect(out.surface[i * 12 + 3], "the day's glow outside").toBeGreaterThanOrEqual(GLOW_NEAR - 1e-4);
+        expect(out.surface[i * 12 + 3]).toBeLessThanOrEqual(GLOW_FAR + 1e-4);
         expect(out.surface[i * 12], "on a layer").toBeGreaterThanOrEqual(0);
         const p = toRoom(m.room, out.positions[i * 3] as number, out.positions[i * 3 + 1] as number, out.positions[i * 3 + 2] as number);
         // Beyond the pane only: no vertex of the outside stands nearer than its plane.

@@ -1,11 +1,11 @@
 /**
- * What is seen out of the mine's mouth through its pane of glass (`dress.ts`, `roomGlass.ts`): a place and not only sky. It is laid in the room's frame, `t` metres out from the pane's plane (the room's `d` below `-MOUTH_BEHIND`) and `s` along the front, in a mesh of its own on the town's solid material, washed out to bright daylight (`HAZE`, `OUT_GLOW`: the day's glow, dark at night): the tunnel goes on out as
+ * What is seen out of the mine's mouth through its pane of glass (`dress.ts`, `roomGlass.ts`): a place and not only sky. It is laid in the room's frame, `t` metres out from the pane's plane (the room's `d` below `-MOUTH_BEHIND`) and `s` along the front, in a mesh of its own on the town's solid material, washed out to bright daylight by its own glow (`GLOW_NEAR`, `GLOW_FAR`: the day's glow, dark at night): the tunnel goes on out as
  * - **an apron of gravel**, 10 m wide and 8 m deep at the tunnel floor's level (1.5 cm under it at the pane, the sleeve's floor having sunk to meet it), a waste dump; the haulage's track runs on across it, two rails and ties of the same gauge, positions and colours as the track inside,
  *   to 0.2 m short of its end, where an ore car, a rusty box with ore heaped in it, stands on the rails;
  * - **forest floor** beyond it and to its sides, the dump's edge falling 2.6 m over 3 m and the floor beyond it rolling a little, out to 95 m (60 to 70 m is the tree wall) and 70 m to each side;
  * - **38 to 48 conifers**, 18 to 35 m tall by the mine's id, with a long bare dark trunk, a slight lean, and a dark crown of three four-sided tiers starting at half the height, from 12 m out (six to the apron's sides from 8.5 m, their crowns clear of the pane's plane), denser with distance; low dark understory mounds on the floor; and
  * - **a tree wall** at 62 to 68 m across 190 m: two ragged rows of tall dark spires over a dark band, so that no bare horizon shows at eye level.
- * Under the wash the colours are dark and muted (trunk 0.16, 0.12, 0.09; crown 0.05, 0.12, 0.07; floor 0.14, 0.17, 0.11). It is seen only blurred, so it is coarse (under 3,000 vertices: only the faces that look toward the mine are laid). Nothing of it is solid.
+ * Under the wash the colours are dark and muted (trunk 0.14, 0.125, 0.11; crown 0.05, 0.12, 0.07; floor 0.14, 0.17, 0.11). It is seen only blurred, so it is coarse (under 3,000 vertices: only the faces that look toward the mine are laid). Nothing of it is solid.
  */
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { GAUGE, TIE_L, TIE_PITCH } from "../../../sim/forest/mine.js";
@@ -21,27 +21,29 @@ const DROP = 2.6;
 const DROP_OVER = 3;
 const APRON: Rgb = [0.27, 0.25, 0.22];
 const FOREST_FLOOR: Rgb = [0.14, 0.17, 0.11];
-const TRUNK: Rgb = [0.16, 0.12, 0.09];
+const TRUNK: Rgb = [0.14, 0.125, 0.11];
 const CROWN: readonly Rgb[] = [[0.05, 0.12, 0.07], [0.045, 0.11, 0.065], [0.055, 0.13, 0.075]];
 const WALL: Rgb = [0.04, 0.09, 0.055];
 const MOUND: Rgb = [0.06, 0.1, 0.06];
 // The track as `dress.ts` lays it: iron, and boards of the two wood tones.
 const IRON: Rgb = [0.2, 0.115, 0.07];
 const TIE_WOOD: readonly Rgb[] = [[0.3, 0.285, 0.26], [0.33, 0.26, 0.19]];
-const RUST: Rgb = [0.17, 0.095, 0.06];
+const RUST: Rgb = [0.13, 0.105, 0.09];
 const ORE: Rgb = [0.27, 0.25, 0.22];
 const RAIL_Y = 0.135;
 const TIE_Y = 0.1;
 
 /**
- * The daylight's wash. Seen from the dark of a tunnel, the day outside is far brighter than anything in it, so the outside is overexposed: every colour is mixed toward a cool white over 1 (`HAZE`) by `HAZE_NEAR` at the pane rising to `HAZE_FAR` at `HAZE_REACH` metres
- * out and beyond, and every polygon glows by `OUT_GLOW`, under 1 with no hours, so on a layer it is the day's glow: the shader keeps it by how much day there is and hands the surface back to the scene's light at night (`DAY_GLOW_CODE`, `town/townMaterial.ts`).
+ * The daylight's wash. Seen from the dark of a tunnel, the day outside is far brighter than anything in it, so the outside is overexposed, and by its own glow alone: every vertex glows by `GLOW_NEAR` at the pane rising to `GLOW_FAR` at `HAZE_REACH` metres out and
+ * beyond (a glow with no hours on a layer is the day's, `DAY_GLOW_CODE` in `town/townMaterial.ts`: by day the surface is its colour times the glow and the scene lights none of it, at night it is its plain dark colour in the scene's light), and its colour is mixed
+ * toward a neutral grey (`HAZE`) by `HAZE_NEAR` rising to `HAZE_FAR`, so the far forest is all but white by day and a dim grey at night. Foliage is laid on the gravel's layer, a grey one: a green one times such a glow is yellow.
  */
-const HAZE: Rgb = [1.55, 1.65, 1.75];
-const HAZE_NEAR = 0.5;
-const HAZE_FAR = 0.94;
+const HAZE: Rgb = [0.2, 0.21, 0.22];
+const HAZE_NEAR = 0.4;
+const HAZE_FAR = 0.92;
 const HAZE_REACH = 40;
-export const OUT_GLOW = 0.95;
+export const GLOW_NEAR = 3;
+export const GLOW_FAR = 8;
 
 const sm = (x: number): number => {
   const c = x < 0 ? 0 : x > 1 ? 1 : x;
@@ -77,7 +79,7 @@ export function mineOutside(room: InsideRoom): MeshArrays {
   // Every polygon of the outside: its colours washed toward the daylight's white by the distance, and the day's glow.
   const lay = (pts: readonly Vec3[], hint: Vec3, colour: Rgb | readonly Rgb[], mat: Parameters<MeshBuilder["poly"]>[3]): void => {
     const each = typeof colour[0] !== "number";
-    out.poly(pts, hint, pts.map((q, i) => mix((each ? (colour as readonly Rgb[])[i] : colour) as Rgb, HAZE, hazeOf(q))), mat, { glow: OUT_GLOW });
+    out.poly(pts, hint, pts.map((q, i) => mix((each ? (colour as readonly Rgb[])[i] : colour) as Rgb, HAZE, hazeOf(q))), mat, { glow: GLOW_NEAR });
   };
 
   // The ground: a grid whose lines fall on the apron's edges and the dump's foot, two triangles a cell, a colour at each corner by how far it is from the apron.
@@ -176,7 +178,7 @@ export function mineOutside(room: InsideRoom): MeshArrays {
       const c = CROWN[n] as Rgb;
       for (const i of [0, side]) {
         const d = dirs[i] as [number, number];
-        lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), c, "plant");
+        lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), c, "gravel");
       }
     }
   };
@@ -204,25 +206,31 @@ export function mineOutside(room: InsideRoom): MeshArrays {
     const dirs: readonly [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     for (const i of [0, side]) {
       const d = dirs[i] as [number, number];
-      lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), MOUND, "plant");
+      lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), MOUND, "gravel");
     }
   }
   // The tree wall at 62 to 68 m: a dark band from under the floor to 18 m, and two ragged rows of spires over it (the base 6 to 10 m wide, 24 to 40 m tall, set 4.5 to 6.5 m apart so each overlaps the next).
   for (let row = 0; row < 2; row++) {
     const t = 62 + 6 * row;
     const band: Vec3[] = [at(-110, t, -8), at(110, t, -8), at(110, t, 18), at(-110, t, 18)];
-    if (row === 0) lay([band[0] as Vec3, band[3] as Vec3, band[2] as Vec3, band[1] as Vec3], dir(0, -1), WALL, "plant");
+    if (row === 0) lay([band[0] as Vec3, band[3] as Vec3, band[2] as Vec3, band[1] as Vec3], dir(0, -1), WALL, "gravel");
     let s = -108;
     for (let n = 0; s < 108; n++) {
       const w = 3 + 2 * hash01(id, 4900 + row * 100 + n);
       const h = 24 + 16 * hash01(id, 4950 + row * 100 + n);
       const k = 0.8 + 0.5 * hash01(id, 4960 + row * 100 + n);
       const c: Rgb = [WALL[0] * k, WALL[1] * k, WALL[2] * k];
-      lay([at(s - w, t, -8), at(s + w, t, -8), at(s + 0.4 * (hash01(id, 4970 + row * 100 + n) - 0.5), t, h)], dir(0, -1), c, "plant");
+      lay([at(s - w, t, -8), at(s + w, t, -8), at(s + 0.4 * (hash01(id, 4970 + row * 100 + n) - 0.5), t, h)], dir(0, -1), c, "gravel");
       s += 4.5 + 2 * hash01(id, 4980 + row * 100 + n);
     }
   }
-  // The sky behind it all: one sheet of the daylight's white, 96 m out.
+  // The sky behind it all: one sheet of the haze's grey, white by its glow, 96 m out.
   lay([at(-140, 96, -12), at(-140, 96, 90), at(140, 96, 90), at(140, 96, -12)], dir(0, -1), HAZE, "gravel");
-  return out.take();
+  // The glow, vertex by vertex, by how far out it stands.
+  const made = out.take();
+  for (let i = 0; i < made.positions.length / 3; i++) {
+    const t = ((made.positions[i * 3] as number) - room.ox) * room.nx + ((made.positions[i * 3 + 2] as number) - room.oz) * room.nz - MOUTH_BEHIND;
+    made.surface[i * 12 + 3] = GLOW_NEAR + (GLOW_FAR - GLOW_NEAR) * sm(t / HAZE_REACH);
+  }
+  return made;
 }
