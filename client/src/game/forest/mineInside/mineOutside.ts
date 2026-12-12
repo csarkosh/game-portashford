@@ -1,12 +1,11 @@
 /**
- * What is seen out of the mine's mouth through its pane of glass (`dress.ts`, `roomGlass.ts`): a place and not only sky. It is laid in the room's frame, `t` metres out from the pane's plane (the room's `d` below `-MOUTH_BEHIND`) and `s` along the front, in a mesh of its own that the
- * scene lights (glow 0, no baked light, on the town's solid material that no torch reads, as `town/roomOutside.ts` lays a street): the tunnel goes on out as
+ * What is seen out of the mine's mouth through its pane of glass (`dress.ts`, `roomGlass.ts`): a place and not only sky. It is laid in the room's frame, `t` metres out from the pane's plane (the room's `d` below `-MOUTH_BEHIND`) and `s` along the front, in a mesh of its own on the town's solid material, washed out to bright daylight (`HAZE`, `OUT_GLOW`: the day's glow, dark at night): the tunnel goes on out as
  * - **an apron of gravel**, 10 m wide and 8 m deep at the tunnel floor's level (1.5 cm under it at the pane, the sleeve's floor having sunk to meet it), a waste dump; the haulage's track runs on across it, two rails and ties of the same gauge, positions and colours as the track inside,
  *   to 0.2 m short of its end, where an ore car, a rusty box with ore heaped in it, stands on the rails;
  * - **forest floor** beyond it and to its sides, the dump's edge falling 2.6 m over 3 m and the floor beyond it rolling a little, out to 95 m (60 to 70 m is the tree wall) and 70 m to each side;
  * - **38 to 48 conifers**, 18 to 35 m tall by the mine's id, with a long bare dark trunk, a slight lean, and a dark crown of three four-sided tiers starting at half the height, from 12 m out (six to the apron's sides from 8.5 m, their crowns clear of the pane's plane), denser with distance; low dark understory mounds on the floor; and
  * - **a tree wall** at 62 to 68 m across 190 m: two ragged rows of tall dark spires over a dark band, so that no bare horizon shows at eye level.
- * Colours are dark and muted (trunk 0.16, 0.12, 0.09; crown 0.05, 0.12, 0.07; floor 0.14, 0.17, 0.11). It is seen only blurred, so it is coarse (under 3,000 vertices: only the faces that look toward the mine are laid). Nothing of it is solid.
+ * Under the wash the colours are dark and muted (trunk 0.16, 0.12, 0.09; crown 0.05, 0.12, 0.07; floor 0.14, 0.17, 0.11). It is seen only blurred, so it is coarse (under 3,000 vertices: only the faces that look toward the mine are laid). Nothing of it is solid.
  */
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { GAUGE, TIE_L, TIE_PITCH } from "../../../sim/forest/mine.js";
@@ -33,6 +32,16 @@ const RUST: Rgb = [0.17, 0.095, 0.06];
 const ORE: Rgb = [0.27, 0.25, 0.22];
 const RAIL_Y = 0.135;
 const TIE_Y = 0.1;
+
+/**
+ * The daylight's wash. Seen from the dark of a tunnel, the day outside is far brighter than anything in it, so the outside is overexposed: every colour is mixed toward a cool white over 1 (`HAZE`) by `HAZE_NEAR` at the pane rising to `HAZE_FAR` at `HAZE_REACH` metres
+ * out and beyond, and every polygon glows by `OUT_GLOW`, under 1 with no hours, so on a layer it is the day's glow: the shader keeps it by how much day there is and hands the surface back to the scene's light at night (`DAY_GLOW_CODE`, `town/townMaterial.ts`).
+ */
+const HAZE: Rgb = [1.55, 1.65, 1.75];
+const HAZE_NEAR = 0.5;
+const HAZE_FAR = 0.94;
+const HAZE_REACH = 40;
+export const OUT_GLOW = 0.95;
 
 const sm = (x: number): number => {
   const c = x < 0 ? 0 : x > 1 ? 1 : x;
@@ -63,6 +72,13 @@ export function mineOutside(room: InsideRoom): MeshArrays {
   const dir = (s: number, t: number, y = 0): Vec3 => [room.tx * s + room.nx * t, y, room.tz * s + room.nz * t];
   const up: Vec3 = [0, 1, 0];
   const id = room.id;
+  // How washed out a point is: by how far out from the pane it stands.
+  const hazeOf = (p: Vec3): number => HAZE_NEAR + (HAZE_FAR - HAZE_NEAR) * sm((((p[0] - room.ox) * room.nx + (p[2] - room.oz) * room.nz) - MOUTH_BEHIND) / HAZE_REACH);
+  // Every polygon of the outside: its colours washed toward the daylight's white by the distance, and the day's glow.
+  const lay = (pts: readonly Vec3[], hint: Vec3, colour: Rgb | readonly Rgb[], mat: Parameters<MeshBuilder["poly"]>[3]): void => {
+    const each = typeof colour[0] !== "number";
+    out.poly(pts, hint, pts.map((q, i) => mix((each ? (colour as readonly Rgb[])[i] : colour) as Rgb, HAZE, hazeOf(q))), mat, { glow: OUT_GLOW });
+  };
 
   // The ground: a grid whose lines fall on the apron's edges and the dump's foot, two triangles a cell, a colour at each corner by how far it is from the apron.
   const SL = [-70, -40, -18, -8, -5, 0, 5, 8, 18, 40, 70];
@@ -82,11 +98,11 @@ export function mineOutside(room: InsideRoom): MeshArrays {
       const apron = t1 <= APRON_DEEP && s0 >= -APRON_HALF && s1 <= APRON_HALF;
       const mat = apron ? "gravel" : "soil";
       if ((i + j) % 2 === 0) {
-        out.poly([a.p, b.p, c.p], up, [a.c, b.c, c.c], mat, { glow: 0 });
-        out.poly([a.p, c.p, d.p], up, [a.c, c.c, d.c], mat, { glow: 0 });
+        lay([a.p, b.p, c.p], up, [a.c, b.c, c.c], mat);
+        lay([a.p, c.p, d.p], up, [a.c, c.c, d.c], mat);
       } else {
-        out.poly([a.p, b.p, d.p], up, [a.c, b.c, d.c], mat, { glow: 0 });
-        out.poly([b.p, c.p, d.p], up, [b.c, c.c, d.c], mat, { glow: 0 });
+        lay([a.p, b.p, d.p], up, [a.c, b.c, d.c], mat);
+        lay([b.p, c.p, d.p], up, [b.c, c.c, d.c], mat);
       }
     }
   }
@@ -102,10 +118,10 @@ export function mineOutside(room: InsideRoom): MeshArrays {
     const lh1 = at(s - w, t1, y1);
     const rh0 = at(s + w, t0, y1);
     const rh1 = at(s + w, t1, y1);
-    out.poly([lh0, rh0, rh1, lh1], up, c, mat, { glow: 0 });
-    out.poly([lo, l1, lh1, lh0], dir(-1, 0), c, mat, { glow: 0 });
-    out.poly([r1, r0, rh0, rh1], dir(1, 0), c, mat, { glow: 0 });
-    if (!skip) out.poly([r0, lo, lh0, rh0], dir(0, -1), c, mat, { glow: 0 });
+    lay([lh0, rh0, rh1, lh1], up, c, mat);
+    lay([lo, l1, lh1, lh0], dir(-1, 0), c, mat);
+    lay([r1, r0, rh0, rh1], dir(1, 0), c, mat);
+    if (!skip) lay([r0, lo, lh0, rh0], dir(0, -1), c, mat);
   };
   for (const sg of [-1, 1]) {
     const k = 0.85 + 0.3 * hash01(id, 4500 + sg);
@@ -125,11 +141,11 @@ export function mineOutside(room: InsideRoom): MeshArrays {
     const y1 = 0.27 + 0.45;
     const q = (u: number, v: number, y: number): Vec3 => at(v, tc + u, y);
     const k = 0.8;
-    out.poly([q(-hu * k, -hv * k, y0), q(-hu * k, hv * k, y0), q(-hu, hv, y1), q(-hu, -hv, y1)], dir(0, -1), RUST, "rusty", { glow: 0 });
-    out.poly([q(-hu * k, -hv * k, y0), q(-hu, -hv, y1), q(hu, -hv, y1), q(hu * k, -hv * k, y0)], dir(-1, 0), RUST, "rusty", { glow: 0 });
-    out.poly([q(hu * k, hv * k, y0), q(hu, hv, y1), q(-hu, hv, y1), q(-hu * k, hv * k, y0)], dir(1, 0), RUST, "rusty", { glow: 0 });
-    out.poly([q(-hu + 0.06, -hv + 0.06, y1 - 0.05), q(hu - 0.06, -hv + 0.06, y1), q(hu - 0.1, 0, y1 + 0.08), q(-hu + 0.1, 0, y1 + 0.05)], up, ORE, "gravel", { glow: 0 });
-    out.poly([q(-hu + 0.06, hv - 0.06, y1 - 0.05), q(-hu + 0.1, 0, y1 + 0.05), q(hu - 0.1, 0, y1 + 0.08), q(hu - 0.06, hv - 0.06, y1)], up, ORE, "gravel", { glow: 0 });
+    lay([q(-hu * k, -hv * k, y0), q(-hu * k, hv * k, y0), q(-hu, hv, y1), q(-hu, -hv, y1)], dir(0, -1), RUST, "rusty");
+    lay([q(-hu * k, -hv * k, y0), q(-hu, -hv, y1), q(hu, -hv, y1), q(hu * k, -hv * k, y0)], dir(-1, 0), RUST, "rusty");
+    lay([q(hu * k, hv * k, y0), q(hu, hv, y1), q(-hu, hv, y1), q(-hu * k, hv * k, y0)], dir(1, 0), RUST, "rusty");
+    lay([q(-hu + 0.06, -hv + 0.06, y1 - 0.05), q(hu - 0.06, -hv + 0.06, y1), q(hu - 0.1, 0, y1 + 0.08), q(-hu + 0.1, 0, y1 + 0.05)], up, ORE, "gravel");
+    lay([q(-hu + 0.06, hv - 0.06, y1 - 0.05), q(-hu + 0.1, 0, y1 + 0.05), q(hu - 0.1, 0, y1 + 0.08), q(hu - 0.06, hv - 0.06, y1)], up, ORE, "gravel");
   }
 
   // A conifer from the ground at `(s, t)`: a long bare trunk (a four-sided taper), the crown of three four-sided tiers from 46% of the height, a lean of up to 4% of it. Only the faces toward the mine (the front and the side that faces the door's line) are laid.
@@ -148,7 +164,7 @@ export function mineOutside(room: InsideRoom): MeshArrays {
     const hi = ring(w1, top);
     for (const i of [0, side]) {
       const d = dirs[i] as [number, number];
-      out.poly([lo[i] as Vec3, lo[(i + 1) % 4] as Vec3, hi[(i + 1) % 4] as Vec3, hi[i] as Vec3], dir(d[0], d[1]), k, "bark", { glow: 0 });
+      lay([lo[i] as Vec3, lo[(i + 1) % 4] as Vec3, hi[(i + 1) % 4] as Vec3, hi[i] as Vec3], dir(d[0], d[1]), k, "bark");
     }
     const bases = [0.46, 0.6, 0.74];
     for (let n = 0; n < 3; n++) {
@@ -160,7 +176,7 @@ export function mineOutside(room: InsideRoom): MeshArrays {
       const c = CROWN[n] as Rgb;
       for (const i of [0, side]) {
         const d = dirs[i] as [number, number];
-        out.poly([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), c, "plant", { glow: 0 });
+        lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), c, "plant");
       }
     }
   };
@@ -188,23 +204,25 @@ export function mineOutside(room: InsideRoom): MeshArrays {
     const dirs: readonly [number, number][] = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     for (const i of [0, side]) {
       const d = dirs[i] as [number, number];
-      out.poly([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), MOUND, "plant", { glow: 0 });
+      lay([base[i] as Vec3, base[(i + 1) % 4] as Vec3, apex], dir(d[0], d[1], 0.5), MOUND, "plant");
     }
   }
   // The tree wall at 62 to 68 m: a dark band from under the floor to 18 m, and two ragged rows of spires over it (the base 6 to 10 m wide, 24 to 40 m tall, set 4.5 to 6.5 m apart so each overlaps the next).
   for (let row = 0; row < 2; row++) {
     const t = 62 + 6 * row;
     const band: Vec3[] = [at(-110, t, -8), at(110, t, -8), at(110, t, 18), at(-110, t, 18)];
-    if (row === 0) out.poly([band[0] as Vec3, band[3] as Vec3, band[2] as Vec3, band[1] as Vec3], dir(0, -1), WALL, "plant", { glow: 0 });
+    if (row === 0) lay([band[0] as Vec3, band[3] as Vec3, band[2] as Vec3, band[1] as Vec3], dir(0, -1), WALL, "plant");
     let s = -108;
     for (let n = 0; s < 108; n++) {
       const w = 3 + 2 * hash01(id, 4900 + row * 100 + n);
       const h = 24 + 16 * hash01(id, 4950 + row * 100 + n);
       const k = 0.8 + 0.5 * hash01(id, 4960 + row * 100 + n);
       const c: Rgb = [WALL[0] * k, WALL[1] * k, WALL[2] * k];
-      out.poly([at(s - w, t, -8), at(s + w, t, -8), at(s + 0.4 * (hash01(id, 4970 + row * 100 + n) - 0.5), t, h)], dir(0, -1), c, "plant", { glow: 0 });
+      lay([at(s - w, t, -8), at(s + w, t, -8), at(s + 0.4 * (hash01(id, 4970 + row * 100 + n) - 0.5), t, h)], dir(0, -1), c, "plant");
       s += 4.5 + 2 * hash01(id, 4980 + row * 100 + n);
     }
   }
+  // The sky behind it all: one sheet of the daylight's white, 96 m out.
+  lay([at(-140, 96, -12), at(-140, 96, 90), at(140, 96, 90), at(140, 96, -12)], dir(0, -1), HAZE, "gravel");
   return out.take();
 }

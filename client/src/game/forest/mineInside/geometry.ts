@@ -90,6 +90,10 @@ export const SPILL_AT = { s: MOUTH_S, y: 1.15, d: -MOUTH_BEHIND } as const;
 const SLEEVE_SINK = 0.0125;
 /** The sleeve's rows beyond the mouth cell's front. */
 const SLEEVE_ROWS = 4;
+/** The lip of teeth at the sleeve's end: how many to a span of the last ring, the height they point toward (the opening's middle), and the deepest a tooth stands in, metres. */
+const LIP_SUB = 3;
+const LIP_MID = 1.2;
+export const LIP_MAX = 0.55;
 
 const { max, min, sqrt, floor, abs } = Math;
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -345,6 +349,34 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
         const hint: Vec3 = roof ? [0, -1, 0] : q < ROWS - 1 ? [1, 0, 0] : [-1, 0, 0];
         const surface = roof ? surf(ctx, wallLayer, vary(WALL_ALBEDO, 0.88 + 0.24 * hash01(id, salt + 7)), [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" }) : wallSurface(id, [0, 0, 1]);
         rockQuad(r0[q] as Vec3, r0[q + 1] as Vec3, r1[q + 1] as Vec3, r1[q] as Vec3, hint, surface, id);
+      }
+    }
+    // The lip: at the sleeve's end a rim of rock teeth stands in from the last ring toward the opening's middle, three to a span, 6 cm to half a metre deep by a hash and the noise, deeper at the two upper corners (so the opening is rounded there) and none at the
+    // floor. It is the edge the daylight is seen past: broken, never a straight line. It faces into the tunnel, 2 cm beyond the last ring at its tips.
+    {
+      const last = rows[SLEEVE_ROWS] as Vec3[];
+      const rimO: Vec3[] = [];
+      const rimI: Vec3[] = [];
+      for (let q = 0; q < n - 1; q++) {
+        const a = last[q] as Vec3;
+        const bb = last[q + 1] as Vec3;
+        for (let u = 0; u < LIP_SUB + (q === n - 2 ? 1 : 0); u++) {
+          const f = u / LIP_SUB;
+          const os = a[0] + (bb[0] - a[0]) * f;
+          const oy = a[1] + (bb[1] - a[1]) * f;
+          const ds = MOUTH_S - os;
+          const dy = LIP_MID - oy;
+          const len = max(0.001, sqrt(ds * ds + dy * dy));
+          const hsh = hash01(q * LIP_SUB + u, salt + 77);
+          const corner = max(0, (abs(ds) / (1 + SLEEVE_FLARE)) * (oy / (MOUTH_ROOF * (1 + SLEEVE_RISE))) - 0.5);
+          const depth = min(LIP_MAX, 0.06 + 0.3 * hsh * hsh + 0.12 * spread(os * 2.1, oy * 2.1, 43) + 0.5 * corner) * clamp01(oy / 0.3);
+          rimO.push([os, oy, -SLEEVE_LEN]);
+          rimI.push([os + (ds / len) * depth, oy + (dy / len) * depth, -SLEEVE_LEN - 0.02]);
+        }
+      }
+      for (let k = 0; k < rimO.length - 1; k++) {
+        const id = 3200000 + k;
+        rockQuad(rimO[k] as Vec3, rimO[k + 1] as Vec3, rimI[k + 1] as Vec3, rimI[k] as Vec3, [0, 0, 1], wallSurface(id, [1, 0, 0]), id);
       }
     }
     // The floor: the cell's floor columns carried out on, level, then 5 cm more to the pane's plane.
