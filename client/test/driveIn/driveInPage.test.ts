@@ -193,7 +193,7 @@ describe("the cut from the card to the drive in", () => {
     expect(p.log).toEqual(["hold card 0", "hold scene 0", "uncovered", "free card 0", "on card 0", "on scene 1"]);
     expect(p.contexts()).toBe(1);
     // The cold open's start, the card and the cut were told, each sent at once.
-    expect(p.rows).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "flush"]);
+    expect(p.rows).toEqual(["cold_start", "flush", "title_card", "flush", "drive_in", "drive_why", "flush"]);
     expect(p.car.speed).toBe(0);
     p.frame();
     expect(Math.abs(p.car.speed - run.speed)).toBeLessThan(0.05);

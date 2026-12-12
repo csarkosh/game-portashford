@@ -585,7 +585,7 @@ describe("the tell and the black's blocks", () => {
     const calls: string[] = [];
     const blocks: BlockWatch = {
       start: () => void calls.push("start"),
-      read: () => (calls.push("read"), { ms: 400, max: 250, by: "frames" }),
+      read: () => (calls.push("read"), { ms: 400, max: 250, by: "frames", maxAt: 0, over250: 1, first250At: 0 }),
       stop: () => void calls.push("stop"),
     };
     const t = telling(PHONE, { engineReady: () => ENGINE, blocks });
