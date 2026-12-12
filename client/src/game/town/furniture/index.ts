@@ -11,6 +11,7 @@ import { certificate, coastMap, coatStand, concreteJoints, deskSet, filingCabine
 import { brochureRack, coffeeStation, downlight, floorLamp, longTable, luggageCart, planter, sideTable, slatScreen, sprinkler, vent } from "./lobby.js";
 import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, smokeDetector, wasteBin, armchair, barrier, clock, extinguisher, plant, battenCeiling, bed, bedside, carpetInset, closetFront, desk, doorLeaf, dresser, dustSheet, footstool, forestPicture, heater, iceMachine, litLetters, litPane, ovalTable, paintCans, pendantLamp, pouffe, receptionDesk, shellChair, shelfWall, slatWall, sofa, stepLadder } from "./lodging.js";
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
+import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
@@ -110,6 +111,11 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   sprinkler,
   host_stand: hostStand,
   float_net: floatNet,
+  grocery_shelf: groceryShelf,
+  produce_bin: produceBin,
+  chiller_wall: chillerWall,
+  checkout_belt: checkoutBelt,
+  basket_stack: basketStack,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -150,4 +156,5 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   coat_hooks: coatHooks,
   bunting,
   mounted_fish: mountedFish,
+  notice_board: noticeBoard,
 };
