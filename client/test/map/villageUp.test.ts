@@ -314,14 +314,15 @@ describe("shop pins that meet", () => {
           d.draw(s);
           ctx.reset();
           d.draw(s);
-          const boxes = d.shopPins.map((p) => ({ place: p.shop.place, name: p.shop.name, x0: p.x - 12 * (p.shop.place === chosen ? 1 : 1), x1: p.x + 12, y0: p.y - 30, y1: p.y + 6 }));
+          const boxes = d.shopPins.map((p) => ({ place: p.shop.place, name: p.shop.name, drawn: p.drawn, x0: p.x - 12 * (p.shop.place === chosen ? 1 : 1), x1: p.x + 12, y0: p.y - 30, y1: p.y + 6 }));
           const crowded = boxes.filter((b, i) => boxes.some((o, j) => j !== i && meets(o, b)));
           for (const b of crowded) if (b.place !== chosen) expect(ctx.rec.texts, `${b.name} of a crowded pin`).not.toContain(b.name);
           const words = ctx.rec.words.filter((w) => NAMES.includes(w.s));
           for (const w of words) {
             const box = { x0: w.x, x1: w.x + w.s.length * w.o.size * 0.55, y0: w.y - w.o.size / 2, y1: w.y + w.o.size / 2 };
             const own = boxes.find((b) => b.name === w.s);
-            for (const b of boxes) if (b !== own) expect(meets(box, b), `${w.s} over ${b.name}'s pin`).toBe(false);
+            // (A pin merged into its village's one pin is not drawn, and there is nothing of it to be drawn over.)
+            for (const b of boxes) if (b !== own && b.drawn) expect(meets(box, b), `${w.s} over ${b.name}'s pin`).toBe(false);
           }
           if (mpp === 4) expect(crowded.length, "the pins meet at 4 m a pixel").toBeGreaterThan(1);
         }

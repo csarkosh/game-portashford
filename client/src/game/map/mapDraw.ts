@@ -893,10 +893,22 @@ export class MapDrawer {
    * first; one that would lie over another, over the town's name, over a pin, a flag or the player's mark, or that does not lie wholly in the view, is left out.
    */
   private villageMarks(s: Scene, pal: Palette): void {
+    const ctx = this.ctx;
+    // A village whose pins meet has one pin of its own at its centre (a larger dot), whether or not the index knows its row.
+    const merged = this.groups.filter((g) => g.merged);
+    if (merged.length > 0) {
+      const big = ctx.newPath();
+      for (const g of merged) {
+        big.moveTo(g.cx + 4.8, g.cy);
+        big.arc(g.cx, g.cy, 4.8, 0, Math.PI * 2);
+      }
+      ctx.stroke(big, pal.halo, 3.5);
+      ctx.fill(big, pal.text);
+      this.ops += 2;
+    }
     const list = s.villages;
     if (list === undefined || list.length === 0) return;
     const { view: v } = s;
-    const ctx = this.ctx;
     const cand = this.vCand;
     cand.length = 0;
     const p = { x: 0, y: 0 };
@@ -909,27 +921,18 @@ export class MapDrawer {
     cand.sort((a, b) => a.d - b.d);
     if (cand.length > 48) cand.length = 48;
     const dots = !s.large || v.mpp >= VILLAGE_DOT_MPP;
-    // A village whose pins meet has one pin of its own at its centre (a larger dot), which stands in for the plain one.
+    // The plain dot of a village whose pins meet is its one pin (drawn above).
     const groupOf = (row: VillageRow): PinGroup | undefined => this.groups.find((g) => g.village.k === row.k && g.village.site === row.site);
-    const merged = this.groups.filter((g) => g.merged);
-    if (dots || merged.length > 0) {
+    if (dots) {
       const path = ctx.newPath();
-      const big = ctx.newPath();
       for (const c of cand) {
-        const g = groupOf(c.row);
-        if (g !== undefined && g.merged) {
-          big.moveTo(g.cx + 4.8, g.cy);
-          big.arc(g.cx, g.cy, 4.8, 0, Math.PI * 2);
-        } else if (dots) {
-          path.moveTo(c.x + 3.4, c.y);
-          path.arc(c.x, c.y, 3.4, 0, Math.PI * 2);
-        }
+        if (groupOf(c.row)?.merged === true) continue;
+        path.moveTo(c.x + 3.4, c.y);
+        path.arc(c.x, c.y, 3.4, 0, Math.PI * 2);
       }
       ctx.stroke(path, pal.halo, 3);
       ctx.fill(path, pal.text);
-      ctx.stroke(big, pal.halo, 3.5);
-      ctx.fill(big, pal.text);
-      this.ops += 4;
+      this.ops += 2;
     }
     // What the names keep clear of: the town's, the pins and flags, the player.
     const block = this.vBlock;
@@ -986,18 +989,17 @@ export class MapDrawer {
       y1 = Math.max(y1, b.y1);
     }
     const mid = (x0 + x1) / 2;
-    const cands: { cx: number; cy: number }[] = [
-      { cx: mid, cy: y0 - 3 - h / 2 },
-      { cx: mid, cy: y1 + 3 + h / 2 },
-      { cx: x1 + 6 + tw / 2, cy: (y0 + y1) / 2 },
-    ];
+    const side = { cx: x1 + 6 + tw / 2, cy: (y0 + y1) / 2 };
+    // Above, below, the land side; then further above and below, up to 60 px from the box, before the name is given up.
+    const cands: { cx: number; cy: number }[] = [{ cx: mid, cy: y0 - 3 - h / 2 }, { cx: mid, cy: y1 + 3 + h / 2 }, side];
+    for (const off of [20, 40, 60]) cands.push({ cx: mid, cy: y0 - 3 - h / 2 - off }, { cx: mid, cy: y1 + 3 + h / 2 + off });
     const top = s.inset?.top ?? 0;
     const bottom = v.h - (s.inset?.bottom ?? 0);
     for (const c of cands) {
       const b = { x0: c.cx - tw / 2, x1: c.cx + tw / 2, y0: c.cy - h / 2, y1: c.cy + h / 2 };
       if (b.x0 < 4 || b.x1 > v.w - 4 || b.y0 < Math.max(0, top) || b.y1 > bottom) continue;
-      if (boxesMeet(b, { x0, y0, x1, y1 }) && c !== cands[2]) continue;
-      if (c === cands[2] && g.boxes.some((q) => boxesMeet(b, q))) continue;
+      if (boxesMeet(b, { x0, y0, x1, y1 }) && c !== side) continue;
+      if (c === side && g.boxes.some((q) => boxesMeet(b, q))) continue;
       if (block.some((q) => boxesMeet(b, q))) continue;
       return { ...b, x: c.cx, y: c.cy, size, text };
     }

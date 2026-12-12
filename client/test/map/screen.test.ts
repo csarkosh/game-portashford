@@ -350,6 +350,11 @@ describe("the large map's controls", () => {
     chooseDestination("place", 1);
     p.tick(1);
     p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    // (The route is searched in slices over a few frames, never in one: the distance comes with it.)
+    for (let i = 0; i < 100 && search.querySelector("span.d")?.textContent === ""; i++) {
+      p.tick(0.1);
+      p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    }
     expect(search.classList.contains("empty")).toBe(false);
     expect(search.querySelector("span.n")?.textContent).toBe(mapDataFor(SEED).places[0]!.name);
     expect(search.querySelector("span.d")?.textContent).toMatch(/^ \u00b7 \d+ m$|^ \u00b7 [\d.]+ km$/);
@@ -558,7 +563,14 @@ describe("the route as the map leaves it", () => {
     const lodging = mapDataFor(SEED).places.find((q) => q.kind === "lodging")!;
     chooseDestination("place", lodging.id);
     p.tick(1);
-    p.map.frame(p.frame());
+    // (The route is searched in slices over a few frames, never in one.)
+    const frames = (over: Partial<MapFrame> = {}): void => {
+      for (let i = 0; i < 100 && routeSeen.metres === null; i++) {
+        p.tick(0.1);
+        p.map.frame(p.frame(over));
+      }
+    };
+    frames();
     const driven = routeSeen.metres;
     expect(driven).toBe(made());
     expect(driven).toBeGreaterThan(0);
@@ -566,6 +578,7 @@ describe("the route as the map leaves it", () => {
     p.tick(1);
     p.map.frame(p.frame({ driving: false }));
     expect(routeSeen.profile).toBe("foot");
+    frames({ driving: false });
     expect(routeSeen.metres).toBe(made());
     expect(routeSeen.metres).toBeGreaterThan(0);
     clearDestination();
@@ -575,6 +588,7 @@ describe("the route as the map leaves it", () => {
     chooseDestination("place", lodging.id);
     p.tick(1);
     p.map.frame(p.frame());
+    frames();
     expect(routeSeen.metres).not.toBeNull();
     resetNav();
     expect([routeSeen.metres, routeSeen.profile]).toEqual([null, "foot"]);

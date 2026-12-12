@@ -19,7 +19,6 @@ import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { SITE_HIGHWAY, SITE_VALLEY, villageCentreAt, type Village } from "../../sim/villages/record.js";
-import type { FrameBudget } from "./mapBudget.js";
 import { HIGHWAY, REACH, type MapData } from "./mapData.js";
 import { finishRoute, planRoute, planRouteJob, routeLengths, SEARCH_END, routeLengthsJob, SNAP_START, type Graph, type Profile, type Route } from "./mapRoute.js";
 import type { FrameBudget } from "./mapBudget.js";

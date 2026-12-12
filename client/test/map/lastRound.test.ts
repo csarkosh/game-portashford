@@ -186,9 +186,11 @@ describe("a village's name and its pins", () => {
       const shop = d.shopPins[0]!.shop;
       d.draw(scene(v, 4, { destination: { kind: "place", id: shop.place } }));
       expect(d.shopPins.find((pin) => pin.shop.place === shop.place)!.drawn).toBe(true);
-      // Far enough in, every pin is its own.
-      d.draw(scene(v, 0.1));
+      // Far enough in, every pin is its own: 0.5 m a pixel for both villages (their pins first meet at 0.8 m a pixel for PARKER MEADOWS and at 1 for ELKHORN FORD, probed).
+      d.draw(scene(v, 0.5));
       expect(d.shopPins.filter((pin) => pin.drawn)).toHaveLength(3);
+      d.draw(scene(v, v === parker ? 0.8 : 1));
+      expect(d.shopPins.filter((pin) => pin.drawn)).toHaveLength(0);
     });
   }
 

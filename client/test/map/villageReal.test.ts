@@ -12,10 +12,11 @@ import { mapDataFor } from "../../src/game/map/mapData.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
 import { MapDrawer, type Scene } from "../../src/game/map/mapDraw.js";
 import { TEXT_NEW_MAX } from "../../src/game/map/mapCtx.js";
-import { nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
+import { chooseDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
 import { ROUTE_STATS, graphFor } from "../../src/game/map/mapRoute.js";
 import { paletteFor, rgbOf } from "../../src/game/map/mapStyle.js";
 import { phoneInsets, phoneLayout } from "../../src/game/map/phoneShape.js";
+import { shopsOf } from "../../src/game/map/mapVillageGeo.js";
 import { rowOf } from "../../src/game/map/villageRow.js";
 import { census } from "../villages/census.js";
 import { village } from "../villages/highwayCensus.js";
@@ -102,8 +103,31 @@ describe("a village up close on the page's own path", () => {
         const edges = last.filter((d) => d.kind === "stroke" && d.pts.length === (houses[houses.length - 1] as Drawn).pts.length && d.pts.every((c, i) => c === (houses[houses.length - 1] as Drawn).pts[i]));
         expect(edges.length, "the houses are edged").toBeGreaterThan(0);
         for (const e of edges) expect(apart(e.colour, pal.land), `edge ${e.colour} against the land ${pal.land}`).toBeGreaterThanOrEqual(60);
-        // The pins at the doors.
-        for (const colour of [pal.store, pal.bar, pal.cafe]) expect(last.some((d) => d.kind === "fill" && d.colour === colour && d.arcs.length > 0), `a pin of ${colour}`).toBe(true);
+        // The pins at the doors: where the three do not meet all three are drawn; where they meet there is one pin of the village at its centre and none of the three.
+        const pinsOf = (rec: Drawn[]): number => [pal.store, pal.bar, pal.cafe].filter((colour) => rec.some((d) => d.kind === "fill" && d.colour === colour && d.arcs.length > 0)).length;
+        const villagePins = (rec: Drawn[]): number => rec.filter((d) => d.kind === "fill" && d.colour === pal.text && d.arcs.some((a) => Math.abs(a.r - 4.8) < 1e-9)).length;
+        const opening = [pinsOf(last), villagePins(last)];
+        expect([[3, 0], [0, 1]], `pins and village pins at the opening scale: ${opening}`).toContainEqual(opening);
+        // The destination's pin is always itself, with the one village pin for the others where they meet.
+        // (A shop within 8 m of the player would be reached at once and the destination cleared: the farthest is chosen.)
+        const store = [...shopsOf(v)].sort((a, b) => Math.hypot(b.x - x, b.z - z) - Math.hypot(a.x - x, a.z - z))[0] as { place: number; kind: string };
+        chooseDestination("place", store.place);
+        p.ctx.reset();
+        run(5);
+        const withDest = p.ctx.rec.drawn;
+        expect(withDest.some((d) => d.kind === "fill" && d.colour === (store.kind === "store" ? pal.store : store.kind === "bar" ? pal.bar : pal.cafe) && d.arcs.length > 0), `the destination's pin: ${withDest.length} ops, ${JSON.stringify(opening)}, ${JSON.stringify(nav.dest)}`).toBe(true);
+        expect([pinsOf(withDest), villagePins(withDest)], "with a destination").toEqual(opening[0] === 3 ? [3, 0] : [1, 1]);
+        resetNav(SEED);
+        // Where they met, zoomed in to 0.5 m a pixel or so (both villages' three pins stand apart there) all three are at their doors as before.
+        const wL = phoneLayout(1440, 900);
+        if (opening[0] === 0) p.canvas().dispatch("wheel", { clientX: wL.screenW / 2, clientY: wL.screenH / 2, pointerId: 1, stopPropagation() {}, deltaY: -Math.log(4) / 0.0015, deltaMode: 0, preventDefault: () => undefined } as never);
+        p.ctx.reset();
+        run(30);
+        for (const colour of [pal.store, pal.bar, pal.cafe]) expect(p.ctx.rec.drawn.some((d) => d.kind === "fill" && d.colour === colour && d.arcs.length > 0), `a pin of ${colour} zoomed in`).toBe(true);
+        expect(villagePins(p.ctx.rec.drawn), "no village pin zoomed in").toBe(0);
+        p.ctx.reset();
+        run(1);
+        void last;
         // A frame that names no village does not lose it for good.
         blind = true;
         run(3);
