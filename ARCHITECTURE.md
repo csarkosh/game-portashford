@@ -1105,6 +1105,19 @@ eye is, so car and camera move as one; a car further than a jump from its last p
 ground's under the car is a see-through mesh drawn where the town's own dark at the walls' feet is. A model that does
 not load leaves no car drawn and one warning, and the camera follows all the same.
 
+**Who is in it** (`carRiders.ts`, `carGlass.ts`). A seat the car's record holds a player in (`Car.seats`, from the press at
+the door until the player is back on foot) shows a figure: a seated silhouette (a torso lofted through a few ellipses, a lap,
+a head; a mid-toned shirt, a face lighter than the seats, dark trousers and hair, so the soft shape reads by its tones) in the
+seat's place, leaning with the body, one instance a held seat, up to sixteen; while the car's lights are on its riders are
+drawn by a second mesh, faintly lit by the dash (`DASH_GLOW`), so they show at night. An empty seat shows no one, and a car no one is in looks as it always did. The glass of a car someone is in is the
+shops' glass (`townBlur.ts`): where the renderer keeps the frame behind the glass, it is a second mesh of the model's glass,
+an opaque draw after the break that reads the cabin from the kept frame out of focus by how far behind the pane each place
+is, with the shops' taps, glow and haze over a cabin's own distances (soft from the pane, whole by 0.45 m, a rider
+keeping about half of their ink outline, which goes to none by 0.9 m), lays the glass's own lit colour over it by its alpha, and writes how much of the
+lines behind it it hides. So a driver and passengers are seen as people out of focus, the near ones sharper than the far.
+A car no one is in keeps the blended glass, and so does every car where the frame is not kept. The blur's code is
+`shaders/carGlassDefs.wgsl`, `carGlassBlur.wgsl` and `carGlassCompose.wgsl`, its numbers written in from `carGlass.ts` and `townBlur.ts`.
+
 ### The camera
 
 While the local player is in the car (getting in, seated or getting out) the eye is `stepChase` (`chaseCamera.ts`): a

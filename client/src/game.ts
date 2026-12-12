@@ -22,6 +22,7 @@ import { createHostSession, type HostSession } from "@csarkosh/engine/net/host";
 import yard from "../levels/yard.json" with { type: "json" };
 import { CAR_COMMANDS, createCapeSide } from "./game/car/side.js";
 import { CARAT_COMMANDS } from "./game/car/carPlaces.js";
+import { RIDERS_COMMANDS } from "./game/car/carRiders.js";
 import { createNeedsSide } from "./game/needs/needsSide.js";
 import { createCheckInSide } from "./game/checkIn/checkInSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
@@ -48,7 +49,7 @@ import { savedStarts } from "./farStart.js";
 import { createWalkWorld, WALK_RULES, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 
 // The console's own commands, `carhome`, `carat`, `goin`, `hand` and `coldopen`, are the game's: known to the bar and to an address before any world stands.
-registerCommands([...CAR_COMMANDS, ...CARAT_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS, ...COLD_OPEN_COMMANDS]);
+registerCommands([...CAR_COMMANDS, ...CARAT_COMMANDS, ...RIDERS_COMMANDS, ...INSIDE_COMMANDS, ...HAND_COMMANDS, ...WATCH_COMMANDS, ...MAP_COMMANDS, ...COLD_OPEN_COMMANDS]);
 
 export type WalkRenderer = WorldRenderer<WalkState> & NoPartsApi;
 export type WalkHost = HostSession<WalkWorld, never>;
