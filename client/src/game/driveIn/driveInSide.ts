@@ -97,6 +97,8 @@ export type DriveInHooks = {
   reducedMotion(): boolean;
   /** Whether the page is in a party. */
   party(): boolean;
+  /** Called as the scene hands the car to the player, for a measuring row; what it throws is the page's to keep from the game. */
+  handed?(): void;
 };
 
 /** What the side reads of the page it is on: whether it is hidden, and when that changes. */
@@ -335,6 +337,7 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
 
   const handOver = (): void => {
     stage = "handed";
+    hooks.handed?.();
     music?.end(MUSIC_AFTER_S, MUSIC_OUT_S);
     cues.end();
     unscript();

@@ -35,6 +35,7 @@ import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
 import { CAR_HELD } from "./carHeld.js";
+import { CAR_RIDERS } from "./carRiders.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -477,6 +478,10 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       }
       if (name === "hand") {
         sayHand(args[0]);
+        return true;
+      }
+      if (name === "riders") {
+        CAR_RIDERS.standIns = Number(args[0] ?? 0);
         return true;
       }
       if (name === "carat") {

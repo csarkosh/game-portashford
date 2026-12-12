@@ -216,38 +216,59 @@ function mainOf(g: Graph, profile: Profile): Uint8Array {
   }
   let main = by[profile];
   if (main === undefined) {
-    const n = g.nodeX.length;
-    const label = new Int32Array(n).fill(-1);
-    let best = -1;
-    let bestSize = 0;
-    for (let s = 0; s < n; s++) {
-      if (label[s] !== -1) continue;
-      const stack = [s];
-      label[s] = s;
-      let size = 0;
-      while (stack.length > 0) {
-        const u = stack.pop() as number;
-        size++;
-        for (const ei of g.around[u] as readonly number[]) {
-          const e = g.edges[ei] as Edge;
-          if (!allowed(profile, e.cls)) continue;
-          const v = e.a === u ? e.b : e.a;
-          if (label[v] === -1) {
-            label[v] = s;
-            stack.push(v);
-          }
-        }
-      }
-      if (size > bestSize) {
-        bestSize = size;
-        best = s;
-      }
-    }
-    main = new Uint8Array(n);
-    for (let i = 0; i < n; i++) main[i] = label[i] === best ? 1 : 0;
-    by[profile] = main;
+    // Made whole where nobody asked for it in slices first (a test, the cold open's scene); the map's own searches make it in slices (`mainJob`) before they begin.
+    const job = mainJob(g, profile);
+    for (;;) if (job.next().done === true) break;
+    main = (MAINS.get(g) as Partial<Record<Profile, Uint8Array>>)[profile] as Uint8Array;
   }
   return main;
+}
+
+/** Whether the main piece for a profile is already made (so that a search need not make it first). */
+export function mainMade(g: Graph, profile: Profile): boolean {
+  return MAINS.get(g)?.[profile] !== undefined;
+}
+
+/** The main piece in slices (a flood fill that yields every `POPS_A_SLICE` nodes it settles); the last `next()` has stored it. A piece already made is no work. */
+export function* mainJob(g: Graph, profile: Profile): Generator<number, void, void> {
+  let by = MAINS.get(g);
+  if (by === undefined) {
+    by = {};
+    MAINS.set(g, by);
+  }
+  if (by[profile] !== undefined) return;
+  const n = g.nodeX.length;
+  const label = new Int32Array(n).fill(-1);
+  let best = -1;
+  let bestSize = 0;
+  let popped = 0;
+  for (let s = 0; s < n; s++) {
+    if (label[s] !== -1) continue;
+    const stack = [s];
+    label[s] = s;
+    let size = 0;
+    while (stack.length > 0) {
+      const u = stack.pop() as number;
+      size++;
+      if (++popped % POPS_A_SLICE === 0) yield popped;
+      for (const ei of g.around[u] as readonly number[]) {
+        const e = g.edges[ei] as Edge;
+        if (!allowed(profile, e.cls)) continue;
+        const v = e.a === u ? e.b : e.a;
+        if (label[v] === -1) {
+          label[v] = s;
+          stack.push(v);
+        }
+      }
+    }
+    if (size > bestSize) {
+      bestSize = size;
+      best = s;
+    }
+  }
+  const main = new Uint8Array(n);
+  for (let i = 0; i < n; i++) main[i] = label[i] === best ? 1 : 0;
+  by[profile] = main;
 }
 
 /** The nearest point of an edge the profile may use in the graph's main piece, or null for a graph with none. */
@@ -272,7 +293,18 @@ export function snapTo(g: Graph, profile: Profile, x: number, z: number): Snap |
 }
 
 /** The shortest way over the graph from a snapped start to every node: the cost to each, and the edge each is reached by (-1 for the start's own ends). */
-function search(g: Graph, profile: Profile, s: Snap): { dist: Float64Array; via: Int32Array; metres: Float64Array } {
+type Found = { dist: Float64Array; via: Int32Array; metres: Float64Array };
+
+/** How many nodes a slice of a route's search settles at the most. */
+export const POPS_A_SLICE = 64;
+/** What a job of several searches yields when one of them is done: the frame's work on it ends there, so that no frame runs two searches. */
+export const SEARCH_END = -1;
+/** What the routes planned cost, in all: how many searches were begun and how many nodes they settled (a test's counters). */
+export const ROUTE_STATS = { searches: 0, pops: 0 };
+
+/** The search as slices: each yields after `POPS_A_SLICE` nodes settled; the last answers what `search` answers. */
+function* searchJob(g: Graph, profile: Profile, s: Snap): Generator<number, Found, void> {
+  ROUTE_STATS.searches++;
   const n = g.nodeX.length;
   const dist = new Float64Array(n).fill(Infinity);
   const via = new Int32Array(n).fill(-1);
@@ -324,10 +356,13 @@ function search(g: Graph, profile: Profile, s: Snap): { dist: Float64Array; via:
   push(dist[e.a] as number, e.a);
   push(dist[e.b] as number, e.b);
   const done = new Uint8Array(n);
+  let popped = 0;
   while (hc.length > 0) {
     const u = pop();
     if (done[u] === 1) continue;
     done[u] = 1;
+    ROUTE_STATS.pops++;
+    if (++popped % POPS_A_SLICE === 0) yield popped;
     for (const ei of g.around[u] as readonly number[]) {
       const ed = g.edges[ei] as Edge;
       if (!allowed(profile, ed.cls)) continue;
@@ -356,7 +391,8 @@ export type Route = {
   readonly straight: boolean;
 };
 
-function finish(pts: number[], names: string[], profile: Profile, offStreet: boolean, straight: boolean): Route {
+/** A route from its points and the name of each stretch (one fewer than the points): points that coincide are one, and the length is summed. */
+export function finishRoute(pts: number[], names: string[], profile: Profile, offStreet: boolean, straight: boolean): Route {
   // Points that coincide are one.
   const p: number[] = [pts[0] as number, pts[1] as number];
   const nm: string[] = [];
@@ -373,11 +409,21 @@ function finish(pts: number[], names: string[], profile: Profile, offStreet: boo
 
 /** The route from (`sx`, `sz`) to (`gx`, `gz`): to the nearest point of a street each way, along the streets between, then straight to the goal. */
 export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx: number, gz: number): Route {
+  const job = planRouteJob(g, profile, sx, sz, gx, gz);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/** The same route in slices (the search yields every `POPS_A_SLICE` nodes it settles), for a frame that has a budget: the last `next()` answers the route. */
+export function* planRouteJob(g: Graph, profile: Profile, sx: number, sz: number, gx: number, gz: number): Generator<number, Route, void> {
+  yield* mainJob(g, profile);
   const s = snapTo(g, profile, sx, sz);
   const t = snapTo(g, profile, gx, gz);
-  const straight = (): Route => finish([sx, sz, gx, gz], [""], profile, false, true);
+  const straight = (): Route => finishRoute([sx, sz, gx, gz], [""], profile, false, true);
   if (s === null || t === null) return straight();
-  const found = search(g, profile, s);
+  const found = yield* searchJob(g, profile, s);
   const se = g.edges[s.edge] as Edge;
   const te = g.edges[t.edge] as Edge;
   const tw = cost(profile, te.cls);
@@ -427,7 +473,7 @@ export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx
   }
   pts.push(gx, gz);
   names.push("");
-  return finish(pts, names, profile, s.dist > SNAP_START, false);
+  return finishRoute(pts, names, profile, s.dist > SNAP_START, false);
 }
 
 /**
@@ -435,9 +481,19 @@ export function planRoute(g: Graph, profile: Profile, sx: number, sz: number, gx
  * one search. Used where several routes' lengths are wanted and none is drawn (the list of the four places).
  */
 export function routeLengths(g: Graph, profile: Profile, sx: number, sz: number, goals: readonly { x: number; z: number }[]): number[] {
+  const job = routeLengthsJob(g, profile, sx, sz, goals);
+  for (;;) {
+    const r = job.next();
+    if (r.done === true) return r.value;
+  }
+}
+
+/** The same lengths in slices (the search yields every `POPS_A_SLICE` nodes it settles), for a frame that has a budget: the last `next()` answers the lengths. */
+export function* routeLengthsJob(g: Graph, profile: Profile, sx: number, sz: number, goals: readonly { x: number; z: number }[]): Generator<number, number[], void> {
+  yield* mainJob(g, profile);
   const s = snapTo(g, profile, sx, sz);
   if (s === null) return goals.map((p) => Math.hypot(p.x - sx, p.z - sz));
-  const found = search(g, profile, s);
+  const found = yield* searchJob(g, profile, s);
   const se = g.edges[s.edge] as Edge;
   return goals.map((p) => {
     const t = snapTo(g, profile, p.x, p.z);

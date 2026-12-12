@@ -9,9 +9,12 @@ import type { Palette } from "./mapStyle.js";
 /** The radius of a pin's head at scale 1, pixels. */
 export const PIN_R = 8;
 
+/** What a pin stands for: a place of the town, or a village's general store (which the town has none of). */
+export type PinKind = PlaceKind | "store";
+
 /** The pin's colour for a kind of place. */
-export function placeColour(p: Palette, kind: PlaceKind): string {
-  return kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
+export function placeColour(p: Palette, kind: PinKind): string {
+  return kind === "store" ? p.store : kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
 }
 
 /** The pin's outline: a circle with a point below it, its tip at (`x`, `y`). Its head's centre is returned. */
@@ -27,7 +30,7 @@ function dropPath(path: PathLike, x: number, y: number, r: number): { cx: number
 }
 
 /** The glyph of a kind of place in white, in a box about (`cx`, `cy`) that is 10 units across, a unit `s` pixels. */
-function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: number): void {
+function glyphPath(path: PathLike, kind: PinKind, cx: number, cy: number, s: number): void {
   const r = (x: number, y: number, w: number, h: number): void => path.rect(cx + x * s, cy + y * s, w * s, h * s);
   const pt = (x: number, y: number): [number, number] => [cx + x * s, cy + y * s];
   if (kind === "bar") {
@@ -53,6 +56,16 @@ function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: n
     r(-4.6, -3.4, 1.4, 6.4);
     r(-4.6, 0.2, 9.2, 2.6);
     r(-2.8, -1.6, 3.4, 1.4);
+  } else if (kind === "store") {
+    // A shop front: an awning over a window, a door and a base.
+    path.moveTo(...pt(-4.8, -1.4));
+    path.lineTo(...pt(-3.6, -4.4));
+    path.lineTo(...pt(3.6, -4.4));
+    path.lineTo(...pt(4.8, -1.4));
+    path.closePath();
+    r(-3.8, -0.6, 2.6, 3.4);
+    r(0.4, -0.6, 3.4, 4.2);
+    r(-4.8, 3.6, 9.6, 0.8);
   } else if (kind === "restaurant") {
     // A fork and a knife: the fork's three tines over its neck and handle, the knife's blade rounded at its back.
     r(-3.9, -4.2, 0.8, 3);
@@ -81,7 +94,7 @@ function glyphPath(path: PathLike, kind: PlaceKind, cx: number, cy: number, s: n
 }
 
 /** A place's pin standing at (`x`, `y`) at `scale` times the usual size. Three drawing operations. */
-export function drawPin(ctx: MapCtx, p: Palette, kind: PlaceKind, x: number, y: number, scale: number): void {
+export function drawPin(ctx: MapCtx, p: Palette, kind: PinKind, x: number, y: number, scale: number): void {
   const r = PIN_R * scale;
   const drop = ctx.newPath();
   const c = dropPath(drop, x, y, r);
@@ -140,11 +153,11 @@ export function drawDriver(ctx: MapCtx, p: Palette, x: number, y: number, dx: nu
  * within the view's edge (kept `inset` pixels in; `top` more at the top, for a pin's head), else on the border, on the line from the mark
  * to the point. `border` says which.
  */
-export function pinSpot(w: number, h: number, mx: number, my: number, tx: number, ty: number, inset: number, top: number, out: { x: number; y: number; border: boolean }): void {
+export function pinSpot(w: number, h: number, mx: number, my: number, tx: number, ty: number, inset: number, top: number, out: { x: number; y: number; border: boolean }, bottom = 0): void {
   const minX = inset;
   const maxX = w - inset;
   const minY = inset + top;
-  const maxY = h - inset;
+  const maxY = h - inset - bottom;
   if (tx >= minX && tx <= maxX && ty >= minY && ty <= maxY) {
     out.x = tx;
     out.y = ty;
@@ -175,13 +188,13 @@ export const GAP_SIDE = 34, GAP_ALONG = 40;
  * no two (nor their distance labels) lie over one another. Where there is no room to slide them all, the nearer keeps its label and the
  * farther loses it. The result is written into `out`, one spot to a place.
  */
-export function placeSpots(w: number, h: number, mx: number, my: number, at: readonly { x: number; y: number }[], out: Spot[], top = 22): void {
+export function placeSpots(w: number, h: number, mx: number, my: number, at: readonly { x: number; y: number }[], out: Spot[], top = 22, bottom = 0): void {
   const inset = 16;
   const tmp = { x: 0, y: 0, border: false };
   out.length = at.length;
   for (let i = 0; i < at.length; i++) {
     const a = at[i] as { x: number; y: number };
-    pinSpot(w, h, mx, my, a.x, a.y, inset, top, tmp);
+    pinSpot(w, h, mx, my, a.x, a.y, inset, top, tmp, bottom);
     const o = out[i] ?? (out[i] = { x: 0, y: 0, border: false, label: true, lx: 0, ly: 0 });
     o.x = tmp.x;
     o.y = tmp.y;
@@ -205,7 +218,7 @@ export function placeSpots(w: number, h: number, mx: number, my: number, at: rea
       else (out[i] as Spot).x = v;
     };
     const lo = vertical ? inset + top : inset;
-    const hi = vertical ? h - inset : w - inset;
+    const hi = vertical ? h - inset - bottom : w - inset;
     const gap = vertical ? GAP_SIDE : GAP_ALONG;
     list.sort((a, b) => key(a) - key(b));
     for (let k = 1; k < list.length; k++) set(list[k] as number, Math.max(key(list[k] as number), key(list[k - 1] as number) + gap));

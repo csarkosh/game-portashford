@@ -1,6 +1,6 @@
 /**
- * A scene's red windows as lights in the air: the engine hangs a soft glow at each `AirLight` it is handed (`@csarkosh/engine/game/airLights`),
- * and this builds the list from exactly the windows a scene draws red: the lit windows its light keeps (`redInScene`, thinned by a keep's
+ * A scene's red windows as lights in the air: the engine throws a shaft of light from each `AirLight` that has a size (`@csarkosh/engine/game/airLights`),
+ * the shape of the window's own opening, straight out of its wall, and this builds the list from exactly the windows a scene draws red: the lit windows its light keeps (`redInScene`, thinned by a keep's
  * circle as `townWindowLight.wgsl` thins them), the never-lit ones its dark share lights (`darkGlow`, `townDarkWindows.wgsl`) and the places
  * a keep names lit red (`townForcedRed.wgsl`). Pure: no engine but the light's type.
  */
@@ -12,9 +12,9 @@ import { inForced, FORCED_GLOW, keptSteps, type ForcedBox, type SceneKeep, type 
 import type { LitOpening } from "./windowGeometry.js";
 import { darkGlow, darkShareAt, onStepOf, redInScene } from "./windowNight.js";
 
-/** A red window's soft size as a light, metres; how far out of its wall it stands; a lit window's strength before the look's scatter. */
+/** A light's soft size where it has no opening's size to be a shaft by, metres; how far out of its wall a light stands (just clear of the glass); a lit window's strength before the look's scatter. */
 export const AIR_WINDOW_RADIUS = 2.2;
-export const AIR_WINDOW_OUT = 0.4;
+export const AIR_WINDOW_OUT = 0.05;
 export const AIR_WINDOW_STRENGTH = 1;
 
 const OPENINGS = new Map<number, readonly LitOpening[]>();
@@ -47,8 +47,10 @@ function build(seed: number, windows: WindowLight, keep: SceneKeep | null, skip:
   const peak = Math.max(windows.colour[0], windows.colour[1], windows.colour[2]);
   const k = peak > 0 ? 1 / peak : 0;
   const [r, g, b] = [windows.colour[0] * k, windows.colour[1] * k, windows.colour[2] * k];
-  const make = (x: number, y: number, z: number, nx: number, nz: number, strength: number): AirLight => ({
+  // A window's light is a shaft the size of its opening (`wide`, `tall`); a place with no size given is a soft light of `AIR_WINDOW_RADIUS`.
+  const make = (x: number, y: number, z: number, nx: number, nz: number, strength: number, wide?: number, tall?: number): AirLight => ({
     x: x + nx * AIR_WINDOW_OUT, y, z: z + nz * AIR_WINDOW_OUT, nx, ny: 0, nz, radius: AIR_WINDOW_RADIUS, r, g, b, strength,
+    ...(wide === undefined || tall === undefined ? {} : { width: wide, height: tall }),
   });
   const forced: readonly ForcedBox[] = keep?.forced ?? [];
   const out: AirLight[] = [];
@@ -61,11 +63,11 @@ function build(seed: number, windows: WindowLight, keep: SceneKeep | null, skip:
     if (forced.some((f) => !f.room && inForced(f, w.x, w.y, w.z))) continue;
     if (w.dark === true) {
       const glow = darkGlow(w.code, keep === null ? share : darkShareAt(w.x, w.z, keep.darkOutside, keep));
-      if (glow > 0) out.push(make(w.x, w.y, w.z, w.nx, w.nz, glow));
+      if (glow > 0) out.push(make(w.x, w.y, w.z, w.nx, w.nz, glow, w.wide, w.tall));
       continue;
     }
     const red = keep === null ? redInScene(w.code, windows) : redInScene(w.code, unthinned) && onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps);
-    if (red) out.push(make(w.x, w.y, w.z, w.nx, w.nz, AIR_WINDOW_STRENGTH));
+    if (red) out.push(make(w.x, w.y, w.z, w.nx, w.nz, AIR_WINDOW_STRENGTH, w.wide, w.tall));
   }
   // A storefront's room seen through its front glass takes the film's red where the room shader does: `townRoomLight.wgsl:5` (`rooms` > 0) on the room's glow, which
   // `hoursCodeFor` (`townMaterial.ts`, the room branch) keeps by the unit's hours share at the lights hour (`hoursShareCode`: `hh` is `townOtherLight.y`, the lights hour, with the
@@ -77,12 +79,12 @@ function build(seed: number, windows: WindowLight, keep: SceneKeep | null, skip:
     for (const p of [...poolSites(ground), ...flankPoolSites(ground)]) {
       if (p.building === skip) continue;
       if (hoursShare(p.code, windows.lightsHour) * shops < 0.5) continue;
-      out.push(make(p.x, p.floorY + p.windowHeight, p.z, p.nx, p.nz, rooms * shops));
+      out.push(make(p.x, p.floorY + p.windowHeight / 2, p.z, p.nx, p.nz, rooms * shops, p.halfAlong * 2, p.windowHeight));
     }
   }
   for (const f of forced) {
     const s = (f.s0 + f.s1) / 2;
-    out.push(make(f.ox + f.tx * s, (f.y0 + f.y1) / 2, f.oz + f.tz * s, f.nx, f.nz, FORCED_GLOW));
+    out.push(make(f.ox + f.tx * s, (f.y0 + f.y1) / 2, f.oz + f.tz * s, f.nx, f.nz, FORCED_GLOW, f.s1 - f.s0, f.y1 - f.y0));
   }
   return out;
 }

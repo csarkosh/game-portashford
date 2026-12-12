@@ -14,19 +14,27 @@ import { CSS } from "./mapCss.js";
 import { mapDataFor, type MapData } from "./mapData.js";
 import { WATCH_FIXTURE, mapAsk } from "./mapCommand.js";
 import { installMapDebug, mapDebug } from "./mapDebug.js";
+import { pageVillageIndex } from "../../farVillageIndex.js";
+import type { VillageIndex } from "./mapVillages.js";
+import { rowOf, type VillageRow } from "./villageRow.js";
+import { warmedNear } from "../town/villageWarm.js";
+import type { Village } from "../../sim/villages/record.js";
+import { coastStreetName, roadTablesFor, type RoadWorld } from "./mapRoads.js";
 import { createParty } from "./partyLook.js";
 import { createPhone, type Phone } from "./phoneScreen.js";
-import { SLIDE_SECONDS, phoneLayout, pointerOnCanvas, type PhoneLayout } from "./phoneShape.js";
+import { SLIDE_SECONDS, phoneInsets, phoneLayout, pointerOnCanvas, type PhoneLayout } from "./phoneShape.js";
 import { WATCH_SEEN, type WatchSeen } from "../hand/watchSeen.js";
 import { paletteFor } from "./mapStyle.js";
 import { WATCH_H, WATCH_W, createPlacement, drawWatchStart, drawWatchStatus, START_FADE, fadeFor, formatClock, watchBacking, type WatchApp } from "./watchScreen.js";
-import { MapDrawer, type Scene } from "./mapDraw.js";
+import { MapDrawer, OVERVIEW_MPP, type Scene } from "./mapDraw.js";
+import { FrameBudget } from "./mapBudget.js";
+import { TEXT_NEW_MAX } from "./mapCtx.js";
 import type { MapFrame } from "./mapFeed.js";
-import { ARRIVED, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
+import { ARRIVED, VILLAGE_FLAG_NEAR, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
 import { createMapReady, type MapReady } from "./mapReady.js";
-import { graphIfMade, routeLengths, type Profile } from "./mapRoute.js";
+import { graphIfMade, type Graph, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
-import { aimView, eased, isNight, largeView, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, worldToScreen, stepView, watchView, zoomLarge, type MapView } from "./mapView.js";
+import { MAX_MPP, MIN_MPP, aimView, eased, isNight, largeView, minimapView, moving, newViewState, openLarge, panLarge, screenToWorld, snapView, worldToScreen, stepView, watchView, zoomLarge, type MapView } from "./mapView.js";
 
 /** The minimap's side, pixels, on a wide screen and on one under `NARROW` pixels wide; its distance from the corner. */
 export const SIZE = 220, SIZE_NARROW = 148, NARROW = 520, MARGIN = 12;
@@ -70,6 +78,12 @@ export type MinimapEnv = {
    * distances on the one after, while the phone slides in. Absent, all of it is done at once (a test's).
    */
   readonly spread?: boolean;
+  /** The index of every village the map knows (`mapVillages.ts`); absent, the map knows none. */
+  readonly villages?: VillageIndex | null;
+  /**
+   * Fills `out` with the villages whose records are at hand (the drawing side makes those within 4 km of the camera: `villageWarm.ts`) and whose box lies within `reach` of (x, z), and answers how many. It makes none. Absent, the map has no village up close.
+   */
+  readonly villagesNear?: (seed: number, x: number, z: number, reach: number, out: Village[]) => number;
 };
 
 export function realEnv(): MinimapEnv {
@@ -77,6 +91,8 @@ export function realEnv(): MinimapEnv {
     doc: document,
     win: window,
     spread: true,
+    villages: pageVillageIndex(),
+    villagesNear: warmedNear,
     now: () => performance.now() / 1000,
     clock: () => performance.now(),
     context(canvas, scale) {
@@ -153,11 +169,20 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   const drawn = { x: NaN, z: NaN, heading: NaN, mpp: NaN, sig: "" };
   const vs = newViewState();
   const tracker = newTracker();
+  /** The map's background work (chunks, villages, graph, tiles, tables, the route) shares this one budget a frame (`mapBudget.ts`). */
+  const budget = new FrameBudget(env.clock);
+  /** Whether the map has been drawn at all: the route is not planned in the frame of the first draw. */
+  let paintedOnce = false;
   let profile: Profile = "foot";
   let streetName = "";
   let streetAt = -Infinity;
+  let villagesAt = -Infinity;
   let listAt = -Infinity;
+  let lensAt = -Infinity;
   let lens: number[] = [];
+  /** How far each place is by road, for the border pins (once a second, whatever the phone's list has). */
+  let pinLens: number[] = [];
+  let villageLens: number[] = [];
   let lastFrame: MapFrame | null = null;
   const durations: number[] = [];
   const drawTimes: number[] = [];
@@ -300,6 +325,42 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     dirty = true;
   };
 
+  /** The villages the phone's list shows now (nearest first), and the scratch the nearest are found into once a second. */
+  const listed: VillageRow[] = [];
+  const nearRows: VillageRow[] = [];
+  // The player's speed, the last place, the activity the index is given, and the villages at hand it is shown.
+  let speed = 0, lastX = 0, lastZ = 0, seenAt = -Infinity;
+  const activity = { speed: 0, mapOpen: false };
+  const seenVillages: Village[] = [];
+  const seenRows: VillageRow[] = [];
+  const flagRow: VillageRow[] = [];
+  const villageAt = (x: number, z: number): string | null => {
+    if (env.villages == null || env.villages.nearest(x, z, 1, flagRow) < 1) return null;
+    const r = flagRow[0] as VillageRow;
+    return Math.hypot(r.x - x, r.z - z) <= VILLAGE_FLAG_NEAR ? r.name : null;
+  };
+  /** The villages the scene is drawn with, found for each draw. */
+  const sceneRows: VillageRow[] = [];
+  /** The villages with records at hand: near the view (drawn up close), and near the two ends of a route (their shops' doors and side streets are on it). */
+  const sceneNear: Village[] = [];
+  const endsA: Village[] = [];
+  const sigRows: Village[] = [];
+  const endsB: Village[] = [];
+  const ends: Village[] = [];
+  /** The villages' record nearby for a route from (ax, az) to (bx, bz): those within 300 m of either end. */
+  const roadWorldFor = (g: Graph, seed: number, ax: number, az: number, bx: number | null, bz: number | null): RoadWorld => {
+    ends.length = 0;
+    if (env.villagesNear != null) {
+      env.villagesNear(seed, ax, az, 300, endsA);
+      for (const v of endsA) ends.push(v);
+      if (bx !== null && bz !== null) {
+        env.villagesNear(seed, bx, bz, 300, endsB);
+        for (const v of endsB) if (!ends.includes(v)) ends.push(v);
+      }
+    }
+    return { data: data as MapData, graph: g, villages: ends.slice() };
+  };
+
   const makePhone = (d: MapData): Phone =>
     createPhone(doc, d.places.map((p) => ({ id: p.id, name: p.name, kind: p.kind })), {
       zoomIn: () => zoomBy(1.6),
@@ -313,6 +374,14 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       },
       clear: () => {
         clearDestination();
+        dirty = true;
+      },
+      pickVillage: (i) => {
+        const r = listed[i];
+        if (r === undefined) return;
+        placeWaypoint(r.x, r.z);
+        vs.lcx = r.x;
+        vs.lcz = r.z;
         dirty = true;
       },
       pick: (id) => {
@@ -408,6 +477,13 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       const r = spot.border ? 7 : 10;
       if (Math.abs(x - spot.x) <= r + 3 && y >= spot.y - r * 3.6 && y <= spot.y + 5) {
         chooseDestination("place", (data.places[i] as { id: number }).id);
+        return;
+      }
+    }
+    // A village shop's pin (the last frame's), chosen as a town place is.
+    for (const sp of (drawer as MapDrawer).shopPins) {
+      if (sp.drawn && Math.abs(x - sp.x) <= 13 && y >= sp.y - 36 && y <= sp.y + 5) {
+        chooseDestination("place", sp.shop.place);
         return;
       }
     }
@@ -531,6 +607,14 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       const g = graphIfMade(data);
       return { counts: data.counts, buildMs: data.buildMs, nodes: g?.nodeX.length ?? 0, edges: g?.edges.length ?? 0, graphMs: g?.buildMs ?? 0 };
     },
+    villages: () => (env.villages == null ? null : env.villages.stats()),
+    largeView: () => ({ mpp: vs.lmpp, x: vs.lcx, z: vs.lcz }),
+    view(mpp, x, z) {
+      vs.lmpp = Math.min(MAX_MPP, Math.max(MIN_MPP, mpp));
+      vs.lcx = x;
+      vs.lcz = z;
+      dirty = true;
+    },
     nav: () => ({ destination: nav.dest === null ? null : { ...nav.dest }, waypoints: nav.waypoints.map((w) => ({ ...w })), routeMetres: tracker.route === null ? null : tracker.route.length }),
   }));
 
@@ -552,8 +636,16 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         streetName = s.name;
       }
     }
+    // Off the town's streets: the highway's name outside the town's data, a valley road's, or the name of the village the player is in.
+    if (streetName === "") {
+      const rows = streetRows;
+      rows.length = 0;
+      env.villages?.nearest(f.x, f.z, 3, rows);
+      streetName = coastStreetName(data as MapData, rows, f.x, f.z);
+    }
     return streetName;
   };
+  const streetRows: VillageRow[] = [];
 
   const run = (f: MapFrame): void => {
     const now = env.now();
@@ -577,18 +669,36 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (ctx === null) throw new Error("the canvas has no 2d context");
       drawer = new MapDrawer(ctx, env.clock);
       drawer.onlyMade = true;
+      drawer.textBudget = TEXT_NEW_MAX;
       snapView(vs, f.driving || mapAsk.dash, isNight(f.hour));
       layout();
       setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
     if (ready === null || ready.data !== data) ready = createMapReady(data, drawer as MapDrawer, () => ensurePhone(data as MapData));
-    ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z);
+    budget.begin();
+    // How fast the player moves (smoothed over a few frames) and whether the large map is open: the index asks the workers only while the map is open or the player has been still (`mapVillages.ts`).
+    if (dt > 0) speed += (Math.min(80, Math.hypot(f.x - lastX, f.z - lastZ) / dt) - speed) * Math.min(1, dt * 3);
+    lastX = f.x;
+    lastZ = f.z;
+    activity.speed = speed;
+    activity.mapOpen = paused;
+    env.villages?.step(f.seed, f.z, now, () => !budget.exhausted(), activity);
+    // The villages whose records are at hand (made within 4 km by the drawing side) stand in the index at no worker's cost, once a second.
+    if (env.villages != null && env.villagesNear != null && now - seenAt >= 1) {
+      seenAt = now;
+      const n = env.villagesNear(f.seed, f.x, f.z, 4000, seenVillages);
+      seenRows.length = 0;
+      for (let i = 0; i < n; i++) seenRows.push(rowOf(seenVillages[i] as Village));
+      env.villages.see(seenRows);
+    }
+    ready.step(mode !== "off" ? (drawer as MapDrawer).tiles : [], mode === "large" ? vs.lcx : f.x, mode === "large" ? vs.lcz : f.z, budget);
     if (drawer !== null && drawer.built > 0) {
       last.buildMs = drawer.buildMs;
       last.builds += drawer.built;
       drawer.built = drawer.buildMs = 0;
     }
     const graph = graphIfMade(data);
+    const tables = roadTablesFor(data);
     const wantPaused = mapAsk.open || (!f.engaged && everEngaged);
     pausedFrames = wantPaused ? pausedFrames + 1 : 0;
     const opened = env.spread === true ? pausedFrames : Infinity;
@@ -633,7 +743,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     profile = driving ? "drive" : "foot";
 
     // The destination, and the route to it from the player (from their building's street door inside one).
-    const goal = goalOf(data);
+    const goal = goalOf(data, villageAt);
     const room = f.place > 0 ? data.places.find((p) => p.id === f.place) : undefined;
     const ox = room === undefined ? f.x : room.x;
     const oz = room === undefined ? f.z : room.z;
@@ -643,13 +753,17 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       clearDestination();
       dirty = true;
     }
-    const goal2 = goalOf(data);
+    const goal2 = goalOf(data, villageAt);
     // At rest (no destination and no waypoint) the small map is quiet and see-through; with one it comes up. CSS fades between the two.
     // (The dimming is the screen's alone: the canvas carries it, the bezel and the mount stay solid.)
     canvas.classList.toggle("active", nav.dest !== null || nav.waypoints.length > 0);
     dash.classList.toggle("night", vs.nightGoal === 1);
     root.classList.toggle("night", vs.nightGoal === 1);
-    const route = graph === null ? null : updateTracker(tracker, () => graph, now, ox, oz, profile, goal2);
+    // The route follows the town's streets and, outside the town's data, the coast's roads (`mapRoads.ts`); it is made again when a village's record arrives at its goal.
+    const goalVillages = goal2 === null || env.villagesNear == null ? 0 : env.villagesNear(f.seed, goal2.x, goal2.z, 300, endsB);
+    // Not in the frame of the map's first draw: that frame pays for the drawing, and the route's slices come in the next.
+    const planNow = paintedOnce || mode === "off";
+    const route = graph === null ? null : !planNow ? tracker.route : updateTracker(tracker, () => graph, now, ox, oz, profile, goal2, () => roadWorldFor(graph, f.seed, ox, oz, goal2?.x ?? null, goal2?.z ?? null), `${goalVillages}`, budget);
     routeSeen.metres = route === null ? null : route.length;
     routeSeen.profile = profile;
     let slim: string | null;
@@ -664,13 +778,23 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (now - listAt >= 1 && opened >= 4) {
         listAt = now;
         // Until the streets' graph is made the places are listed by the straight line, with no distance said.
-        lens = graph === null ? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz)) : routeLengths(graph, profile, ox, oz, data.places);
+        lens = (graph === null ? null : tables.places(graph, profile, ox, oz)) ?? data.places.map((p) => Math.hypot(p.x - ox, p.z - oz));
         if (graph === null) listAt = -Infinity;
       }
       let nearest = -1;
       lens.forEach((l, i) => {
         if (nearest < 0 || l < (lens[nearest] as number)) nearest = i;
       });
+      if (env.villages != null && now - villagesAt >= 1) {
+        villagesAt = now;
+        env.villages.nearest(ox, oz, 6, nearRows);
+        listed.length = 0;
+        for (const r of nearRows) listed.push(r);
+        // How far each is by road (the village's row is its place on the highway or the valley's road).
+        tables.warm(listed);
+        villageLens = listed.map((r) => (graph === null ? null : tables.village(graph, profile, ox, oz, r)) ?? Math.hypot(r.x - ox, r.z - oz));
+        phone.setVillages(listed.map((r, i) => ({ name: r.name, distance: formatDistance(villageLens[i] ?? Math.hypot(r.x - ox, r.z - oz)) })));
+      }
       data.places.forEach((p, i) => phone?.setRow(p.id, graph === null || lens.length === 0 ? "" : formatDistance((lens[i] as number | undefined) ?? 0), i === nearest, nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === p.id));
     }
     // A phone that has slid away is taken out of the page, and the canvas goes back to the root.
@@ -682,12 +806,29 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       if (mode !== "large") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
     }
 
+    // The distance tables reach out toward the player a few samples a frame (`RoadTables`); no frame makes a route for a distance.
+    if (mode !== "off") {
+      tables.need(f.z);
+      tables.step(budget);
+    }
+    // How far each place is by road, once a second (the border pins say it): where the streets' graph is made and the map is shown.
+    if (graph !== null && mode !== "off" && !paused && paintedOnce && now - lensAt >= 1) {
+      lensAt = now;
+      pinLens = tables.places(graph, profile, ox, oz) ?? [];
+    }
     // Redraw policy: the minimap when something it shows changed by a pixel (or the looks are easing), at most 30 a second; the large map on input and when the mark moves.
     if (mode === "off" || (paused && opened < 3)) return;
     const w = paused ? bigW : mode === "watch" ? WATCH_W : smallSize;
     const mmpp = paused ? vs.lmpp : mode === "watch" ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading).mpp : minimapView(vs, w, smallH, f.x, f.z, f.heading).mpp;
     const clock = mode === "watch" ? formatClock(f.hour) : "";
-    const sig = `${clock}|${route === null ? "" : `${route.pts.length}:${Math.round(route.length)}`}|${slim ?? ""}|${nav.waypoints.length}|${nav.dest?.id ?? 0}${nav.dest?.kind ?? ""}|${paused ? 1 : 0}`;
+    // The villages at hand near the view: one arriving (the warm list finds it after the map was drawn) or going is a change the map draws again for.
+    let villageSig = 0;
+    if (env.villagesNear != null) {
+      const n = env.villagesNear(f.seed, paused ? vs.lcx : f.x, paused ? vs.lcz : f.z, paused ? 3000 : 600, sigRows);
+      villageSig = n;
+      for (const v of sigRows) villageSig = (villageSig * 31 + v.k + 1) | 0;
+    }
+    const sig = `${villageSig}|${clock}|${route === null ? "" : `${route.pts.length}:${Math.round(route.length)}`}|${slim ?? ""}|${nav.waypoints.length}|${nav.dest?.id ?? 0}${nav.dest?.kind ?? ""}|${paused ? 1 : 0}`;
     const px = Math.hypot(f.x - drawn.x, f.z - drawn.z) / mmpp;
     const turned = Math.abs(f.heading - drawn.heading) * (paused ? 34 : mode === "watch" || eased(vs.look) > 0.5 ? 110 : 34);
     if (dirty || sig !== drawn.sig || px >= 1 || !(turned < 1) || mmpp !== drawn.mpp || moving(vs)) {
@@ -699,8 +840,9 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         drawn.mpp = mmpp;
         drawn.sig = sig;
         drawnAt = now;
+        paintedOnce = true;
         // A view with a tile still to be made is drawn again until it has them all.
-        dirty = drawer?.partial === true || now - startAt < START_FADE + DRAW_EVERY;
+        dirty = drawer?.partial === true || drawer?.pending === true || drawer?.textPending === true || !planNow || now - startAt < START_FADE + DRAW_EVERY;
       }
     }
   };
@@ -728,8 +870,18 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     const scene: Scene = {
       data, view: v, e: watch ? 0 : eased(vs.look), night: eased(vs.night), dpr: scale, large: paused, soft: !paused && !watch, watch,
       player: { x: f.x, z: f.z, heading: f.heading, driving: f.driving },
-      route, waypoints: nav.waypoints, destination: nav.dest, slim,
+      route, waypoints: nav.waypoints, destination: nav.dest, slim, villages: sceneRows, nearVillages: sceneNear,
+      placeMetres: pinLens.length === data.places.length ? pinLens : undefined,
+      inset: paused && phoneLayoutNow !== null ? phoneInsets(phoneLayoutNow.statusH) : undefined,
     };
+    // The villages the view may show: those within the view's reach in z.
+    if (env.villages != null) {
+      const reach = (Math.hypot(v.w, v.h) * v.mpp) / 2 + 200;
+      env.villages.villagesIn(v.cz - reach, v.cz + reach, sceneRows);
+    } else sceneRows.length = 0;
+    // The villages whose records are at hand and that the view reaches are drawn up close, where the streets are (8 m a pixel or nearer).
+    sceneNear.length = 0;
+    if (env.villagesNear != null && v.mpp <= OVERVIEW_MPP) env.villagesNear(f.seed, v.cx, v.cz, (Math.hypot(v.w, v.h) * v.mpp) / 2 + 100, sceneNear);
     // The watch draws its one app, the map; the other places draw the map directly.
     pending = scene;
     if (watch) mapApp.draw(ctx, WATCH_W, WATCH_H, scale);

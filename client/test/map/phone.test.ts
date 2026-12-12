@@ -130,6 +130,72 @@ describe("the bottom sheet", () => {
   });
 });
 
+describe("the villages in the phone's list", () => {
+  const places = [1, 2, 3, 4, 5].map((id) => ({ id, name: `P${id}`, kind: "bar" as const }));
+  const list = [1, 2, 3, 4, 5, 6].map((i) => ({ name: `Village ${i}`, distance: `${i}.0 km` }));
+  function phoneAt(w: number, h: number) {
+    const doc = installStandInDom();
+    const picks: number[] = [];
+    const phone = createPhone(doc as unknown as Document, places, { zoomIn: () => undefined, zoomOut: () => undefined, centre: () => undefined, clear: () => undefined, pick: () => undefined, pickVillage: (i) => picks.push(i) }, (fn) => fn);
+    const layout = phoneLayout(w, h);
+    phone.place(layout);
+    const root = phone.root as unknown as StandInElement;
+    const rows = (): StandInElement[] => root.querySelectorAll("button").filter((b) => b.classList.contains("row"));
+    return { phone, root, picks, layout, rows };
+  }
+
+  it("follows the five places with a second section of up to six villages, nearest first, as many as the screen has room for", () => {
+    const { phone, rows, layout } = phoneAt(1440, 900);
+    const room = Math.max(0, Math.min(6, Math.floor((0.7 * layout.screenH - sheetHeight("expanded", 5)) / 54)));
+    expect(room).toBeGreaterThan(0);
+    expect(phone.villageRoom()).toBe(room);
+    phone.setVillages(list);
+    const all = rows();
+    expect(all.filter((r) => !r.classList.contains("village"))).toHaveLength(5);
+    expect(all.slice(0, 5).every((r) => !r.classList.contains("village"))).toBe(true);
+    const shown = all.filter((r) => r.classList.contains("village") && r.classList.contains("on"));
+    expect(shown).toHaveLength(room);
+    expect(shown[0]!.querySelector("span.name")?.textContent).toBe("Village 1");
+    expect(shown[0]!.querySelector("span.dist")?.textContent).toBe("1.0 km");
+    expect(shown[0]!.querySelector("span.kind")?.textContent).toBe("Village");
+    // The sheet, expanded, is as tall as the places and the villages shown need.
+    expect(phone.sheetHeightNow()).toBe(sheetHeight("collapsed", 5 + room));
+    phone.setSheet("expanded");
+    expect(phone.sheetHeightNow()).toBe(sheetHeight("expanded", 5 + room));
+    expect(sheetHeight("expanded", 5 + room)).toBeLessThanOrEqual(0.7 * layout.screenH + 1e-9);
+    // Fewer villages in the list: fewer rows.
+    phone.setVillages(list.slice(0, 1));
+    expect(rows().filter((r) => r.classList.contains("on"))).toHaveLength(1);
+    phone.setVillages([]);
+    expect(rows().filter((r) => r.classList.contains("on"))).toHaveLength(0);
+    expect(phone.sheetHeightNow()).toBe(sheetHeight("expanded", 5));
+  });
+
+  it("chooses a village on a tap on its row, by its place in the list", () => {
+    const { phone, rows, picks } = phoneAt(1440, 900);
+    phone.setVillages(list);
+    const shown = rows().filter((r) => r.classList.contains("on"));
+    shown[1]!.dispatch("click", { stopPropagation: () => undefined } as never);
+    expect(picks).toEqual([1]);
+  });
+
+  it("shows them only with the sheet expanded: collapsed it is the nearest place alone", () => {
+    expect(PHONE_CSS).toMatch(/\.capephone \.row\.village \{ display: none; \}/);
+    expect(PHONE_CSS).toMatch(/\.capephone \.sheet:not\(\.collapsed\) \.row\.village\.on \{ display: grid; \}/);
+  });
+
+  it("lists none where the screen has no room, so that a narrow or short window's phone is as it was", () => {
+    for (const [w, h] of [[390, 844], [320, 568], [400, 800]] as const) {
+      const { phone, layout, rows } = phoneAt(w, h);
+      const room = Math.max(0, Math.min(6, Math.floor((0.7 * layout.screenH - sheetHeight("expanded", 5)) / 54)));
+      expect(phone.villageRoom(), `${w}x${h}`).toBe(room);
+      phone.setVillages(list);
+      expect(rows().filter((r) => r.classList.contains("on")), `${w}x${h}`).toHaveLength(room);
+      expect(phone.sheetHeightNow()).toBe(sheetHeight("collapsed", 5 + room));
+    }
+  });
+});
+
 describe("how the phone arrives and what it says", () => {
   it("slides up over 0.3 s and back down, and fades instead where motion is reduced", () => {
     expect(SLIDE_SECONDS).toBe(0.3);

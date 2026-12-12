@@ -10,7 +10,9 @@ import { WAY_STAIR } from "../../src/sim/roadside/stair.js";
 import { WAY_CLEAR, WAY_RISE, WET } from "../../src/sim/roadside/tunables.js";
 import { flightOf, waysOf } from "../../src/sim/roadside/wayStops.js";
 import { topOf } from "../../src/sim/town/steps/field.js";
-import { walked, WORLDS } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 /** The most a stand's end may stand over or under the ground it meets, metres. */
 const GAP = 0.05;

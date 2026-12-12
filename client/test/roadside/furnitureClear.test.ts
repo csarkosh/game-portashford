@@ -13,7 +13,9 @@ import { bridgeOfValley } from "../../src/sim/town/bridgeDeck.js";
 import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padMouth, padsOf } from "../../src/sim/roadside/pad.js";
 import { APRON_ROAD_HALF, LOT_KIND_MASK, PULLOFF } from "../../src/sim/roadside/tunables.js";
-import { walked, WORLDS } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 const MARGIN = 2;
 const HALF = APRON_ROAD_HALF + MARGIN;

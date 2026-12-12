@@ -36,6 +36,8 @@ describe("a scene's red windows as lights", () => {
     expect(lights.length).toBe(lit + dark);
     for (const l of lights) for (const v of [l.x, l.y, l.z, l.nx, l.ny, l.nz, l.radius, l.r, l.g, l.b, l.strength]) expect(Number.isFinite(v)).toBe(true);
     for (const l of lights) expect(l.radius).toBe(AIR_WINDOW_RADIUS);
+    // each is a shaft the size of its window's opening
+    for (const l of lights) { expect(l.width).toBeGreaterThan(0.2); expect(l.height).toBeGreaterThan(0.2); expect(l.width).toBeLessThan(6); expect(l.height).toBeLessThan(6); }
     // the colour's largest part is 1
     for (const l of lights) expect(Math.max(l.r, l.g, l.b)).toBeCloseTo(1, 9);
   });
@@ -52,6 +54,8 @@ describe("a scene's red windows as lights", () => {
       expect(l.x - w.x).toBeCloseTo(l.nx * AIR_WINDOW_OUT, 9);
       expect(l.z - w.z).toBeCloseTo(l.nz * AIR_WINDOW_OUT, 9);
       expect(l.y).toBe(w.y);
+      expect(l.width).toBe(w.wide);
+      expect(l.height).toBe(w.tall);
     });
   });
 
@@ -114,29 +118,33 @@ describe("a scene's red windows as lights", () => {
 
   describe("open storefronts", () => {
     const hour = TITLE_WINDOWS.lightsHour as number;
+    // The films keep their storefronts dark (`shops` 0); the storefronts' lights are told on the same windows with them lit.
+    const OPEN = { ...TITLE_WINDOWS, shops: 1 };
     const sites = () => [...poolSites(townGround(TITLE_SEED)), ...flankPoolSites(townGround(TITLE_SEED))];
-    const front = (l: { strength: number }) => l.strength === (TITLE_WINDOWS.rooms ?? 0) * (TITLE_WINDOWS.shops ?? 1);
+    const front = (l: { strength: number }) => l.strength === (OPEN.rooms ?? 0) * OPEN.shops;
     // The storefront lights are the ones standing at a pool site's glass; lit windows are strength 1 and dark ones darkGlow's, so tell them by place.
-    const at = <L extends { x: number; y: number; z: number }>(lights: L[], p: { x: number; z: number; nx: number; nz: number; floorY: number; windowHeight: number }) =>
-      lights.filter((l) => Math.abs(l.x - (p.x + p.nx * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.z - (p.z + p.nz * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.y - (p.floorY + p.windowHeight)) < 1e-9);
+    const at = <L extends { x: number; y: number; z: number }>(lights: L[], p: { x: number; z: number; nx: number; nz: number; floorY: number; windowHeight: number; halfAlong: number }) =>
+      lights.filter((l) => Math.abs(l.x - (p.x + p.nx * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.z - (p.z + p.nz * AIR_WINDOW_OUT)) < 1e-9 && Math.abs(l.y - (p.floorY + p.windowHeight / 2)) < 1e-9);
 
     it("gives a film seed one light per unit open at the lights hour, at its front glass", () => {
       const open = sites().filter((p) => hoursShare(p.code, hour) >= 0.5);
       expect(open.length).toBeGreaterThan(0);
-      const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+      const lights = redWindowLights(TITLE_SEED, OPEN, null);
       for (const p of open) {
         const here = at(lights, p);
         expect(here.length).toBeGreaterThanOrEqual(1);
         expect(here.some(front)).toBe(true);
       }
-      const without = redWindowLights(TITLE_SEED, { ...TITLE_WINDOWS, rooms: 0 }, null);
+      const without = redWindowLights(TITLE_SEED, { ...OPEN, rooms: 0 }, null);
       expect(lights.length - without.length).toBe(open.length);
+      // a storefront's light is a shaft the size of its glass
+      for (const p of open) for (const l of at(lights, p).filter(front)) { expect(l.width).toBe(p.halfAlong * 2); expect(l.height).toBe(p.windowHeight); }
     });
 
     it("gives a unit closed at the hour none", () => {
       const shut = sites().filter((p) => hoursShare(p.code, hour) < 0.5);
       expect(shut.length).toBeGreaterThan(0);
-      const lights = redWindowLights(TITLE_SEED, TITLE_WINDOWS, null);
+      const lights = redWindowLights(TITLE_SEED, OPEN, null);
       for (const p of shut) expect(at(lights, p).filter(front).length).toBe(0);
     });
 
@@ -148,7 +156,9 @@ describe("a scene's red windows as lights", () => {
     it("pins the light count of the title's windows at the title seed", () => {
       // TITLE_SEED is -1611845083 here (not 20261121): the film's own seed, which both films use.
       expect(redWindowLights(TITLE_SEED, TITLE_WINDOWS_ONLY, null).length).toBe(PIN_TITLE_WINDOWS_ONLY);
-      expect(redWindowLights(TITLE_SEED, TITLE_WINDOWS, null).length).toBe(PIN_TITLE);
+      expect(redWindowLights(TITLE_SEED, OPEN, null).length).toBe(PIN_TITLE);
+      // the films' storefronts are dark, so the title's own lights are its windows'
+      expect(redWindowLights(TITLE_SEED, TITLE_WINDOWS, null).length).toBe(PIN_TITLE_WINDOWS_ONLY);
       expect(redWindowLights(TITLE_SEED, COLD_WINDOWS, null).length).toBe(PIN_COLD);
     });
   });

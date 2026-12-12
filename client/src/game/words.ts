@@ -125,6 +125,8 @@ export const MAP_CAFE = "Cafe";
 export const MAP_LODGING = "Lodging";
 export const MAP_OFFICE = "Office";
 export const MAP_RESTAURANT = "Restaurant";
+/** The word under a village in the phone's list. */
+export const MAP_VILLAGE = "Village";
 /** What a place is called when the plan gives its unit no tenant's name. */
 export const MAP_BAR_NAME = "The tavern";
 export const MAP_CAFE_NAME = "The cafe";

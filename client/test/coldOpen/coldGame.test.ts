@@ -320,7 +320,7 @@ describe("the cold open's rain", () => {
     expect(COLD_LOOK.rain).toBe(COLD_RAIN);
     expect(COLD_RAIN).toEqual({ ...title, alpha: 0.7, width: 0.6, light: 0.4 });
     // Its fall, its length, the clear space before the lens, the lens's own numbers and the splashes are the title's.
-    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashes", "splashLight", "splashFar"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
+    for (const key of ["speed", "length", "near", "lens", "lensFloor", "ripples", "splashes", "splashLight", "splashFar", "splashFade"] as const) expect(COLD_RAIN[key], key).toBe(title[key]);
     // The title's own rain, which the title film and the street film keep, is as it was.
     expect(title).toMatchObject({ alpha: 0.42, width: 0.4, light: 0.25, splashes: 150 });
     expect(code("titleLook.ts")).not.toContain("COLD_RAIN");
@@ -330,7 +330,7 @@ describe("the cold open's rain", () => {
     // The ranges `LookRain`'s comments give (gameLook.ts); `splashes` is 0 or 12 to 150 metres of reach.
     const ranges: Record<keyof LookRain, readonly [number, number]> = {
       speed: [0.1, 3], light: [0, 1], near: [0, 8], lens: [0, 3], length: [1, 8], width: [0.1, 2], alpha: [0, 2],
-      ripples: [0, 3], splashes: [12, 150], lensFloor: [0, 1], splashLight: [0, 1], splashFar: [0.02, 1],
+      ripples: [0, 3], splashes: [12, 150], lensFloor: [0, 1], splashLight: [0, 1], splashFar: [0.02, 1], splashFade: [0, 150],
     };
     for (const key of Object.keys(COLD_RAIN) as (keyof LookRain)[]) {
       const [low, high] = ranges[key];

@@ -12,8 +12,8 @@
 
 /** How many metres across the shorter side of the minimap shows, on foot and driving. */
 export const FOOT_ACROSS = 180, DRIVE_ACROSS = 420;
-/** The large map's metres a pixel, at the nearest and at the farthest. */
-export const MIN_MPP = 0.25, MAX_MPP = 8;
+/** The large map's metres a pixel, at the nearest and at the farthest: 128 shows about 100 km of coast on a phone's screen. */
+export const MIN_MPP = 0.25, MAX_MPP = 128;
 /** How long the change between the two looks takes, and the change between day and night, seconds. */
 export const LOOK_SECONDS = 0.6, NIGHT_SECONDS = 0.5;
 /** Night is from 19:00 to 6:00. */

@@ -148,7 +148,8 @@ describe("the minimap on the screen", () => {
     expect(p.ctx.ops).toBe(0);
     expect(p.ctx.rec.paths).toBe(0);
     p.map.frame(p.frame());
-    expect(p.ctx.ops).toBeGreaterThan(10);
+    // (Ten: the pins that stand near each other on the border are one marker, 4 operations fewer for each merged away; it was 14.)
+    expect(p.ctx.ops).toBe(10);
   });
 
   it("is the phone while the game is paused: over the pause menu, the canvas in its screen and large only then, and it slides away and gives the canvas back when play resumes", () => {
@@ -324,7 +325,8 @@ describe("the large map's controls", () => {
   it("lists the five places in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
     const { p, hall } = paused();
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
-    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row"));
+    // (The five places; the villages' rows after them are another section, shown only as the list has villages and the screen room.)
+    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row") && !b.classList.contains("village"));
     expect(rows).toHaveLength(5);
     expect(phoneEl.querySelector("div.sheet")?.classList.contains("collapsed")).toBe(true);
     // The player stands at the office's door: it is the nearest, and the only row shown while the sheet is collapsed.
@@ -348,6 +350,11 @@ describe("the large map's controls", () => {
     chooseDestination("place", 1);
     p.tick(1);
     p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    // (The route is searched in slices over a few frames, never in one: the distance comes with it.)
+    for (let i = 0; i < 100 && search.querySelector("span.d")?.textContent === ""; i++) {
+      p.tick(0.1);
+      p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    }
     expect(search.classList.contains("empty")).toBe(false);
     expect(search.querySelector("span.n")?.textContent).toBe(mapDataFor(SEED).places[0]!.name);
     expect(search.querySelector("span.d")?.textContent).toMatch(/^ \u00b7 \d+ m$|^ \u00b7 [\d.]+ km$/);
@@ -556,7 +563,14 @@ describe("the route as the map leaves it", () => {
     const lodging = mapDataFor(SEED).places.find((q) => q.kind === "lodging")!;
     chooseDestination("place", lodging.id);
     p.tick(1);
-    p.map.frame(p.frame());
+    // (The route is searched in slices over a few frames, never in one.)
+    const frames = (over: Partial<MapFrame> = {}): void => {
+      for (let i = 0; i < 100 && routeSeen.metres === null; i++) {
+        p.tick(0.1);
+        p.map.frame(p.frame(over));
+      }
+    };
+    frames();
     const driven = routeSeen.metres;
     expect(driven).toBe(made());
     expect(driven).toBeGreaterThan(0);
@@ -564,6 +578,7 @@ describe("the route as the map leaves it", () => {
     p.tick(1);
     p.map.frame(p.frame({ driving: false }));
     expect(routeSeen.profile).toBe("foot");
+    frames({ driving: false });
     expect(routeSeen.metres).toBe(made());
     expect(routeSeen.metres).toBeGreaterThan(0);
     clearDestination();
@@ -573,6 +588,7 @@ describe("the route as the map leaves it", () => {
     chooseDestination("place", lodging.id);
     p.tick(1);
     p.map.frame(p.frame());
+    frames();
     expect(routeSeen.metres).not.toBeNull();
     resetNav();
     expect([routeSeen.metres, routeSeen.profile]).toEqual([null, "foot"]);

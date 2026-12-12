@@ -59,7 +59,7 @@ function scene(o: Options = {}) {
   const said = {
     heard: null as string | null, heards: [] as (string | null)[], drive: [] as unknown[], horn: [] as boolean[], sport: [] as boolean[], lamp: [] as (string | null)[], prompt: [] as (string | null)[],
     flash: [] as [string, number][], spoken: [] as number[], cuts: 0, voice: [] as unknown[], thuds: 0, maps: 0,
-    music: [] as string[], live: true, reveal: [] as (HudReveal | null)[],
+    music: [] as string[], live: true, reveal: [] as (HudReveal | null)[], handed: 0,
   };
   const input = { engaged: true, suppressed: false, setSuppressed: () => undefined, setLook: () => undefined };
   const hud = {
@@ -106,7 +106,7 @@ function scene(o: Options = {}) {
   const load = o.load ?? (() => Promise.resolve(buffers));
   const seconds = o.seconds ?? HANDOVER_S;
   const side = createDriveInSide(
-    host, inner, { onCut: (fn) => (begin = fn), reducedMotion: () => o.reduced ?? false, party: () => party.on }, VIEW_SCRIPT, seconds,
+    host, inner, { onCut: (fn) => (begin = fn), reducedMotion: () => o.reduced ?? false, party: () => party.on, handed: () => void said.handed++ }, VIEW_SCRIPT, seconds,
     { ...(o.defaults ? {} : { load, loadSaid: o.loadSaid ?? (() => Promise.resolve(saidBuffers)) }), now: () => t.now, page: page as never, sound, bed: o.bed ?? { step: () => false, take: () => null, drop: () => undefined } },
   );
   const world: WalkWorld = createDriveWorld(o.on ?? forest, true, seconds);
@@ -478,9 +478,11 @@ describe("the hand-over", () => {
   for (const touch of [false, true]) {
     it(`gives the wheel, the view, the gauges and the controls' hints back, and the hint once, for ${touch ? "a touch player" : "a keyboard"}`, async () => {
       const s = await begun(HANDOVER_S - 0.1, { touch });
-      expect([VIEW_SCRIPT.active(), s.said.flash]).toEqual([true, []]);
+      expect([VIEW_SCRIPT.active(), s.said.flash, s.said.handed]).toEqual([true, [], 0]);
       s.go(0.2);
       expect(s.said.flash).toEqual([[touch ? DRIVE_HINT_TOUCH : DRIVE_HINT, 5000]]);
+      // The page is told of the hand-over, once.
+      expect(s.said.handed).toBe(1);
       expect(DRIVE_HINT_MS).toBe(5000);
       expect((s.said.drive.at(-1) as { speed: number }).speed).toBeGreaterThan(20);
       expect([s.said.horn.at(-1), s.said.lamp.at(-1)]).toEqual([true, "headlights"]);

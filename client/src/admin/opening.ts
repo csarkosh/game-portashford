@@ -7,7 +7,9 @@
  * many sessions that card reached were cut to the drive, failed, were put in the background or were
  * lost in the black, how many drives were hidden on the black (whose black is left out of the
  * medians) and how long the cut waited for a click, and what each stage the black waits for took
- * (median and 90th percentile, in seconds from the card). Your own lines are named "Your sessions".
+ * (median and 90th percentile, in seconds from the card). Under that it says where the time went (`OPENING_WHY`): the black split
+ * into its waits, the pipelines the session compiled, whether the graphics device was kept, and the stalls of the drive's first
+ * seconds and of the half minute after the player takes the wheel. Your own lines are named "Your sessions".
  * Pure over the rows, so the shaping is tested without a page.
  *
  * Its figures arrive as BigQuery sends them, numbers possibly as strings, and a figure no row of
@@ -36,11 +38,61 @@ export const OPENING_STAGES: { key: string; words: string }[] = [
   { key: "images_kept", words: "Images kept (before the card)" },
 ];
 
+/**
+ * Where the time went, a row a figure of the query: `pair`, a median and a 90th percentile in seconds (`<key>_s_median`, `<key>_s_p90`);
+ * `counts`, the same of a count (`<key>_median`, `<key>_p90`); `seconds`, one median (`<key>`); `share`, a share of the drives
+ * (`<key>`, 0 to 1); `text`, the most common word (`<key>`).
+ */
+export const OPENING_WHY: { key: string; words: string; kind: "pair" | "counts" | "seconds" | "share" | "text" }[] = [
+  { key: "black_town", words: "Black: waiting for the town", kind: "pair" },
+  { key: "black_engine", words: "Black: after the town, until the engine was ready", kind: "pair" },
+  { key: "black_settle", words: "Of that, after the scenery stood", kind: "pair" },
+  { key: "black_rest", words: "Black: neither of those", kind: "pair" },
+  { key: "black_block", words: "Black: the page's thread blocked", kind: "pair" },
+  { key: "compiles", words: "Pipelines compiled", kind: "counts" },
+  { key: "compile_s", words: "Their compiling, summed", kind: "pair" },
+  { key: "wait_pipelines", words: "Frames that waited on a pipeline", kind: "counts" },
+  { key: "device_kept_share", words: "Graphics device kept from the cold open", kind: "share" },
+  { key: "last", words: "Last to stand before the cut, most often", kind: "text" },
+  { key: "compile_last", words: "Last pipeline compiled, most often", kind: "text" },
+  { key: "first_block_s_median", words: "First 15 s of the drive: blocked in all, median", kind: "seconds" },
+  { key: "first_block_max_s_median", words: "First 15 s of the drive: longest block, median", kind: "seconds" },
+  { key: "first_stall_share", words: "First 15 s of the drive: drives with a stall of 0.25 s or more", kind: "share" },
+  { key: "handed_block_max_s_median", words: "30 s after taking the wheel: longest block, median", kind: "seconds" },
+  { key: "handed_stall_share", words: "30 s after taking the wheel: drives with a stall of 0.25 s or more", kind: "share" },
+  { key: "models_left_share", words: "Models still to be read after taking the wheel", kind: "share" },
+];
+
 const DEVICES = ["phone", "desktop"] as const;
 const num = (v: unknown): number => present(v) ?? 0;
 const text = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
 const seconds = (v: number | null): string => (v === null ? "–" : `${v.toFixed(1)} s`);
 const isAllTiers = (low: unknown): boolean => text(low) === "all";
+const NONE = "–";
+const count = (v: number | null): string => (v === null ? NONE : String(Math.round(v)));
+/** A pair as the card writes it, or the dash where the line has neither. */
+const pairOf = (a: number | null, b: number | null, say: (v: number | null) => string): string => (a === null && b === null ? NONE : `${say(a)} / ${say(b)}`);
+
+/** What a line says for each row of `OPENING_WHY`, as the card writes it; the dash where the line's rows did not say. */
+export function whyOf(row: Row): string[] {
+  return OPENING_WHY.map(({ key, kind }) => {
+    if (kind === "pair") {
+      // `compile_s` is the stem already: its columns are `compile_s_median` and `compile_s_p90`.
+      const stem = key.endsWith("_s") ? key : `${key}_s`;
+      return pairOf(present(row[`${stem}_median`]), present(row[`${stem}_p90`]), (v) => (v === null ? NONE : `${v.toFixed(2)} s`));
+    }
+    if (kind === "counts") return pairOf(present(row[`${key}_median`]), present(row[`${key}_p90`]), count);
+    if (kind === "seconds") {
+      const v = present(row[key]);
+      return v === null ? NONE : `${v.toFixed(2)} s`;
+    }
+    if (kind === "share") {
+      const v = present(row[key]);
+      return v === null ? NONE : `${Math.round(v * 100)}%`;
+    }
+    return text(row[key]) === "" ? NONE : text(row[key]);
+  });
+}
 
 /**
  * One line's name: "Phone, low tier", "Desktop, other tiers", "Phone" for a device over every tier,
@@ -87,6 +139,8 @@ export type OpeningLine = {
   bound: number;
   kept: { hit: number; built: number; miss: number };
   stages: { key: string; words: string; median: number | null; p90: number | null }[];
+  /** `whyOf` the line, a word a row of `OPENING_WHY`. */
+  why: string[];
 };
 
 /**
@@ -114,6 +168,7 @@ export function openingLines(rows: Row[]): OpeningLine[] {
       bound: num(r.bound),
       kept: { hit: num(r.kept_hit), built: num(r.kept_built), miss: num(r.kept_miss) },
       stages: OPENING_STAGES.map((s) => ({ ...s, median: present(r[`${s.key}_s_median`]), p90: present(r[`${s.key}_s_p90`]) })),
+      why: whyOf(r),
     }));
 }
 
@@ -163,6 +218,14 @@ export function openingView(rows: Row[]): HTMLElement {
     });
     return row;
   }).filter((row) => staged.some((_l, j) => row[`line${j}`] !== "–"));
+  const whyCols: Column[] = [{ key: "words", label: "Where the time went (median / 90th where two)" }, ...staged.map((line, i) => ({ key: `line${i}`, label: line.name, num: true }))];
+  const whyRows = OPENING_WHY.map((w, i) => {
+    const row: Record<string, unknown> = { words: w.words };
+    staged.forEach((line, j) => {
+      row[`line${j}`] = line.why[i]!;
+    });
+    return row;
+  }).filter((row) => staged.some((_l, j) => row[`line${j}`] !== NONE));
   const kept = lines.filter((l) => l.kept.hit + l.kept.built + l.kept.miss > 0 || l.bound > 0);
   return card(
     "Opening and transition",
@@ -172,6 +235,8 @@ export function openingView(rows: Row[]): HTMLElement {
     table(outcomeCols, lines as unknown as Record<string, unknown>[], "No title card was reached in this range."),
     el("h3", {}, "What the black waited for"),
     table(stageCols, stageRows, "No cut to the drive in this range."),
+    el("h3", {}, "Where the time went, and the stalls after the cut"),
+    table(whyCols, whyRows, "No drive in this range said; drives from before these figures were told have none."),
     ...(kept.length === 0
       ? []
       : [el("p", { class: "faint" }, kept.map((l) => `${l.name}: ${l.bound} cut by the wait's bound; the kept town ${l.kept.hit} found, ${l.kept.built} built, ${l.kept.miss} missed`).join(". ") + ".")]),
