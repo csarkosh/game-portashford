@@ -19,8 +19,8 @@ describe("the title look", () => {
     expect(PORTASHTON_LOOK.palette?.keepWarm).toBeUndefined();
     expect(litGainAt(23)).toBeGreaterThan(2);
   });
-  it("throws each red window's light into the air as a shaft 16 m long that widens like a cone: the sky stays dark blue", () => {
-    expect(TITLE_LOOK.air).toEqual({ scatter: 0.12, fog: 0.4, lobe: 1, reach: 16, spread: 0.4 });
+  it("throws each red window's light into the air as a shaft 45 m long that widens like a cone: the sky stays dark blue", () => {
+    expect(TITLE_LOOK.air).toEqual({ scatter: 0.12, fog: 0.4, lobe: 1, reach: 45, spread: 0.4 });
   });
   it("holds the sky at 19:30 with the sun well down: no sunset in the frame", () => {
     expect(TITLE_HOUR).toBe(19.5);

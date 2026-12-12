@@ -78,10 +78,10 @@ export const TITLE_LOOK: GameLook = gameLook({
   water: WATER,
   rain: RAIN,
   // The ground fog's and the red windows' light in the air (the scene sets them: `game/sceneAir.ts`). Each red window throws a shaft the
-  // shape of its own opening straight out of its wall, with rigid edges, 16 m long and widening like a cone (0.4 m a metre), bright enough
+  // shape of its own opening straight out of its wall, with rigid edges, 45 m long and widening like a cone (0.4 m a metre), bright enough
   // to read and no more, so the sky and the far walls stay the palette's navy. Chosen by eye on stills of both films (2026-12-11); the
   // soft round glows before it (2026-12-08) either did not show or washed the whole frame magenta.
-  air: { scatter: 0.12, fog: 0.4, lobe: 1, reach: 16, spread: 0.4 },
+  air: { scatter: 0.12, fog: 0.4, lobe: 1, reach: 45, spread: 0.4 },
 });
 
 /**

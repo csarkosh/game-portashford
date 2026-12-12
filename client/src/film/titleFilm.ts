@@ -20,7 +20,9 @@ import { TOWN_GEN } from "../sim/town/version.js";
 import { TITLE_LIGHTNING, TITLE_LOOK, TITLE_WINDOWS } from "./titleLook.js";
 import type { FilmLightning } from "@csarkosh/engine/game/lightning";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
-import type { WindowLight } from "../game/town/townMaterial.js";
+import type { SceneKeep, WindowLight } from "../game/town/townMaterial.js";
+import type { CameraPath } from "@csarkosh/engine/game/film/cameraPath";
+import { PHONE_RED, phoneKeepOf } from "./phoneRed.js";
 import { TITLE_SEED, TITLE_SHAPE, TITLE_TOKEN, titlePath, type PathShape } from "./titlePath.js";
 
 /** What the opening hangs in the air, as the film digests read it: the fog, and a window light's size and strength. A change to any makes recorded frames stale. */
@@ -28,10 +30,13 @@ export const OPENING_AIR = { mist: OPENING_MIST, radius: AIR_WINDOW_RADIUS, out:
 
 /**
  * `side` with the opening's fog and the lights of the red windows `windows` lights hung in the air on the host's renderer, set at its first frame
- * and cleared as the side is disposed (`game/sceneAir.ts`). The films keep no part of the town dark, so no keep and no building left out.
+ * and cleared as the side is disposed (`game/sceneAir.ts`). The films keep no part of the town dark and leave no building out; their keep (`keepOf`)
+ * only lights red the windows whose shaft a phone held upright sees (`phoneRed.ts`), which hang their light in the air as the others do.
  */
-export function withOpeningAir<S extends { afterSync(...args: never[]): unknown; dispose?(): void }>(host: { readonly seed: number; readonly renderer: unknown }, side: S, windows: WindowLight): S {
-  const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, windows, null) }));
+export function withOpeningAir<S extends { afterSync(...args: never[]): unknown; dispose?(): void }>(
+  host: { readonly seed: number; readonly renderer: unknown }, side: S, windows: WindowLight, keepOf: (seed: number) => SceneKeep | null = () => null,
+): S {
+  const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, windows, keepOf(host.seed)) }));
   return {
     ...side,
     afterSync(...args: never[]) {
@@ -61,7 +66,7 @@ export const ENGINE_VERSION: string = engine.version;
 
 /** What the film's frames are lit and graded by, as a stable string: a retuned look or window colour, a new town (`TOWN_GEN`) or a new engine refuses frames recorded under the old one. */
 export function titleLookDigest(look: unknown, windows: unknown, town: number = TOWN_GEN, engineVersion: string = ENGINE_VERSION, lightning: FilmLightning = TITLE_LIGHTNING): string {
-  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion, lightning, air: OPENING_AIR }));
+  return hashOf(JSON.stringify({ look, windows, town, engine: engineVersion, lightning, air: OPENING_AIR, phone: PHONE_RED }));
 }
 
 /** The film of `look` and `windows`: the title's frame, length, loop, world and path, with the look's hour, weather and digest. */
@@ -86,13 +91,17 @@ export function filmOf(look: GameLook, windows: WindowLight, shape: PathShape = 
   };
 }
 
-/** The empty game with `look`, its renderer's town drawing its windows by `windows` and no people in it (none outside, in the rooms or walking: the films show the town empty), and a side that holds the hour (the day's clock would flash later hours into a sequential take). */
-export function gameOf(look: GameLook, windows: WindowLight): typeof EMPTY_GAME {
+/**
+ * The empty game with `look`, its renderer's town drawing its windows by `windows` and no people in it (none outside, in the rooms or walking: the films show the town empty),
+ * the windows whose shaft a phone held upright sees along `path` lit red too (`phoneRed.ts`), and a side that holds the hour (the day's clock would flash later hours into a sequential take).
+ */
+export function gameOf(look: GameLook, windows: WindowLight, path: CameraPath = titlePath(TITLE_SEED, TITLE_SHAPE), fov: number = TITLE_SHAPE.fov): typeof EMPTY_GAME {
+  const keepOf = phoneKeepOf(path, windows, fov);
   return {
     ...EMPTY_GAME,
     look,
-    side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows),
-    renderer: walkRenderer(townPartsWith({ windowLight: windows, look, people: false })),
+    side: (host) => withOpeningAir(host, createCapeSide(host, walkSide(host, true)), windows, keepOf),
+    renderer: walkRenderer(townPartsWith({ windowLight: windows, look, people: false, sceneKeep: keepOf })),
   };
 }
 
@@ -125,5 +134,6 @@ export async function main(): Promise<void> {
   setGameIdentity(PORTASHTON_IDENTITY);
   const canvas = document.getElementById("film") as HTMLCanvasElement;
   const { look, windows, shape, token, wind, lightning } = tunedOf(location.search);
-  await startFilm(canvas, filmOf(look, windows, shape, token, wind, lightning), gameOf(look, windows), WORLD_WORKERS);
+  const film = filmOf(look, windows, shape, token, wind, lightning);
+  await startFilm(canvas, film, gameOf(look, windows, film.path, shape.fov), WORLD_WORKERS);
 }

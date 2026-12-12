@@ -317,6 +317,7 @@ export const FORCED_RED_CODE = forcedRedSource
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
   .replace("__FORCED_GLOW__", f(FORCED_GLOW))
   .replaceAll("__FORCED_OUT__", f(-FORCED_OUT))
+  .replace("__TINT__", TOWN_TINT_VARYING)
   .replace(/\s*\n\s*/g, "")
   .trim();
 
