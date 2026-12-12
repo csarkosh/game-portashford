@@ -63,7 +63,7 @@ describe("the grocery's furniture", () => {
     expect(ITEM_FOOT.basket_stack!([])).toEqual({ ha: 0.2, hb: 0.2, h: 0.9 });
   });
 
-  it("draws each builder inside its own footprint (to 5 cm; a till's screen and the bag rack stand up to 0.4 m over the desk) and over its floor, the same on a second call, and in named materials", () => {
+  it("draws each builder inside its own footprint (to 5 cm; a checkout's hung scale and specials board reach the ceiling) and over its floor, the same on a second call, and in named materials", () => {
     for (const k of KINDS) {
       for (const p of PS[k]!) {
         for (const face of FACES) {
@@ -81,7 +81,7 @@ describe("the grocery's furniture", () => {
             const y = first.a.positions[i * 3 + 1]!;
             const f = dx * face.s + dz * face.d;
             const r = -dx * face.d + dz * face.s;
-            if (Math.abs(f) > foot.ha + 0.05 || Math.abs(r) > foot.hb + 0.05 || y < -0.001 || y > foot.h + (k === "checkout_belt" ? 0.4 : 0.05)) bad++;
+            if (Math.abs(f) > foot.ha + 0.05 || Math.abs(r) > foot.hb + 0.05 || y < -0.001 || y > (k === "checkout_belt" ? 3.0 : foot.h + 0.05)) bad++;
           }
           expect(bad, label).toBe(0);
           for (const m of first.used) expect(MATERIAL_NAMES, `${label}: ${m}`).toContain(m);
@@ -126,7 +126,7 @@ describe("the grocery's furniture", () => {
 
 describe("the grocery rooms drawn", () => {
   const verts = new Map<string, number>();
-  it("draws every grocery room of the seeds under 42,000 vertices, inside its box, and not far over the cafe on the same seed", () => {
+  it("draws every grocery room of the seeds under 46,000 vertices, inside its box, and not far over the cafe on the same seed", () => {
     const lines: string[] = [];
     let most = 0;
     let cafeMost = 0;
@@ -141,7 +141,7 @@ describe("the grocery rooms drawn", () => {
         verts.set(`${seed}:${room.id}`, n);
         most = Math.max(most, n);
         lines.push(`seed ${seed} room ${room.id} (${room.design.items.length} items): ${n} vertices, ${a.indices.length / 3} triangles; the cafe ${cafe}`);
-        expect(n, `${seed} room ${room.id}`).toBeLessThan(42_000);
+        expect(n, `${seed} room ${room.id}`).toBeLessThan(46_000);
         let bad = 0;
         for (let i = 0; i < n; i++) {
           const dx = a.positions[i * 3]! - room.ox;
@@ -156,7 +156,7 @@ describe("the grocery rooms drawn", () => {
     }
     console.log(`[grocery] ${lines.join("\n[grocery] ")}\n[grocery] largest grocery ${most}, largest cafe ${cafeMost}`);
     expect(verts.size).toBeGreaterThan(8);
-    expect(most).toBeLessThan(1.5 * cafeMost);
+    expect(most).toBeLessThan(1.7 * cafeMost);
   }, 300_000);
 
   it("uses the new kinds: every grocery has a checkout belt, a gondola and a notice board; some have a chiller wall, produce bins and baskets", () => {

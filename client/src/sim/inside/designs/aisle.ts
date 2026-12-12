@@ -365,6 +365,64 @@ export function aisleDesign(site: AisleSite): Design {
     layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: spotD }, browse };
   }
 
+  // ---- the local things, placed by the hash stream (salts 21 to 26) in free floor on the walls, never in a way or the door's zone: by the door, in the coastal corner, and the market's chest freezer.
+  const place = (kind: string, p: readonly number[], salt: number, tries = 10, gap = 0.65): boolean => {
+    const foot = footOf(kind, p);
+    const ha = foot?.ha ?? 0.3;
+    const hb = foot?.hb ?? 0.3;
+    for (let k = 0; k < tries; k++) {
+      const w = floor(hash01(site.id * 13 + k * 29, salt) * 4);
+      const u = hash01(site.id * 7 + k * 31, salt + 50);
+      let ok = false;
+      if (w === 0) ok = b.item(kind, cm(0.4 + hb + u * max(0, W - 0.8 - 2 * hb)), cm(ha + 0.04), TOWARD_BACK, p, { gap });
+      else if (w === 1) ok = b.item(kind, cm(ha + 0.04), cm(1.4 + hb + u * max(0, D - 2.8 - 2 * hb)), TOWARD_RIGHT, p, { gap });
+      else if (w === 2) ok = b.item(kind, cm(W - ha - 0.04), cm(1.4 + hb + u * max(0, D - 2.8 - 2 * hb)), TOWARD_LEFT, p, { gap });
+      else ok = b.item(kind, cm(0.4 + hb + u * max(0, W - 0.8 - 2 * hb)), cm(D - ha - 0.04), TOWARD_FRONT, p, { gap });
+      if (ok) return true;
+    }
+    return false;
+  };
+  /** Along the front wall outward from the door, alternating sides by the hash. */
+  const byDoor = (kind: string, p: readonly number[], salt: number): boolean => {
+    const foot = footOf(kind, p);
+    const ha = foot?.ha ?? 0.3;
+    const hb = foot?.hb ?? 0.3;
+    const dir = hash01(site.id, salt) < 0.5 ? 1 : -1;
+    for (const sg of [dir, -dir]) {
+      for (let off = 0; off < 5; off++) {
+        const s0 = sg > 0 ? zoneR + 0.1 + hb + off * 0.45 : zoneL - 0.1 - hb - off * 0.45;
+        if (s0 < 0.3 + hb || s0 > W - 0.3 - hb) break;
+        if (b.item(kind, cm(s0), cm(ha + 0.04), TOWARD_BACK, p, { gap: 0.65 })) return true;
+      }
+    }
+    return false;
+  };
+  byDoor("newspaper_rack", [], 21);
+  byDoor("firewood_stack", [], 22);
+  byDoor("ice_chest", [], 23);
+  byDoor("coffee_table", [], 24);
+  place("bait_fridge", [], 25);
+  place("rod_barrel", [], 26);
+  place("slicker_rack", [], 25 + 10);
+  place("boot_row", [], 26 + 10);
+  if (!merc) place("chest_freezer", [], 25 + 20);
+  // The cigarette case on the wall behind the keeper, and the front window's OPEN neon and two sheets of butcher paper, off the door's glass (beyond the notice board's side).
+  const kp = layout.keeper;
+  if (arrangement === "island") b.item("cigarette_case", cm(X(kp.s)), 0.06, TOWARD_BACK, [], { anywhere: true });
+  else b.item("cigarette_case", left ? 0.06 : cm(W - 0.06), cm(kp.d), left ? TOWARD_RIGHT : TOWARD_LEFT, [], { anywhere: true });
+  const winL = zoneL - 1.75;
+  const winR = zoneR + 1.75;
+  const neonAt = roll(27) < 0.5 ? winL : winR;
+  const paperAt = neonAt === winL ? winR : winL;
+  if (neonAt >= 0.9 && neonAt <= W - 0.9) {
+    const at = onWall("front", cm(neonAt), W, D);
+    b.decorate({ kind: "neon_sign", s: at.s, d: at.d, y: 2.0, face: at.face, w: 0.8, h: 0.3, text: "OPEN" });
+  }
+  if (paperAt >= 0.9 && paperAt <= W - 0.9) {
+    const at = onWall("front", cm(paperAt), W, D);
+    b.decorate({ kind: "butcher_paper", s: at.s, d: at.d, y: 1.6, face: at.face, w: 1.3, h: 0.6 });
+  }
+
   // ---- the floor's wear: the mercantile's pale path from the door to the counter and down the main aisle; the market's scuffed bands at the door and before the counter. Laid in pieces that never overlap.
   {
     const arr = arrivalOf(W, site.doorS);
@@ -389,11 +447,13 @@ export function aisleDesign(site: AisleSite): Design {
   for (let i = 0; i < cols; i++) {
     if (!merc) for (let d = STRIP_FROM; d + 1.0 <= D - 0.3; d += STRIP_PITCH) b.item("strip_light", colS(i), cm(d + 1.0), TOWARD_RIGHT, [2.0, 1], { anywhere: true });
     for (const d of lightRows) {
-      b.light({ s: colS(i), d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: merc ? 2.4 : 3.5, reach: 3.4, tone: merc ? [1, 0.82, 0.58] : look.tone });
+      b.light({ s: colS(i), d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: merc ? 3.0 * (1.2 - 0.6 * (d / D)) : 3.5, reach: 3.4, tone: merc ? [1, 0.82, 0.58] : look.tone });
       if (merc && (i + lightRows.indexOf(d)) % 2 === 0) b.item("bulb_cord", colS(i), cm(d), TOWARD_RIGHT, [0.5 + 0.4 * hash01(site.id + i * 7 + d * 13, 21)], { anywhere: true });
     }
   }
   if (merc) for (const d of [3.2, cm(D * 0.55)]) b.item("strip_light", cm(W * 0.5 + 0.9 * (d > 4 ? -1 : 1)), cm(d), TOWARD_RIGHT, [1.2], { anywhere: true });
+  // The mercantile's tin signs, crab-pot buoys and a small flag hang on wires over its aisles, in place of numbered boards.
+  if (merc) signs.forEach((sg, i) => b.item("hung_thing", cm(X(sg.s)), cm(sg.along === "d" ? sg.d + 0.6 : sg.d), TOWARD_RIGHT, [i % 3, 0.5 + 0.3 * hash01(site.id + i, 28)], { anywhere: true }));
   // The aisle signs: one over each aisle, nudged clear of the strip lights (a sign along the depth hangs in the gap between two strips; one across it, off every strip's column), so that no strip passes within 0.15 m of its rods or board.
   let aisleNo = 0;
   for (const sg of merc ? [] : signs) {
@@ -424,13 +484,33 @@ export function aisleDesign(site: AisleSite): Design {
     const at = onWall("front", cm(board), W, D);
     b.decorate({ kind: "notice_board", s: at.s, d: at.d, y: 1.5, face: at.face, w: 0.9, h: 0.7 });
   }
-  const wallSpecs = [
-    { kind: "frame_art", w: 0.7, h: 0.9, y: 1.6 },
-    { kind: "wall_shelf", w: 1.1, h: 0.4, y: 1.5 },
-    { kind: "frame_art", w: 0.5, h: 0.6, y: 1.5 },
-  ];
-  b.fillWall("left", 1.4, wallSpecs);
-  b.fillWall("right", 1.4, wallSpecs);
+  // The walls above the shelving and the wainscot: old photographs hung a little unevenly, a mounted fish, an enamel sign with no brand, a tackle pegboard and crab gear; the market keeps a picture and a shelf.
+  const wallSpecs = merc
+    ? [
+        { kind: "old_photo", w: 0.5, h: 0.4, y: 1.7 },
+        { kind: "old_photo", w: 0.4, h: 0.5, y: 1.95 },
+        { kind: "mounted_fish", w: 1.1, h: 0.45, y: 1.9 },
+        { kind: "enamel_sign", w: 0.7, h: 0.45, y: 1.8 },
+        { kind: "old_photo", w: 0.6, h: 0.45, y: 1.75 },
+      ]
+    : [
+        { kind: "frame_art", w: 0.7, h: 0.9, y: 1.6 },
+        { kind: "old_photo", w: 0.5, h: 0.4, y: 1.75 },
+        { kind: "enamel_sign", w: 0.7, h: 0.45, y: 1.9 },
+        { kind: "wall_shelf", w: 1.1, h: 0.4, y: 1.5 },
+        { kind: "old_photo", w: 0.45, h: 0.55, y: 1.7 },
+        { kind: "old_photo", w: 0.6, h: 0.45, y: 1.85 },
+      ];
+  if (merc) {
+    // The mercantile's side walls are shelved to 2.4 m and more; its photographs and sign hang on the back wall to each side of the board, and the enamel sign beside the left one.
+    for (const [kind, s0, w, h, y] of [["old_photo", 0.8, 0.5, 0.4, 2.15], ["old_photo", W - 0.8, 0.5, 0.4, 2.3], ["enamel_sign", 1.7, 0.6, 0.4, 2.2]] as const) {
+      const at = onWall("back", cm(s0), W, D);
+      b.decorate({ kind, s: at.s, d: at.d, y, face: at.face, w, h });
+    }
+  } else {
+    b.fillWall("left", 1.4, wallSpecs);
+    b.fillWall("right", 1.4, wallSpecs);
+  }
 
   // ---- the people: the clerk at the till, and up to two who browse (a third of the groceries have none, two in five one, the rest two).
   b.person({ s: X(layout.keeper.s), d: layout.keeper.d, face: F(layout.keeper.face), activity: "till", role: "staff", sits: null, family: "chair" });
@@ -462,7 +542,7 @@ export function aisleDesign(site: AisleSite): Design {
       floor: merc ? "dark_wood" : "painted",
       ceiling: merc ? "dark_wood" : "painted",
     },
-    mood: { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
+    mood: merc ? { exposure: 1.2, ambient: [1, 0.88, 0.7], ambientK: 0.08, day: 1.0, bounce: 1.4 } : { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
     marks: [{ name: "counter", s: X(layout.spot.s), d: layout.spot.d, y: 0 }],
   });
 }

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { aisleDesign, type AisleSite } from "../../src/sim/inside/designs/aisle.js";
 import { insideRooms, spotOf } from "../../src/sim/inside/rooms.js";
+import { DECOR_KINDS, ITEM_FOOT } from "../../src/sim/inside/kinds.js";
+import { DECOR, ITEMS } from "../../src/game/town/furniture/index.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { ACTIVITIES } from "../../src/game/town/people.js";
 import { CELL, centre, floodOf, roomOfDesign, standAt, walkTo } from "./designHelpers.js";
@@ -127,6 +129,27 @@ describe("the grocery's aisle family", () => {
       }
     }
     expect([...seen].sort()).toEqual(["market", "mercantile"]);
+  }, timeLimit(300_000));
+
+  it("draws every kind of item and decor a grocery holds, with a footprint on every kind that is stood in, and the door-side things leave the arrival and the counter reachable", () => {
+    const FLOOR = ["newspaper_rack", "firewood_stack", "ice_chest", "coffee_table", "bait_fridge", "rod_barrel", "slicker_rack", "boot_row", "chest_freezer"];
+    const placed = new Set<string>();
+    for (const room of groceries()) {
+      for (const it of room.design.items) {
+        placed.add(it.kind);
+        expect(ITEM_FOOT[it.kind], it.kind).toBeDefined();
+        expect(ITEMS[it.kind], it.kind).toBeDefined();
+        if (FLOOR.includes(it.kind)) expect(ITEM_FOOT[it.kind]!(it.p), `${it.kind} stands on the floor`).not.toBeNull();
+      }
+      for (const dc of room.design.decor) {
+        expect(DECOR_KINDS, dc.kind).toContain(dc.kind);
+        expect(DECOR[dc.kind], dc.kind).toBeDefined();
+      }
+      const f = floodOf(room.design);
+      const arr = room.design.arrive;
+      expect(f.states.some((st) => Math.abs(centre(st.i, st.j).s - arr.s) < CELL && Math.abs(centre(st.i, st.j).d - arr.d) < CELL), `room ${room.id}: the arrival is reached`).toBe(true);
+    }
+    for (const k of ["newspaper_rack", "firewood_stack", "ice_chest", "coffee_table", "bait_fridge", "cigarette_case"]) expect(placed.has(k), `${k} is placed somewhere`).toBe(true);
   }, timeLimit(300_000));
 
   it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {

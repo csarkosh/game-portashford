@@ -34,6 +34,7 @@ describe("the rig's read-out of rooms", () => {
         expect(r.tenant.length).toBeGreaterThan(0);
         expect([r.doorX, r.doorZ]).toEqual([out.x, out.z]);
         expect(ARRANGEMENTS).toContain(r.arrangement);
+        expect(["mercantile", "market"]).toContain(r.character);
         expect(r.palette).toBeGreaterThanOrEqual(0);
         expect(r.palette).toBeLessThanOrEqual(3);
         expect(r.width).toBeGreaterThanOrEqual(6.5);

@@ -13,6 +13,8 @@ import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, ligh
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
 import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
 import { aisleSign, stripLight } from "./groceryCeiling.js";
+import { cigaretteCase } from "./groceryCounter.js";
+import { baitFridge, bootRow, butcherPaper, chestFreezer, coffeeTable, crabGear, enamelSign, firewoodStack, hungThing, iceChest, oldPhoto, rodBarrel, slickerRack, tackleBoard } from "./groceryLocal.js";
 import { bulbCord, ceilingTiles, floorChecker, floorWear } from "./groceryCharacter.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
@@ -124,6 +126,16 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   floor_wear: floorWear,
   ceiling_tiles: ceilingTiles,
   bulb_cord: bulbCord,
+  cigarette_case: cigaretteCase,
+  firewood_stack: firewoodStack,
+  ice_chest: iceChest,
+  coffee_table: coffeeTable,
+  bait_fridge: baitFridge,
+  rod_barrel: rodBarrel,
+  slicker_rack: slickerRack,
+  boot_row: bootRow,
+  chest_freezer: chestFreezer,
+  hung_thing: hungThing,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -140,6 +152,11 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   slat_wall: slatWall,
   lit_letters: litLetters,
   frame_art: art,
+  old_photo: oldPhoto,
+  tackle_board: tackleBoard,
+  crab_gear: crabGear,
+  enamel_sign: enamelSign,
+  butcher_paper: butcherPaper,
   art,
   glazing,
   curtain_pair: curtainPair,

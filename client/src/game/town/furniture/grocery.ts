@@ -10,6 +10,7 @@
 import type { Decor, Item } from "../../../sim/inside/design.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
 import { CREAM, GREY, LID, WHITE, bottle, panelOf, pack, piece, scale, stockBoard } from "./groceryGoods.js";
+import { hotCase, marketStands, register, showcase } from "./groceryCounter.js";
 import type { Geo } from "./kit.js";
 
 /** The packs' colours, as a multiple of `painted`'s albedo: dry goods in warm colours, tins and jars in cool ones. */
@@ -72,8 +73,17 @@ export function groceryShelf(g: Geo, it: Item): void {
     const edge = single ? ha - 0.03 : ha - 0.04;
     for (let z = 0; z < rows; z++) {
       const y = levels[z] as number;
-      // The price strip along the board's front edge, pale.
-      L.poly([[front, rl + 0.06, y], [front, rh - 0.06, y], [front, rh - 0.06, y + 0.025], [front, rl + 0.06, y + 0.025]], [sgn, 0, 0], merc ? "paper" : "painted", { tint: merc ? [1, 1, 0.95] : WHITE });
+      // Hand-lettered price cards along the board's front edge at irregular spacing, each a small pale card with a dark scrawl; about every third group has a larger yellow or orange sale card.
+      for (let r = rl + 0.1, i = 0; r < rh - 0.2; i++) {
+        const at = key + z * 53 + i * 11 + salt;
+        const sale = hash01(at, 141) < 0.33;
+        const cw = sale ? 0.11 : 0.065;
+        const ch = sale ? 0.07 : 0.04;
+        const c: Rgb = sale ? (hash01(at, 142) < 0.5 ? [1.8, 1.6, 0.3] : [1.9, 1.0, 0.25]) : [1.6, 1.6, 1.5];
+        L.poly([[front, r, y - 0.005 + 0.005 * hash01(at, 143)], [front, r + cw, y], [front, r + cw, y + ch], [front, r, y + ch - 0.004]], [sgn, 0, 0], merc ? "paper" : "painted", { tint: c });
+        L.poly([[front + sgn * 0.0015, r + 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.55], [front + sgn * 0.0015, r + 0.012, y + ch * 0.55]], [sgn, 0, 0], "painted", { tint: [0.2, 0.2, 0.22] });
+        r += 0.22 + 0.5 * hash01(at, 144);
+      }
       stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: rl + 0.07, r1: rh - 0.07, yb: y + 0.025, zone: (levels[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean, gapP: z === 0 ? 0.2 : z >= rows - 2 ? 0.04 : 0.08 });
     }
   }
@@ -229,38 +239,50 @@ export function checkoutBelt(g: Geo, it: Item): void {
   const len = it.p[0] ?? 2.2;
   const h = len / 2;
   const key = it.id * 17 + g.seed;
+  const merc = it.p[2] === 0;
   const stripe = scale(panelOf(it.p[1] ?? 0), 1.6);
-  const body = { tint: [1.35, 1.35, 1.4] as Rgb };
-  const top = { tint: [0.55, 0.55, 0.6] as Rgb };
-  // The desk, its dark laminate top, and the bagging end across the full depth.
-  L.box(-0.4, -0.02, -h, h, 0, 0.92, "painted", body);
-  L.box(-0.4, -0.0, -h, h, 0.92, 0.95, "painted", top);
-  L.box(0, 0.4, -h, -h + 0.5, 0, 0.92, "painted", body);
-  L.box(0, 0.4, -h, -h + 0.5, 0.92, 0.95, "painted", top);
-  // The belt: its cabinet (painted laminate with a stripe of the shop's colour), the belt itself (near black, with pale ribs), the two rails and the gate at its end.
-  L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "painted", body);
-  L.poly([[0.401, -h + 0.5, 0.4], [0.401, h, 0.4], [0.401, h, 0.52], [0.401, -h + 0.5, 0.52]], [1, 0, 0], "painted", { tint: stripe });
-  L.box(0.06, 0.34, -h + 0.52, h - 0.08, 0.78, 0.82, "ceiling_dark", { tint: [0.9, 0.9, 0.9] });
-  for (let r = -h + 0.7; r < h - 0.12; r += 0.28) L.poly([[0.07, r, 0.8205], [0.33, r, 0.8205], [0.33, r + 0.018, 0.8205], [0.07, r + 0.018, 0.8205]], [0, 0, 1], "ceiling_dark", { tint: [3.2, 3.2, 3.2] });
-  L.box(0.02, 0.06, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
-  L.box(0.34, 0.38, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
-  L.box(0.02, 0.38, h - 0.08, h, 0.78, 0.95, "painted", { tint: CREAM });
-  // The divider bar, stood on the belt a third of the way along by the hash: an orange bar across it on two dark feet.
-  const bar = -h + 0.9 + (len - 1.6) * (0.2 + 0.4 * hash01(key, 62));
-  L.box(0.07, 0.33, bar - 0.02, bar + 0.02, 0.82, 0.9, "painted", { tint: [1.8, 0.8, 0.12] });
-  for (const f of [0.08, 0.32]) L.box(f - 0.015, f + 0.015, bar - 0.03, bar + 0.03, 0.82, 0.84, "painted", { tint: GREY });
-  // The till: a case on the desk, a lit screen on a neck leaning back toward the keeper, who stands behind it (the screen faces `-f`), and a pad of keys before it.
+  const mat = merc ? "dark_wood" : "painted";
+  const body = { tint: merc ? ([1.8, 1.5, 1.3] as Rgb) : ([1.35, 1.35, 1.4] as Rgb) };
+  const top = { tint: merc ? ([2.7, 2.2, 1.8] as Rgb) : ([0.55, 0.55, 0.6] as Rgb) };
+  // The desk, its top, and the bagging end across the full depth.
+  L.box(-0.4, -0.02, -h, h, 0, 0.92, mat, body);
+  L.box(-0.4, -0.0, -h, h, 0.92, 0.95, mat, top);
+  L.box(0, 0.4, -h, -h + 0.5, 0, 0.92, mat, body);
+  L.box(0, 0.4, -h, -h + 0.5, 0.92, 0.95, mat, top);
   const t0 = -h + 0.08;
   const t1 = t0 + 0.4;
   const rm = (t0 + t1) / 2;
-  L.box(-0.36, -0.1, t0, t1, 0.95, 1.04, "painted", { tint: [0.35, 0.35, 0.38] });
-  L.box(-0.25, -0.21, rm - 0.02, rm + 0.02, 1.04, 1.1, "painted", { tint: GREY });
-  L.poly([[-0.205, rm - 0.115, 1.09], [-0.205, rm + 0.115, 1.09], [-0.15, rm + 0.115, 1.3], [-0.15, rm - 0.115, 1.3]], [-1, 0, 0.3], "painted", { tint: [0.2, 0.2, 0.22] });
-  L.poly([[-0.2071, rm - 0.1, 1.105], [-0.2071, rm + 0.1, 1.105], [-0.1599, rm + 0.1, 1.285], [-0.1599, rm - 0.1, 1.285]], [-1, 0, 0.3], "paper", { glow: 1.6, tint: [0.45, 1.3, 0.9] });
-  L.poly([[-0.34, rm - 0.12, 1.041], [-0.2, rm - 0.12, 1.041], [-0.2, rm + 0.12, 1.041], [-0.34, rm + 0.12, 1.041]], [0, 0, 1], "painted", { tint: [1.5, 1.5, 1.55] });
-  // The card reader on the bagging end: a dark body with a small lit screen, leaning toward the customer.
-  L.box(0.16, 0.3, -h + 0.12, -h + 0.26, 0.95, 1.0, "painted", { tint: [0.3, 0.3, 0.33] });
-  L.poly([[0.17, -h + 0.14, 1.001], [0.29, -h + 0.14, 1.001], [0.29, -h + 0.24, 1.001], [0.17, -h + 0.24, 1.001]], [0, 0, 1], "paper", { glow: 1.4, tint: [0.6, 1.2, 1.4] });
+  if (merc) {
+    // The customers' side is a long worn counter at the desk's height, a showcase on it; no belt.
+    L.box(0, 0.4, -h + 0.5, h, 0, 0.92, mat, body);
+    L.box(0, 0.4, -h + 0.5, h, 0.92, 0.95, mat, top);
+    L.box(0.02, 0.38, h - 0.08, h, 0.95, 0.99, "dark_wood", { tint: [2.0, 1.6, 1.3] });
+    showcase(L, h, len);
+    register(L, g, rm);
+    hotCase(L, g, t1 + 0.1, t1 + 0.55, key);
+  } else {
+    // The belt: its cabinet (painted laminate with a stripe of the shop's colour), the belt itself (near black, with pale ribs), the two rails and the gate at its end.
+    L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "painted", body);
+    L.poly([[0.401, -h + 0.5, 0.4], [0.401, h, 0.4], [0.401, h, 0.52], [0.401, -h + 0.5, 0.52]], [1, 0, 0], "painted", { tint: stripe });
+    L.box(0.06, 0.34, -h + 0.52, h - 0.08, 0.78, 0.82, "ceiling_dark", { tint: [0.9, 0.9, 0.9] });
+    for (let r = -h + 0.7; r < h - 0.12; r += 0.28) L.poly([[0.07, r, 0.8205], [0.33, r, 0.8205], [0.33, r + 0.018, 0.8205], [0.07, r + 0.018, 0.8205]], [0, 0, 1], "ceiling_dark", { tint: [3.2, 3.2, 3.2] });
+    L.box(0.02, 0.06, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
+    L.box(0.34, 0.38, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
+    L.box(0.02, 0.38, h - 0.08, h, 0.78, 0.95, "painted", { tint: CREAM });
+    const bar = -h + 0.9 + (len - 1.6) * (0.2 + 0.4 * hash01(key, 62));
+    L.box(0.07, 0.33, bar - 0.02, bar + 0.02, 0.82, 0.9, "painted", { tint: [1.8, 0.8, 0.12] });
+    for (const f of [0.08, 0.32]) L.box(f - 0.015, f + 0.015, bar - 0.03, bar + 0.03, 0.82, 0.84, "painted", { tint: GREY });
+    // The till, beige and old: a case on the desk, a lit screen on a neck leaning toward the keeper, a pad of keys before it.
+    L.box(-0.36, -0.1, t0, t1, 0.95, 1.04, "painted", { tint: [1.5, 1.35, 1.05] });
+    L.box(-0.25, -0.21, rm - 0.02, rm + 0.02, 1.04, 1.1, "painted", { tint: GREY });
+    L.poly([[-0.205, rm - 0.115, 1.09], [-0.205, rm + 0.115, 1.09], [-0.15, rm + 0.115, 1.3], [-0.15, rm - 0.115, 1.3]], [-1, 0, 0.3], "painted", { tint: [0.2, 0.2, 0.22] });
+    L.poly([[-0.2071, rm - 0.1, 1.105], [-0.2071, rm + 0.1, 1.105], [-0.1599, rm + 0.1, 1.285], [-0.1599, rm - 0.1, 1.285]], [-1, 0, 0.3], "paper", { glow: 1.0, tint: [0.45, 1.1, 0.8] });
+    L.poly([[-0.34, rm - 0.12, 1.041], [-0.2, rm - 0.12, 1.041], [-0.2, rm + 0.12, 1.041], [-0.34, rm + 0.12, 1.041]], [0, 0, 1], "painted", { tint: [1.5, 1.5, 1.55] });
+    L.box(0.16, 0.3, -h + 0.12, -h + 0.26, 0.95, 1.0, "painted", { tint: [0.3, 0.3, 0.33] });
+    L.poly([[0.17, -h + 0.14, 1.001], [0.29, -h + 0.14, 1.001], [0.29, -h + 0.24, 1.001], [0.17, -h + 0.24, 1.001]], [0, 0, 1], "paper", { glow: 1.4, tint: [0.6, 1.2, 1.4] });
+    marketStands(L, 0.1, -h + 0.38);
+    hotCase(L, g, t1 + 0.1, t1 + 0.55, key);
+  }
   // The bag stand at the far end: a foot plate, two posts, a rail and three bags hung from it (two white, one brown).
   L.box(-0.32, -0.06, h - 0.38, h - 0.06, 0.95, 0.97, "painted", { tint: GREY });
   for (const r of [h - 0.35, h - 0.09]) L.box(-0.2, -0.18, r - 0.01, r + 0.01, 0.97, 1.3, "painted", { tint: CREAM });
@@ -299,22 +321,30 @@ export function noticeBoard(g: Geo, dc: Decor): void {
   L.box(0, 0.03, -w, w, y0, y1, "dark_wood", { tint: [0.9, 0.9, 0.9] });
   L.poly([[0.035, -w + 0.04, y0 + 0.04], [0.035, w - 0.04, y0 + 0.04], [0.035, w - 0.04, y1 - 0.04], [0.035, -w + 0.04, y1 - 0.04]], [1, 0, 0], "painted", { tint: [1.0, 0.7, 0.4] });
   const TINTS: readonly Rgb[] = [[1.25, 1.25, 1.15], [1.15, 1.3, 1.4], [1.4, 1.25, 1.0], [1.4, 1.15, 1.2], [1.1, 1.4, 1.15]];
-  const count = 5 + Math.floor(hash01(key, 52) * 5);
-  const cw = (2 * w - 0.14) / 3;
+  // A tide table down the right edge: a tall pale strip with rows of dark figures.
+  const tw = 0.1;
+  L.poly([[0.039, w - 0.04 - tw, y0 + 0.05], [0.039, w - 0.04, y0 + 0.05], [0.039, w - 0.04, y1 - 0.05], [0.039, w - 0.04 - tw, y1 - 0.05]], [1, 0, 0], "paper", { tint: [1.5, 1.5, 1.4] });
+  for (let k = 0; k < 9; k++) L.poly([[0.042, w - 0.035 - tw, y1 - 0.09 - k * ((dc.h - 0.2) / 9)], [0.042, w - 0.045, y1 - 0.09 - k * ((dc.h - 0.2) / 9)], [0.042, w - 0.045, y1 - 0.1 - k * ((dc.h - 0.2) / 9)], [0.042, w - 0.035 - tw, y1 - 0.1 - k * ((dc.h - 0.2) / 9)]], [1, 0, 0], "painted", { tint: [0.4, 0.4, 0.4] });
+  // The rest: papers and cards in a grid of 4 by 3 cells, crowded, each at its own angle and place in its cell.
+  const count = 9 + Math.floor(hash01(key, 52) * 3);
+  const cols = 4;
+  const cw = (2 * w - 0.2 - tw) / cols;
   const ch = (dc.h - 0.14) / 3;
   let placed = 0;
-  for (let cell = 0; cell < 9 && placed < count; cell++) {
-    // Cells are taken in the hash's order from a start, so that which are empty differs between boards.
-    const c = (cell + Math.floor(hash01(key, 64) * 9)) % 9;
-    const col = c % 3;
-    const row = Math.floor(c / 3);
-    const pw = Math.min(cw - 0.03, 0.12 + 0.08 * hash01(key + c, 65));
-    const ph = Math.min(ch - 0.04, 0.14 + 0.1 * hash01(key + c, 66));
+  for (let cell = 0; cell < 12 && placed < count; cell++) {
+    const c = (cell + Math.floor(hash01(key, 64) * 12)) % 12;
+    const col = c % cols;
+    const row = Math.floor(c / cols);
+    const pw = Math.min(cw - 0.02, 0.1 + 0.07 * hash01(key + c, 65));
+    const ph = Math.min(ch - 0.03, 0.13 + 0.1 * hash01(key + c, 66));
     const r = -w + 0.07 + col * cw + (cw - pw) * hash01(key + c, 67);
     const y = y0 + 0.07 + row * ch + (ch - ph) * hash01(key + c, 68);
+    const skew = (hash01(key + c, 70) - 0.5) * 0.06;
     const t = TINTS[Math.floor(hash01(key + c, 69) * TINTS.length)] as Rgb;
-    L.poly([[0.039, r, y], [0.039, r + pw, y], [0.039, r + pw, y + ph], [0.039, r, y + ph]], [1, 0, 0], "paper", { tint: t });
-    if (ph > 0.17) L.poly([[0.043, r + 0.015, y + ph * 0.4], [0.043, r + pw - 0.015, y + ph * 0.4], [0.043, r + pw - 0.015, y + ph * 0.4 + 0.008], [0.043, r + 0.015, y + ph * 0.4 + 0.008]], [1, 0, 0], "painted", { tint: [0.4, 0.4, 0.4] });
+    L.poly([[0.039, r, y], [0.039, r + pw, y + skew], [0.039, r + pw, y + ph + skew], [0.039, r, y + ph]], [1, 0, 0], "paper", { tint: t });
+    if (ph > 0.15) L.poly([[0.043, r + 0.015, y + ph * 0.4], [0.043, r + pw - 0.015, y + ph * 0.4], [0.043, r + pw - 0.015, y + ph * 0.4 + 0.008], [0.043, r + 0.015, y + ph * 0.4 + 0.008]], [1, 0, 0], "painted", { tint: [0.4, 0.4, 0.4] });
+    // The flyer with tear-off tabs: a row of small tabs along its foot.
+    if (placed === 2) for (let k = 0; k < 4; k++) L.poly([[0.04, r + 0.005 + k * (pw / 4), y - 0.035], [0.04, r + (k + 1) * (pw / 4) - 0.005, y - 0.035], [0.04, r + (k + 1) * (pw / 4) - 0.005, y], [0.04, r + 0.005 + k * (pw / 4), y]], [1, 0, 0], "paper", { tint: t });
     const pr = r + pw / 2;
     const py = y + ph - 0.03;
     L.poly([[0.047, pr - 0.008, py - 0.008], [0.047, pr + 0.008, py - 0.008], [0.047, pr + 0.008, py + 0.008], [0.047, pr - 0.008, py + 0.008]], [1, 0, 0], "painted", { tint: [1.4, 0.1, 0.08] });
