@@ -101,6 +101,8 @@ export function createNeedsSide(
   let waiting = false;
   // Whether the local player was buying in a grocery last frame, so the till beeps once as the purchase starts to go through.
   let buyingWas = false;
+  // Whether the grocery's hum was asked for last, so the bus is asked only of a change (a play bus that never saw a grocery is left alone).
+  let groceryWas = false;
   // Whether the state stands at its start (no local player seen since a reset), so a frame with none does no work.
   let clean = true;
   const levels = { thirst: 0 as 0 | 1 | 2, hunger: 0 as 0 | 1 | 2, sleep: 0 as 0 | 1 | 2, smell: 0 as 0 | 1 | 2 };
@@ -127,7 +129,8 @@ export function createNeedsSide(
     wet = 0;
     wetAt = -1;
     host.ambient.shower(false);
-    host.ambient.grocery(false);
+    if (groceryWas) host.ambient.grocery(false);
+    groceryWas = false;
     buyingWas = false;
     waiting = false;
   };
@@ -196,7 +199,10 @@ export function createNeedsSide(
 
       // A grocery's chiller hum while the local player stands in one, and the till's beep as a purchase there goes through (`grocerySound.ts`).
       const inGrocery = onFoot && self.inside.place > 0 && isInRoom(self.inside) && roomOf(world === undefined ? state.rngSeed : (world as WalkWorld).forest.seed, self.inside.place)?.name === "grocery";
-      host.ambient.grocery(inGrocery);
+      if (inGrocery !== groceryWas) {
+        groceryWas = inGrocery;
+        host.ambient.grocery(inGrocery);
+      }
       const buying = inGrocery && self.inside.phase === BUYING && self.order.item !== -1;
       if (buying && !buyingWas) host.ambient.till();
       buyingWas = buying;
