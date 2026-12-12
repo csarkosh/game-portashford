@@ -142,6 +142,8 @@ describe("a frame's whole background work", () => {
       d.draw(s);
       return { n, pins: d.shopPins.length };
     };
+    // (The view's coast chunks are kept with the data: made by a first run, so that what is counted is the village's own steps.)
+    calls(() => undefined);
     const plain = calls(() => undefined);
     const clocked = calls(() => new FrameBudget(slow(), 1e12));
     expect(clocked.pins).toBe(plain.pins);

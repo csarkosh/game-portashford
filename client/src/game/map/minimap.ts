@@ -333,6 +333,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
   /** The villages with records at hand: near the view (drawn up close), and near the two ends of a route (their shops' doors and side streets are on it). */
   const sceneNear: Village[] = [];
   const endsA: Village[] = [];
+  const sigRows: Village[] = [];
   const endsB: Village[] = [];
   const ends: Village[] = [];
   /** The villages' record nearby for a route from (ax, az) to (bx, bz): those within 300 m of either end. */
@@ -786,7 +787,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       tables.step(budget);
     }
     // How far each place is by road, once a second (the border pins say it): where the streets' graph is made and the map is shown.
-    if (graph !== null && mode !== "off" && !paused && now - lensAt >= 1) {
+    if (graph !== null && mode !== "off" && !paused && paintedOnce && now - lensAt >= 1) {
       lensAt = now;
       pinLens = tables.places(graph, profile, ox, oz) ?? [];
     }
@@ -795,7 +796,14 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     const w = paused ? bigW : mode === "watch" ? WATCH_W : smallSize;
     const mmpp = paused ? vs.lmpp : mode === "watch" ? watchView(WATCH_W, WATCH_H, f.x, f.z, f.heading).mpp : minimapView(vs, w, smallH, f.x, f.z, f.heading).mpp;
     const clock = mode === "watch" ? formatClock(f.hour) : "";
-    const sig = `${clock}|${route === null ? "" : `${route.pts.length}:${Math.round(route.length)}`}|${slim ?? ""}|${nav.waypoints.length}|${nav.dest?.id ?? 0}${nav.dest?.kind ?? ""}|${paused ? 1 : 0}`;
+    // The villages at hand near the view: one arriving (the warm list finds it after the map was drawn) or going is a change the map draws again for.
+    let villageSig = 0;
+    if (env.villagesNear != null) {
+      const n = env.villagesNear(f.seed, paused ? vs.lcx : f.x, paused ? vs.lcz : f.z, paused ? 3000 : 600, sigRows);
+      villageSig = n;
+      for (const v of sigRows) villageSig = (villageSig * 31 + v.k + 1) | 0;
+    }
+    const sig = `${villageSig}|${clock}|${route === null ? "" : `${route.pts.length}:${Math.round(route.length)}`}|${slim ?? ""}|${nav.waypoints.length}|${nav.dest?.id ?? 0}${nav.dest?.kind ?? ""}|${paused ? 1 : 0}`;
     const px = Math.hypot(f.x - drawn.x, f.z - drawn.z) / mmpp;
     const turned = Math.abs(f.heading - drawn.heading) * (paused ? 34 : mode === "watch" || eased(vs.look) > 0.5 ? 110 : 34);
     if (dirty || sig !== drawn.sig || px >= 1 || !(turned < 1) || mmpp !== drawn.mpp || moving(vs)) {
