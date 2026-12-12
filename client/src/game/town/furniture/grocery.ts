@@ -44,7 +44,7 @@ export function groceryShelf(g: Geo, it: Item): void {
   for (const y of LEVELS) L.box(-ha + 0.02, ha - 0.02, -h + 0.03, h - 0.03, y, y + 0.025, "steel", { tint: STEEL });
   const brand = BRANDS[Math.floor(hash01(key, 51) * BRANDS.length)] as Rgb;
   L.box(-ha, ha, -h, h, 1.62, 1.7, "painted", { tint: brand });
-  const n = Math.max(3, Math.round(len / 0.46));
+  const n = Math.max(3, Math.round(len / 0.55));
   const cell = (len - 0.12) / n;
   for (const sgn of single ? [1] : [1, -1]) {
     const salt = sgn > 0 ? 0 : 977;

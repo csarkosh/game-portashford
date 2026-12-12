@@ -4,12 +4,14 @@
  * The family has three arrangements, picked by the unit's own hash (`dressingOf`) and stepped down to the first that the room is big enough for. Every layout is written for the checkout on the left and mirrored when the
  * hash (or the door, which keeps the checkout out of its way) puts the checkout on the right, so the one set of numbers serves both sides. A free run of stock is 0.6 m deep and every aisle beside one is 1.4 m clear or more.
  *
- * - **straight** (6.5 by 7.0 m and up): the checkout is a counter 2.0 m long down the side wall behind the front hall, 1.0 m out from it, the clerk's aisle behind shut by sideboards. Runs of stock go front to back, with shelving
- *   down the right wall and across the back wall. From the door the aisles recede to the back wall.
- * - **side counter** (8.0 by 9.0 m): a long counter, 3.5 m, down the side wall from the hall to the middle of the room, with the till at its front end, and a deli counter with a pastry case in the back half of the opposite wall. The
- *   stock stands in rows across the room, in pairs back to back, behind a front hall and a main aisle along each wall. From the door the rows are seen end on, and the long counter is at your elbow.
- * - **island** (9.0 by 10.0 m): the checkout across the front corner, its clerk's aisle at the front wall, shelving along the side wall and the back wall in an L, low sideboards down the other side wall, and a free island of stock
- *   in the middle with a lane all round it. From the door the island stands in the open floor, and the till is beside you.
+ * - **straight** (6.5 by 7.0 m and up): the checkout is a belt 2.2 m long down the side wall behind the front hall, 1.0 m out from it, the clerk's aisle behind shut by sideboards. Runs of free gondolas go front to back, with aisles 1.4 m clear
+ *   between them, shelving down the right wall past the produce bins, and across the back wall a chiller wall beside the back room's door. From the door the aisles recede to the chiller at the back.
+ * - **side counter** (8.0 by 9.0 m): a long counter down the side wall from the hall to the middle of the room, the belt at its front end and the deli counter with its pastry case after it, and the chiller wall in the back half of the opposite wall.
+ *   The stock stands in rows across the room, in pairs back to back, between a lane along the counter and a lane before the chiller. From the door the rows are seen end on, and the long counter is at your elbow.
+ * - **island** (9.0 by 10.0 m): the checkout across the front corner, its clerk's aisle at the front wall, shelving along the side wall and the back wall in an L (the chiller beside the back room's door), low sideboards down the other side wall,
+ *   and an island of free gondolas across the open floor with a lane all round it. From the door the island stands in the open floor, and the till is beside you.
+ *
+ * Every shop has the notice board by the door, two produce bins by the door on the far side from the checkout, and baskets by the door on its side, where the door's zone and the way in leave room. The goods lean one way by the hash (dry goods in warm colours, tins and jars in cool ones, or a mix).
  *
  * The street door's zone and the way in are reserved. The customer's place at the checkout (the mark `counter`) is 0.55 m in front of its customers' face.
  *
@@ -38,10 +40,10 @@ const TOWARD_LEFT: Spot = { s: -1, d: 0 };
 const TOWARD_BACK: Spot = { s: 0, d: 1 };
 const TOWARD_FRONT: Spot = { s: 0, d: -1 };
 
-/** The counter's middle from the side wall (1.0 m for the clerk's aisle and half the 0.65 m top), the customers' face of it, and the place a customer stands (0.55 m from it). */
-const COUNTER_S = 1.33;
-const COUNTER_FACE = 1.655;
-const SPOT_S = 2.2;
+/** The checkout belt's middle from the side wall (1.0 m for the clerk's aisle and half its 0.8 m depth), the customers' face of it, and the place a customer stands (0.55 m from it). */
+const BELT_S = 1.4;
+const COUNTER_FACE = 1.8;
+const SPOT_S = 2.35;
 /** A free run of stock is 0.6 m deep, a pair back to back 1.22 m, and an aisle beside one is at least 1.4 m clear. */
 const RUN_DEEP = 0.6;
 const PAIR_DEEP = 1.22;
@@ -98,17 +100,15 @@ const PALETTES: readonly { readonly wall: Rgb; readonly wainscot: Rgb; readonly 
   { wall: [0.86, 1.0, 0.86], wainscot: [0.72, 0.58, 0.38], ceiling: [1.0, 0.98, 0.9], tone: [1, 0.95, 0.8] },
 ];
 
-/** The pieces a free run is made of (a kind and its length), by the stock: dry goods, tins and jars, and a mix. */
-const STOCK: readonly (readonly (readonly [string, number])[])[] = [
-  [["planter", 1.6], ["crate_stack", 0.8], ["crate_stack", 0.8], ["planter", 1.2]],
-  [["crate_stack", 0.8], ["crate_stack", 0.8], ["planter", 2.0], ["crate_stack", 0.8]],
-  [["planter", 1.0], ["crate_stack", 0.8], ["planter", 1.6], ["crate_stack", 0.8]],
-];
-
 /** A browsing customer's place: where they stand and the way they face. */
 type Place = { readonly s: number; readonly d: number; readonly face: Spot };
 /** What a layout hands back: the keeper's place at the till, the customer's place at the counter (the mark), and the places a customer may stand to browse. */
 type Layout = { readonly keeper: Place; readonly spot: Spot; readonly browse: readonly Place[] };
+
+/** The most free gondolas (the ones with goods on both faces, in the open floor) a room holds, and so the most vertices the stock takes. */
+const MAX_FREE = 8;
+/** A free gondola is 2.4 m long. */
+const GONDOLA = 2.4;
 
 /** The design; throws for a site under the straight minimum (callers asked `groceryFits` first). */
 export function aisleDesign(site: AisleSite): Design {
@@ -125,7 +125,6 @@ export function aisleDesign(site: AisleSite): Design {
   const X = (s: number): number => (left ? s : cm(W - s));
   const F = (f: Spot): Spot => (left ? f : { s: f.s === 0 ? 0 : -f.s, d: f.d });
   const put = (kind: string, s: number, d: number, face: Spot, p: readonly number[] = [], opts: { readonly gap?: number; readonly margin?: number; readonly anywhere?: boolean; readonly y?: number } = {}): boolean => b.item(kind, X(s), cm(d), F(face), p, opts);
-  const keep = (s0: number, s1: number, d0: number, d1: number): void => b.reserve(left ? { s0, s1, d0, d1 } : { s0: cm(W - s1), s1: cm(W - s0), d0, d1 });
 
   // ---- what is kept clear: the door's zone and the way in.
   const zoneL = site.doorS - site.doorWidth / 2 - 0.55;
@@ -133,61 +132,110 @@ export function aisleDesign(site: AisleSite): Design {
   const way = max(2.5, min(3, D * 0.4));
   b.reserve({ s0: zoneL - 0.01, s1: zoneR + 0.01, d0: 0, d1: 2.5 });
   b.reserve({ s0: site.doorS - 0.7, s1: site.doorS + 0.7, d0: 0, d1: way });
+  /** The way from the arrival to the customer's place at the checkout, for a hull: in from the door to the hall, along the hall, and to the place. Nothing that is not `anywhere` stands on it. */
+  const route = (spotS: number, spotD: number): void => {
+    const arr = arrivalOf(W, site.doorS);
+    const at = X(spotS);
+    const hall = spotD <= 2.5 ? spotD : 2.0;
+    b.reserve({ s0: arr.s - 0.5, s1: arr.s + 0.5, d0: 0, d1: hall + 0.5 });
+    b.reserve({ s0: min(arr.s, at) - 0.5, s1: max(arr.s, at) + 0.5, d0: hall - 0.5, d1: hall + 0.5 });
+    b.reserve({ s0: at - 0.5, s1: at + 0.5, d0: hall - 0.5, d1: spotD + 0.5 });
+  };
 
   b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "oak", tint: [0.95, 0.85, 0.75] });
   b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: "painted", tint: look.ceiling });
   b.surface({ kind: "floor", s0: 0, s1: W, d0: 0, d1: D, y: 0 });
 
   // ---- shared parts of the layouts.
-  const pieces = STOCK[goods] as (typeof STOCK)[number];
-  /** A free run of stock along `d` (at `s`, from `d0` to `d1`) or along `s` (at `d`, from `s0` to `s1`), facing `face`, pieces in turn from `k`. */
-  const run = (along: "d" | "s", at: number, from: number, to: number, face: Spot, k: number, gap = 0.1): void => {
-    let t = from;
-    for (let i = 0; t + 0.5 <= to; i++) {
-      const [kind, len] = pieces[(i + k) % pieces.length] as (typeof pieces)[number];
-      const l = min(len, to - t);
-      const p = kind === "planter" ? [cm(l)] : [];
-      const ok = along === "d" ? put(kind, at, t + l / 2, face, p, { gap }) : put(kind, t + l / 2, at, face, p, { gap });
-      t += ok ? l + 0.1 : 0.4;
+  /** A gondola of `len` metres: `single` against a wall (0.44 m deep, goods on its front) or free (0.6 m, goods on both faces); the stock leans by the goods. */
+  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number): boolean => put("grocery_shelf", s, d, face, [cm(len), single ? 1 : 0, goods], { gap });
+  /**
+   * Free gondolas end to end, a hand's breadth apart, `total` metres of them in all (no more than the stretch `from` to `to`; as many pieces as 2.4 m goes into it, one at least, none under 1.2 m), centred in that stretch of a run along `d` (at `s`) or along `s` (at `d`).
+   * The room's stock is a budget: 8 gondolas of 2.4 m, 19.2 m of free run, shared out among the runs.
+   */
+  const run = (along: "d" | "s", at: number, from: number, to: number, face: Spot, total: number, gap = 0.1): void => {
+    const length = min(to - from, total);
+    const m = max(1, floor(length / GONDOLA + 1e-6));
+    const len = (length - (m - 1) * 0.1) / m;
+    if (len < 1.2) return;
+    const start = from + (to - from - length) / 2;
+    for (let i = 0; i < m; i++) {
+      const c = start + i * (len + 0.1) + len / 2;
+      if (along === "d") gondola(at, c, face, len, false, gap);
+      else gondola(c, at, face, len, false, gap);
     }
   };
-  /** Shelving down the left wall (`s` 0.26) from `d0` to `d1`, and the right wall's, in pieces of 2.0 m. */
+  /** Shelving down the left wall (`s` 0.26) from `d0` to `d1`, and the right wall's, in gondolas of 2.0 m against the wall. */
   const sideShelves = (d0: number, d1: number, leftWall: boolean, rightWall: boolean): void => {
     for (let d = d0 + 1.0; d + 1.0 <= d1; d += 2.1) {
-      if (leftWall) put("shelf_wall", 0.26, d, TOWARD_RIGHT, [2.0, 1], { gap: 0.1 });
-      if (rightWall) put("shelf_wall", cm(W - 0.26), d, TOWARD_LEFT, [2.0, 1], { gap: 0.1 });
+      if (leftWall) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
+      if (rightWall) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
     }
   };
-  /** The shelving across the back wall, from the left corner's shelving to the right corner's, with the back-room door between. */
+  /**
+   * The back wall: the back room's door a little off the middle by the hash, the chiller wall (`chiller` metres, up to 3.6) on the side of it with more room and standing against the door's jamb, and wall shelves along the rest, from the left corner's shelving to the right corner's.
+   * The chiller is not drawn in the checkout's frame: it goes to whichever side the room has more of.
+   */
   const archS = cm(W / 2 + (roll(19) - 0.5) * min(4, W - 5));
-  const backShelves = (): void => {
+  const backWall = (chiller: boolean): void => {
     b.item("archway", archS, cm(D - 0.12), TOWARD_FRONT, [1.1], { gap: 0.02 });
-    for (let s = 0.55 + 1.0; s + 1.0 <= W - 0.55; s += 2.1) b.item("shelf_wall", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1], { gap: 0.1, margin: 0.02 });
+    const gaps: [number, number][] = [[0.6, archS - 0.85], [archS + 0.85, W - 0.6]];
+    const big = gaps[0]![1] - gaps[0]![0] >= gaps[1]![1] - gaps[1]![0] ? 0 : 1;
+    for (let k = 0; k < 2; k++) {
+      let [a, c] = gaps[k] as [number, number];
+      if (chiller && k === big && c - a >= 2.4) {
+        const len = cm(min(3.6, c - a));
+        // Against the jamb of the back room's door.
+        const at = k === 0 ? c - len / 2 : a + len / 2;
+        b.item("chiller_wall", cm(at), cm(D - 0.42), TOWARD_FRONT, [len], { gap: 0.1 });
+        if (k === 0) c -= len + 0.1;
+        else a += len + 0.1;
+      }
+      for (let s = a + 1.0; s + 1.0 <= c; s += 2.1) b.item("grocery_shelf", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1, goods], { gap: 0.1, margin: 0.02 });
+    }
   };
-  /** A counter with the clerk's aisle behind it, down the left wall: `len` long at `d`, shut by sideboards, with the pastry case and a till's things on it. */
-  const wallCounter = (len: number, d: number): void => {
-    put("cafe_counter", COUNTER_S, d, TOWARD_RIGHT, [len], { gap: 0, anywhere: true });
+  /** The checkout down the left wall: a belt `len` long at depth `d`, its clerk's aisle behind it shut by sideboards, a strip light over the till; the keeper's desk is the belt's own. */
+  const wallBelt = (len: number, d: number): void => {
+    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len], { gap: 0, anywhere: true });
     for (let t = d - len / 2 + 0.6; t <= d + len / 2; t += 1.2) put("sideboard", 0.25, t, TOWARD_RIGHT, [], { gap: 0, anywhere: true });
-    put("pastry_case", COUNTER_S, d - len / 2 + 0.6, TOWARD_RIGHT, [1.1], { anywhere: true, y: 1.0 });
-    put("tabletop", COUNTER_S, d - len / 2 + 1.5, TOWARD_RIGHT, [2], { anywhere: true, y: 1.0 });
     b.light({ s: X(0.9), d: cm(d - len / 2 + 0.8), y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
+  };
+  /** Two produce bins, 1.6 m each, against the right wall just inside the entry (opposite the checkout): they keep off the door's zone and the way, as anything not placed anywhere does. The depth they end at is answered. */
+  const bins = (): number => {
+    let end = HALL;
+    for (const d of [1.1, 2.8]) if (put("produce_bin", cm(W - 0.43), d, TOWARD_LEFT, [1.6], { gap: 0.05 })) end = max(end, d + 0.8 + 0.1);
+    return end;
+  };
+  /** A stack of baskets by the door on the checkout's side, against the front wall, just off the door's zone. */
+  const baskets = (): void => {
+    const near = left ? site.doorS : W - site.doorS;
+    put("basket_stack", cm(near - site.doorWidth / 2 - 0.55 - 0.35), 0.5, TOWARD_BACK, [], { gap: 0.05 });
   };
 
   let layout: Layout;
   if (arrangement === "straight") {
-    // ---- the checkout 2.0 m long down the left wall behind the front hall, at a depth the hash picks.
+    // ---- the checkout 2.2 m long down the left wall behind the front hall, at a depth the hash picks.
     const tillD = cm(3.7 + 0.5 * floor(roll(18) * min(4, 1 + floor((D - 7.4) / 0.5))));
-    keep(COUNTER_FACE, COUNTER_FACE + AISLE_MIN, 2.0, tillD + 1.2);
-    wallCounter(2.0, tillD);
-    sideShelves(HALL, D - 0.5, true, true);
-    backShelves();
-    // Free runs, front to back, with aisles between them and the shelving.
+    route(SPOT_S, tillD);
+    b.reserve(left ? { s0: COUNTER_FACE, s1: COUNTER_FACE + AISLE_MIN, d0: 2.0, d1: tillD + 1.2 } : { s0: cm(W - COUNTER_FACE - AISLE_MIN), s1: cm(W - COUNTER_FACE), d0: 2.0, d1: tillD + 1.2 });
+    wallBelt(2.2, tillD);
+    const binEnd = bins();
+    baskets();
+    sideShelves(HALL, D - 0.5, true, false);
+    for (let d = max(HALL, binEnd) + 1.0; d + 1.0 <= D - 0.5; d += 2.1) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
+    backWall(true);
+    // Free runs, front to back, with aisles between them and the shelving: at most 8 free gondolas in all.
     const xL = COUNTER_FACE;
     const xR = W - WALL_SHELF;
-    const n = max(0, floor((xR - xL - AISLE_MIN) / (RUN_DEEP + AISLE_MIN)));
+    const n = min(MAX_FREE, max(0, floor((xR - xL - AISLE_MIN) / (RUN_DEEP + AISLE_MIN))));
     const aisle = (xR - xL - RUN_DEEP * n) / (n + 1);
     const runEnd = D - 2.4;
-    for (let k = 0; k < n; k++) run("d", cm(xL + aisle * (k + 1) + RUN_DEEP * k + RUN_DEEP / 2), HALL, runEnd, TOWARD_RIGHT, k);
+    for (let k = 0; k < n; k++) {
+      const s = cm(xL + aisle * (k + 1) + RUN_DEEP * k + RUN_DEEP / 2);
+      // A run whose far face is nearer than an aisle to the produce bins starts after them.
+      const start = W - 0.83 - (s + RUN_DEEP / 2) < AISLE_MIN ? max(HALL, binEnd + 0.8) : HALL;
+      run("d", s, start, runEnd, TOWARD_RIGHT, (MAX_FREE * GONDOLA) / n);
+    }
     // Customers browse in the aisles after the checkout's own, at the front or the back of them.
     const browse: Place[] = [];
     for (let j = 1; j <= n; j++) {
@@ -197,70 +245,77 @@ export function aisleDesign(site: AisleSite): Design {
     }
     layout = { keeper: { s: 0.75, d: tillD, face: TOWARD_RIGHT }, spot: { s: SPOT_S, d: tillD }, browse };
   } else if (arrangement === "side-counter") {
-    // ---- a counter 3.5 m long down the left wall from the front hall, the till at its front end; across the room the deli counter with its pastry case in the back half of the right wall.
-    const len = 3.5;
-    const counterD = cm(HALL + 0.1 + len / 2);
-    keep(COUNTER_FACE, COUNTER_FACE + AISLE_MIN, 2.0, counterD + len / 2 + 0.3);
-    wallCounter(len, counterD);
-    const deliD = cm(D - 4.2);
-    put("cafe_counter", cm(W - COUNTER_S), deliD, TOWARD_LEFT, [2.5], { gap: 0, anywhere: true });
-    for (const t of [deliD - 0.6, deliD + 0.6]) put("sideboard", cm(W - 0.25), t, TOWARD_LEFT, [], { gap: 0, anywhere: true });
-    put("pastry_case", cm(W - COUNTER_S), deliD - 0.5, TOWARD_LEFT, [1.1], { anywhere: true, y: 1.0 });
-    put("tabletop", cm(W - COUNTER_S), deliD + 0.5, TOWARD_LEFT, [4], { anywhere: true, y: 1.0 });
-    sideShelves(HALL, D - 0.5, false, true);
-    // The left wall's shelving past the long counter, to the back corner.
-    for (let d = counterD + len / 2 + 0.5 + 1.0; d + 1.0 <= D - 0.5; d += 2.1) put("shelf_wall", 0.26, d, TOWARD_RIGHT, [2.0, 1], { gap: 0.1 });
-    backShelves();
-    // Rows of stock across the room, in pairs back to back: each pair 1.22 m deep with 1.4 m aisles, from the first lane beside the counter to the lane before the deli.
-    const xa = COUNTER_FACE + AISLE_MIN;
-    const xb = cm(W - COUNTER_FACE - AISLE_MIN);
-    const rows = floor((D - 1.9 - PAIR_DEEP / 2 - 3.72) / (PAIR_DEEP + AISLE_MIN)) + 1;
-    const spanAt = min(xb - xa, 9.6);
-    const from = cm(xa + (xb - xa - spanAt) / 2);
+    // ---- the long counter down the left wall from the front hall: the belt at its front end, the deli counter (with its pastry case) after it; across the room the chiller wall in the back half of the right wall, shelves before it.
+    const beltD = cm(HALL + 0.1 + 1.1);
+    const deliLen = cm(min(2.6, D - 1.9 - (beltD + 1.1) - 0.1));
+    const deliD = cm(beltD + 1.1 + deliLen / 2);
+    route(SPOT_S, beltD);
+    b.reserve(left ? { s0: COUNTER_FACE, s1: COUNTER_FACE + AISLE_MIN, d0: 2.0, d1: deliD + deliLen / 2 + 0.3 } : { s0: cm(W - COUNTER_FACE - AISLE_MIN), s1: cm(W - COUNTER_FACE), d0: 2.0, d1: deliD + deliLen / 2 + 0.3 });
+    wallBelt(2.2, beltD);
+    put("cafe_counter", 1.4, deliD, TOWARD_RIGHT, [deliLen], { gap: 0, anywhere: true });
+    for (let t = deliD - deliLen / 2 + 0.6; t <= deliD + deliLen / 2; t += 1.2) put("sideboard", 0.25, t, TOWARD_RIGHT, [], { gap: 0, anywhere: true });
+    put("pastry_case", 1.4, deliD - 0.5, TOWARD_RIGHT, [1.1], { anywhere: true, y: 1.0 });
+    put("tabletop", 1.4, deliD + 0.5, TOWARD_RIGHT, [2], { anywhere: true, y: 1.0 });
+    const binEnd = bins();
+    baskets();
+    const chillerLen = cm(min(3.6, D - 5.4));
+    const chillerD = cm(D - 0.7 - chillerLen / 2);
+    put("chiller_wall", cm(W - 0.43), chillerD, TOWARD_LEFT, [chillerLen], { gap: 0.1 });
+    for (let d = max(HALL, binEnd) + 1.0; d + 1.0 <= chillerD - chillerLen / 2 - 0.1; d += 2.1) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
+    // The left wall's shelving past the deli, to the back corner.
+    for (let d = deliD + deliLen / 2 + 0.5 + 1.0; d + 1.0 <= D - 0.5; d += 2.1) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
+    backWall(false);
+    // Rows of stock across the room, in pairs back to back: each pair 1.22 m deep with 1.4 m aisles, from the lane beside the counter to the lane before the chiller.
+    const xa = cm(COUNTER_FACE + AISLE_MIN + 0.02);
+    const xb = cm(W - 0.8 - AISLE_MIN - 0.02);
+    const rows = min(3, floor((D - 1.9 - PAIR_DEEP / 2 - 3.72) / (PAIR_DEEP + AISLE_MIN)) + 1);
+    const each = (MAX_FREE * GONDOLA) / (2 * rows);
     const browse: Place[] = [];
     for (let r = 0; r < rows; r++) {
       const dc = cm(3.72 + r * (PAIR_DEEP + AISLE_MIN));
-      run("s", cm(dc - 0.31), from, from + spanAt, TOWARD_FRONT, r, 0.02);
-      run("s", cm(dc + 0.31), from, from + spanAt, TOWARD_BACK, r, 0.02);
-      browse.push({ s: cm(from + spanAt * 0.25), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_FRONT });
-      browse.push({ s: cm(from + spanAt * 0.75), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_BACK });
+      run("s", cm(dc - 0.31), xa, xb, TOWARD_FRONT, each, 0.02);
+      run("s", cm(dc + 0.31), xa, xb, TOWARD_BACK, each, 0.02);
+      browse.push({ s: cm(xa + (xb - xa) * 0.25), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_FRONT });
+      browse.push({ s: cm(xa + (xb - xa) * 0.75), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_BACK });
     }
-    layout = { keeper: { s: 0.75, d: cm(counterD - len / 2 + 0.6), face: TOWARD_RIGHT }, spot: { s: SPOT_S, d: counterD }, browse };
+    layout = { keeper: { s: 0.75, d: beltD, face: TOWARD_RIGHT }, spot: { s: SPOT_S, d: beltD }, browse };
   } else {
     // ---- the checkout across the front corner, its customers' side to the room, the clerk's aisle between it and the front wall shut by a slat screen at its far end.
     const space = frontSpace(site, left);
-    const len = cm(min(2.0, space - 0.53));
+    const len = cm(min(2.2, space - 0.53));
     const tillS = cm(0.4 + len / 2);
-    const tillD = 1.475;
-    put("cafe_counter", tillS, tillD, TOWARD_BACK, [len], { gap: 0, anywhere: true });
+    const tillD = 1.55;
+    const spotD = cm(tillD + 0.4 + 0.55);
+    route(tillS, spotD);
+    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len], { gap: 0, anywhere: true });
     put("slat_screen", cm(0.4 + len + 0.07), 0.66, TOWARD_RIGHT, [0.96], { gap: 0, anywhere: true, margin: 0.01 });
-    put("pastry_case", tillS - len / 2 + 0.6, tillD, TOWARD_BACK, [1.1], { anywhere: true, y: 1.0 });
-    put("tabletop", tillS + len / 2 - 0.5, tillD, TOWARD_BACK, [2], { anywhere: true, y: 1.0 });
     b.light({ s: X(tillS), d: 0.9, y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
-    keep(0.3, cm(tillS + 1.4), 1.9, 3.1);
-    // Shelving down the left wall past the checkout and across the back wall, an L; low sideboards down the right wall.
-    for (let d = 4.1; d + 1.0 <= D - 0.5; d += 2.1) put("shelf_wall", 0.26, d, TOWARD_RIGHT, [2.0, 1], { gap: 0.1 });
-    backShelves();
-    for (let d = 3.6; d + 0.6 <= D - 0.9; d += 1.3) put("sideboard", cm(W - 0.25), d, TOWARD_LEFT, [], { gap: 0.1 });
-    // The island: two runs of stock back to back, 1.22 m deep, with a lane of 1.4 m round it, in the open floor.
+    b.reserve(left ? { s0: 0.3, s1: cm(tillS + 1.4), d0: 1.9, d1: 3.3 } : { s0: cm(W - tillS - 1.4), s1: cm(W - 0.3), d0: 1.9, d1: 3.3 });
+    const binEnd = bins();
+    baskets();
+    // Shelving down the left wall past the checkout and across the back wall, an L; low sideboards down the right wall past the bins.
+    for (let d = 4.1; d + 1.0 <= D - 0.5; d += 2.1) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
+    backWall(true);
+    for (let d = max(3.6, binEnd + 0.7); d + 0.6 <= D - 0.9; d += 1.3) put("sideboard", cm(W - 0.25), d, TOWARD_LEFT, [], { gap: 0.1 });
+    // The island: two rows of free gondolas back to back, 1.22 m deep, with a lane of 1.4 m round it, in the open floor.
     const sa = WALL_SHELF + AISLE_MIN;
-    const sb = W - WALL_SHELF - AISLE_MIN;
-    const length = cm(min(8.0, sb - sa));
+    const sb = W - 0.8 - AISLE_MIN;
+    const length = cm(min(6.0, sb - sa));
     const s0 = cm(sa + (sb - sa - length) / 2);
     const dc = cm(4.2 + (D - 6.8) * (0.3 + 0.4 * roll(18)));
-    run("s", cm(dc - 0.31), s0, s0 + length, TOWARD_FRONT, 0, 0.02);
-    run("s", cm(dc + 0.31), s0, s0 + length, TOWARD_BACK, 0, 0.02);
+    run("s", cm(dc - 0.31), s0, s0 + length, TOWARD_FRONT, length, 0.02);
+    run("s", cm(dc + 0.31), s0, s0 + length, TOWARD_BACK, length, 0.02);
     const browse: Place[] = [
       { s: cm(sa - AISLE_MIN / 2 - 0.1), d: cm(dc - 0.5), face: TOWARD_LEFT },
       { s: cm(sa - AISLE_MIN / 2 - 0.1), d: cm(dc + 0.7), face: TOWARD_LEFT },
       { s: cm(s0 + length * 0.4), d: cm(dc + PAIR_DEEP / 2 + AISLE_MIN / 2), face: TOWARD_FRONT },
       { s: cm(s0 + length + 0.7), d: dc, face: TOWARD_RIGHT },
     ];
-    layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: cm(tillD + 0.325 + 0.55) }, browse };
+    layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: spotD }, browse };
   }
 
   // ---- the lights: round flush lights over the room.
-  const cols = max(2, min(6, floor(W / 3)));
+  const cols = max(2, min(5, floor(W / 3.6)));
   const lightRows = D < 9 ? [2.4, D - 2.2] : [2.4, cm(D / 2), D - 2.2];
   for (let i = 0; i < cols; i++) {
     for (const d of lightRows) {
@@ -274,6 +329,13 @@ export function aisleDesign(site: AisleSite): Design {
   if (H >= 3.0) {
     const at = onWall("back", cm(W / 2), W, D);
     b.decorate({ kind: "chalkboard", s: at.s, d: at.d, y: min(H - 0.45, 2.6), face: at.face, w: cm(min(2.6, W * 0.35)), h: 0.55, text: `${site.name.toUpperCase().slice(0, 24)}|WATER  PRETZELS|PASTRY  SANDWICHES` });
+  }
+  // The notice board on the front wall's inside, beside the door and off its zone, on the side the hash prefers when both have room.
+  const sides = roll(17) < 0.5 ? [zoneL - 0.3 - 0.45, zoneR + 0.3 + 0.45] : [zoneR + 0.3 + 0.45, zoneL - 0.3 - 0.45];
+  const board = sides.find((s) => s >= 0.55 && s <= W - 0.55);
+  if (board !== undefined) {
+    const at = onWall("front", cm(board), W, D);
+    b.decorate({ kind: "notice_board", s: at.s, d: at.d, y: 1.5, face: at.face, w: 0.9, h: 0.7 });
   }
   b.item("ceiling_fan", cm(W * 0.5), cm(D * 0.5), TOWARD_RIGHT, [], { anywhere: true });
   const wallSpecs = [

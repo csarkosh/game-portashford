@@ -3,9 +3,10 @@ import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { Design } from "../../src/sim/inside/design.js";
 import { ARRANGEMENT_MIN, aisleDesign, arrangementOf, dressingOf, type AisleSite, type Arrangement } from "../../src/sim/inside/designs/aisle.js";
+import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { ITEM_FOOT } from "../../src/sim/inside/kinds.js";
 import { insideRooms } from "../../src/sim/inside/rooms.js";
-import { CELL, centre, floodOf, type Flood } from "./designHelpers.js";
+import { CELL, FIT, R, centre, floodOf, type Flood } from "./designHelpers.js";
 import { ALL_SEEDS } from "./seeds.js";
 
 /** A grocery site of a width and depth, its door in the middle. */
@@ -151,4 +152,49 @@ describe("the grocery's three arrangements", () => {
     const sigs = [...byArr.values()].map(sig);
     expect(new Set(sigs).size).toBe(3);
   });
+
+  it("keeps 1.4 m clear between any two stocked runs, and the way from the door to the counter's place clear for a hull", () => {
+    const STOCKED = ["grocery_shelf", "chiller_wall", "produce_bin", "cafe_counter", "checkout_belt"];
+    for (const [w, d] of [[6.5, 7], [8, 9], [9, 10], [12, 13.5], [20, 13.5]] as const) {
+      for (let id = 0; id < 30; id++) {
+        const s = odd(id, w, d);
+        const design = aisleDesign(s);
+        const label = `${w}x${d} id ${id} (${dressingOf(s).arrangement})`;
+        const stocked = design.items.filter((i) => STOCKED.includes(i.kind) && (i.y ?? 0) === 0);
+        for (let i = 0; i < stocked.length; i++) {
+          for (let j = i + 1; j < stocked.length; j++) {
+            const a = stocked[i]!;
+            const b = stocked[j]!;
+            const fa = ITEM_FOOT[a.kind]!(a.p)!;
+            const fb = ITEM_FOOT[b.kind]!(b.p)!;
+            const ext = (it: typeof a, f: typeof fa): [number, number] => [Math.abs(it.face.s) * f.ha + Math.abs(it.face.d) * f.hb, Math.abs(it.face.d) * f.ha + Math.abs(it.face.s) * f.hb];
+            const [as, ad] = ext(a, fa);
+            const [bs, bd] = ext(b, fb);
+            const gap = Math.hypot(Math.max(0, Math.abs(a.s - b.s) - as - bs), Math.max(0, Math.abs(a.d - b.d) - ad - bd));
+            // Pieces of one run and the two faces of one gondola touch (to a hand's breadth); anything else is an aisle. Two pieces against walls (that meet at a corner, or one wall's gap past its end) are corners, not aisles: a slot under 0.82 m is shut to a hull and a wider one is the open corner, and the flood walks both.
+            const walled = (it: typeof a, e: [number, number]): boolean => {
+              // A counter or a belt has its clerk's aisle (1.0 m) between it and its wall, or the front wall.
+              const m = it.kind === "cafe_counter" || it.kind === "checkout_belt" ? 1.1 : 0.1;
+              return it.s - e[0] < m || it.s + e[0] > design.width - m || it.d - e[1] < m + 0.2 || it.d + e[1] > design.depth - 0.1;
+            };
+            if (gap > 0.13 && !(walled(a, [as, ad]) && walled(b, [bs, bd]))) expect(gap, `${label}: ${a.kind} at ${a.s}, ${a.d} and ${b.kind} at ${b.s}, ${b.d}`).toBeGreaterThanOrEqual(1.38);
+          }
+        }
+        // The way: in from the door's place to the hall, along the hall to the counter's place, and to it, with a hull's radius clear of everything the whole way.
+        const mark = design.marks!.find((m) => m.name === "counter")!;
+        const hall = mark.d <= 2.5 ? mark.d : 2.0;
+        const way: [number, number][] = [[design.arrive.s, design.arrive.d], [design.arrive.s, hall], [mark.s, hall], [mark.s, mark.d]];
+        for (let k = 0; k + 1 < way.length; k++) {
+          const [s0, d0] = way[k]!;
+          const [s1, d1] = way[k + 1]!;
+          const n = Math.max(1, Math.ceil(Math.hypot(s1 - s0, d1 - d0) / 0.1));
+          for (let t = 0; t <= n; t++) {
+            const ps = s0 + ((s1 - s0) * t) / n;
+            const pd = d0 + ((d1 - d0) * t) / n;
+            expect(fitsDesign(design, ps, pd, 0, R, FIT), `${label}: the way at ${ps.toFixed(2)}, ${pd.toFixed(2)}`).toBe(true);
+          }
+        }
+      }
+    }
+  }, timeLimit(300_000));
 });

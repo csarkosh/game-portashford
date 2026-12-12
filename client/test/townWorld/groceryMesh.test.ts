@@ -1,3 +1,4 @@
+import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import type { Decor, Item, Spot } from "../../src/sim/inside/design.js";
 import { DECOR_KINDS, ITEM_FOOT } from "../../src/sim/inside/kinds.js";
@@ -6,7 +7,11 @@ import type { BakedLight } from "../../src/game/town/designLight.js";
 import { DECOR, ITEMS } from "../../src/game/town/furniture/index.js";
 import { Geo } from "../../src/game/town/furniture/kit.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
+import { insideRooms } from "../../src/sim/inside/rooms.js";
+import { meshOf } from "./roomMeshes.js";
 
+/** The seeds the rooms are drawn on: the game's four, and three more whose towns hold all three arrangements (seed 12) or an island and a straight one (2, 10). */
+const SEEDS = [20261121, 1175766972, 1, 6, 12, 2, 10];
 const KINDS = ["grocery_shelf", "produce_bin", "chiller_wall", "checkout_belt", "basket_stack"];
 
 /** A context that lays a room's frame as the world's own (`s` is x, `d` is z, the floor at y 0), lit evenly, and the materials each polygon was laid in. */
@@ -118,4 +123,61 @@ describe("the grocery's furniture", () => {
       }
     }
   });
+
+describe("the grocery rooms drawn", () => {
+  const verts = new Map<string, number>();
+  it("draws every grocery room of the seeds under 30,000 vertices, inside its box, and not far over the cafe on the same seed", () => {
+    const lines: string[] = [];
+    let most = 0;
+    let cafeMost = 0;
+    for (const seed of SEEDS) {
+      const rooms = insideRooms(seed);
+      const cafe = meshOf(seed, 1).positions.length / 3;
+      cafeMost = Math.max(cafeMost, cafe);
+      for (const [index, room] of rooms.entries()) {
+        if (room.name !== "grocery") continue;
+        const a = meshOf(seed, index);
+        const n = a.positions.length / 3;
+        verts.set(`${seed}:${room.id}`, n);
+        most = Math.max(most, n);
+        lines.push(`seed ${seed} room ${room.id} (${room.design.items.length} items): ${n} vertices, ${a.indices.length / 3} triangles; the cafe ${cafe}`);
+        expect(n, `${seed} room ${room.id}`).toBeLessThan(30_000);
+        let bad = 0;
+        for (let i = 0; i < n; i++) {
+          const dx = a.positions[i * 3]! - room.ox;
+          const dz = a.positions[i * 3 + 2]! - room.oz;
+          const s = dx * room.tx + dz * room.tz;
+          const d = -(dx * room.nx + dz * room.nz);
+          const y = a.positions[i * 3 + 1]! - room.floorY;
+          if (s < room.s0 - 0.1 || s > room.s1 + 0.1 || d < -0.1 || d > room.depth + 1.7 || y < -0.3 || y > room.ceiling + 0.1) bad++;
+        }
+        expect(bad, `${seed} room ${room.id}: vertices outside its box`).toBe(0);
+      }
+    }
+    console.log(`[grocery] ${lines.join("\n[grocery] ")}\n[grocery] largest grocery ${most}, largest cafe ${cafeMost}`);
+    expect(verts.size).toBeGreaterThan(8);
+    expect(most).toBeLessThan(1.6 * cafeMost);
+  }, 300_000);
+
+  it("uses the new kinds: every grocery has a checkout belt, a gondola and a notice board; some have a chiller wall, produce bins and baskets", () => {
+    const seen: Record<string, number> = {};
+    for (const seed of SEEDS) {
+      for (const room of insideRooms(seed).filter((r) => r.name === "grocery")) {
+        const kinds = room.design.items.map((i) => i.kind);
+        expect(kinds, `${seed} room ${room.id}`).toContain("checkout_belt");
+        expect(kinds, `${seed} room ${room.id}`).toContain("grocery_shelf");
+        expect(room.design.decor.some((d) => d.kind === "notice_board"), `${seed} room ${room.id}: a notice board`).toBe(true);
+        for (const k of new Set(kinds)) seen[k] = (seen[k] ?? 0) + 1;
+        const free = room.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[1] !== 1).length;
+        expect(free, `${seed} room ${room.id}: free gondolas`).toBeLessThanOrEqual(8);
+        expect(kinds.filter((k) => k === "produce_bin").length).toBeLessThanOrEqual(2);
+        expect(kinds.filter((k) => k === "chiller_wall").length).toBeLessThanOrEqual(1);
+        expect(kinds.filter((k) => k === "basket_stack").length).toBeLessThanOrEqual(2);
+      }
+    }
+    expect(seen.chiller_wall).toBeGreaterThan(0);
+    expect(seen.produce_bin).toBeGreaterThan(0);
+    expect(seen.basket_stack).toBeGreaterThan(0);
+  });
+});
 });
