@@ -1,18 +1,27 @@
 // What the page tells of the opening (`game/opening/openingRows.ts`): the rows' fields from the marks, and when each row is sent.
 import { describe, expect, it } from "vitest";
+import type { BlockDetail, BlockWatch } from "../../src/game/opening/blackBlocks.js";
 import { CARD_BLACK_MS, CARD_MS } from "../../src/game/coldOpen/titleCard.js";
 import {
   CARD_FIXED_MS,
   DRIVE_STAGES,
+  blackParts,
   coldLoadedFields,
   coldStartFields,
   createOpeningTell,
   driveFailedFields,
+  driveFirstFields,
+  driveHandedFields,
+  FIRST_WATCH_MS,
+  HANDED_WATCH_MS,
   driveInFields,
+  driveWhyFields,
+  engineFields,
   keptLook,
   stageReached,
   titleCardFields,
   type KeepFields,
+  type OpeningTellDeps,
   type Machine,
   type RowFields,
 } from "../../src/game/opening/openingRows.js";
@@ -170,7 +179,7 @@ describe("the rows' fields", () => {
 });
 
 /** The tell on a clock the test moves, with the marks it reads and what it sent and flushed. */
-function telling(machine: Machine = PHONE) {
+function telling(machine: Machine = PHONE, extra: Partial<Pick<OpeningTellDeps, "engineReady" | "blocks" | "firstBlocks" | "handedBlocks" | "later">> = {}) {
   let now = 0;
   const marks: Record<string, number> = {};
   const log: string[] = [];
@@ -192,6 +201,7 @@ function telling(machine: Machine = PHONE) {
       keepAsked.push(built);
       return built ? { keepPhone: true, keepOff: "budget" } : PHONE_KEPT;
     },
+    ...extra,
   });
   return {
     tell,
@@ -245,7 +255,7 @@ describe("when the rows are sent", () => {
     // The row waits for the cut, which comes at once where the controls took the mouse.
     expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon"]);
     t.tell.cut(false);
-    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "beacon"]);
+    expect(t.log).toEqual(["cold_start", "flush", "cold_loaded", "title_card", "beacon", "drive_in", "drive_why", "beacon"]);
     expect(t.row("title_card")).toEqual({ ms: 89_000, tier: "low", low: true, finger: true });
     expect(t.row("drive_in")).toMatchObject({ black: 3_000, hidMs: 0, cutMs: 0, launched: 400, roadWaitOver: 1_500, stands: 8_000, kept: "built", drive: true, heap: 300 });
     // The phone's keep: the cold open's start says it before any town was offered to the keep, the drive in's with the budget known.
@@ -327,7 +337,7 @@ describe("when the rows are sent", () => {
     t.tell.engaging(true, 0);
     t.tell.cut(false);
     t.tell.failed("start");
-    expect(t.log).toEqual(["cold_start", "flush", "title_card", "beacon", "drive_in", "beacon", "cold_start", "flush"]);
+    expect(t.log).toEqual(["cold_start", "flush", "title_card", "beacon", "drive_in", "drive_why", "beacon", "cold_start", "flush"]);
     expect(t.rows.filter((r) => r.name === "cold_start").map((r) => r.fields.run)).toEqual([1, 2]);
   });
 
@@ -431,5 +441,472 @@ describe("the tell never stops the game", () => {
     const failing = Promise.reject(new Error("hold"));
     expect(tell.held(failing)).toBe(failing);
     await expect(failing).rejects.toThrow("hold");
+  });
+});
+
+/** What `__engineReady()` says (the engine's marks in the page's ms, its wait's counts and the stall's sums), for a session launched at CARD_AT + 400. */
+const ENGINE = {
+  marks: { sceneryReady: CARD_AT + 9_000, drawnSettled: CARD_AT + 9_300 },
+  settle: { tries: 20, waits: { modules: 2, pipelines: 5, makes: 3 }, last: "makes" },
+  compiles: 61,
+  device: { kept: false, off: "unasked", maps: 0 },
+  stall: { compileMs: 1_320, compileMaxMs: 240, compileLast: "x".repeat(60), compileLastMs: 9_100, blockMs: 900, blockMaxMs: 300, settleBlockMs: 120, blockBy: "longtask" },
+};
+
+describe("what the engine says of the wait", () => {
+  it("reads the counts, the stall's sums and the device, the marks as ms from the card, and cuts the pipeline's label to 40 characters", () => {
+    const fields = engineFields(ENGINE, CARD_AT, CARD_AT + 400);
+    expect(fields).toEqual({
+      scenery: 9_000,
+      settled: 9_300,
+      waitModules: 2,
+      waitPipelines: 5,
+      waitMakes: 3,
+      compiles: 61,
+      compileMs: 1_320,
+      compileMaxMs: 240,
+      compileLastMs: 9_100,
+      blockBy: "longtask",
+      blockMs: 900,
+      blockMaxMs: 300,
+      settleBlockMs: 120,
+      compileLast: "x".repeat(40),
+      deviceKept: false,
+      deviceKeptOff: "unasked",
+    });
+  });
+
+  it("moves the engine's launch-relative scenery and settled to ms from the card by the launched mark", () => {
+    const fields = engineFields({ sceneryMs: 8_000, settledMs: 8_500 }, CARD_AT, CARD_AT + 400);
+    expect(fields).toEqual({ scenery: 8_400, settled: 8_900 });
+    // Without a launched mark there is nothing to move them by.
+    expect(engineFields({ sceneryMs: 8_000 }, CARD_AT, undefined)).toEqual({});
+  });
+
+  it("gives nothing for an engine without the fields, or no engine, or a record of the wrong kind", () => {
+    expect(engineFields(undefined, CARD_AT, 1)).toEqual({});
+    expect(engineFields(null, CARD_AT, 1)).toEqual({});
+    expect(engineFields("record", CARD_AT, 1)).toEqual({});
+    expect(engineFields({ marks: { sceneryReady: null }, compiles: "many", stall: { compileMs: NaN, compileLast: "" } }, CARD_AT, 1)).toEqual({});
+  });
+});
+
+describe("what the black spent", () => {
+  it("is the phone's: town 7399, engine ready 9142, the card's 7050, a black of 2092", () => {
+    expect(blackParts({ town: 7_399, engineReady: 9_142, scenery: 9_000 }, 2_092)).toEqual({ blackTown: 349, blackEngine: 1_743, blackSettle: 142, blackRest: 0 });
+  });
+
+  it("counts a town standing before the card's time as no black, and the engine's wait from the card's time then", () => {
+    expect(blackParts({ town: 5_000, engineReady: 9_000, scenery: 2_000 }, 1_950)).toEqual({ blackTown: 0, blackEngine: 1_950, blackSettle: 1_950, blackRest: 0 });
+  });
+
+  it("leaves what no stage says to the rest, and a part whose stage did not stand out", () => {
+    expect(blackParts({ town: 8_000 }, 3_000)).toEqual({ blackTown: 950, blackRest: 2_050 });
+    expect(blackParts({ engineReady: 9_000 }, 2_500)).toEqual({ blackEngine: 1_950, blackRest: 550 });
+    expect(blackParts({}, 100)).toEqual({ blackRest: 100 });
+  });
+});
+
+describe("drive_in says what the black waited for, and drive_why the engine's account", () => {
+  const flags = { kept: "hit", drive: true, heap: {}, hidMs: 0, from: null, keep: NO_PHONE } as const;
+  const marks = { ...ALL_MARKS, town: CARD_AT + 7_399, engineReady: CARD_AT + 9_142, engage: CARD_AT + CARD_FIXED_MS + 2_092 };
+
+  it("carries the derived parts, the last stage, the black's blocks and whether the device was kept", () => {
+    const fields = driveInFields(marks, DESKTOP, { ...flags, engine: ENGINE, blocks: { ms: 340, max: 210, by: "longtask" } })!;
+    expect(fields).toMatchObject({ black: 2_092, last: "stands", blackTown: 349, blackEngine: 1_743, blackSettle: 142, blackRest: 0, blackBlockMs: 340, blackBlockMax: 210, deviceKept: false });
+    // The engine's account is the other row's.
+    for (const key of ["scenery", "compiles", "compileMs", "blockMs", "waitPipelines"]) expect(fields).not.toHaveProperty(key);
+    expectAdmitted("drive_in", { ...fields, cutMs: 0 });
+  });
+
+  it("fits the server's 40 fields with every stage standing, the heap, the engine's 4 of context and cutMs", () => {
+    const fields = driveInFields(ALL_MARKS, PHONE, { ...flags, heap: { heap: 1, heapTotal: 2 }, engine: ENGINE, blocks: { ms: 1, max: 1, by: "frames" }, keep: PHONE_KEPT })!;
+    fields.cutMs = 0;
+    // Pinned: a field added to the row must fit under the server's limit.
+    expect(Object.keys(fields)).toHaveLength(34);
+    expect(Object.keys(fields).length + CONTEXT_FIELDS).toBeLessThanOrEqual(MAX_FIELDS);
+    for (const key of ["last", "blackTown", "blackEngine", "blackSettle", "blackRest", "blackBlockMs", "blackBlockMax", "deviceKept"]) expect(fields, key).toHaveProperty(key);
+  });
+
+  it("leaves the engine's and the blocks' fields out for an engine and a browser that say none", () => {
+    const fields = driveInFields(marks, DESKTOP, flags)!;
+    for (const key of ["blackSettle", "blackBlockMs", "blackBlockMax", "deviceKept"]) expect(fields).not.toHaveProperty(key);
+    expect(fields).toMatchObject({ blackTown: 349, blackEngine: 1_743, last: "stands" });
+    expect(driveInFields(marks, DESKTOP, { ...flags, blocks: null })).not.toHaveProperty("blackBlockMs");
+  });
+
+  it("drive_why says the black again, every field the engine gives, and the machine, within the limit", () => {
+    const fields = driveWhyFields(marks, PHONE, { ...ENGINE, stall: { ...ENGINE.stall, blockBy: "longtask" } })!;
+    expect(fields).toEqual({
+      black: 2_092,
+      scenery: 9_000,
+      settled: 9_300,
+      waitModules: 2,
+      waitPipelines: 5,
+      waitMakes: 3,
+      compiles: 61,
+      compileMs: 1_320,
+      compileMaxMs: 240,
+      compileLastMs: 9_100,
+      blockMs: 900,
+      blockMaxMs: 300,
+      settleBlockMs: 120,
+      blockBy: "longtask",
+      compileLast: "x".repeat(40),
+      deviceKept: false,
+      deviceKeptOff: "unasked",
+      tier: "low",
+      low: true,
+      finger: true,
+    });
+    expect(Object.keys(fields).length + CONTEXT_FIELDS).toBeLessThanOrEqual(MAX_FIELDS);
+    expectAdmitted("drive_why", fields);
+  });
+
+  it("drive_why with an engine that says nothing is the black and the machine, and is nothing without a card or an engage", () => {
+    expect(driveWhyFields(marks, DESKTOP, undefined)).toEqual({ black: 2_092, tier: "high", low: false, finger: false });
+    expect(driveWhyFields({ card: 1 }, DESKTOP, ENGINE)).toBeNull();
+    expect(driveWhyFields({ engage: 1 }, DESKTOP, ENGINE)).toBeNull();
+  });
+
+  it("reads the waits flat on the record as well as under settle.waits", () => {
+    expect(engineFields({ waitModules: 4, waitPipelines: 1, waitMakes: 0, deviceKept: true, deviceKeptOff: "lost" }, CARD_AT, undefined)).toEqual({
+      waitModules: 4,
+      waitPipelines: 1,
+      waitMakes: 0,
+      deviceKept: true,
+      deviceKeptOff: "lost",
+    });
+  });
+});
+
+describe("the tell and the black's blocks", () => {
+  it("starts the watch when the card's time is up, reads and stops it at the engage, and puts what it read and the engine's account in the row", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), { ms: 400, max: 250, by: "frames", maxAt: 0, over250: 1, first250At: 0 }),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, { engineReady: () => ENGINE, blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.fixedUp();
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    expect(calls).toEqual(["start", "read", "stop"]);
+    expect(t.row("drive_in")).toMatchObject({ blackBlockMs: 400, blackBlockMax: 250, deviceKept: false });
+    expect(t.row("drive_why")).toMatchObject({ compiles: 61, compileMs: 1_320 });
+  });
+
+  it("still sends the row where the engine or the watch throws, without what they would have said", () => {
+    const blocks: BlockWatch = {
+      start: () => undefined,
+      read: () => {
+        throw new Error("no");
+      },
+      stop: () => undefined,
+    };
+    const t = telling(PHONE, {
+      engineReady: () => {
+        throw new Error("no");
+      },
+      blocks,
+    });
+    t.mark("card");
+    t.tell.card();
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    expect(t.log).toEqual(["title_card", "beacon", "drive_in", "drive_why", "beacon"]);
+    expect(t.row("drive_why")).toEqual({ black: expect.any(Number), tier: "low", low: true, finger: true });
+    expect(t.row("drive_in")).not.toHaveProperty("deviceKept");
+    expect(t.row("drive_in")).not.toHaveProperty("blackBlockMs");
+  });
+
+  it("stops the watch where the drive's session does not come", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = { start: () => void calls.push("start"), read: () => null, stop: () => void calls.push("stop") };
+    const t = telling(PHONE, { blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.failed("town");
+    expect(calls).toEqual(["start", "stop"]);
+  });
+
+  it("stops the watch when the hand-off is over by any road, and where a new cold open starts, and counts no more after it", () => {
+    const calls: string[] = [];
+    const blocks: BlockWatch = { start: () => void calls.push("start"), read: () => null, stop: () => void calls.push("stop") };
+    const t = telling(PHONE, { blocks });
+    t.mark("card");
+    t.tell.card();
+    t.tell.fixedUp();
+    t.tell.stopBlocks();
+    // Not started again after: the page was hidden, or the hand-off ended.
+    t.tell.fixedUp();
+    expect(calls).toEqual(["start", "stop"]);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    expect(calls).toEqual(["start", "stop", "stop"]);
+  });
+
+  it("does not let a watch that throws on stop reach the game", () => {
+    const blocks: BlockWatch = {
+      start: () => undefined,
+      read: () => null,
+      stop: () => {
+        throw new Error("no");
+      },
+    };
+    const t = telling(PHONE, { blocks });
+    expect(() => t.tell.stopBlocks()).not.toThrow();
+    expect(() => t.tell.coldStarted({ keeps: true, alone: true })).not.toThrow();
+  });
+
+});
+
+describe("drive_first", () => {
+  const READ: BlockDetail = { ms: 2_100, max: 1_970, by: "longtask", maxAt: 4_200, over250: 2, first250At: 4_200 };
+
+  it("says the time watched, the blocks, when the longest and the first stall began, the machine and where the device was kept", () => {
+    const fields = driveFirstFields(READ, 15_000.4, PHONE, true);
+    expect(fields).toEqual({ ms: 15_000, blockMs: 2_100, blockMax: 1_970, blockMaxAt: 4_200, blocks250: 2, first250At: 4_200, blockBy: "longtask", tier: "low", low: true, finger: true, deviceKept: true });
+    expectAdmitted("drive_first", fields);
+  });
+
+  it("leaves out the first stall where none, the blocks where nothing could watch, and deviceKept where unknown", () => {
+    expect(driveFirstFields({ ms: 0, max: 0, by: "frames", maxAt: 0, over250: 0 }, 900, DESKTOP)).toEqual({
+      ms: 900,
+      blockMs: 0,
+      blockMax: 0,
+      blockMaxAt: 0,
+      blocks250: 0,
+      blockBy: "frames",
+      tier: "high",
+      low: false,
+      finger: false,
+    });
+    expect(driveFirstFields(null, -5, DESKTOP)).toEqual({ ms: 0, tier: "high", low: false, finger: false });
+  });
+
+  /** A tell with a fake second watch and timer, whose card was cut at the engage. */
+  function watching() {
+    const calls: string[] = [];
+    let fire: (() => void) | null = null;
+    let cancelled = 0;
+    const firstBlocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), READ),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, {
+      firstBlocks,
+      later: (ms, fn) => {
+        calls.push(`later ${ms}`);
+        fire = fn;
+        return () => void cancelled++;
+      },
+    });
+    t.at(1_000);
+    t.mark("card");
+    t.tell.card();
+    t.at(1_000 + CARD_FIXED_MS + 100);
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    t.tell.cut(false);
+    return { t, calls, fire: () => fire?.(), cancelled: () => cancelled };
+  }
+
+  it("is told 15 s after the engage, once, beside the cut's rows", () => {
+    const w = watching();
+    expect(w.calls).toEqual(["start", `later ${FIRST_WATCH_MS}`]);
+    expect(w.t.log).not.toContain("drive_first");
+    w.t.at(1_000 + CARD_FIXED_MS + 100 + FIRST_WATCH_MS);
+    w.fire();
+    expect(w.t.row("drive_first")).toMatchObject({ ms: 15_000, blockMs: 2_100, blocks250: 2, tier: "low" });
+    expect(w.calls).toEqual(["start", `later ${FIRST_WATCH_MS}`, "read", "stop"]);
+    // Nothing more once told, whatever ends later.
+    w.t.tell.coldStopped();
+    w.t.tell.hidden();
+    w.t.tell.coldStarted({ keeps: true, alone: true });
+    expect(w.t.log.filter((n) => n === "drive_first")).toHaveLength(1);
+  });
+
+  for (const [name, end] of [
+    ["the session ends", (t: ReturnType<typeof telling>) => t.tell.coldStopped()],
+    ["the page is hidden", (t: ReturnType<typeof telling>) => t.tell.hidden()],
+    ["a new cold open starts", (t: ReturnType<typeof telling>) => t.tell.coldStarted({ keeps: true, alone: true })],
+  ] as const) {
+    it(`is told sooner, with the time it watched, where ${name}`, () => {
+      const w = watching();
+      w.t.at(1_000 + CARD_FIXED_MS + 100 + 4_000);
+      end(w.t);
+      expect(w.t.row("drive_first")).toMatchObject({ ms: 4_000, blockMs: 2_100 });
+      expect(w.cancelled()).toBe(1);
+      expect(w.t.log.filter((n) => n === "drive_first")).toHaveLength(1);
+    });
+  }
+
+  it("is not told where nothing watches, and never throws into the game", () => {
+    const quiet = telling(PHONE);
+    quiet.mark("card");
+    quiet.tell.card();
+    quiet.mark("engage");
+    quiet.tell.engaging(true, 0);
+    quiet.tell.hidden();
+    expect(quiet.log).not.toContain("drive_first");
+
+    const bad = telling(PHONE, {
+      firstBlocks: {
+        start: () => undefined,
+        read: () => {
+          throw new Error("no");
+        },
+        stop: () => {
+          throw new Error("no");
+        },
+      },
+      later: () => () => {
+        throw new Error("no");
+      },
+    });
+    bad.mark("card");
+    bad.tell.card();
+    bad.mark("engage");
+    bad.tell.engaging(true, 0);
+    expect(() => bad.tell.hidden()).not.toThrow();
+    expect(bad.row("drive_first")).toMatchObject({ ms: 0 });
+  });
+});
+
+describe("drive_handed", () => {
+  const READ: BlockDetail = { ms: 900, max: 320, by: "longtask", maxAt: 3_400, over250: 2, first250At: 60 };
+
+  it("says drive_first's fields, when the hand-over came after the engage, and whether models were left to read", () => {
+    const fields = driveHandedFields(READ, 30_000.2, PHONE, { at: 36_730.4, modelsLeft: true, deviceKept: false });
+    expect(fields).toEqual({ ms: 30_000, blockMs: 900, blockMax: 320, blockMaxAt: 3_400, blocks250: 2, first250At: 60, blockBy: "longtask", tier: "low", low: true, finger: true, deviceKept: false, at: 36_730, modelsLeft: true });
+    expectAdmitted("drive_handed", fields);
+    expect(driveHandedFields(null, 10, DESKTOP, { modelsLeft: false })).toEqual({ ms: 10, tier: "high", low: false, finger: false, modelsLeft: false });
+  });
+
+  const ENGAGE = 1_000 + CARD_FIXED_MS + 100;
+
+  /** A tell with a fake third watch and timer; `models`, the models' mark stands before the engage; `cut`, the cut is told. */
+  function handing(o: { models?: boolean; cut?: boolean } = {}) {
+    const calls: string[] = [];
+    let fire: (() => void) | null = null;
+    let cancelled = 0;
+    const handedBlocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), READ),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, {
+      handedBlocks,
+      later: (ms, fn) => {
+        calls.push(`later ${ms}`);
+        fire = fn;
+        return () => void cancelled++;
+      },
+    });
+    t.at(500);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    t.at(1_000);
+    t.mark("card");
+    t.tell.card();
+    if (o.models === true) {
+      t.at(4_000);
+      t.mark("models");
+    }
+    t.at(ENGAGE);
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    if (o.cut !== false) t.tell.cut(false);
+    return { t, calls, fire: () => fire?.(), cancelled: () => cancelled };
+  }
+
+  it("watches from the hand-over and is told 30 s later, once", () => {
+    const w = handing();
+    expect(w.calls).toEqual([]);
+    w.t.at(ENGAGE + 36_730);
+    w.t.tell.handed();
+    expect(w.calls).toEqual(["start", `later ${HANDED_WATCH_MS}`]);
+    expect(w.t.log).not.toContain("drive_handed");
+    w.t.at(ENGAGE + 36_730 + HANDED_WATCH_MS);
+    w.fire();
+    expect(w.t.row("drive_handed")).toMatchObject({ ms: 30_000, at: 36_730, modelsLeft: true, blockMax: 320, blocks250: 2, tier: "low" });
+    expect(w.calls).toEqual(["start", `later ${HANDED_WATCH_MS}`, "read", "stop"]);
+    // A second hand-over, and every end after the row, tell nothing more.
+    w.t.tell.handed();
+    w.t.tell.hidden();
+    w.t.tell.coldStopped();
+    expect(w.t.log.filter((n) => n === "drive_handed")).toHaveLength(1);
+    expect(w.calls).toHaveLength(4);
+  });
+
+  it("says no models were left where all were read since this cold open started", () => {
+    const w = handing({ models: true });
+    w.t.at(ENGAGE + 36_730);
+    w.t.tell.handed();
+    w.t.tell.hidden();
+    expect(w.t.row("drive_handed")).toMatchObject({ modelsLeft: false });
+  });
+
+  for (const [name, end] of [
+    ["the session ends", (t: ReturnType<typeof telling>) => t.tell.coldStopped()],
+    ["the page is hidden", (t: ReturnType<typeof telling>) => t.tell.hidden()],
+    ["a new cold open starts", (t: ReturnType<typeof telling>) => t.tell.coldStarted({ keeps: true, alone: true })],
+  ] as const) {
+    it(`is told sooner, with the time it watched, where ${name}`, () => {
+      const w = handing();
+      w.t.at(ENGAGE + 36_730);
+      w.t.tell.handed();
+      w.t.at(ENGAGE + 36_730 + 5_000);
+      end(w.t);
+      expect(w.t.row("drive_handed")).toMatchObject({ ms: 5_000, blockMs: 900 });
+      expect(w.cancelled()).toBe(1);
+      expect(w.t.log.filter((n) => n === "drive_handed")).toHaveLength(1);
+    });
+  }
+
+  it("watches nothing before the cut is told, nor where nothing watches, and never throws into the game", () => {
+    const early = handing({ cut: false });
+    early.t.tell.handed();
+    expect(early.calls).toEqual([]);
+
+    const quiet = telling(PHONE);
+    quiet.mark("card");
+    quiet.tell.card();
+    quiet.mark("engage");
+    quiet.tell.engaging(true, 0);
+    quiet.tell.cut(false);
+    quiet.tell.handed();
+    quiet.tell.hidden();
+    expect(quiet.log).not.toContain("drive_handed");
+
+    const bad = telling(PHONE, {
+      handedBlocks: {
+        start: () => undefined,
+        read: () => {
+          throw new Error("no");
+        },
+        stop: () => {
+          throw new Error("no");
+        },
+      },
+      later: () => () => {
+        throw new Error("no");
+      },
+    });
+    bad.mark("card");
+    bad.tell.card();
+    bad.mark("engage");
+    bad.tell.engaging(true, 0);
+    bad.tell.cut(false);
+    expect(() => bad.tell.handed()).not.toThrow();
+    expect(() => bad.tell.hidden()).not.toThrow();
+    expect(bad.row("drive_handed")).toMatchObject({ ms: 0, modelsLeft: true });
   });
 });

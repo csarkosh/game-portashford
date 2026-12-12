@@ -2590,7 +2590,9 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   `PageHost.keepForNext`). As the cold open's session starts the page asks the engine to keep what that session bakes (the
   trees' billboard pictures, the rocks' cuts), where the game keeps its own town for the next session (`keepsHere`: a finger
   too, but not where the address says `keep=0` or the browser says less than 4 GiB; the engine decides for the low tier itself)
-  and never in a party. It is let go
+  and never in a party. With `keepdevice=1` in the address (`keepDeviceAsked`) it asks for the graphics device to be kept for that
+  session too (`keepForNext(true, { device: true })`), so the pipelines the cold open compiled are not compiled again; without it
+  each session has a new device. It is let go
   (`keepForNext(false)`) where the game lets its kept town go or withdraws the world asked ahead: a failed hand-off, the
   drive in's town failing (the detective's session starts in the town), and the title page or a visitor turned away; the
   engine also lets it go once the drive in is ready. The page asks the shell, where the session to come is the drive
@@ -2996,7 +2998,30 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   found the one the cold open kept, `keptTown.ts`, or `none` where it had not looked); `drive` (the session is the drive in's,
   not the detective's a failed town put in its place); the machine's three; `keepPhone` and `keepOff` as `cold_start` says them,
   `keepOff` also `budget` where the phone's town was over its budget and only its images were kept; and the JS heap (`heap`,
-  `heapTotal`) where the browser says it.
+  `heapTotal`) where the browser says it. It also says what the black waited for: `last` (the stage that
+  stood last, `stageReached`); `blackTown` (black spent waiting for the town: `town` less `CARD_FIXED_MS`, at least 0),
+  `blackEngine` (black after the town until `engineReady`), `blackSettle` (of that, the part after the engine's `scenery` mark)
+  and `blackRest` (the black less the first two: the cut itself and the other stages); `blackBlockMs` and `blackBlockMax` (the
+  main-thread blocks of 50 ms or more from the card's own time to the ask, `blackBlocks.ts`: a `longtask` observer where the
+  browser has one, else animation-frame gaps over 50 ms less 16; the watch stops at the ask and on every way the hand-off ends, a
+  new cold open, or the page hidden); and `deviceKept`. A field whose source does not say it is left out. The server keeps 40 fields
+  a row and the engine's context uses 4, so this row holds no more (34 with every stage standing and the heap, pinned by a test).
+- `drive_why`, sent beside `drive_in` at the same moment (one beacon for both, so the session joins them): `black` again, the
+  machine's three, and the engine's account of the session read from `globalThis.__engineReady()` at the ask, each left out where the
+  engine in use does not say it (`engineFields`): `scenery` and `settled` in ms from the card, `waitModules`, `waitPipelines`,
+  `waitMakes`, `compiles`, `compileMs`, `compileMaxMs`, `compileLast`, `compileLastMs` (ms from the launch), `blockMs`,
+  `blockMaxMs`, `settleBlockMs`, `blockBy` (`longtask` or `frames`), `deviceKept` and `deviceKeptOff`. Telling it never throws into
+  the game, nor costs `drive_in` its send.
+- `drive_first`, told once, 15 s after the cut's first ask for the mouse, or sooner with what it has where the session ends, the page
+  is hidden or a new cold open starts (`ms` is then how long it watched): the same main-thread block watch as the black's
+  (`blackBlocks.ts`), started at that ask: `blockMs` and `blockMax` (blocks of 50 ms or more, their sum and the longest),
+  `blockMaxAt` (when the longest began, in ms after the ask), `blocks250` (blocks of 250 ms or more) and `first250At` (when the first
+  began, left out where none did), `blockBy`; the machine's three; and `deviceKept` where known. It tells whether a frame the page
+  lost fell before the cut or after it. Telling it never throws into the game.
+- `drive_handed`, the same watch begun as the drive in hands the car to the player (`DriveInHooks.handed`), told once 30 s later or
+  sooner by the same ends: `drive_first`'s fields, `at` (the hand-over in ms after the cut's ask) and `modelsLeft` (the people's and
+  the vehicles' models were not all read by the cut, so the rest are read `MODELS_AFTER_S` after the hand-over). It tells whether a
+  frame was lost as the player took the wheel, and whether the models' late reading was there to lose it.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 
@@ -3023,7 +3048,8 @@ and turned away, the players' line and, under it, "Your sessions"), Players (`kp
 often and how far; the query has no load time or frame rate, which are by machine), Machines and tiers (`machines`: each chip and tier
 with its median black before the drive), Opening and transition (`transition`: one number a device, the players' median black after
 the title, read from the device's row over every tier where the query has one; then the outcomes, the drives hidden on the black and
-the click's wait, and each stage, the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
+the click's wait, each stage, and where the time went (`OPENING_WHY`: the black split into its waits, the pipelines compiled, the
+device kept, the stalls of the drive's first 15 s and of the 30 s after the hand-over), the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
 which the server marks by your home address, are out of the players' numbers and shown on lines of their own (`who` or `whose` is
 `you`).
 The queries are in Day Hike's repository, because one service reads them from one image. There is no world map: it would need a map

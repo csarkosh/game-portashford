@@ -98,6 +98,8 @@ export type HandOffDeps = {
    * that nothing was made): the page's row of the black (`../opening/openingRows.ts`).
    */
   engaging?: (away: boolean, hidMs: number) => void;
+  /** Told once as the hand-off ends, by any road: the cut, a failure, the session's disposal. */
+  finished?: () => void;
   /** The town's making threw before the cut: the session is started again as the detective's. Whether it is. */
   townFailed?: () => boolean;
   /** The time (ms), and whether the page is hidden. */
@@ -164,6 +166,11 @@ export function createHandOff(deps: HandOffDeps): HandOffOpening {
   const finish = (): void => {
     if (ended) return;
     ended = true;
+    try {
+      deps.finished?.();
+    } catch {
+      // A watch that cannot stop is not the game's to wait for.
+    }
     deps.music?.stop();
     for (const off of unsubs.splice(0)) off();
     stopWatch();
