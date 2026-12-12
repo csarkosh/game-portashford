@@ -10,7 +10,7 @@ import { FOOT } from "../../src/sim/car/types.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import { worldFor } from "../townWorld/world.js";
 import { newRide } from "../../src/sim/car/rules.js";
-import { INSIDE, insideRooms, isPlaceId, isVillagePlaceId, PLACE_MAKES_MAX, PLACE_WINDOW_MAX, roomOf, TOWN_ROOMS, VILLAGE_PLACE, villageRoomCount, type Inside } from "../../src/sim/inside/rooms.js";
+import { INSIDE, isPlaceId, isVillagePlaceId, PLACE_MAKES_MAX, PLACE_WINDOW_MAX, roomOf, TOWN_ROOMS, VILLAGE_PLACE, villageRoomCount, type Inside } from "../../src/sim/inside/rooms.js";
 import { insideMove } from "../../src/sim/inside/rules.js";
 import { dropVillageRooms } from "../../src/sim/inside/villageRooms.js";
 import { dropVillages, heldCount, MADE } from "../../src/sim/villages/lookup.js";
