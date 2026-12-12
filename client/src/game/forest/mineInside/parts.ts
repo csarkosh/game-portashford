@@ -5,7 +5,7 @@
  *   triangles, in the dark of the door's hold), and let go the frame none is wanted. A frame in which nothing changes does nothing and allocates nothing.
  * - **Drawn.** While a mine is wanted the part tells the session whether it is built (`setRoomDrawn`), which keeps the screen dark until it is; a mine with no room (a peer's id, a save's, naming a cell with no mine or a gated one) is "drawn" at once, so a player is
  *   never left in the dark (the sim puts them in the street).
- * - **The exit** is a pane of the rooms' through glass (`roomGlass.ts`: the blurred kept frame with its ink line, drawn opaque after the break) with a small forest beyond it on the rooms' indoor material, lit by the scene, each a mesh of its own built and let go with the mine; where the
+ * - **The exit** is a pane of the rooms' through glass (`roomGlass.ts`: the blurred kept frame with its ink line, drawn opaque after the break) with the apron, track and forest beyond it on the town's solid material (lit by the day, read by no torch), each a mesh of its own built and let go with the mine; where the
  *   renderer keeps no frame for the glass (`through` null) the mouth is a plain white panel in the mine's own mesh.
  * - **Its material** is the cave's (`caveMaterial.ts`, made in `townParts.ts`): the town's textured material that keeps only the torch's beam. It is made only where the town's textures are, so on a screen without them there is no mine part, and the door and
  *   `goin mine` do nothing there.
@@ -32,7 +32,7 @@ export type MineInsideHost = {
   uploads: RenderHost["uploads"];
   /** The rooms' through glass (`town/insideParts.ts`'s), null where the renderer keeps no frame for it to read. */
   through: { material: PbrMaterialProps; order: number } | null;
-  /** The rooms' own indoor material, lit by the scene, which draws what stands beyond the pane (`mineOutside.ts`); null with `through`. */
+  /** The town's solid material, lit by the scene and read by no torch, which draws what stands beyond the pane (`mineOutside.ts`); null with `through`. */
   outside: { material: PbrMaterialProps; order: number } | null;
 };
 export type MineInsideParts = { frame(inside: Inside | undefined): void; built(): number; dispose(): void };

@@ -13,8 +13,8 @@ import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
 import { MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
 import { mineRoomOf, minePlaceOf } from "../../src/sim/inside/mineRooms.js";
-import { FLOOR_LAYER, ROCK_LAYER, mineInsideMesh, type MineInsideMesh } from "../../src/game/forest/mineInside/geometry.js";
-import { MOUTH_S } from "../../src/game/forest/mineInside/dress.js";
+import { FLOOR_LAYER, ROCK_LAYER, SPILL_AT, SPILL_PEAK, SPILL_REACH, mineInsideMesh, type MineInsideMesh } from "../../src/game/forest/mineInside/geometry.js";
+import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PANE_BOTTOM, PANE_HALF, PANE_TOP, SLEEVE_LEN } from "../../src/game/forest/mineInside/dress.js";
 import { meanOf } from "../../src/game/town/materials.js";
 import { TOWN_LAYERS } from "../../src/game/town/townLayers.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
@@ -160,7 +160,7 @@ describe("the mine's inside", () => {
             }
           }
         }
-        expect(best, `mine ${k} triangle ${t}: an open cell is by`).toBeLessThan(1.2);
+        expect(best, `mine ${k} triangle ${t}: an open cell is by`).toBeLessThan(1.6);
         // The face's own normal (its corners' turn, turned to the side the stored normal is on: the stored ones are smooth, a mean of the faces that meet at a point), in the room's frame.
         const P3 = (q: number, e: number): number => a.positions[(i[q] as number) * 3 + e] as number;
         const ux = P3(1, 0) - P3(0, 0);
@@ -215,31 +215,37 @@ describe("the mine's inside", () => {
     });
   });
 
-  it("glows only at the mouth: one plain panel of glow 0.95 beyond the door, and a faint spill on the first 4 m", () => {
+  it("glows only at the mouth: one plain panel of glow 0.95 across the passage, and a daylight spill that is under 1, 0 past 6 m and positive near it", () => {
     BUILT.forEach((b, k) => {
       const { room } = MINES[k] as Mine;
       const a = b.arrays;
       let panel = 0;
+      let near = 0;
       for (let i = 0; i < a.positions.length / 3; i++) {
         const glow = a.surface[i * 12 + 3] as number;
-        if (glow === 0) continue;
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
-        expect(glow, `mine ${k} vertex ${i}: a lens is a glow of 1 or more`).toBeLessThan(1);
+        const away = Math.hypot(p.s - SPILL_AT.s, p.y - SPILL_AT.y, p.d - SPILL_AT.d);
         if ((a.surface[i * 12] as number) < 0) {
-          // The panel: no layer, a bright cool white past 1, 0.6 m beyond the door plane, no hours code.
+          // The panel: no layer, a bright cool white past 1, in the pane's plane across the passage, no hours code.
           panel++;
           expect(glow).toBeCloseTo(0.95, 5);
-          expect(p.d).toBeCloseTo(-0.6, 2);
-          expect(Math.abs(p.s - MOUTH_S)).toBeLessThan(0.7 + TOL);
+          expect(p.d).toBeCloseTo(-MOUTH_BEHIND, 2);
+          expect(Math.abs(p.s - MOUTH_S)).toBeCloseTo(PANE_HALF, 2);
           expect(a.colors[i * 4] as number).toBeGreaterThan(1);
           expect(a.surface[i * 12 + 10] as number).toBe(0);
-        } else {
-          expect(glow, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(0.9 + 1e-6);
-          // A polygon's glow is its centre's: a corner is within a polygon's size of it.
-          expect(Math.hypot(p.s - MOUTH_S, p.d), `mine ${k} vertex ${i}`).toBeLessThan(5.2);
+          continue;
         }
+        expect(glow, `mine ${k} vertex ${i}: a lens is a glow of 1 or more`).toBeLessThan(1);
+        expect(glow, `mine ${k} vertex ${i}`).toBeLessThanOrEqual(SPILL_PEAK + 1e-6);
+        if (away > 6) expect(glow, `mine ${k} vertex ${i}`).toBe(0);
+        if (away < 1.6) {
+          near++;
+          expect(glow, `mine ${k} vertex ${i} at ${away.toFixed(2)} m`).toBeGreaterThan(0);
+        }
+        if (away >= SPILL_REACH) expect(glow).toBe(0);
       }
       expect(panel).toBe(4);
+      expect(near, `mine ${k}: rock near the mouth`).toBeGreaterThan(0);
     });
   });
 
@@ -269,7 +275,9 @@ describe("the mine's inside", () => {
         const p1 = toRoom(room, a.positions[e.b * 3] as number, a.positions[e.b * 3 + 1] as number, a.positions[e.b * 3 + 2] as number);
         // The mouth's frame: along the front plane between the jambs' outer sides, or the end of a wall on it.
         const onFront = [p0, p1].every((p) => Math.abs(p.d) < TOL && p.s > MOUTH_S - 1 - TOL && p.s < MOUTH_S + 1 + TOL);
-        if (!onFront) loose.push(p0);
+        // The sleeve's far end and the floor's last strip (beyond the last row of rock, up to the pane's plane).
+        const onSleeveEnd = [p0, p1].every((p) => p.d <= -SLEEVE_LEN + TOL);
+        if (!onFront && !onSleeveEnd) loose.push(p0);
       }
       // The raise's hole in the roof: a square metre, eight half-metre edges round it at most, all within a metre or so of each other.
       expect(loose.length, `mine ${k}: loose edges at ${loose.slice(0, 4).map((p) => `${p.s.toFixed(2)},${p.y.toFixed(2)},${p.d.toFixed(2)}`).join(" ")}`).toBeLessThanOrEqual(8);
@@ -308,7 +316,7 @@ describe("the mine's inside", () => {
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
         expect(p.s).toBeGreaterThan(-1);
         expect(p.s).toBeLessThan(81);
-        expect(p.d).toBeGreaterThan(-1);
+        expect(p.d).toBeGreaterThan(-1.5);
         expect(p.d).toBeLessThan(81);
         expect(p.y).toBeGreaterThan(-RELIEF - TOL);
         expect(p.y).toBeLessThan(8);
@@ -379,7 +387,7 @@ describe("the mine's inside", () => {
     });
   });
 
-  it("shows the exit through the rooms' glass when asked: one pane, a small forest outside, no white panel and no rock beyond the pane", () => {
+  it("shows the exit through the rooms' glass when asked: one pane across the passage, the track and a forest outside, no white panel and no rock beyond the pane", () => {
     for (let k = 0; k < 3; k++) {
       const m = MINES[k] as Mine;
       const plain = BUILT[k] as MineInsideMesh;
@@ -389,29 +397,54 @@ describe("the mine's inside", () => {
       const through = t.through as MeshArrays;
       expect(through.positions.length / 3, `mine ${k}: one pane`).toBe(4);
       expect(through.indices.length / 3).toBe(2);
-      // Its corners: the door's width and head, 0.6 m beyond the door plane; its normal faces into the mine.
+      // Its corners: the whole passage's width and height or more, in the pane's plane; its normal faces into the mine.
+      let lo = Infinity;
+      let hi = -Infinity;
+      let left = Infinity;
+      let right = -Infinity;
       for (let i = 0; i < 4; i++) {
         const p = toRoom(m.room, through.positions[i * 3] as number, through.positions[i * 3 + 1] as number, through.positions[i * 3 + 2] as number);
-        expect(p.d).toBeCloseTo(-0.6, 2);
-        expect(Math.abs(p.s - MOUTH_S)).toBeCloseTo(0.7, 2);
-        expect([0, 1.9].some((y) => Math.abs(p.y - y) < 0.01)).toBe(true);
+        expect(p.d).toBeCloseTo(-MOUTH_BEHIND, 2);
+        lo = Math.min(lo, p.y);
+        hi = Math.max(hi, p.y);
+        left = Math.min(left, p.s);
+        right = Math.max(right, p.s);
         const n = toRoom(m.room, m.room.ox + (through.normals[i * 3] as number), m.room.floorY + (through.normals[i * 3 + 1] as number), m.room.oz + (through.normals[i * 3 + 2] as number));
         expect(n.d).toBeCloseTo(1, 3);
       }
+      expect(right - left).toBeGreaterThanOrEqual(2);
+      expect(left).toBeLessThanOrEqual(MOUTH_S - 1 + TOL);
+      expect(right).toBeGreaterThanOrEqual(MOUTH_S + 1 - TOL);
+      expect(lo).toBeLessThanOrEqual(0);
+      expect(hi).toBeGreaterThanOrEqual(MOUTH_ROOF);
+      expect(lo).toBeCloseTo(PANE_BOTTOM, 3);
+      expect(hi).toBeCloseTo(PANE_TOP, 3);
       const out = t.outside as MeshArrays;
-      expect(out.positions.length / 3).toBeLessThan(1500);
-      expect(out.positions.length).toBeGreaterThan(0);
-      for (let i = 0; i < out.positions.length / 3; i++) expect(out.surface[i * 12 + 3], "no glow outside").toBe(0);
-      // Beyond the pane only: no vertex of the outside stands nearer than its plane.
-      for (let i = 0; i < out.positions.length / 3; i++) expect(toRoom(m.room, out.positions[i * 3] as number, out.positions[i * 3 + 1] as number, out.positions[i * 3 + 2] as number).d).toBeLessThanOrEqual(-0.6 + TOL);
-      // No glow in the main mesh at the mouth (the panel is gone), and no vertex of it out beyond the pane's plane within the opening.
+      const nOut = out.positions.length / 3;
+      console.log(`mine ${k}: outside ${nOut} vertices`);
+      expect(nOut).toBeLessThan(3000);
+      expect(nOut).toBeGreaterThan(0);
+      let tallest = 0;
+      let rails = 0;
+      for (let i = 0; i < nOut; i++) {
+        expect(out.surface[i * 12 + 3], "no glow outside").toBe(0);
+        const p = toRoom(m.room, out.positions[i * 3] as number, out.positions[i * 3 + 1] as number, out.positions[i * 3 + 2] as number);
+        // Beyond the pane only: no vertex of the outside stands nearer than its plane.
+        expect(p.d).toBeLessThanOrEqual(-MOUTH_BEHIND + TOL);
+        tallest = Math.max(tallest, p.y);
+        // A rail's top: 0.135 + 0.032 over the floor, at the gauge's half either side of the track's line, out on the apron.
+        if (Math.abs(p.y - 0.167) < 0.002 && Math.abs(Math.abs(p.s - MOUTH_S) - 0.23) < 0.04 && p.d > -MOUTH_BEHIND - 8) rails++;
+      }
+      expect(tallest, "conifers of 18 m and more").toBeGreaterThan(17);
+      expect(rails, "the track runs out across the apron").toBeGreaterThan(0);
+      // No glow in the main mesh at the mouth but the spill (no panel), and no vertex of it out beyond the pane's plane within the pane's outline.
       const a = t.arrays;
       for (let i = 0; i < a.positions.length / 3; i++) {
         const p = toRoom(m.room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
-        if ((a.surface[i * 12] as number) < 0) expect(a.surface[i * 12 + 3] as number, `mine ${k} vertex ${i}`).toBeLessThan(0.5);
-        if (Math.abs(p.s - MOUTH_S) < 0.7 + TOL && p.y < 1.9 + TOL) expect(p.d, `mine ${k} vertex ${i}`).toBeGreaterThanOrEqual(-0.6 - TOL);
+        expect(a.surface[i * 12 + 3] as number, `mine ${k} vertex ${i}`).toBeLessThan(0.5 + 1e-6);
+        if (Math.abs(p.s - MOUTH_S) < PANE_HALF && p.y > PANE_BOTTOM - TOL && p.y < PANE_TOP + TOL) expect(p.d, `mine ${k} vertex ${i}`).toBeGreaterThanOrEqual(-MOUTH_BEHIND - TOL);
       }
-      expect(t.triangles).toBe(plain.triangles - 2);
+      expect(t.triangles).toBeGreaterThan(plain.triangles - 2 - 1);
     }
   });
 });

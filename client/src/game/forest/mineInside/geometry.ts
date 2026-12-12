@@ -10,11 +10,13 @@
  * the rock's normals are smooth (`smoothRock`): the mean of the faces that meet at a point, so light falls off across a wall and over its corner into the roof.
  *
  * **What the rock looks like.** The surface of the rock is a layer of the town's (`ROCK_LAYER` for the walls and the roof, `FLOOR_LAYER` for the floor; `mineInsideMesh` takes another for the walls, for the lead to compare), tinted to the albedo of mid-dark
- * rock (0.22 to 0.30: the torch lights a surface by its own colour, so a near black one shows nothing), with grime over it, damp low on some walls and rust on the roof under the lamps. Nothing glows but the mouth's daylight (`dress.ts`) and the first 4 m
- * of floor and walls round it, which take a faint spill by their distance from it.
+ * rock (0.22 to 0.30: the torch lights a surface by its own colour, so a near black one shows nothing), with grime over it, damp low on some walls and rust on the roof under the lamps. Nothing glows but the mouth's daylight (`dress.ts`) and the first 5.5 m
+ * of the mine round it, which take the daylight's spill by their distance from it.
  *
- * **The exit.** The mouth's opening is shown as the rooms' windows are (`town/roomGlass.ts`): one pane of through glass 0.6 m beyond the door plane, facing into the mine, returned as `through` for the rooms' glass material to draw (the blurred kept frame with its ink line), with a small
- * forest standing beyond it (`mineOutside.ts`, returned as `outside`), so that the glass shows a place. With `opts.through` off there is no pane: the opening is a plain white panel of glow 0.95 (where the renderer keeps no frame to read), and `through` and `outside` are null.
+ * **The exit.** The tunnel ends in daylight: a sleeve of the same rock (`sleeve`) runs on from the mouth cell's front 1.25 m, opening wider and higher and ragged at its end, to a pane of the rooms' through glass (`town/roomGlass.ts`) that covers the whole opening, returned as `through`
+ * for the rooms' glass material to draw (the blurred kept frame with its ink line), with the apron, the track's run on, an ore car and a forest standing beyond it (`mineOutside.ts`, returned as `outside`). With `opts.through` off there is no pane: the opening is a plain white panel
+ * of glow 0.95 of the same size (where the renderer keeps no frame to read), and `through` and `outside` are null.
+ * **The daylight's spill** (`spillDaylight`): the rock, timber and track within `SPILL_REACH` of the pane's centre take a glow by their distance, per vertex, under 1 (so the town's shader keeps it by the day's light and puts it out at night).
  *
  * Positions are in the world, so the mesh needs no placing; in `Float32` that is about a millimetre at the far side of a forest cell, which is why the tests that compare against the maze's cells allow 3 mm.
  */
@@ -24,7 +26,7 @@ import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
-import { MOUTH_ROOF, MOUTH_S, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
+import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, SLEEVE_FLARE, SLEEVE_LEN, SLEEVE_RISE, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
 import { mineOutside } from "./mineOutside.js";
 import { mineFittings } from "../../../sim/forest/mineFittings.js";
 
@@ -77,9 +79,17 @@ const NEAR_CAP = 0.42;
 const CONCAVE_CAP = 0.6;
 /** The floor's relief: 4 cm, from 2 cm under the walking plane to 2 cm over it. */
 const RELIEF = 0.04;
-/** The spill's reach from the door, and its peak (a glow just under 1: the shader keeps it by day and puts it out at night). */
-const SPILL_REACH = 4;
-const SPILL_PEAK = 0.9;
+/**
+ * The daylight's spill: the rock, timber and track within `SPILL_REACH` metres of `SPILL_AT` (the pane's centre, room frame) take a glow by their distance from it, `SPILL_PEAK` at the pane and falling smoothly to nothing (a glow under 1 is day-lit: no hours code, so
+ * the town's shader keeps it by the day's light and puts it out at night; the cave's shader keeps only a glow). Set per vertex, so it is a gradient and not a step from polygon to polygon.
+ */
+export const SPILL_REACH = 5.5;
+export const SPILL_PEAK = 0.5;
+export const SPILL_AT = { s: MOUTH_S, y: 1.15, d: -MOUTH_BEHIND } as const;
+/** How far the sleeve's floor sinks over its length (the apron beyond it is 1.5 cm under the room's floor). */
+const SLEEVE_SINK = 0.0125;
+/** The sleeve's rows beyond the mouth cell's front. */
+const SLEEVE_ROWS = 4;
 
 const { max, min, sqrt, floor, abs } = Math;
 const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -264,29 +274,101 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const dampLow = (q: Vec3): number => max(0, 0.9 - (q[1] - room.floorY) * 0.85) * 0.7;
 
   const vary = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];
-  /** The spill of the day at the door: the glow of a polygon by its distance from the door's centre, none past its reach. */
-  const spill = (s: number, d: number): { glow: number } | undefined => {
-    const dx = s - MOUTH_S;
-    const t = sqrt(dx * dx + d * d) / SPILL_REACH;
-    return t >= 1 ? undefined : { glow: SPILL_PEAK * (1 - t) * (1 - t) };
-  };
   const tri = (a: Vec3, c0: Vec3, e: Vec3, hint: Vec3, surface: Surface, k: number): void => {
-    const fx = spill((a[0] + c0[0] + e[0]) / 3, (a[2] + c0[2] + e[2]) / 3);
-    b.poly([p(a[0], a[1], a[2]), p(c0[0], c0[1], c0[2]), p(e[0], e[1], e[2])], v(hint[0], hint[1], hint[2]), [k, k, k], surface, fx);
+    b.poly([p(a[0], a[1], a[2]), p(c0[0], c0[1], c0[2]), p(e[0], e[1], e[2])], v(hint[0], hint[1], hint[2]), [k, k, k], surface);
   };
   /** A quad of rock as two triangles, the diagonal by hash. */
-  const rockQuad = (q0: Vec3, q1: Vec3, q2: Vec3, q3: Vec3, hint: Vec3, surface: Surface, id: number, spilled: boolean): void => {
+  const rockQuad = (q0: Vec3, q1: Vec3, q2: Vec3, q3: Vec3, hint: Vec3, surface: Surface, id: number): void => {
     const k = 0.95 + 0.1 * hash01(id, salt + 3);
     const diag = hash01(id, salt + 4) < 0.5;
-    const t = spilled ? tri : (x: Vec3, y: Vec3, z: Vec3, hh: Vec3, ss: Surface, kk: number): void => b.poly([p(x[0], x[1], x[2]), p(y[0], y[1], y[2]), p(z[0], z[1], z[2])], v(hh[0], hh[1], hh[2]), [kk, kk, kk], ss);
     if (diag) {
-      t(q0, q1, q2, hint, surface, k);
-      t(q0, q2, q3, hint, surface, k * (0.97 + 0.06 * hash01(id, salt + 5)));
+      tri(q0, q1, q2, hint, surface, k);
+      tri(q0, q2, q3, hint, surface, k * (0.97 + 0.06 * hash01(id, salt + 5)));
     } else {
-      t(q0, q1, q3, hint, surface, k);
-      t(q1, q2, q3, hint, surface, k * (0.97 + 0.06 * hash01(id, salt + 5)));
+      tri(q0, q1, q3, hint, surface, k);
+      tri(q1, q2, q3, hint, surface, k * (0.97 + 0.06 * hash01(id, salt + 5)));
     }
   };
+
+
+  /**
+   * The tunnel's own rock from the mouth cell's front (d = 0, the lattice's unpushed front points, whose edges it shares) out to the pane: a ring of the same bands (a foot, five between, the roof's edge, with the roof's four spans) at `SLEEVE_ROWS` rows,
+   * opening a little wider and higher as it goes (`SLEEVE_FLARE`, `SLEEVE_RISE`), pushed out into the rock by noise in between and in at the last row, where the opening's edge is therefore ragged and inside the pane's outline. The floor runs on level with
+   * the cell's, sinking 1.25 cm to the apron, and 5 cm past the last row to the pane's plane. Nothing of it is beyond that plane.
+   */
+  function sleeve(): void {
+    const i0 = 2 * (MOUTH_S - 1);
+    const i1 = 2 * (MOUTH_S + 1);
+    // The ring at d = 0: the left wall's rows foot to edge, the roof's three points between, the right wall's rows edge to foot; and for each, which way is out (along s, and up).
+    const base: Vec3[] = [];
+    const out: [number, number][] = [];
+    for (let k = 0; k < ROWS; k++) {
+      base.push(at(i0, 0, k));
+      out.push([k === 0 ? 0 : -1, k === TOP ? 1 : 0]);
+    }
+    for (let i = i0 + 1; i < i1; i++) {
+      base.push(at(i, 0, TOP));
+      out.push([0, 1]);
+    }
+    for (let k = TOP; k >= 0; k--) {
+      base.push(at(i1, 0, k));
+      out.push([k === 0 ? 0 : 1, k === TOP ? 1 : 0]);
+    }
+    const n = base.length;
+    const sink = (f: number): number => -SLEEVE_SINK * f;
+    const ring = (m: number): Vec3[] => {
+      const f = m / SLEEVE_ROWS;
+      const d = -SLEEVE_LEN * f;
+      return base.map((bp, q) => {
+        const o = out[q] as [number, number];
+        let ps = MOUTH_S + (bp[0] - MOUTH_S) * (1 + SLEEVE_FLARE * f);
+        let py = bp[1] * (1 + SLEEVE_RISE * f) + sink(f);
+        if (m > 0) {
+          // In between the rock is pushed out into itself by up to 0.28 m; at the last row it is drawn in by up to 0.2 m, so the edge of the opening is ragged (never past the pane).
+          const amp = m < SLEEVE_ROWS ? 0.28 * spread(ps + 3 * d, bp[1] * 1.3, 40 + m) * Math.sin(Math.PI * f) : -0.2 * spread(ps + 3 * d, bp[1] * 1.3, 41);
+          const ramp = clamp01(bp[1] / 0.25);
+          ps += o[0] * amp * ramp;
+          py += o[1] * amp * ramp * 0.6;
+        }
+        return [ps, py, d] as Vec3;
+      });
+    };
+    const rows: Vec3[][] = [];
+    for (let m = 0; m <= SLEEVE_ROWS; m++) rows.push(m === 0 ? base : ring(m));
+    const wallSurface = (id: number, u: Vec3): Surface => surf(ctx, wallLayer, vary(WALL_ALBEDO, 0.86 + 0.28 * hash01(id, salt + 9)), u, [0, 1, 0], { wear: 0.3, wearKind: "grime" });
+    for (let m = 0; m < SLEEVE_ROWS; m++) {
+      const r0 = rows[m] as Vec3[];
+      const r1 = rows[m + 1] as Vec3[];
+      for (let q = 0; q < n - 1; q++) {
+        const id = 3000000 + m * 64 + q;
+        const roof = q >= ROWS - 1 && q < ROWS + 3;
+        const hint: Vec3 = roof ? [0, -1, 0] : q < ROWS - 1 ? [1, 0, 0] : [-1, 0, 0];
+        const surface = roof ? surf(ctx, wallLayer, vary(WALL_ALBEDO, 0.88 + 0.24 * hash01(id, salt + 7)), [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime" }) : wallSurface(id, [0, 0, 1]);
+        rockQuad(r0[q] as Vec3, r0[q + 1] as Vec3, r1[q + 1] as Vec3, r1[q] as Vec3, hint, surface, id);
+      }
+    }
+    // The floor: the cell's floor columns carried out on, level, then 5 cm more to the pane's plane.
+    const floorRow = (m: number, d?: number): Vec3[] => {
+      const f = m / SLEEVE_ROWS;
+      const dd = d ?? -SLEEVE_LEN * f;
+      const ff = d === undefined ? f : -dd / SLEEVE_LEN;
+      const out2: Vec3[] = [];
+      for (let i = i0; i <= i1; i++) out2.push([MOUTH_S + (i * Q - MOUTH_S) * (1 + SLEEVE_FLARE * Math.min(1, ff)), sink(ff), dd]);
+      return out2;
+    };
+    const fr: Vec3[][] = [];
+    for (let m = 0; m <= SLEEVE_ROWS; m++) fr.push(m === 0 ? Array.from({ length: i1 - i0 + 1 }, (_, c) => at(i0 + c, 0, 0)) : floorRow(m));
+    fr.push(floorRow(0, -MOUTH_BEHIND));
+    for (let m = 0; m < fr.length - 1; m++) {
+      const r0 = fr[m] as Vec3[];
+      const r1 = fr[m + 1] as Vec3[];
+      for (let c = 0; c < r0.length - 1; c++) {
+        const id = 3100000 + m * 16 + c;
+        const surface = surf(ctx, FLOOR_LAYER, vary(FLOOR_ALBEDO, 0.88 + 0.24 * hash01(id, salt + 6)), [1, 0, 0], [0, 0, 1], { wear: 0.25, wearKind: "grime" });
+        rockQuad(r0[c] as Vec3, r0[c + 1] as Vec3, r1[c + 1] as Vec3, r1[c] as Vec3, [0, 1, 0], surface, id);
+      }
+    }
+  }
 
   const raiseAt = raiseSquare(ctx);
   /** Whether the roof's half-metre square `(i, j)` is under the raise's shaft (the raise takes a square metre). */
@@ -306,11 +388,11 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
           const id = j * N + i;
           const fv = 0.88 + 0.24 * h(i, j, 6);
           const floorSurface = surf(ctx, FLOOR_LAYER, vary(FLOOR_ALBEDO, fv), [1, 0, 0], [0, 0, 1], { wear: 0.25, wearKind: "grime" });
-          rockQuad(at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0), [0, 1, 0], floorSurface, id + 25600 * 2, true);
+          rockQuad(at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0), [0, 1, 0], floorSurface, id + 25600 * 2);
           if (underRaise(i, j)) continue;
           const rv = 0.88 + 0.24 * h(i, j, 7);
           const roofSurface = surf(ctx, wallLayer, vary(WALL_ALBEDO, rv), [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime", wear2: rustNear, wearKind2: "rust" });
-          rockQuad(at(i, j, TOP), at(i + 1, j, TOP), at(i + 1, j + 1, TOP), at(i, j + 1, TOP), [0, -1, 0], roofSurface, id + 25600 * 3, false);
+          rockQuad(at(i, j, TOP), at(i + 1, j, TOP), at(i + 1, j + 1, TOP), at(i, j + 1, TOP), [0, -1, 0], roofSurface, id + 25600 * 3);
         }
       }
       // Walls: along each edge that has rock beyond it, four segments of six bands.
@@ -323,7 +405,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
       ];
       for (const [dc, dr, alongS, line, toward] of edges) {
         if (isOpen(maze, c + dc, r + dr)) continue;
-        // The mouth's front wall is the jambs and the lintel (`dress.ts`).
+        // The mouth cell's front is the sleeve's (`sleeve`).
         if (c === MOUTH_COL && r === 0 && dr === -1) continue;
         const damp = h(c, r, 8 + (dc + 1) * 3 + (dr + 1)) < 0.4;
         const hint: Vec3 = alongS ? [0, 0, toward] : [toward, 0, 0];
@@ -335,17 +417,19 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
             const id = ((cell * 16 + (dc + 1) * 3 + (dr + 1)) * 4 + seg) * 8 + k + 1000000;
             const wv = 0.86 + 0.28 * hash01(id, salt + 9);
             const surface = surf(ctx, wallLayer, vary(WALL_ALBEDO, wv), u, [0, 1, 0], { wear: 0.3, wearKind: "grime", ...(damp ? { wear2: dampLow, wearKind2: "damp" as const } : {}) });
-            rockQuad(pt(along, k), pt(along + 1, k), pt(along + 1, k + 1), pt(along, k + 1), hint, surface, id, true);
+            rockQuad(pt(along, k), pt(along + 1, k), pt(along + 1, k + 1), pt(along, k + 1), hint, surface, id);
           }
         }
       }
     }
   }
+  sleeve();
   const rockVertices = b.vertices;
   const rockTriangles = b.triangles;
   dress(ctx, raiseAt, (i, j) => at(2 * i, 2 * j, TOP));
   const arrays = b.take();
   smoothRock(arrays, rockTriangles, room.floorY);
+  spillDaylight(arrays, room);
   return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
 }
 
@@ -394,5 +478,27 @@ function smoothRock(a: MeshArrays, rockTriangles: number, floorY: number): void 
       a.normals[q * 3 + 1] = acc[1] / l;
       a.normals[q * 3 + 2] = acc[2] / l;
     }
+  }
+}
+
+/**
+ * The daylight's spill (`SPILL_AT`): every textured vertex of the mesh that glows by nothing of its own is given a glow of `SPILL_PEAK * (1 - t)^2`, `t` its distance from the pane's centre over `SPILL_REACH`, none past it; and a slight cool cast on its tint by the
+ * same share. Vertex by vertex, so it is a smooth gradient along the walls, roof and floor; the lens of a lamp or the panel keep their own glow.
+ */
+function spillDaylight(a: MeshArrays, room: InsideRoom): void {
+  const n = a.positions.length / 3;
+  for (let i = 0; i < n; i++) {
+    if ((a.surface[i * 12] as number) < 0 || (a.surface[i * 12 + 3] as number) !== 0) continue;
+    const x = (a.positions[i * 3] as number) - room.ox;
+    const z = (a.positions[i * 3 + 2] as number) - room.oz;
+    const s = x * room.tx + z * room.tz;
+    const d = -(x * room.nx + z * room.nz);
+    const y = (a.positions[i * 3 + 1] as number) - room.floorY;
+    const t = Math.hypot(s - SPILL_AT.s, y - SPILL_AT.y, d - SPILL_AT.d) / SPILL_REACH;
+    if (t >= 1) continue;
+    const share = (1 - t) * (1 - t);
+    a.surface[i * 12 + 3] = SPILL_PEAK * share;
+    a.surface[i * 12 + 4] = (a.surface[i * 12 + 4] as number) * (1 - 0.1 * share);
+    a.surface[i * 12 + 6] = (a.surface[i * 12 + 6] as number) * (1 + 0.12 * share);
   }
 }

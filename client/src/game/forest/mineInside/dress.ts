@@ -1,9 +1,9 @@
 /**
  * What stands in a mine besides its rock (`geometry.ts` lays the rock): the timber sets and their lagging, the track (ties, two rails, a connector round each turn) with its ore car, loose rock at the caved ends and on the floor, an ore chute,
- * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set as a frame, a lintel and jambs, and a pane of the rooms' through glass or a panel of daylight behind it). Pure: arrays in, polygons out.
+ * drill steels, plain boxes, a rotten ladder up a raise, puddles, the cable along the haulage's roof with its dead lamps, and the mouth (the collar's last set, and across the passage's whole width and height a pane of the rooms' through glass or a panel of daylight, with the track laid out to it). Pure: arrays in, polygons out.
  *
  * It follows how a small working was kept, 1890 to 1940, and stood 60 to 100 years: round poles a little out of true (a leaning set, a cracked cap), iron that is a dark rust, boards that are grey. Never a word, letter, number or symbol on
- * anything, and no glow but the mouth's panel and its spill (`geometry.ts`).
+ * anything, and no glow but the mouth's panel (`geometry.ts` gives the rock near the mouth its daylight spill).
  *
  * **Everything here is laid in the room's frame** `(s, y, d)` (`sim/inside/rooms.ts`, `fromRoom`) and put into the world by `Ctx.p` and `Ctx.v`. Nothing here is solid: the hull is held by the rock's blocks alone.
  *
@@ -48,7 +48,7 @@ export type Ctx = {
   readonly fittings: MineFittings;
   /** Filled as the fittings are drawn. */
   readonly drawn: DrawnFitting[];
-  /** The layer the rock's walls are on (the jambs of the mouth and the shaft of a raise are of it too). */
+  /** The layer the rock's walls are on (the shaft of a raise is of it too). */
   readonly rock: LayerName;
   /** The builder of marked glass (`MeshBuilder.marked`'s kind), where the mouth lays a pane of the rooms' through glass in place of the white panel; null keeps the panel. */
   readonly glass: MeshBuilder | null;
@@ -58,12 +58,23 @@ export type Ctx = {
 export const MOUTH_S = MOUTH_COL * 2 + 1;
 export const DOOR_HALF = 0.7;
 export const DOOR_HEAD = 1.9;
-/** The daylight's panel: how far beyond the door plane it stands, its glow (just under 1: a lens is 1 or more), and its colour (a cool white past 1). */
-export const MOUTH_BEHIND = 0.6;
+/** The daylight's pane: how far beyond the door plane it stands, its glow (just under 1: a lens is 1 or more), and its colour (a cool white past 1). */
+export const MOUTH_BEHIND = 1.3;
 export const PANEL_GLOW = 0.95;
 const PANEL_COLOUR: Rgb = [1.5, 1.65, 1.8];
 /** The roof over the mouth's front row of lattice points: over the door's head. */
 export const MOUTH_ROOF = 2.3;
+/** The sleeve of rock that runs from the mouth cell's front (d = 0) out to the pane (`geometry.ts`): its length (the pane stands 5 cm beyond its end), how much wider (a share of the passage's metre half width) and higher (a share of `MOUTH_ROOF`) it opens, and how far the pane overlaps the sleeve's widest and highest. */
+export const SLEEVE_LEN = 1.25;
+export const SLEEVE_FLARE = 0.28;
+export const SLEEVE_RISE = 0.1;
+const PANE_MARGIN = 0.15;
+/** The pane: half its width about the door's centre, its top and its foot (the apron's level), room frame metres. */
+export const PANE_HALF = 1 + SLEEVE_FLARE + PANE_MARGIN;
+export const PANE_TOP = MOUTH_ROOF * (1 + SLEEVE_RISE) + PANE_MARGIN;
+export const PANE_BOTTOM = -0.015;
+/** The track runs out to the pane along the first leg (a hair short of it). */
+const TRACK_OUT = MOUTH_BEHIND - 0.03;
 
 const { abs, floor, min, max, sqrt } = Math;
 
@@ -192,29 +203,14 @@ export function lampSites(maze: MineMaze): { s: number; d: number }[] {
 
 // ---------------------------------------------------------------------------------------------------------------- the mouth
 
-/** The collar's last set as a frame round the daylight, the jambs and the lintel of the front wall, and the daylight: a pane of the rooms' through glass 0.6 m beyond the door (`roomGlass.ts`), or, where the renderer keeps no frame to read, a plain panel (a glow of 0.95, no hours). */
+/** The collar's last set, and the daylight: a pane of the rooms' through glass across the whole passage (`PANE_HALF`, `PANE_TOP`) `MOUTH_BEHIND` beyond the door plane (`roomGlass.ts`) or, where the renderer keeps no frame to read, a plain panel (a glow of 0.95, no hours). The tunnel's own rock runs out to it (`geometry.ts`, the sleeve), so no wall, jamb or lintel is drawn here. */
 function mouth(c: Ctx): void {
-  const rock = (u: Vec3, v: Vec3): Surface => surf(c, c.rock, [0.27, 0.26, 0.24], u, v, { wear: 0.3, wearKind: "grime" });
-  const wallS = rock([1, 0, 0], [0, 1, 0]);
-  const s0 = MOUTH_S - 1;
-  const s1 = MOUTH_S + 1;
-  // The front wall (the plane d = 0, the rock beyond it): the jambs and the lintel round the opening. Hint into the room.
-  face(c, [[s0, 0, 0], [MOUTH_S - DOOR_HALF, 0, 0], [MOUTH_S - DOOR_HALF, DOOR_HEAD, 0], [s0, DOOR_HEAD, 0]], [0, 0, 1], wallS);
-  face(c, [[MOUTH_S + DOOR_HALF, 0, 0], [s1, 0, 0], [s1, DOOR_HEAD, 0], [MOUTH_S + DOOR_HALF, DOOR_HEAD, 0]], [0, 0, 1], wallS);
-  face(c, [[s0, DOOR_HEAD, 0], [s1, DOOR_HEAD, 0], [s1, MOUTH_ROOF, 0], [s0, MOUTH_ROOF, 0]], [0, 0, 1], wallS);
-  // The daylight: with a glass builder, one through pane (the blurred kept frame with its ink line); else a plain flat sheet, no layer, of a bright cool white (a colour past 1: the colours are half floats), a glow just under 1 and no hours code, so the shader keeps it by day and puts it out at night. It stands 0.6 m beyond the door plane, behind
-  // the frame, and a sleeve of rock runs from the door plane to it so that no gap shows.
   const out = -MOUTH_BEHIND;
-  const l = MOUTH_S - DOOR_HALF;
-  const r = MOUTH_S + DOOR_HALF;
-  const pts: Vec3[] = [c.p(l, 0, out), c.p(r, 0, out), c.p(r, DOOR_HEAD, out), c.p(l, DOOR_HEAD, out)];
-  if (c.glass !== null) glassSheet(c.glass, [pts[0] as Vec3, pts[1] as Vec3, pts[2] as Vec3, pts[3] as Vec3], c.v(0, 0, 1), c.salt, [DOOR_HEAD, 2 * DOOR_HALF]);
+  const l = MOUTH_S - PANE_HALF;
+  const r = MOUTH_S + PANE_HALF;
+  const pts: Vec3[] = [c.p(l, PANE_BOTTOM, out), c.p(r, PANE_BOTTOM, out), c.p(r, PANE_TOP, out), c.p(l, PANE_TOP, out)];
+  if (c.glass !== null) glassSheet(c.glass, [pts[0] as Vec3, pts[1] as Vec3, pts[2] as Vec3, pts[3] as Vec3], c.v(0, 0, 1), c.salt, [PANE_TOP - PANE_BOTTOM, 2 * PANE_HALF]);
   else c.b.sheet(pts, [[0, 0], [1, 0], [1, 1], [0, 1]], [0, 1, 2, 0, 2, 3], c.v(0, 0, 1), PANEL_COLOUR, { glow: PANEL_GLOW });
-  face(c, [[l, 0, 0], [l, 0, out], [l, DOOR_HEAD, out], [l, DOOR_HEAD, 0]], [1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
-  face(c, [[r, 0, out], [r, 0, 0], [r, DOOR_HEAD, 0], [r, DOOR_HEAD, out]], [-1, 0, 0], rock([0, 0, 1], [0, 1, 0]));
-  face(c, [[l, DOOR_HEAD, 0], [l, DOOR_HEAD, out], [r, DOOR_HEAD, out], [r, DOOR_HEAD, 0]], [0, -1, 0], rock([1, 0, 0], [0, 0, 1]));
-  // (The sleeve's floor is a centimetre under the room's, which is at 0 over the sill: two faces in one plane would fight.)
-  face(c, [[l, -0.01, out], [l, -0.01, 0], [r, -0.01, 0], [r, -0.01, out]], [0, 1, 0], rock([1, 0, 0], [0, 0, 1]));
   // The last set of the collar, a little out of true, round the light.
   const lean = (h01(c, 1, 61) - 0.5) * 0.06;
   const d = 0.2;
@@ -335,7 +331,7 @@ function track(c: Ctx): void {
     const pe = pts[leg.b] as { s: number; d: number };
     const turnStart = li > 0;
     const turnEnd = li < legs.length - 1;
-    const back = li === 0 ? 0.75 : 0;
+    const back = li === 0 ? 1 + TRACK_OUT : 0;
     const sStart = ps.s + us * (turnStart ? 0.45 : -back);
     const dStart = ps.d + ud * (turnStart ? 0.45 : -back);
     const sEnd = pe.s - us * (turnEnd ? 0.45 : 0);
