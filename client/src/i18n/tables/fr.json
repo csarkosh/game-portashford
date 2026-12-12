@@ -581,7 +581,9 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "Très bien. Chambre {n}, dans le couloir. Voici votre clé.",
   "Enjoy your stay!": "Excellent séjour !",
   "Alright. First thing, get checked in and drop my bag.": "Bon. D'abord, m'enregistrer et poser mon sac.",
-  "Eh, the check-in can wait till later.": "Bah, l'enregistrement peut attendre."
+  "Eh, the check-in can wait till later.": "Bah, l'enregistrement peut attendre.",
+  "Grocery": "Epicerie",
+  "The grocery": "L'epicerie"
  },
  "signPatterns": [
   [
