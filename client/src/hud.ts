@@ -795,6 +795,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       // In a car the map is up while the watch is on, or the console asked for it (`game/map/minimap.ts`, `mapCommand.ts`).
       const dashShown = WATCH_SEEN.on || mapAsk.watch || mapAsk.dash;
       drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away, touch);
+      // A scene that makes the car's map ahead has the panel coming too: its face is painted now, not in the frame it first shows.
+      if (feed === null && MAP_AHEAD.on && viewW > 0 && viewH > 0) drive.gauges.warm(viewW, viewH, true, touch);
       const shown = feed !== null && !away;
       root.classList.toggle("driving", shown);
       // A touch driver's gauges stand on a plate of their own (`dockLayout`): what goes over them goes over it.

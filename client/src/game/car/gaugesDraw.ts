@@ -64,6 +64,11 @@ export type Gauges = {
    * away while driving (the cinematic view). The screen's size and whether the dash unit is up place it, and `touch` docks it with the stick.
    */
   frame(feed: GaugeFeed | null, dt: number, viewW: number, viewH: number, dashShown: boolean, hidden: boolean, /** A touch driver's: the soft look, on the plate with the stick. */ touch: boolean): void;
+  /**
+   * Paints the face the panel would have at this size, ahead of its first frame and with nothing shown: the face's text is the costly part of
+   * that frame, and a scene that knows the panel is coming (`../driveIn/driveInSide.ts`) has it made before. A frame at another size paints it again.
+   */
+  warm(viewW: number, viewH: number, dashShown: boolean, touch: boolean): void;
   release(): void;
 };
 
@@ -339,6 +344,21 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
   let plated = false;
   let rpm = 0;
   let speed = 0;
+  /** The kept face at `w` by `h` backing pixels (`w` across the look's frame), painted only when its size or look is another. */
+  const makeFace = (w: number, h: number, touch: boolean): void => {
+    const key = `${w}|${touch ? "soft" : "car"}`;
+    if (faceKey === key) return;
+    faceKey = key;
+    face.width = w;
+    face.height = h;
+    const fctx = face.getContext("2d");
+    if (fctx === null) return;
+    const frameW = touch ? ROUND : PANEL_W;
+    fctx.setTransform(w / frameW, 0, 0, w / frameW, 0, 0);
+    if (touch) paintRound(fctx, unit);
+    else paintFace(fctx, unit);
+  };
+  const backing = (w: number): number => Math.round(w * Math.min(window.devicePixelRatio || 1, DENSEST));
 
   return {
     el,
@@ -369,7 +389,6 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
       }
       if (touch) plate.style.opacity = String(shown);
 
-      const look: GaugeLook = touch ? "soft" : "car";
       const dock: DockLayout | null = touch ? dockLayout(viewW, viewH, dashShown) : null;
       const at = dock === null ? gaugeLayout(viewW, viewH, dashShown) : dock.gauges;
       const where = `${at.w}|${at.left}|${at.bottom}|${dock === null ? "" : `${dock.plate.w}|${dock.plate.h}`}`;
@@ -390,7 +409,7 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
       }
       // The frame each look is drawn in: the round gauge's square, or the car's panel.
       const frameW = touch ? ROUND : PANEL_W, frameH = touch ? ROUND : PANEL_H;
-      const wantPx = Math.round(at.w * Math.min(window.devicePixelRatio || 1, DENSEST));
+      const wantPx = backing(at.w);
       if (wantPx !== px || el.height !== Math.round(wantPx * frameH / frameW)) {
         px = wantPx;
         el.width = px;
@@ -398,18 +417,7 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
       }
       const ctx = el.getContext("2d");
       if (ctx === null) return;
-      const key = `${px}|${look}`;
-      if (faceKey !== key) {
-        faceKey = key;
-        face.width = el.width;
-        face.height = el.height;
-        const fctx = face.getContext("2d");
-        if (fctx !== null) {
-          fctx.setTransform(px / frameW, 0, 0, px / frameW, 0, 0);
-          if (touch) paintRound(fctx, unit);
-          else paintFace(fctx, unit);
-        }
-      }
+      makeFace(el.width, el.height, touch);
       if (feed !== null) {
         rpm = eased(rpm, rpmShare(feed.rpm), dt, NEEDLE_TAU);
         speed = eased(speed, speedShare(feed.speed, unit), dt, NEEDLE_TAU);
@@ -436,6 +444,11 @@ export function createGauges(container: HTMLElement, unit: SpeedUnit): Gauges {
         ctx.font = `600 13px ${FONT}`;
         for (const [letter, x] of LETTERS) if (letter === gear.letter) ctx.fillText(letter, x, LETTER_Y);
       }
+    },
+    warm(viewW, viewH, dashShown, touch) {
+      const at = touch ? dockLayout(viewW, viewH, dashShown).gauges : gaugeLayout(viewW, viewH, dashShown);
+      const w = backing(at.w);
+      makeFace(w, Math.round(w * (touch ? ROUND : PANEL_H) / (touch ? ROUND : PANEL_W)), touch);
     },
     release() {
       plate.remove();
