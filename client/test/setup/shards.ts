@@ -99,6 +99,9 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/townWorld/bridgeDeck.test.ts": 52,
   "test/town/streetEnds.test.ts": 52,
   "test/town/fenceGates.test.ts": 52,
+  "test/roadside/farVillages.test.ts": 46,
+  "test/roadside/farVillageTurns.test.ts": 18,
+  "test/map/coastRoute.test.ts": 11,
 };
 
 /** What a file not listed is taken to cost: the average of the rest in the same run, its imports included. */
