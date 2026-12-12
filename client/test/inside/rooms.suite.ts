@@ -109,8 +109,7 @@ describe("the rooms' designs, on every test seed", () => {
         expect(d.width, label).toBeCloseTo(room.s1 - room.s0, 9);
         expect(d.depth, label).toBe(room.depth);
         expect(d.height, label).toBe(room.ceiling);
-        // A grocery is drawn by the converter until the aisle family replaces it, which has no design of its own yet.
-        if (room.name !== "grocery") expect(d.legacy, label).toBe(false);
+        expect(d.legacy, label).toBe(false);
         if (room.name === "restaurant") {
           // No deeper than the building less a metre, between 9 and 15 m where it can be.
           const use = planFor(seed).uses[room.building];

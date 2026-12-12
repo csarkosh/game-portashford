@@ -93,4 +93,32 @@ describe("a grocery's counter", () => {
     press(w, p, order(0));
     expect(p.order.item).toBe(-1);
   });
+
+  it("on the real aisle-family room: the counter spot is on the till item, and an order at the mark is bought", () => {
+    list[5] = real;
+    expect(real.design.name).toBe("grocery");
+    const item = real.design.items.find((i) => COUNTER_KINDS.includes(i.kind))!;
+    expect(item).toBeDefined();
+    const c = spotsOf(real).find((s) => s.kind === "counter")!;
+    expect(c).toBeDefined();
+    const w = fresh();
+    const p = addPlayer(w, WALK_RULES);
+    setHour(w, 12);
+    expect(insidePut(w, p, real.id, "counter")).toBe(true);
+    p.needs = { ...newNeeds(), drankAt: 0, ateAt: 0, sleptAt: 0, washedAt: 0 };
+    w.state.tick = 5000;
+    setHour(w, 12);
+    press(w, p, INTERACT_BIT);
+    expect(p.inside.phase).toBe(BUYING);
+    press(w, p, order(3));
+    expect(p.order).toEqual({ item: 3, ticks: BUY_TICKS });
+    for (let i = 0; i < BUY_TICKS; i++) {
+      w.state.tick++;
+      needsStep(w, p);
+    }
+    expect(p.needs.ateAt).toBe(w.state.tick);
+    setHour(w, 3);
+    press(w, p, INTERACT_BIT);
+    expect(p.inside.phase).toBe(INSIDE);
+  });
 });
