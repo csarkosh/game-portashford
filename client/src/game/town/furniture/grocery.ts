@@ -1,82 +1,64 @@
 /**
- * What the grocery (`sim/inside/designs/aisle.ts`) is made of: the gondola shelf with its goods as blocks of different colour and height, the produce bin of sloped crates of round fruit and greens, the chiller wall of glass
- * doors on lit shelves, the checkout (a belt between steel rails with a divider bar on it, the keeper's desk with the till, a card reader and a bag rack), the stack of shopping baskets, and the cork notice board with its papers.
+ * What the grocery (`sim/inside/designs/aisle.ts`) is made of: the gondola shelf (cream enamel uprights and boards, end panels and a header in the shop's palette colour, rows of small packs, tins and bottles with a pale price strip along each
+ * board), the produce bin of tilted wooden crates each heaped with one colour of fruit or vegetable, the chiller wall (dark door frames, glass, a lit inside of shelves of bottles and cartons, a coloured fascia), the checkout (a pale laminate
+ * desk with the till and its lit screen facing the keeper, a dark belt with ribs between rails, a divider bar, a card reader and a bag stand), the stack of shopping baskets, and the cork notice board with its papers.
  * Real sizes: a gondola 1.7 m high with five boards 36 cm apart, a produce bin 0.85 m at its back and 0.55 m at its front, a chiller 2.1 m high, the checkout's desk at 0.95 m and its belt at 0.82 m, a basket 0.24 m high.
+ * The goods (`groceryGoods.ts`) are drawn front and top only, and the room's hung things (`groceryCeiling.ts`) are the strip lights and the aisle signs.
  *
- * Goods are boxes (a solid has no backs, so a block is 20 vertices): a single-sided gondola of 2.0 m is about 580 vertices and a double-sided one of 2.4 m about 1,100, a produce bin of 1.6 m about 620, a chiller 2.4 m long about 1,400, a checkout about 440 and a stack of baskets about 410.
+ * Every piece of shelving and cabinet is painted enamel (`painted`), not the steel layer, which is rust-stained. The palette an item is given (its last number: a shelf's `p3`, a chiller's and a checkout's `p1`) picks the colour of its panels, 0 to 3 as the room's.
  */
 import type { Decor, Item } from "../../../sim/inside/design.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
 import { glassPanel } from "./glass.js";
+import { CREAM, GREY, LID, WHITE, bottle, panelOf, pack, piece, scale, stockBoard } from "./groceryGoods.js";
 import type { Geo } from "./kit.js";
 
 /** The packs' colours, as a multiple of `painted`'s albedo: dry goods in warm colours, tins and jars in cool ones. */
 const WARM: readonly Rgb[] = [[1.7, 0.35, 0.25], [1.6, 1.05, 0.3], [1.2, 0.55, 0.2], [0.55, 0.32, 0.18], [1.5, 1.35, 1.05], [1.2, 0.8, 0.5]];
 const COOL: readonly Rgb[] = [[0.25, 0.5, 1.6], [0.3, 1.2, 0.5], [1.3, 1.3, 1.35], [0.85, 0.9, 0.95], [0.2, 0.75, 0.9], [1.5, 0.4, 0.5]];
-/** The header boards' colours: the store's brand on the top of a run. */
-const BRANDS: readonly Rgb[] = [[0.3, 1.2, 0.5], [0.25, 0.5, 1.6], [1.7, 0.35, 0.25], [1.6, 1.05, 0.3]];
-/** Fruit and greens: apples, oranges, lettuce, lemons, plums. */
-const PRODUCE: readonly Rgb[] = [[1.9, 0.3, 0.2], [1.9, 1.0, 0.2], [0.6, 1.5, 0.3], [1.9, 1.6, 0.3], [1.0, 0.35, 1.2]];
-const STEEL: Rgb = [0.55, 0.58, 0.62];
-const DARK: Rgb = [0.3, 0.3, 0.32];
-const WHITE: Rgb = [1.5, 1.5, 1.55];
+/** Apples, oranges, lettuce, lemons and potatoes. */
+const PRODUCE: readonly Rgb[] = [[1.9, 0.3, 0.2], [1.9, 1.0, 0.2], [0.6, 1.5, 0.3], [1.9, 1.6, 0.3], [1.1, 0.72, 0.4]];
 
 /** The heights of the gondola's five boards: the lowest 12 cm up on a plinth, the rest 36 cm apart. */
 const LEVELS: readonly number[] = [0.12, 0.48, 0.84, 1.2, 1.56];
 
 /**
- * A gondola shelf: a plinth, an upright at each end, five boards, a header board in a colour of the store's brand and, on each of the four lower boards, a row of goods as blocks of different colour, height and depth
- * with a gap here and there and a paper edge-strip along the board's front. `p0` its length, `p1` 1 for one against a wall (goods on its front only, 0.44 m deep), `p2` the stock (0 dry goods in warm colours, 1 tins and jars in cool ones, 2 both).
+ * A gondola shelf: a plinth, an end panel at each end in the shop's colour, a cream back board, five cream boards, a header board in the shop's colour and, on each of the four lower boards, a row of goods (packs, tins and bottles of
+ * different size and colour, a gap here and there) with a pale price strip along the board's front. `p0` its length, `p1` 1 for one against a wall (goods on its front only, 0.44 m deep), `p2` the stock (0 dry goods in warm colours, 1 tins and jars
+ * in cool ones, 2 both), `p3` the palette.
  */
 export function groceryShelf(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
   const len = it.p[0] ?? 2;
   const single = it.p[1] === 1;
   const lean = it.p[2] ?? 2;
+  const panel = scale(panelOf(it.p[3] ?? 0), 1.45);
   const h = len / 2;
   const ha = single ? 0.22 : 0.3;
   const pal = lean === 0 ? WARM : lean === 1 ? COOL : [...WARM, ...COOL];
   const key = it.id * 7 + g.seed;
-  L.box(-ha + 0.02, ha - 0.02, -h, h, 0, 0.1, "steel", { tint: DARK });
-  for (const r of [-h, h - 0.03]) L.box(-ha, ha, r, r + 0.03, 0.1, 1.62, "steel", { tint: STEEL });
+  L.box(-ha + 0.02, ha - 0.02, -h, h, 0, 0.1, "painted", { tint: GREY });
+  for (const r of [-h, h - 0.03]) L.box(-ha, ha, r, r + 0.03, 0.1, 1.62, "painted", { tint: panel });
   if (single) L.box(-ha, -ha + 0.02, -h + 0.03, h - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
   else L.box(-0.01, 0.01, -h + 0.03, h - 0.03, 0.1, 1.62, "painted", { tint: [1.3, 1.25, 1.15] });
-  for (const y of LEVELS) L.box(-ha + 0.02, ha - 0.02, -h + 0.03, h - 0.03, y, y + 0.025, "steel", { tint: STEEL });
-  const brand = BRANDS[Math.floor(hash01(key, 51) * BRANDS.length)] as Rgb;
-  L.box(-ha, ha, -h, h, 1.62, 1.7, "painted", { tint: brand });
-  const n = Math.max(3, Math.round(len / 0.55));
-  const cell = (len - 0.12) / n;
+  for (const y of LEVELS) L.box(-ha + 0.02, ha - 0.02, -h + 0.03, h - 0.03, y, y + 0.025, "painted", { tint: CREAM });
+  L.box(-ha, ha, -h, h, 1.62, 1.7, "painted", { tint: scale(panel, 1.15) });
   for (const sgn of single ? [1] : [1, -1]) {
     const salt = sgn > 0 ? 0 : 977;
-    // The paper strip along each board's front.
     const front = sgn * (ha - 0.019);
+    const edge = single ? ha - 0.03 : ha - 0.04;
     for (let z = 0; z < 4; z++) {
-      const y = (LEVELS[z] as number) + 0.0;
-      L.poly([[front, -h + 0.06, y], [front, h - 0.06, y], [front, h - 0.06, y + 0.025], [front, -h + 0.06, y + 0.025]], [sgn, 0, 0], "paper", { tint: [1.2, 1.2, 1.15] });
-    }
-    for (let z = 0; z < 4; z++) {
-      const yb = (LEVELS[z] as number) + 0.025;
-      const zone = (LEVELS[z + 1] as number) - 0.01 - yb;
-      let col = pal[0] as Rgb;
-      for (let i = 0; i < n; i++) {
-        const at = key + z * 131 + i * 17 + salt;
-        if (hash01(at, 52) < 0.1) continue;
-        if (i === 0 || hash01(at, 53) > 0.5) col = pal[Math.floor(hash01(at, 51) * pal.length)] as Rgb;
-        const tall = zone * (0.55 + 0.42 * hash01(at, 54));
-        const deep = 0.14 + 0.07 * hash01(at, 55);
-        const r0 = -h + 0.06 + i * cell + 0.0175;
-        const edge = single ? ha - 0.03 : ha - 0.04;
-        const f0 = sgn > 0 ? edge - deep : -edge;
-        const f1 = sgn > 0 ? edge : -edge + deep;
-        L.box(f0, f1, r0, r0 + cell - 0.035, yb, yb + tall, "painted", { tint: col });
-      }
+      const y = LEVELS[z] as number;
+      // The price strip along the board's front edge, pale, with a small tag at the end of it.
+      L.poly([[front, -h + 0.06, y], [front, h - 0.06, y], [front, h - 0.06, y + 0.025], [front, -h + 0.06, y + 0.025]], [sgn, 0, 0], "painted", { tint: WHITE });
+      stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: -h + 0.07, r1: h - 0.07, yb: y + 0.025, zone: (LEVELS[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean });
     }
   }
 }
 
 /**
- * A produce bin: a back board, a lower front board, sloped end boards and a divider every half metre, with a sloped bed of timber from 0.80 m at its back to 0.55 m at its front, on which each crate holds its fruit or greens as
- * two columns of three round lumps in its own colour. `p0` its length.
+ * A produce bin: a back board, a lower front board, sloped end boards and a divider every half metre, with a sloped bed of timber from 0.80 m at its back to 0.55 m at its front, so that each crate stands tilted toward the customer,
+ * heaped with many small rounded pieces of one colour (apple red, green, orange, lemon yellow, potato brown), a different colour in each crate. `p0` its length.
  */
 export function produceBin(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
@@ -96,22 +78,29 @@ export function produceBin(g: Geo, it: Item): void {
     const r = -h + 0.05 + k * cw;
     L.poly([[-0.36, r, 0.55], [0.32, r, 0.55], [0.32, r, 0.62], [-0.36, r, 0.82]], [0, 1, 0], "oak", wood);
   }
+  const first = Math.floor(hash01(key, 56) * PRODUCE.length);
   for (let k = 0; k < crates; k++) {
-    const col = PRODUCE[Math.floor(hash01(key + k * 5, 56) * PRODUCE.length)] as Rgb;
+    const col = PRODUCE[(first + k * 2) % PRODUCE.length] as Rgb;
     const rc = -h + 0.05 + (k + 0.5) * cw;
-    for (const f of [-0.2, 0, 0.2]) {
-      for (const dr of [-cw / 4, cw / 4]) {
-        const jitter = hash01(key + k * 31 + Math.round(f * 10) * 7 + (dr > 0 ? 1 : 0), 57);
-        const y = bed(f) - 0.02;
-        L.frustum(f, rc + dr, y, y + 0.1 + 0.01 * jitter, 0.075, 0.06, 5, "painted", { tint: [col[0] * (0.9 + 0.2 * jitter), col[1], col[2]] });
+    // Four rows down the slope, each as wide as the crate allows; the two at the back a second layer deep.
+    const rad = 0.052;
+    const per = Math.max(2, Math.floor((cw - 0.04) / (2 * rad * 0.95)));
+    for (const [row, f] of [-0.28, -0.12, 0.04, 0.2].entries()) {
+      for (let j = 0; j < per; j++) {
+        const at = key + k * 97 + row * 13 + j;
+        const rr = rc + (j - (per - 1) / 2) * ((cw - 0.04 - 2 * rad) / Math.max(1, per - 1)) + (hash01(at, 57) - 0.5) * 0.012;
+        const v = 0.88 + 0.24 * hash01(at, 58);
+        const y = bed(f) - 0.01;
+        piece(L, f + (hash01(at, 59) - 0.5) * 0.02, rr, y, rad, [col[0] * v, col[1] * v, col[2] * v]);
+        if (row < 2 && j % 2 === 0) piece(L, f + 0.05, rr + 0.025, y + 0.05, rad * 0.9, [col[0] * 1.05, col[1] * 1.05, col[2] * 1.05]);
       }
     }
   }
 }
 
 /**
- * A chiller wall: a white cabinet 0.8 m deep, its back lined with a cold-blue light of its own, four lit steel shelves with milk, juice and bottles as blocks, a white vent along the top, and across the front a glass door for each 0.75 m
- * (clear glass as `glass.ts` draws it) in a pale frame with a steel handle. `p0` its length.
+ * A chiller wall: a white cabinet 0.8 m deep with a fascia along the top in the shop's colour (a lit strip on it), its back lined with a cold-blue light and its five pale shelves lit, each with bottles and cartons, and across the front
+ * a glass door for each 0.75 m (clear glass as `glass.ts` draws it) in a dark frame with a handle. `p0` its length, `p1` the palette.
  */
 export function chillerWall(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
@@ -120,93 +109,127 @@ export function chillerWall(g: Geo, it: Item): void {
   const key = it.id * 11 + g.seed;
   const doors = Math.max(1, Math.round(len / 0.75));
   const dw = len / doors;
-  L.box(-0.4, 0.4, -h, h, 0, 0.14, "steel", { tint: DARK });
+  const fascia = scale(panelOf(it.p[1] ?? 0), 1.6);
+  const FRAME: Rgb = [0.3, 0.3, 0.33];
+  L.box(-0.4, 0.4, -h, h, 0, 0.14, "painted", { tint: GREY });
   L.box(-0.4, -0.34, -h, h, 0.14, 2.0, "painted", { tint: WHITE });
   for (const r of [-h, h - 0.04]) L.box(-0.4, 0.4, r, r + 0.04, 0.14, 2.1, "painted", { tint: WHITE });
   L.box(-0.4, 0.4, -h, h, 2.0, 2.1, "painted", { tint: WHITE });
-  // The cabinet's own cold light on its back, and a warm strip under the vent.
-  L.poly([[-0.335, -h + 0.04, 0.2], [-0.335, h - 0.04, 0.2], [-0.335, h - 0.04, 1.95], [-0.335, -h + 0.04, 1.95]], [1, 0, 0], "painted", { glow: 0.9, tint: [0.6, 0.9, 1.4] });
-  L.poly([[0.398, -h + 0.04, 1.94], [0.398, h - 0.04, 1.94], [0.398, h - 0.04, 1.99], [0.398, -h + 0.04, 1.99]], [1, 0, 0], "paper", { glow: 1.2, tint: [1.2, 1.25, 1.3] });
+  // The fascia along the top: a board in the shop's colour over the doors, with a lit pale strip across it.
+  L.box(0.36, 0.43, -h, h, 1.94, 2.1, "painted", { tint: fascia }, true, false);
+  L.poly([[0.432, -h + 0.08, 2.0], [0.432, h - 0.08, 2.0], [0.432, h - 0.08, 2.06], [0.432, -h + 0.08, 2.06]], [1, 0, 0], "paper", { glow: 1.4, tint: [1.2, 1.25, 1.3] });
+  // The cabinet's own cold light on its back, and a lit strip under the fascia.
+  L.poly([[-0.335, -h + 0.04, 0.2], [-0.335, h - 0.04, 0.2], [-0.335, h - 0.04, 1.93], [-0.335, -h + 0.04, 1.93]], [1, 0, 0], "painted", { glow: 1.5, tint: [0.7, 1.0, 1.4] });
+  L.poly([[0.358, -h + 0.04, 1.93], [0.358, h - 0.04, 1.93], [0.358, h - 0.04, 1.94], [0.358, -h + 0.04, 1.94]], [1, 0, 0], "paper", { glow: 1.6, tint: [1.2, 1.25, 1.3] });
   const shelves = [0.45, 0.8, 1.15, 1.5];
-  for (const y of shelves) L.box(-0.34, 0.34, -h + 0.04, h - 0.04, y, y + 0.02, "steel", { tint: STEEL });
-  // Milk, juice and bottles: two blocks in each door's width on each shelf and on the floor of the cabinet.
+  for (const y of shelves) {
+    L.box(-0.34, 0.34, -h + 0.04, h - 0.04, y, y + 0.02, "painted", { tint: WHITE });
+    L.poly([[0.341, -h + 0.04, y], [0.341, h - 0.04, y], [0.341, h - 0.04, y + 0.02], [0.341, -h + 0.04, y + 0.02]], [1, 0, 0], "paper", { glow: 1.1, tint: [1.2, 1.25, 1.3] });
+  }
+  // Bottles and cartons, in rows along each shelf and on the cabinet's floor: milk and juice cartons (a pack with a cap), water and soft drink bottles.
   const rows = [0.16, ...shelves.map((y) => y + 0.02)];
   const GOODS: readonly Rgb[] = [[1.5, 1.5, 1.6], [0.25, 0.5, 1.6], [1.9, 1.0, 0.2], [0.3, 1.2, 0.5], [1.5, 1.4, 1.1], [1.7, 0.35, 0.25]];
   rows.forEach((yb, z) => {
-    const tall = z === 4 ? 0.3 : 0.27;
     for (let d = 0; d < doors; d++) {
-      for (let k = 0; k < 2; k++) {
-        const at = key + z * 61 + d * 7 + k;
-        if (hash01(at, 58) < 0.12) continue;
+      let r = -h + d * dw + 0.07;
+      const end = -h + (d + 1) * dw - 0.06;
+      for (let i = 0; r < end - 0.06; i++) {
+        const at = key + z * 61 + d * 29 + i * 7;
+        if (hash01(at, 58) < 0.2) {
+          r += 0.12;
+          continue;
+        }
         const col = GOODS[Math.floor(hash01(at, 59) * GOODS.length)] as Rgb;
-        const r0 = -h + d * dw + 0.07 + k * (dw / 2 - 0.02);
-        L.box(-0.28, -0.02 - 0.08 * hash01(at, 60), r0, r0 + dw / 2 - 0.1, yb, yb + tall * (0.7 + 0.3 * hash01(at, 61)), "painted", { tint: col });
+        if (hash01(at, 60) < 0.65) {
+          const w = Math.min(0.09, end - r);
+          const ht = 0.2 + 0.06 * hash01(at, 61);
+          pack(L, 1, 0.3, 0.12, r, r + w, yb, yb + ht, col, [1.7, 1.7, 1.65], false);
+          pack(L, 1, 0.3, 0.05, r + 0.012, r + w - 0.012, yb + ht, yb + ht + 0.03, [0.3, 0.3, 0.33], null, false);
+          r += w + 0.012;
+        } else {
+          bottle(L, 1, 0.26, r + 0.03, yb, 0.16 + 0.06 * hash01(at, 62), col, GOODS[Math.floor(hash01(at, 63) * GOODS.length)] as Rgb);
+          r += 0.075;
+        }
       }
     }
   });
-  // The doors: a pale frame round each, a pane of clear glass, a steel handle on the edge.
-  L.box(0.36, 0.4, -h, -h + 0.03, 0.14, 2.0, "painted", { tint: WHITE });
+  // The doors: a dark frame round each, a pane of clear glass, a handle on the edge.
+  L.box(0.36, 0.4, -h, -h + 0.03, 0.14, 2.0, "painted", { tint: FRAME });
   for (let d = 0; d < doors; d++) {
     const r0 = -h + d * dw;
     const r1 = r0 + dw;
-    L.box(0.36, 0.4, r1 - 0.03, r1, 0.14, 2.0, "painted", { tint: WHITE });
-    L.box(0.36, 0.4, r0, r1, 0.14, 0.2, "painted", { tint: WHITE }, true, false);
-    L.box(0.36, 0.4, r0, r1, 1.94, 2.0, "painted", { tint: WHITE }, true, false);
-    glassPanel((pts, hint, mat, look) => L.poly(pts, hint, mat, look), [0.396, r0 + 0.03, 0.2], [0.396, r1 - 0.03, 0.2], [0.396, r1 - 0.03, 1.94], [0.396, r0 + 0.03, 1.94], [1, 0, 0]);
-    L.box(0.4, 0.43, r1 - 0.09, r1 - 0.07, 0.8, 1.3, "steel", { tint: STEEL });
+    L.box(0.36, 0.4, r1 - 0.03, r1, 0.14, 2.0, "painted", { tint: FRAME });
+    L.box(0.36, 0.4, r0, r1, 0.14, 0.2, "painted", { tint: FRAME }, true, false);
+    L.box(0.36, 0.4, r0, r1, 1.88, 1.94, "painted", { tint: FRAME }, true, false);
+    glassPanel((pts, hint, mat, look) => L.poly(pts, hint, mat, look), [0.396, r0 + 0.03, 0.2], [0.396, r1 - 0.03, 0.2], [0.396, r1 - 0.03, 1.88], [0.396, r0 + 0.03, 1.88], [1, 0, 0]);
+    L.box(0.4, 0.43, r1 - 0.09, r1 - 0.07, 0.8, 1.3, "painted", { tint: LID });
   }
 }
 
 /**
- * A checkout, its facing its customers': the keeper's desk behind with the till (a dark case and a lit screen leaning toward the customer), the card reader on the bagging end, a bag rack with white bags at the far end; on the customers'
- * side a belt of dark rubber between two steel rails, ended by a steel gate, with a divider bar in orange standing across it. `p0` its length.
+ * A checkout, its front facing its customers': the keeper's desk behind (pale laminate, the till on it with a lit screen leaning toward the keeper, a bag stand at the far end), and on the customers' side a belt cabinet with the
+ * shop's colour as a stripe, a dark belt with pale ribs between two enamel rails, ended by a gate, a divider bar standing across it, and a card reader on the bagging end. `p0` its length, `p1` the palette.
  */
 export function checkoutBelt(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
   const len = it.p[0] ?? 2.2;
   const h = len / 2;
   const key = it.id * 17 + g.seed;
-  const body = { tint: [0.9, 0.9, 0.95] as Rgb };
-  // The desk, its timber top, and the bagging end across the full depth.
+  const stripe = scale(panelOf(it.p[1] ?? 0), 1.6);
+  const body = { tint: [1.35, 1.35, 1.4] as Rgb };
+  const top = { tint: [0.55, 0.55, 0.6] as Rgb };
+  // The desk, its dark laminate top, and the bagging end across the full depth.
   L.box(-0.4, -0.02, -h, h, 0, 0.92, "painted", body);
-  L.box(-0.4, -0.0, -h, h, 0.92, 0.95, "dark_wood", { tint: [0.9, 0.9, 0.9] });
+  L.box(-0.4, -0.0, -h, h, 0.92, 0.95, "painted", top);
   L.box(0, 0.4, -h, -h + 0.5, 0, 0.92, "painted", body);
-  L.box(0, 0.4, -h, -h + 0.5, 0.92, 0.95, "dark_wood", { tint: [0.9, 0.9, 0.9] });
-  // The belt: its cabinet, the rubber, the two rails and the gate at its end.
-  L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "steel", { tint: [0.45, 0.45, 0.48] });
-  L.box(0.06, 0.34, -h + 0.52, h - 0.08, 0.78, 0.82, "ceiling_dark", { tint: [1.2, 1.2, 1.2] });
-  L.box(0.02, 0.06, -h + 0.5, h - 0.04, 0.78, 0.88, "steel", { tint: STEEL });
-  L.box(0.34, 0.38, -h + 0.5, h - 0.04, 0.78, 0.88, "steel", { tint: STEEL });
-  L.box(0.02, 0.38, h - 0.08, h, 0.78, 0.95, "steel", { tint: STEEL });
-  // The divider bar, stood on the rubber a third of the way along by the hash.
+  L.box(0, 0.4, -h, -h + 0.5, 0.92, 0.95, "painted", top);
+  // The belt: its cabinet (painted laminate with a stripe of the shop's colour), the belt itself (near black, with pale ribs), the two rails and the gate at its end.
+  L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "painted", body);
+  L.poly([[0.401, -h + 0.5, 0.4], [0.401, h, 0.4], [0.401, h, 0.52], [0.401, -h + 0.5, 0.52]], [1, 0, 0], "painted", { tint: stripe });
+  L.box(0.06, 0.34, -h + 0.52, h - 0.08, 0.78, 0.82, "ceiling_dark", { tint: [0.9, 0.9, 0.9] });
+  for (let r = -h + 0.7; r < h - 0.12; r += 0.28) L.poly([[0.07, r, 0.8205], [0.33, r, 0.8205], [0.33, r + 0.018, 0.8205], [0.07, r + 0.018, 0.8205]], [0, 0, 1], "ceiling_dark", { tint: [3.2, 3.2, 3.2] });
+  L.box(0.02, 0.06, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
+  L.box(0.34, 0.38, -h + 0.5, h - 0.04, 0.78, 0.88, "painted", { tint: CREAM });
+  L.box(0.02, 0.38, h - 0.08, h, 0.78, 0.95, "painted", { tint: CREAM });
+  // The divider bar, stood on the belt a third of the way along by the hash: an orange bar across it on two dark feet.
   const bar = -h + 0.9 + (len - 1.6) * (0.2 + 0.4 * hash01(key, 62));
-  L.box(0.07, 0.33, bar - 0.02, bar + 0.02, 0.82, 0.9, "painted", { tint: [1.6, 0.8, 0.15] });
-  // The till: a case, its screen leaning back toward the customer, and the card reader.
+  L.box(0.07, 0.33, bar - 0.02, bar + 0.02, 0.82, 0.9, "painted", { tint: [1.8, 0.8, 0.12] });
+  for (const f of [0.08, 0.32]) L.box(f - 0.015, f + 0.015, bar - 0.03, bar + 0.03, 0.82, 0.84, "painted", { tint: GREY });
+  // The till: a case on the desk, a lit screen on a neck leaning back toward the keeper, who stands behind it (the screen faces `-f`), and a pad of keys before it.
   const t0 = -h + 0.08;
-  const t1 = t0 + 0.36;
-  L.box(-0.34, -0.06, t0, t1, 0.95, 1.08, "painted", { tint: [0.3, 0.3, 0.33] });
-  L.box(-0.26, -0.22, t0, t1, 1.08, 1.3, "painted", { tint: [0.25, 0.25, 0.28] });
-  L.poly([[-0.06, t0 + 0.02, 1.08], [-0.06, t1 - 0.02, 1.08], [-0.2, t1 - 0.02, 1.28], [-0.2, t0 + 0.02, 1.28]], [1, 0, 1], "paper", { glow: 1.4, tint: [0.5, 1.3, 0.9] });
-  L.box(0.16, 0.3, -h + 0.12, -h + 0.26, 0.95, 1.02, "painted", { tint: [0.3, 0.3, 0.33] });
-  L.poly([[0.16, -h + 0.14, 1.021], [0.3, -h + 0.14, 1.021], [0.3, -h + 0.24, 1.021], [0.16, -h + 0.24, 1.021]], [0, 0, 1], "paper", { glow: 1.2, tint: [0.6, 1.2, 1.4] });
-  // The bag rack: two steel uprights with two white bags hung from a rail, at the far end of the desk.
-  for (const r of [h - 0.34, h - 0.1]) L.box(-0.3, -0.28, r - 0.01, r + 0.01, 0.95, 1.22, "steel", { tint: STEEL });
-  L.box(-0.31, -0.27, h - 0.34, h - 0.1, 1.2, 1.22, "steel", { tint: STEEL });
-  for (const r of [h - 0.29, h - 0.2]) L.box(-0.3, -0.26, r - 0.03, r + 0.03, 0.97, 1.19, "paper", { tint: [1.2, 1.2, 1.15] });
+  const t1 = t0 + 0.4;
+  const rm = (t0 + t1) / 2;
+  L.box(-0.36, -0.1, t0, t1, 0.95, 1.04, "painted", { tint: [0.35, 0.35, 0.38] });
+  L.box(-0.25, -0.21, rm - 0.02, rm + 0.02, 1.04, 1.1, "painted", { tint: GREY });
+  L.poly([[-0.205, rm - 0.115, 1.09], [-0.205, rm + 0.115, 1.09], [-0.15, rm + 0.115, 1.3], [-0.15, rm - 0.115, 1.3]], [-1, 0, 0.3], "painted", { tint: [0.2, 0.2, 0.22] });
+  L.poly([[-0.2071, rm - 0.1, 1.105], [-0.2071, rm + 0.1, 1.105], [-0.1599, rm + 0.1, 1.285], [-0.1599, rm - 0.1, 1.285]], [-1, 0, 0.3], "paper", { glow: 1.6, tint: [0.45, 1.3, 0.9] });
+  L.poly([[-0.34, rm - 0.12, 1.041], [-0.2, rm - 0.12, 1.041], [-0.2, rm + 0.12, 1.041], [-0.34, rm + 0.12, 1.041]], [0, 0, 1], "painted", { tint: [1.5, 1.5, 1.55] });
+  // The card reader on the bagging end: a dark body with a small lit screen, leaning toward the customer.
+  L.box(0.16, 0.3, -h + 0.12, -h + 0.26, 0.95, 1.0, "painted", { tint: [0.3, 0.3, 0.33] });
+  L.poly([[0.17, -h + 0.14, 1.001], [0.29, -h + 0.14, 1.001], [0.29, -h + 0.24, 1.001], [0.17, -h + 0.24, 1.001]], [0, 0, 1], "paper", { glow: 1.4, tint: [0.6, 1.2, 1.4] });
+  // The bag stand at the far end: a foot plate, two posts, a rail and three bags hung from it (two white, one brown).
+  L.box(-0.32, -0.06, h - 0.38, h - 0.06, 0.95, 0.97, "painted", { tint: GREY });
+  for (const r of [h - 0.35, h - 0.09]) L.box(-0.2, -0.18, r - 0.01, r + 0.01, 0.97, 1.3, "painted", { tint: CREAM });
+  L.box(-0.215, -0.165, h - 0.35, h - 0.09, 1.28, 1.3, "painted", { tint: CREAM });
+  const bags: readonly Rgb[] = [[1.7, 1.7, 1.65], [1.3, 0.9, 0.55], [1.7, 1.7, 1.65]];
+  bags.forEach((c, k) => {
+    const r = h - 0.3 + k * 0.095;
+    L.box(-0.235, -0.145, r - 0.035, r + 0.035, 1.02, 1.27, "painted", { tint: c });
+  });
 }
 
 /** A stack of shopping baskets on a steel stand: four baskets, red and blue in turn, each nested 17 cm above the last, a handle over the top one. */
 export function basketStack(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
-  L.box(-0.18, 0.18, -0.18, 0.18, 0, 0.04, "steel", { tint: DARK });
-  L.box(-0.015, 0.015, -0.015, 0.015, 0.04, 0.8, "steel", { tint: STEEL });
+  L.box(-0.18, 0.18, -0.18, 0.18, 0, 0.04, "painted", { tint: GREY });
+  L.box(-0.015, 0.015, -0.015, 0.015, 0.04, 0.8, "painted", { tint: CREAM });
   const cols: readonly Rgb[] = [[1.9, 0.2, 0.2], [0.2, 0.4, 1.9]];
   const flip = hash01(it.id * 19 + g.seed, 63) < 0.5 ? 0 : 1;
   for (let k = 0; k < 4; k++) {
     const y0 = 0.1 + 0.17 * k;
     L.frustum(0, 0, y0, y0 + 0.24, 0.13, 0.19, 8, "painted", { tint: cols[(k + flip) % 2] as Rgb }, true, false);
   }
-  L.tubeR(0, 0.87, -0.17, 0.17, 0.008, 4, "steel", { tint: STEEL });
+  L.tubeR(0, 0.87, -0.17, 0.17, 0.008, 4, "painted", { tint: CREAM });
 }
 
 /**

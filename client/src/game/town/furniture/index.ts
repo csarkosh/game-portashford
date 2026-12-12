@@ -12,6 +12,7 @@ import { brochureRack, coffeeStation, downlight, floorLamp, longTable, luggageCa
 import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, smokeDetector, wasteBin, armchair, barrier, clock, extinguisher, plant, battenCeiling, bed, bedside, carpetInset, closetFront, desk, doorLeaf, dresser, dustSheet, footstool, forestPicture, heater, iceMachine, litLetters, litPane, ovalTable, paintCans, pendantLamp, pouffe, receptionDesk, shellChair, shelfWall, slatWall, sofa, stepLadder } from "./lodging.js";
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
 import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
+import { aisleSign, stripLight } from "./groceryCeiling.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
@@ -116,6 +117,8 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   chiller_wall: chillerWall,
   checkout_belt: checkoutBelt,
   basket_stack: basketStack,
+  aisle_sign: aisleSign,
+  strip_light: stripLight,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {

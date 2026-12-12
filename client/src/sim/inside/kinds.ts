@@ -170,6 +170,9 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   checkout_belt: (p) => ({ ha: 0.4, hb: (p[0] ?? 2.2) / 2, h: 0.95 }),
   /** A stack of shopping baskets on a stand, 0.4 m across and 0.9 m high. */
   basket_stack: () => ({ ha: 0.2, hb: 0.2, h: 0.9 }),
+  /** A grocery's hung aisle sign (p0 its number, p1 the palette) and a long strip light along the aisle (p0 its length): hung from the ceiling, never stood in. */
+  aisle_sign: () => null,
+  strip_light: () => null,
 };
 
 /** The kinds that hang on a wall (`Decor`). */

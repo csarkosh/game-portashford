@@ -90,13 +90,13 @@ describe("the grocery's furniture", () => {
     }
   });
 
-  it("keeps each builder's vertices in the range of its neighbours (a bar's counter to a lodging's bed: a few hundred to about two thousand)", () => {
+  it("keeps each builder's vertices in the range of its neighbours (a bar's counter to a lodging's bed: a few hundred to under four thousand: a 3.6 m chiller wall of lit shelves of bottles is the most)", () => {
     const counts: string[] = [];
     for (const k of KINDS) {
       for (const p of PS[k]!) {
         const n = build(k, p, FACES[0]!).a.positions.length / 3;
         counts.push(`${k} ${JSON.stringify(p)}: ${n}`);
-        expect(n, `${k} ${JSON.stringify(p)}`).toBeLessThan(2400);
+        expect(n, `${k} ${JSON.stringify(p)}`).toBeLessThan(3800);
       }
     }
     expect(counts.length).toBeGreaterThan(5);
@@ -126,7 +126,7 @@ describe("the grocery's furniture", () => {
 
 describe("the grocery rooms drawn", () => {
   const verts = new Map<string, number>();
-  it("draws every grocery room of the seeds under 30,000 vertices, inside its box, and not far over the cafe on the same seed", () => {
+  it("draws every grocery room of the seeds under 42,000 vertices, inside its box, and not far over the cafe on the same seed", () => {
     const lines: string[] = [];
     let most = 0;
     let cafeMost = 0;
@@ -141,7 +141,7 @@ describe("the grocery rooms drawn", () => {
         verts.set(`${seed}:${room.id}`, n);
         most = Math.max(most, n);
         lines.push(`seed ${seed} room ${room.id} (${room.design.items.length} items): ${n} vertices, ${a.indices.length / 3} triangles; the cafe ${cafe}`);
-        expect(n, `${seed} room ${room.id}`).toBeLessThan(30_000);
+        expect(n, `${seed} room ${room.id}`).toBeLessThan(42_000);
         let bad = 0;
         for (let i = 0; i < n; i++) {
           const dx = a.positions[i * 3]! - room.ox;
@@ -156,7 +156,7 @@ describe("the grocery rooms drawn", () => {
     }
     console.log(`[grocery] ${lines.join("\n[grocery] ")}\n[grocery] largest grocery ${most}, largest cafe ${cafeMost}`);
     expect(verts.size).toBeGreaterThan(8);
-    expect(most).toBeLessThan(1.6 * cafeMost);
+    expect(most).toBeLessThan(1.5 * cafeMost);
   }, 300_000);
 
   it("uses the new kinds: every grocery has a checkout belt, a gondola and a notice board; some have a chiller wall, produce bins and baskets", () => {

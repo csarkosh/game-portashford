@@ -142,23 +142,29 @@ export function aisleDesign(site: AisleSite): Design {
     b.reserve({ s0: at - 0.5, s1: at + 0.5, d0: hall - 0.5, d1: spotD + 0.5 });
   };
 
-  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "oak", tint: [0.95, 0.85, 0.75] });
+  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "painted", tint: [1.15, 1.13, 1.05] });
+  // Vinyl tiles: 60 cm joints across the floor.
+  b.item("floor_joints", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, 0.6], { anywhere: true });
   b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: "painted", tint: look.ceiling });
   b.surface({ kind: "floor", s0: 0, s1: W, d0: 0, d1: D, y: 0 });
 
   // ---- shared parts of the layouts.
   /** A gondola of `len` metres: `single` against a wall (0.44 m deep, goods on its front) or free (0.6 m, goods on both faces); the stock leans by the goods. */
-  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number): boolean => put("grocery_shelf", s, d, face, [cm(len), single ? 1 : 0, goods], { gap });
+  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number): boolean => put("grocery_shelf", s, d, face, [cm(len), single ? 1 : 0, goods, palette], { gap });
   /**
    * Free gondolas end to end, a hand's breadth apart, `total` metres of them in all (no more than the stretch `from` to `to`; as many pieces as 2.4 m goes into it, one at least, none under 1.2 m), centred in that stretch of a run along `d` (at `s`) or along `s` (at `d`).
    * The room's stock is a budget: 8 gondolas of 2.4 m, 19.2 m of free run, shared out among the runs.
    */
+  let aisleNo = 0;
   const run = (along: "d" | "s", at: number, from: number, to: number, face: Spot, total: number, gap = 0.1): void => {
     const length = min(to - from, total);
     const m = max(1, floor(length / GONDOLA + 1e-6));
     const len = (length - (m - 1) * 0.1) / m;
     if (len < 1.2) return;
     const start = from + (to - from - length) / 2;
+    // An aisle sign over the near end of each run, facing along it.
+    if (along === "d") put("aisle_sign", at, cm(start + 0.5), TOWARD_BACK, [++aisleNo, palette], { anywhere: true });
+    else put("aisle_sign", cm(start + 0.5), at, TOWARD_RIGHT, [++aisleNo, palette], { anywhere: true });
     for (let i = 0; i < m; i++) {
       const c = start + i * (len + 0.1) + len / 2;
       if (along === "d") gondola(at, c, face, len, false, gap);
@@ -187,16 +193,16 @@ export function aisleDesign(site: AisleSite): Design {
         const len = cm(min(3.6, c - a));
         // Against the jamb of the back room's door.
         const at = k === 0 ? c - len / 2 : a + len / 2;
-        b.item("chiller_wall", cm(at), cm(D - 0.42), TOWARD_FRONT, [len], { gap: 0.1 });
+        b.item("chiller_wall", cm(at), cm(D - 0.42), TOWARD_FRONT, [len, palette], { gap: 0.1 });
         if (k === 0) c -= len + 0.1;
         else a += len + 0.1;
       }
-      for (let s = a + 1.0; s + 1.0 <= c; s += 2.1) b.item("grocery_shelf", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1, goods], { gap: 0.1, margin: 0.02 });
+      for (let s = a + 1.0; s + 1.0 <= c; s += 2.1) b.item("grocery_shelf", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1, goods, palette], { gap: 0.1, margin: 0.02 });
     }
   };
   /** The checkout down the left wall: a belt `len` long at depth `d`, its clerk's aisle behind it shut by sideboards, a strip light over the till; the keeper's desk is the belt's own. */
   const wallBelt = (len: number, d: number): void => {
-    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len], { gap: 0, anywhere: true });
+    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len, palette], { gap: 0, anywhere: true });
     for (let t = d - len / 2 + 0.6; t <= d + len / 2; t += 1.2) put("sideboard", 0.25, t, TOWARD_RIGHT, [], { gap: 0, anywhere: true });
     b.light({ s: X(0.9), d: cm(d - len / 2 + 0.8), y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
   };
@@ -260,7 +266,7 @@ export function aisleDesign(site: AisleSite): Design {
     baskets();
     const chillerLen = cm(min(3.6, D - 5.4));
     const chillerD = cm(D - 0.7 - chillerLen / 2);
-    put("chiller_wall", cm(W - 0.43), chillerD, TOWARD_LEFT, [chillerLen], { gap: 0.1 });
+    put("chiller_wall", cm(W - 0.43), chillerD, TOWARD_LEFT, [chillerLen, palette], { gap: 0.1 });
     for (let d = max(HALL, binEnd) + 1.0; d + 1.0 <= chillerD - chillerLen / 2 - 0.1; d += 2.1) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
     // The left wall's shelving past the deli, to the back corner.
     for (let d = deliD + deliLen / 2 + 0.5 + 1.0; d + 1.0 <= D - 0.5; d += 2.1) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
@@ -287,7 +293,7 @@ export function aisleDesign(site: AisleSite): Design {
     const tillD = 1.55;
     const spotD = cm(tillD + 0.4 + 0.55);
     route(tillS, spotD);
-    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len], { gap: 0, anywhere: true });
+    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len, palette], { gap: 0, anywhere: true });
     put("slat_screen", cm(0.4 + len + 0.07), 0.66, TOWARD_RIGHT, [0.96], { gap: 0, anywhere: true, margin: 0.01 });
     b.light({ s: X(tillS), d: 0.9, y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
     b.reserve(left ? { s0: 0.3, s1: cm(tillS + 1.4), d0: 1.9, d1: 3.3 } : { s0: cm(W - tillS - 1.4), s1: cm(W - 0.3), d0: 1.9, d1: 3.3 });
@@ -314,15 +320,13 @@ export function aisleDesign(site: AisleSite): Design {
     layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: spotD }, browse };
   }
 
-  // ---- the lights: round flush lights over the room.
+  // ---- the lights: rows of long strip lights over the room, in columns along its depth, and the lamps that light it.
   const cols = max(2, min(5, floor(W / 3.6)));
   const lightRows = D < 9 ? [2.4, D - 2.2] : [2.4, cm(D / 2), D - 2.2];
   for (let i = 0; i < cols; i++) {
-    for (const d of lightRows) {
-      const s = cm((W * (i + 0.5)) / cols);
-      b.item("flush_light", s, cm(d), TOWARD_RIGHT, [], { anywhere: true });
-      b.light({ s, d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: 3.5, reach: 3.4, tone: look.tone });
-    }
+    const s = cm((W * (i + 0.5)) / cols);
+    for (let d = 1.6; d + 1.0 <= D - 0.3; d += 2.6) b.item("strip_light", s, cm(d + 1.0), TOWARD_RIGHT, [2.0], { anywhere: true });
+    for (const d of lightRows) b.light({ s, d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: 3.5, reach: 3.4, tone: look.tone });
   }
 
   // ---- the walls: a board over the back wall's shelving, and pictures and shelves on the bare stretches of the side walls.
@@ -337,7 +341,6 @@ export function aisleDesign(site: AisleSite): Design {
     const at = onWall("front", cm(board), W, D);
     b.decorate({ kind: "notice_board", s: at.s, d: at.d, y: 1.5, face: at.face, w: 0.9, h: 0.7 });
   }
-  b.item("ceiling_fan", cm(W * 0.5), cm(D * 0.5), TOWARD_RIGHT, [], { anywhere: true });
   const wallSpecs = [
     { kind: "frame_art", w: 0.7, h: 0.9, y: 1.6 },
     { kind: "wall_shelf", w: 1.1, h: 0.4, y: 1.5 },
@@ -372,7 +375,7 @@ export function aisleDesign(site: AisleSite): Design {
       left: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
       right: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
       back: { mat: "painted", tint: look.wall, skirt: "oak" },
-      floor: "oak",
+      floor: "painted",
       ceiling: "painted",
     },
     mood: { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
