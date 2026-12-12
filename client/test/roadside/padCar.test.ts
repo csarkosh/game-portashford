@@ -61,12 +61,19 @@ function steerTo(car: Car, tx: number, tz: number): number {
 }
 
 describe("the layout of the lots", () => {
-  it("has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off of 41 worlds; a shed, a bench, a bin and the signs and no rail at every beach access; and a gas station's mouth and no layout", () => {
-    let withTable = 0;
-    let pull = 0;
-    let beach = 0;
-    let signs = 0;
-    for (const seed of WORLDS) {
+  // The 41 worlds in four cases, each with the whole time limit: one case of all 41 ran 177 s of its 300 on a good day and over it on a slow runner. Every world is still checked, and the totals after them.
+  let withTable = 0;
+  let pull = 0;
+  let beach = 0;
+  let signs = 0;
+  let checked = 0;
+  const PARTS = 4;
+  const per = Math.ceil(WORLDS.length / PARTS);
+  for (let part = 0; part < PARTS; part++) {
+    const some = WORLDS.slice(part * per, (part + 1) * per);
+    it(`has a rail, a bench, a bin and the table where the hash has it, and a sign each way where it can stand, at every pull-off; a shed, a bench, a bin and the signs and no rail at every beach access; and a gas station's mouth and no layout (worlds ${part * per + 1} to ${part * per + some.length} of ${WORLDS.length})`, () => {
+    for (const seed of some) {
+      checked++;
       const t = walked(seed).table;
       installStops(seed, t);
       const p = padsOf(seed);
@@ -119,6 +126,11 @@ describe("the layout of the lots", () => {
       for (let i = 0; i < t.n; i++) if (t.kind[i] === GAS) expect(Number.isNaN(p.mouth[i] as number)).toBe(false);
       expect(p.stations.length).toBe(t.kind.reduce((n, k) => n + (k === GAS ? 1 : 0), 0));
     }
+    }, 300_000);
+  }
+
+  it("has, over the 41 worlds together, over 500 pull-offs and 100 beach accesses, a table at between a quarter and three quarters of the pull-offs, and more signs than pull-offs", () => {
+    expect(checked, "every world was checked by the cases before this one").toBe(WORLDS.length);
     expect(pull).toBeGreaterThan(500);
     expect(beach).toBeGreaterThan(100);
     expect(withTable, "some pads have a table and some do not").toBeGreaterThan(pull / 4);
