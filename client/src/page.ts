@@ -124,6 +124,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     blocks: createBlockWatch(browserBlockSources()),
     // The half minute after the cut, watched the same way (`drive_first`).
     firstBlocks: createBlockWatch(browserBlockSources()),
+    // And the half minute after the drive in hands the car over (`drive_handed`).
+    handedBlocks: createBlockWatch(browserBlockSources()),
     later: (ms, fn) => {
       const id = setTimeout(fn, ms);
       return () => clearTimeout(id);
@@ -156,6 +158,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     },
     reducedMotion: prefersReducedMotion,
     party: () => h.lobby !== null,
+    handed: () => tell.handed(),
   });
   driveGame = drive;
   /**

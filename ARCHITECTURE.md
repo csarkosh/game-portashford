@@ -3015,6 +3015,10 @@ The game's own rows say what only it knows: how the opening went, from the cold 
   `blockMaxAt` (when the longest began, in ms after the ask), `blocks250` (blocks of 250 ms or more) and `first250At` (when the first
   began, left out where none did), `blockBy`; the machine's three; and `deviceKept` where known. It tells whether a frame the page
   lost fell before the cut or after it. Telling it never throws into the game.
+- `drive_handed`, the same watch begun as the drive in hands the car to the player (`DriveInHooks.handed`), told once 30 s later or
+  sooner by the same ends: `drive_first`'s fields, `at` (the hand-over in ms after the cut's ask) and `modelsLeft` (the people's and
+  the vehicles' models were not all read by the cut, so the rest are read `MODELS_AFTER_S` after the hand-over). It tells whether a
+  frame was lost as the player took the wheel, and whether the models' late reading was there to lose it.
 - `drive_failed`, where the hand-off's session does not come: `why` (`start` or `town`), `stage` (the last that stood) and `ms`
   from the card.
 

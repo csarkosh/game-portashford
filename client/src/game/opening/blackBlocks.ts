@@ -1,6 +1,6 @@
 /**
  * The main-thread blocks of 50 ms or more over a stretch the page names: the black after the title card (`drive_in`'s `blackBlockMs`,
- * `blackBlockMax`) and the half minute after the cut (`drive_first`), each its own watch. They are counted by the
+ * `blackBlockMax`), the seconds after the cut (`drive_first`) and the half minute after the drive in's hand-over (`drive_handed`), each its own watch. They are counted by the
  * method the engine's own `ready` row uses: a `longtask` observer where the browser has one, else the gaps between animation frames over
  * 50 ms, less one frame (16 ms). Started when the card's own time is up, read at the cut's first engage, stopped there.
  *

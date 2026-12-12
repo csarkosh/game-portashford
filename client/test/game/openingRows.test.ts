@@ -11,7 +11,9 @@ import {
   createOpeningTell,
   driveFailedFields,
   driveFirstFields,
+  driveHandedFields,
   FIRST_WATCH_MS,
+  HANDED_WATCH_MS,
   driveInFields,
   driveWhyFields,
   engineFields,
@@ -19,6 +21,7 @@ import {
   stageReached,
   titleCardFields,
   type KeepFields,
+  type OpeningTellDeps,
   type Machine,
   type RowFields,
 } from "../../src/game/opening/openingRows.js";
@@ -176,7 +179,7 @@ describe("the rows' fields", () => {
 });
 
 /** The tell on a clock the test moves, with the marks it reads and what it sent and flushed. */
-function telling(machine: Machine = PHONE, extra: { engineReady?: () => unknown; blocks?: BlockWatch } = {}) {
+function telling(machine: Machine = PHONE, extra: Partial<Pick<OpeningTellDeps, "engineReady" | "blocks" | "firstBlocks" | "handedBlocks" | "later">> = {}) {
   let now = 0;
   const marks: Record<string, number> = {};
   const log: string[] = [];
@@ -775,5 +778,135 @@ describe("drive_first", () => {
     bad.tell.engaging(true, 0);
     expect(() => bad.tell.hidden()).not.toThrow();
     expect(bad.row("drive_first")).toMatchObject({ ms: 0 });
+  });
+});
+
+describe("drive_handed", () => {
+  const READ: BlockDetail = { ms: 900, max: 320, by: "longtask", maxAt: 3_400, over250: 2, first250At: 60 };
+
+  it("says drive_first's fields, when the hand-over came after the engage, and whether models were left to read", () => {
+    const fields = driveHandedFields(READ, 30_000.2, PHONE, { at: 36_730.4, modelsLeft: true, deviceKept: false });
+    expect(fields).toEqual({ ms: 30_000, blockMs: 900, blockMax: 320, blockMaxAt: 3_400, blocks250: 2, first250At: 60, blockBy: "longtask", tier: "low", low: true, finger: true, deviceKept: false, at: 36_730, modelsLeft: true });
+    expectAdmitted("drive_handed", fields);
+    expect(driveHandedFields(null, 10, DESKTOP, { modelsLeft: false })).toEqual({ ms: 10, tier: "high", low: false, finger: false, modelsLeft: false });
+  });
+
+  const ENGAGE = 1_000 + CARD_FIXED_MS + 100;
+
+  /** A tell with a fake third watch and timer; `models`, the models' mark stands before the engage; `cut`, the cut is told. */
+  function handing(o: { models?: boolean; cut?: boolean } = {}) {
+    const calls: string[] = [];
+    let fire: (() => void) | null = null;
+    let cancelled = 0;
+    const handedBlocks: BlockWatch = {
+      start: () => void calls.push("start"),
+      read: () => (calls.push("read"), READ),
+      stop: () => void calls.push("stop"),
+    };
+    const t = telling(PHONE, {
+      handedBlocks,
+      later: (ms, fn) => {
+        calls.push(`later ${ms}`);
+        fire = fn;
+        return () => void cancelled++;
+      },
+    });
+    t.at(500);
+    t.tell.coldStarted({ keeps: true, alone: true });
+    t.at(1_000);
+    t.mark("card");
+    t.tell.card();
+    if (o.models === true) {
+      t.at(4_000);
+      t.mark("models");
+    }
+    t.at(ENGAGE);
+    t.mark("engage");
+    t.tell.engaging(true, 0);
+    if (o.cut !== false) t.tell.cut(false);
+    return { t, calls, fire: () => fire?.(), cancelled: () => cancelled };
+  }
+
+  it("watches from the hand-over and is told 30 s later, once", () => {
+    const w = handing();
+    expect(w.calls).toEqual([]);
+    w.t.at(ENGAGE + 36_730);
+    w.t.tell.handed();
+    expect(w.calls).toEqual(["start", `later ${HANDED_WATCH_MS}`]);
+    expect(w.t.log).not.toContain("drive_handed");
+    w.t.at(ENGAGE + 36_730 + HANDED_WATCH_MS);
+    w.fire();
+    expect(w.t.row("drive_handed")).toMatchObject({ ms: 30_000, at: 36_730, modelsLeft: true, blockMax: 320, blocks250: 2, tier: "low" });
+    expect(w.calls).toEqual(["start", `later ${HANDED_WATCH_MS}`, "read", "stop"]);
+    // A second hand-over, and every end after the row, tell nothing more.
+    w.t.tell.handed();
+    w.t.tell.hidden();
+    w.t.tell.coldStopped();
+    expect(w.t.log.filter((n) => n === "drive_handed")).toHaveLength(1);
+    expect(w.calls).toHaveLength(4);
+  });
+
+  it("says no models were left where all were read since this cold open started", () => {
+    const w = handing({ models: true });
+    w.t.at(ENGAGE + 36_730);
+    w.t.tell.handed();
+    w.t.tell.hidden();
+    expect(w.t.row("drive_handed")).toMatchObject({ modelsLeft: false });
+  });
+
+  for (const [name, end] of [
+    ["the session ends", (t: ReturnType<typeof telling>) => t.tell.coldStopped()],
+    ["the page is hidden", (t: ReturnType<typeof telling>) => t.tell.hidden()],
+    ["a new cold open starts", (t: ReturnType<typeof telling>) => t.tell.coldStarted({ keeps: true, alone: true })],
+  ] as const) {
+    it(`is told sooner, with the time it watched, where ${name}`, () => {
+      const w = handing();
+      w.t.at(ENGAGE + 36_730);
+      w.t.tell.handed();
+      w.t.at(ENGAGE + 36_730 + 5_000);
+      end(w.t);
+      expect(w.t.row("drive_handed")).toMatchObject({ ms: 5_000, blockMs: 900 });
+      expect(w.cancelled()).toBe(1);
+      expect(w.t.log.filter((n) => n === "drive_handed")).toHaveLength(1);
+    });
+  }
+
+  it("watches nothing before the cut is told, nor where nothing watches, and never throws into the game", () => {
+    const early = handing({ cut: false });
+    early.t.tell.handed();
+    expect(early.calls).toEqual([]);
+
+    const quiet = telling(PHONE);
+    quiet.mark("card");
+    quiet.tell.card();
+    quiet.mark("engage");
+    quiet.tell.engaging(true, 0);
+    quiet.tell.cut(false);
+    quiet.tell.handed();
+    quiet.tell.hidden();
+    expect(quiet.log).not.toContain("drive_handed");
+
+    const bad = telling(PHONE, {
+      handedBlocks: {
+        start: () => undefined,
+        read: () => {
+          throw new Error("no");
+        },
+        stop: () => {
+          throw new Error("no");
+        },
+      },
+      later: () => () => {
+        throw new Error("no");
+      },
+    });
+    bad.mark("card");
+    bad.tell.card();
+    bad.mark("engage");
+    bad.tell.engaging(true, 0);
+    bad.tell.cut(false);
+    expect(() => bad.tell.handed()).not.toThrow();
+    expect(() => bad.tell.hidden()).not.toThrow();
+    expect(bad.row("drive_handed")).toMatchObject({ ms: 0, modelsLeft: true });
   });
 });

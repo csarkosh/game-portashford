@@ -36,6 +36,10 @@
  *   sum and the longest), `blockMaxAt` (when the longest began, in ms after the engage), `blocks250` (blocks of 250 ms or more),
  *   `first250At` (when the first began, left out where none did), `blockBy`; the machine's three and `deviceKept` where known. It says
  *   whether a frame the page lost fell after the cut.
+ * - **`drive_handed`**: the same watch begun as the drive in hands the car to the player, told once 30 s later (`HANDED_WATCH_MS`) or sooner
+ *   by the same ends: `drive_first`'s fields, with `at` (the hand-over in ms after the engage) and `modelsLeft` (the people's and the
+ *   vehicles' models had not all been read by the cut, so the rest are read a little after the hand-over). It says whether a frame was lost
+ *   as the player took the wheel, and whether the models' late reading was there to lose it.
  * - **`drive_failed`**: the hand-off's session did not come: `why` (`start`, its launch failed; `town`, its town's making threw and the
  *   detective's session was started in its place), `stage` (the last stage that stood, or `card`), `ms` from the card.
  *
@@ -267,6 +271,17 @@ export function driveFirstFields(read: BlockDetail | null, ms: number, m: Machin
   return out;
 }
 
+/** How long after the drive in's hand-over `drive_handed` watches (ms). */
+export const HANDED_WATCH_MS = 30_000;
+
+/** `drive_handed`'s fields: `drive_first`'s, `at` (the hand-over, ms after the engage) where the engage has a mark, and `modelsLeft`. */
+export function driveHandedFields(read: BlockDetail | null, ms: number, m: Machine, more: { at?: number; modelsLeft: boolean; deviceKept?: boolean }): RowFields {
+  const out = driveFirstFields(read, ms, m, more.deviceKept);
+  if (more.at !== undefined) out.at = Math.max(0, Math.round(more.at));
+  out.modelsLeft = more.modelsLeft;
+  return out;
+}
+
 const num = (v: unknown): number | undefined => (typeof v === "number" ? v : undefined);
 
 /** The last of the stages to stand at or after the card, by its mark, or `card` where none has. */
@@ -311,7 +326,9 @@ export type OpeningTellDeps = {
   blocks?: BlockWatch;
   /** A second watch of the same kind, for the half minute after the cut (`drive_first`); with none, no `drive_first`. */
   firstBlocks?: BlockWatch;
-  /** Calls `fn` after `ms`; returns what cancels it. With none, `drive_first` is told only where the watch ends sooner. */
+  /** A third watch of the same kind, for the half minute after the drive in's hand-over (`drive_handed`); with none, no `drive_handed`. */
+  handedBlocks?: BlockWatch;
+  /** Calls `fn` after `ms`; returns what cancels it. With none, `drive_first` and `drive_handed` are told only where their watches end sooner. */
   later?(ms: number, fn: () => void): () => void;
 };
 
@@ -331,8 +348,10 @@ export type OpeningTell = {
   card(): void;
   /** The card's own time (`CARD_FIXED_MS`) is up: the black from here is watched for main-thread blocks, until the engage. Told again, it does nothing. */
   fixedUp(): void;
-  /** The page was hidden: `drive_first` is told with what it has, and no block is counted more. */
+  /** The page was hidden: `drive_first` and `drive_handed` are told with what they have, and no block is counted more. */
   hidden(): void;
+  /** The drive in handed the car to the player: `drive_handed`'s watch begins. Told again, or with no cut told, it does nothing. */
+  handed(): void;
   /** The hand-off is over, by any road (the cut, a failure, the session's disposal, the page hidden for good): the black's blocks are counted no more. */
   stopBlocks(): void;
   /**
@@ -364,6 +383,11 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
   let firstAt: number | null = null;
   let firstCancel: (() => void) | null = null;
   let firstKept: boolean | undefined;
+  /** `drive_handed`'s watch: when it began, what ends it by time, and what its row says beside the watch's read. */
+  let handedAt: number | null = null;
+  let handedCancel: (() => void) | null = null;
+  let handedMore: { at?: number; modelsLeft: boolean; deviceKept?: boolean } = { modelsLeft: false };
+  let handedTold = false;
   /** `drive_in`'s fields at the first engage, sent at the cut. */
   let pending: RowFields | null = null;
   /** `drive_why`'s fields at the same engage, sent beside it. */
@@ -403,6 +427,26 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
     });
   };
 
+  /** Ends `drive_handed`'s watch, if it runs, and tells its row with what it has. */
+  const endHanded = (): void => {
+    if (handedAt === null) return;
+    const began = handedAt;
+    const cancel = handedCancel;
+    handedAt = null;
+    handedCancel = null;
+    guard(() => cancel?.());
+    guard(() => {
+      let read: BlockDetail | null = null;
+      try {
+        read = deps.handedBlocks?.read() ?? null;
+      } catch {
+        read = null;
+      }
+      guard(() => deps.handedBlocks?.stop());
+      told("drive_handed", driveHandedFields(read, deps.now() - began, deps.machine(), handedMore), "beacon");
+    });
+  };
+
   /** The first card's rows only, and each once: the marks they read are each the first in the page's life. */
   const firstCard = (): boolean => cards === 1 && !driveTold;
 
@@ -420,13 +464,15 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
         end = "none";
         guard(() => deps.blocks?.stop());
         endFirst();
+        endHanded();
         told("cold_start", coldStartFields(deps.machine(), { ...flags, run: runs }, deps.keep(false)), "send");
       });
     },
     coldStopped() {
       coldRun = null;
-      // A session stopping after the cut's engage is the drive in's going: what `drive_first` has is told.
+      // A session stopping after the cut's engage is the drive in's going: what `drive_first` and `drive_handed` have is told.
       endFirst();
+      endHanded();
     },
     loadMark(name) {
       if (name === "loadingEndItems") end = "items";
@@ -475,6 +521,25 @@ export function createOpeningTell(deps: OpeningTellDeps): OpeningTell {
     hidden() {
       guard(() => deps.blocks?.stop());
       endFirst();
+      endHanded();
+    },
+    handed() {
+      guard(() => {
+        // The first card's drive in only, once, and after its cut: a later session's hand-over is not the opening's.
+        if (deps.handedBlocks === undefined || !driveTold || handedTold || handedAt !== null || cards !== 1) return;
+        handedTold = true;
+        const marks = deps.marks();
+        const now = deps.now();
+        const models = marks.models;
+        handedMore = {
+          ...(marks.engage === undefined ? {} : { at: now - marks.engage }),
+          modelsLeft: models === undefined || (cardFrom !== null && models < cardFrom),
+          ...(firstKept === undefined ? {} : { deviceKept: firstKept }),
+        };
+        deps.handedBlocks.start();
+        handedAt = now;
+        handedCancel = deps.later?.(HANDED_WATCH_MS, endHanded) ?? null;
+      });
     },
     engaging(drive, hidMs) {
       guard(() => {
