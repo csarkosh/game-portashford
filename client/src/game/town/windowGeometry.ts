@@ -56,7 +56,7 @@ export type WinLook = { readonly lit?: boolean; readonly dirt?: number; readonly
  * `openingsGeometry.ts`) beside the holes they cut, so what counts the town's lit windows (the cold open's red ones, `coldWorld.ts`) reads the
  * drawing's own and keeps no rules of its own.
  */
-export type LitOpening = { readonly building: number; readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly code: number; readonly street: boolean; /** A never-lit window (`code` is its ranked never code): a film may light it red (`darkGlow`); play never does. */ readonly dark?: true };
+export type LitOpening = { readonly building: number; readonly x: number; readonly y: number; readonly z: number; readonly nx: number; readonly nz: number; readonly code: number; readonly street: boolean; /** The opening's width and height, metres. */ readonly wide: number; readonly tall: number; /** A never-lit window (`code` is its ranked never code): a film may light it red (`darkGlow`); play never does. */ readonly dark?: true };
 
 /** A window's own seed: its context's id and the salt it is drawn with (`drawWindow`). */
 export function windowSeed(id: number, salt: number): number {
@@ -75,7 +75,7 @@ export function windowRank(seed: number): number {
 export function litOpening(building: number, w: WallRef, sa: number, sb: number, y0: number, y1: number, state: WindowTreatment, night: number, street: boolean, seed: number): LitOpening | null {
   if (state === "broken") return null;
   const s = (sa + sb) / 2;
-  const at = { building, x: w.ax + w.tx * s, y: (y0 + y1) / 2, z: w.az + w.tz * s, nx: w.nx, nz: w.nz };
+  const at = { building, x: w.ax + w.tx * s, y: (y0 + y1) / 2, z: w.az + w.tz * s, nx: w.nx, nz: w.nz, wide: Math.abs(sb - sa), tall: Math.abs(y1 - y0) };
   if (!isNever(night)) return { ...at, code: night, street };
   if (state === "boarded" || night !== NEVER_CODE) return null;
   return { ...at, code: neverCode(windowRank(seed)), street, dark: true };
