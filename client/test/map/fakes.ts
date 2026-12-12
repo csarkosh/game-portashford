@@ -56,8 +56,11 @@ export class RecordingCtx implements MapCtx {
     this.rec.texts.push(s);
     this.rec.words.push({ s, x, y, o });
   }
+  /** How many strings were measured (a test's count of what the map paid the canvas for). */
+  measures = 0;
   measure(s: string, size: number, bold?: boolean): number {
     void bold;
+    this.measures++;
     return s.length * size * 0.55;
   }
 }
