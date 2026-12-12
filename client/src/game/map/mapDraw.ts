@@ -1527,8 +1527,10 @@ export class MapDrawer {
   /** Whether a place's pin is drawn: not a member of a merged marker, and beyond the overview's scale only the destination's (or a border pin). */
   private pinShown(s: Scene, i: number, border: boolean): boolean {
     if (this.hidden[i] === true) return false;
-    if (s.view.mpp <= OVERVIEW_MPP || border) return true;
     const place = s.data.places[i] as MapPlace;
+    // A pointer at the border to the place the player stands in (its distance says 0 m) is no use, unless it is the destination.
+    if (border && !(s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id) && (s.placeMetres?.[i] ?? Math.hypot(place.x - s.player.x, place.z - s.player.z)) < 2.5) return false;
+    if (s.view.mpp <= OVERVIEW_MPP || border) return true;
     return s.destination !== null && s.destination.kind === "place" && s.destination.id === place.id;
   }
 
