@@ -173,6 +173,11 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   /** A grocery's hung aisle sign (p0 its number, p1 the palette) and a long strip light along the aisle (p0 its length): hung from the ceiling, never stood in. */
   aisle_sign: () => null,
   strip_light: () => null,
+  /** The grocery's characters: checkerboard vinyl, a worn path or band, acoustic ceiling tiles and a bare bulb on a cord. Lie on the floor or hang; never stood in. */
+  floor_checker: () => null,
+  floor_wear: () => null,
+  ceiling_tiles: () => null,
+  bulb_cord: () => null,
 };
 
 /** The kinds that hang on a wall (`Decor`). */

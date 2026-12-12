@@ -24,7 +24,10 @@ import { groceryFits } from "../townShops.js";
 
 const { floor, max, min } = Math;
 
-export type AisleSite = { readonly id: number; readonly width: number; readonly maxDepth: number; readonly height: number; readonly doorS: number; readonly doorWidth: number; readonly name: string };
+/** `taken`: the arrangement and character ("straight:market") of the town's groceries made before this one, so that two shops of a town differ in one of them while a combination is left. */
+export type AisleSite = { readonly id: number; readonly width: number; readonly maxDepth: number; readonly height: number; readonly doorS: number; readonly doorWidth: number; readonly name: string; readonly taken?: readonly string[] };
+export type Character = "mercantile" | "market";
+export const CHARACTERS: readonly Character[] = ["mercantile", "market"];
 export type Arrangement = "straight" | "side-counter" | "island";
 export const ARRANGEMENTS: readonly Arrangement[] = ["straight", "side-counter", "island"];
 /** The smallest (width, depth) each arrangement is made at, metres. */
@@ -33,7 +36,7 @@ export const ARRANGEMENT_MIN: Readonly<Record<Arrangement, readonly [number, num
 export const AISLE_DEPTH_MAX = 13.5;
 
 /** What the unit's hash decides about its room: the arrangement, the palette (0 to 3), the stock (0 to 2) and whether the checkout is on the left. Pure, so that a test and the furniture agree. */
-export type Dressing = { readonly arrangement: Arrangement; readonly palette: number; readonly goods: number; readonly tillLeft: boolean };
+export type Dressing = { readonly arrangement: Arrangement; readonly character: Character; readonly palette: number; readonly goods: number; readonly tillLeft: boolean };
 
 const TOWARD_RIGHT: Spot = { s: 1, d: 0 };
 const TOWARD_LEFT: Spot = { s: -1, d: 0 };
@@ -58,16 +61,22 @@ function frontSpace(site: AisleSite, left: boolean): number {
   return (left ? site.doorS : site.width - site.doorS) - site.doorWidth / 2 - 0.56;
 }
 
-/** The arrangement a site is made as: the hash's pick (`hash01(id, 11)`, thirds in `ARRANGEMENTS` order), stepped down (island, side counter, straight) to the first that fits (the island's checkout across the front also needs 2.0 m of the front wall beside the door's zone). */
-export function arrangementOf(site: AisleSite): Arrangement {
+/** Whether arrangement number `k` fits the site (the island's checkout across the front also needs 2.0 m of the front wall beside the door's zone). */
+function arrangementFits(site: AisleSite, k: number): boolean {
+  const [w, d] = ARRANGEMENT_MIN[ARRANGEMENTS[k] as Arrangement];
+  return site.width >= w && site.maxDepth >= d && (k < 2 || max(frontSpace(site, true), frontSpace(site, false)) >= 2.0);
+}
+
+/** The arrangement the hash picks (`hash01(id, 11)`, thirds in `ARRANGEMENTS` order), stepped down (island, side counter, straight) to the first that fits. */
+function pickedOf(site: AisleSite): number {
   let k = min(2, floor(hash01(site.id, 11) * 3));
-  while (k > 0) {
-    const [w, d] = ARRANGEMENT_MIN[ARRANGEMENTS[k] as Arrangement];
-    const room = site.width >= w && site.maxDepth >= d;
-    if (room && (k < 2 || max(frontSpace(site, true), frontSpace(site, false)) >= 2.0)) break;
-    k--;
-  }
-  return ARRANGEMENTS[k] as Arrangement;
+  while (k > 0 && !arrangementFits(site, k)) k--;
+  return k;
+}
+
+/** The arrangement a site is made as, before the town's other shops are taken into account. */
+export function arrangementOf(site: AisleSite): Arrangement {
+  return ARRANGEMENTS[pickedOf(site)] as Arrangement;
 }
 
 /** The depth the room is made at: what the building has less a metre, no more than 13.5 m. */
@@ -87,8 +96,20 @@ function tillLeftOf(site: AisleSite, arrangement: Arrangement): boolean {
 }
 
 export function dressingOf(site: AisleSite): Dressing {
-  const arrangement = arrangementOf(site);
-  return { arrangement, palette: min(3, floor(hash01(site.id, 12) * 4)), goods: min(2, floor(hash01(site.id, 14) * 3)), tillLeft: tillLeftOf(site, arrangement) };
+  const k0 = pickedOf(site);
+  const c0 = hash01(site.id, 20) < 0.5 ? 0 : 1;
+  let k = k0;
+  let c = c0;
+  const taken = site.taken;
+  if (taken !== undefined && taken.length > 0) {
+    // The hash's own combination if it is free, else the same arrangement in the other character, else the smaller arrangements that fit, in both characters.
+    const order: [number, number][] = [[k0, c0], [k0, 1 - c0]];
+    for (let j = k0 - 1; j >= 0; j--) if (arrangementFits(site, j)) order.push([j, c0], [j, 1 - c0]);
+    const free = order.find(([kk, cc]) => !taken.includes(`${ARRANGEMENTS[kk]}:${CHARACTERS[cc]}`));
+    if (free !== undefined) [k, c] = free;
+  }
+  const arrangement = ARRANGEMENTS[k] as Arrangement;
+  return { arrangement, character: CHARACTERS[c] as Character, palette: min(3, floor(hash01(site.id, 12) * 4)), goods: min(2, floor(hash01(site.id, 14) * 3)), tillLeft: tillLeftOf(site, arrangement) };
 }
 
 type Rgb = [number, number, number];
@@ -124,7 +145,9 @@ export function aisleDesign(site: AisleSite): Design {
   const H = site.height;
   const b = new DesignBuilder(W, D, H, site.id, footOf);
   const roll = (salt: number): number => b.roll(salt);
-  const { arrangement, palette, goods, tillLeft: left } = dressingOf(site);
+  const { arrangement, character, palette, goods, tillLeft: left } = dressingOf(site);
+  const merc = character === "mercantile";
+  const ch = merc ? 0 : 1;
   const look = PALETTES[palette] as (typeof PALETTES)[number];
 
   // The layouts are written for the checkout on the left: `X` turns a place into the room's, `F` a facing.
@@ -148,15 +171,18 @@ export function aisleDesign(site: AisleSite): Design {
     b.reserve({ s0: at - 0.5, s1: at + 0.5, d0: hall - 0.5, d1: spotD + 0.5 });
   };
 
-  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "painted", tint: [1.15, 1.13, 1.05] });
-  // Vinyl tiles: 60 cm joints across the floor.
-  b.item("floor_joints", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, 0.6], { anywhere: true });
-  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: "painted", tint: look.ceiling });
+  // The mercantile's floor is worn dark planks and its ceiling tongue-and-groove boards; the market's is cream vinyl with dark squares over it (`floor_checker`) under acoustic tiles.
+  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [1.1, 0.95, 0.85] : [1.15, 1.13, 1.05] });
+  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [1.7, 1.45, 1.2] : look.ceiling });
+  if (!merc) {
+    b.item("floor_checker", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, palette], { anywhere: true });
+    b.item("ceiling_tiles", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, site.id], { anywhere: true });
+  }
   b.surface({ kind: "floor", s0: 0, s1: W, d0: 0, d1: D, y: 0 });
 
   // ---- shared parts of the layouts.
   /** A gondola of `len` metres: `single` against a wall (0.44 m deep, goods on its front) or free (0.6 m, goods on both faces); the stock leans by the goods. */
-  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number, cap = false): boolean => put("grocery_shelf", s, d, face, cap ? [cm(len), single ? 1 : 0, goods, palette, 1] : [cm(len), single ? 1 : 0, goods, palette], { gap });
+  const gondola = (s: number, d: number, face: Spot, len: number, single: boolean, gap: number, cap = false): boolean => put("grocery_shelf", s, d, face, [cm(len), single ? 1 : 0, goods, palette, cap ? 1 : 0, ch], { gap });
   /**
    * Free gondolas end to end, a hand's breadth apart, `total` metres of them in all (no more than the stretch `from` to `to`; as many pieces as 2.4 m goes into it, one at least, none under 1.2 m), centred in that stretch of a run along `d` (at `s`) or along `s` (at `d`).
    * The room's stock is a budget: 8 gondolas of 2.4 m, 19.2 m of free run, shared out among the runs.
@@ -213,7 +239,7 @@ export function aisleDesign(site: AisleSite): Design {
         if (k === 0) c -= len + 0.1;
         else a += len + 0.1;
       }
-      for (let s = a + 1.0; s + 1.0 <= c; s += 2.1) b.item("grocery_shelf", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1, goods, palette], { gap: 0.1, margin: 0.02 });
+      for (let s = a + 1.0; s + 1.0 <= c; s += 2.1) b.item("grocery_shelf", cm(s), cm(D - 0.26), TOWARD_FRONT, [2.0, 1, goods, palette, 0, ch], { gap: 0.1, margin: 0.02 });
     }
   };
   /** The checkout down the left wall: a belt `len` long at depth `d`, its clerk's aisle behind it shut by sideboards, a strip light over the till; the keeper's desk is the belt's own. */
@@ -339,24 +365,45 @@ export function aisleDesign(site: AisleSite): Design {
     layout = { keeper: { s: tillS, d: 0.65, face: TOWARD_BACK }, spot: { s: tillS, d: spotD }, browse };
   }
 
-  // ---- the lights: rows of long strip lights over the room, in columns along its depth (2.0 m long, 0.6 m apart end to end), and the lamps that light it.
+  // ---- the floor's wear: the mercantile's pale path from the door to the counter and down the main aisle; the market's scuffed bands at the door and before the counter. Laid in pieces that never overlap.
+  {
+    const arr = arrivalOf(W, site.doorS);
+    const spotS = X(layout.spot.s);
+    const spotD = layout.spot.d;
+    const w = merc ? 0.9 : 1.2;
+    const wear = (s0: number, d0: number, s1: number, d1: number, wd: number): void => void b.item("floor_wear", 0, 0, TOWARD_RIGHT, [s0, d0, s1, d1, wd, ch], { anywhere: true });
+    if (merc) {
+      if (spotD - w / 2 > 0.4) wear(arr.s, 0.15, arr.s, spotD - w / 2, w);
+      wear(min(arr.s, spotS) - w / 2, spotD, max(arr.s, spotS) + w / 2, spotD, w);
+      if (D - 1.2 > spotD + w / 2 + 1) wear(arr.s, spotD + w / 2, arr.s, min(D - 1.2, spotD + 4.5), 0.8);
+    } else {
+      wear(arr.s, 0.12, arr.s, 0.8, 1.8);
+      wear(spotS, spotD - 0.4, spotS, spotD + 0.4, 1.2);
+    }
+  }
+
+  // ---- the lights. The market: rows of long double fluorescent tubes (2.0 m, 0.6 m apart end to end) in columns along the depth. The mercantile: two old tube fittings, over the counter's end and the middle, and bare bulbs on cords at the lamps' places.
   const cols = max(2, min(5, floor(W / 3.6)));
   const lightRows = D < 9 ? [2.4, D - 2.2] : [2.4, cm(D / 2), D - 2.2];
   const colS = (i: number): number => cm((W * (i + 0.5)) / cols);
   for (let i = 0; i < cols; i++) {
-    for (let d = STRIP_FROM; d + 1.0 <= D - 0.3; d += STRIP_PITCH) b.item("strip_light", colS(i), cm(d + 1.0), TOWARD_RIGHT, [2.0], { anywhere: true });
-    for (const d of lightRows) b.light({ s: colS(i), d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: 3.5, reach: 3.4, tone: look.tone });
+    if (!merc) for (let d = STRIP_FROM; d + 1.0 <= D - 0.3; d += STRIP_PITCH) b.item("strip_light", colS(i), cm(d + 1.0), TOWARD_RIGHT, [2.0, 1], { anywhere: true });
+    for (const d of lightRows) {
+      b.light({ s: colS(i), d: cm(d), y: cm(H - 0.1), kind: "pendant", beam: 40, power: merc ? 2.4 : 3.5, reach: 3.4, tone: merc ? [1, 0.82, 0.58] : look.tone });
+      if (merc && (i + lightRows.indexOf(d)) % 2 === 0) b.item("bulb_cord", colS(i), cm(d), TOWARD_RIGHT, [0.5 + 0.4 * hash01(site.id + i * 7 + d * 13, 21)], { anywhere: true });
+    }
   }
+  if (merc) for (const d of [3.2, cm(D * 0.55)]) b.item("strip_light", cm(W * 0.5 + 0.9 * (d > 4 ? -1 : 1)), cm(d), TOWARD_RIGHT, [1.2], { anywhere: true });
   // The aisle signs: one over each aisle, nudged clear of the strip lights (a sign along the depth hangs in the gap between two strips; one across it, off every strip's column), so that no strip passes within 0.15 m of its rods or board.
   let aisleNo = 0;
-  for (const sg of signs) {
+  for (const sg of merc ? [] : signs) {
     let at = sg.d;
     let sr = X(sg.s);
     if (sg.along === "d") {
       const k = max(0, Math.round((sg.d - (STRIP_FROM + 2.3)) / STRIP_PITCH));
       at = min(D - 1.0, STRIP_FROM + 2.3 + k * STRIP_PITCH);
     } else {
-      const clear = (v: number): boolean => Array.from({ length: cols }, (_, i) => colS(i)).every((c) => Math.abs(v - c) >= 0.26);
+      const clear = (v: number): boolean => Array.from({ length: cols }, (_, i) => colS(i)).every((c) => Math.abs(v - c) >= 0.28);
       for (let off = 0; off <= 1.6 && !clear(sr); off += 0.1) {
         if (clear(sr + off)) sr += off;
         else if (clear(sr - off)) sr -= off;
@@ -401,7 +448,7 @@ export function aisleDesign(site: AisleSite): Design {
 
   return b.build({
     name: "grocery",
-    dressing: { arrangement, palette, goods },
+    dressing: { arrangement, character, palette, goods },
     legacy: false,
     doorS: site.doorS,
     doorWidth: site.doorWidth,
@@ -412,8 +459,8 @@ export function aisleDesign(site: AisleSite): Design {
       left: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
       right: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
       back: { mat: "painted", tint: look.wall, skirt: "oak" },
-      floor: "painted",
-      ceiling: "painted",
+      floor: merc ? "dark_wood" : "painted",
+      ceiling: merc ? "dark_wood" : "painted",
     },
     mood: { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
     marks: [{ name: "counter", s: X(layout.spot.s), d: layout.spot.d, y: 0 }],

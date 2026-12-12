@@ -9,8 +9,8 @@ import { planFor } from "../../sim/town/planFor.js";
 /** One room's build as the screen made it: the main mesh's vertices and triangles, the outside's and the panes' vertices, the bytes the three took on the GPU, and how long the whole build took (ms, the whole of `build`: geometry, meshes and uploads). */
 export type RoomBuilt = { id: number; name: string; vertices: number; triangles: number; bytes: number; buildMs: number; own: boolean; outsideVertices?: number; glassVertices?: number };
 
-/** One of the town's rooms: its id and name, the unit's tenant, the building, the point in the street a player arrives out at, its size in metres, and (a grocery's) its arrangement, palette (0 to 3) and stock (0 to 2). */
-export type RoomRow = { id: number; name: string; tenant: string; building: number; doorX: number; doorZ: number; width: number; depth: number; arrangement: string; palette: number; goods: number };
+/** One of the town's rooms: its id and name, the unit's tenant, the building, the point in the street a player arrives out at, its size in metres, and (a grocery's) its arrangement, character (`mercantile` or `market`), palette (0 to 3) and stock (0 to 2). */
+export type RoomRow = { id: number; name: string; tenant: string; building: number; doorX: number; doorZ: number; width: number; depth: number; arrangement: string; character: string; palette: number; goods: number };
 
 export type RoomDebug = {
   /** The last 16 builds, oldest first. */
@@ -49,7 +49,7 @@ function roomsOf(seed: number | undefined): RoomRow[] {
     const d = r.design.dressing;
     return {
       id: r.id, name: r.name, tenant: unit?.tenant?.name ?? "", building: r.building, doorX: out.x, doorZ: out.z, width: r.s1 - r.s0, depth: r.depth,
-      arrangement: d?.arrangement ?? "", palette: d?.palette ?? -1, goods: d?.goods ?? -1,
+      arrangement: d?.arrangement ?? "", character: d?.character ?? "", palette: d?.palette ?? -1, goods: d?.goods ?? -1,
     };
   });
 }

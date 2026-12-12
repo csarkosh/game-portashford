@@ -207,6 +207,8 @@ function make(seed: number): readonly InsideRoom[] {
   }
   // The groceries, rooms 6 upward: each in its own unit, a design of the aisle family.
   const shops = townShopsOf(plan);
+  // The arrangement and character of the groceries made so far, so that two shops of a town differ in one of them.
+  const taken: string[] = [];
   for (let i = 0; i < shops.length; i++) {
     const shop = shops[i] as (typeof shops)[number];
     const gu = plan.uses[shop.building];
@@ -217,7 +219,8 @@ function make(seed: number): readonly InsideRoom[] {
     const oz = anchor.z + gf.origin.z;
     const doorS = gunit.door.s;
     const streetY = ground.heightAt(ox + gf.t.x * doorS + gf.n.x * ARRIVE_OUT, oz + gf.t.z * doorS + gf.n.z * ARRIVE_OUT);
-    const design = aisleDesign({ id: shop.building * 31 + gunit.id, width: gunit.s1 - gunit.s0, maxDepth: gf.depth - 1, height: gunit.interior.ceiling, doorS: doorS - gunit.s0, doorWidth: gunit.door.width, name: gunit.tenant?.name ?? "GROCERY" });
+    const design = aisleDesign({ id: shop.building * 31 + gunit.id, width: gunit.s1 - gunit.s0, maxDepth: gf.depth - 1, height: gunit.interior.ceiling, doorS: doorS - gunit.s0, doorWidth: gunit.door.width, name: gunit.tenant?.name ?? "GROCERY", taken });
+    taken.push(`${design.dressing?.arrangement}:${design.dressing?.character}`);
     rooms.push({
       id: shop.id, name: "grocery", building: shop.building, unit: gunit.id, ox, oz, nx: gf.n.x, nz: gf.n.z, tx: gf.t.x, tz: gf.t.z,
       s0: gunit.s0, s1: gunit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: gunit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, gunit.s0), design,

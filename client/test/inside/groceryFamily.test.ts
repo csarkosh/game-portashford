@@ -74,7 +74,8 @@ describe("the grocery's aisle family", () => {
       const arr = (room.design.dressing as { arrangement: string }).arrangement;
       const signs = room.design.items.filter((i) => i.kind === "aisle_sign");
       const strips = room.design.items.filter((i) => i.kind === "strip_light");
-      expect(signs.length, `room ${room.id} (${arr}): aisle signs`).toBeGreaterThan(0);
+      const merc = room.design.dressing!.character === "mercantile";
+      if (!merc) expect(signs.length, `room ${room.id} (${arr}): aisle signs`).toBeGreaterThan(0);
       expect(strips.length, `room ${room.id}: strip lights`).toBeGreaterThan(0);
       seen[arr] = (seen[arr] ?? 0) + 1;
       for (const sg of signs) {
@@ -83,7 +84,7 @@ describe("the grocery's aisle family", () => {
         const sw = alongS ? 0.35 : 0.015;
         const sd = alongS ? 0.015 : 0.35;
         for (const st of strips) {
-          const gapS = Math.max(0, Math.abs(sg.s - st.s) - (sw + 0.07));
+          const gapS = Math.max(0, Math.abs(sg.s - st.s) - (sw + (st.p[1] === 1 ? 0.1 : 0.07)));
           const gapD = Math.max(0, Math.abs(sg.d - st.d) - (sd + (st.p[0] ?? 2) / 2));
           expect(Math.hypot(gapS, gapD), `room ${room.id} (${arr}): a strip light at (${st.s}, ${st.d}) by the sign at (${sg.s}, ${sg.d})`).toBeGreaterThanOrEqual(0.15 - 1e-6);
         }
@@ -110,6 +111,22 @@ describe("the grocery's aisle family", () => {
     }
     const caps = groceries().flatMap((r) => r.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[4] === 1));
     expect(caps.length).toBeGreaterThan(0);
+  }, timeLimit(300_000));
+
+  it("makes both characters over the tested seeds, and two groceries of one town differ in arrangement or character while the shops are few enough to", () => {
+    const seen = new Set<string>();
+    for (const seed of ALL_SEEDS) {
+      const shops = insideRooms(seed).filter((r) => r.name === "grocery");
+      const combos = shops.map((r) => `${r.design.dressing!.arrangement}:${r.design.dressing!.character}`);
+      combos.forEach((c) => seen.add(c.split(":")[1]!));
+      // Two characters crossed with the arrangements the rooms are big enough for: with two shops a pair is the same only if the town's rooms leave no other.
+      if (shops.length === 2) {
+        const big = shops.every((r) => r.design.width >= 8 && r.design.depth >= 9);
+        if (big) expect(new Set(combos).size, `seed ${seed}: ${combos.join(" ")}`).toBe(2);
+        else expect(combos[0] === combos[1] && shops.some((r) => r.design.dressing!.arrangement !== "straight" && r.design.width >= 6.5), `seed ${seed}: ${combos.join(" ")}`).toBe(false);
+      }
+    }
+    expect([...seen].sort()).toEqual(["market", "mercantile"]);
   }, timeLimit(300_000));
 
   it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {

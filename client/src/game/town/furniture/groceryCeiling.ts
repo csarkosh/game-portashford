@@ -7,13 +7,19 @@ import { GLYPH_H, textPixels, textRuns } from "../signFont.js";
 import type { Geo } from "./kit.js";
 import { CREAM, GREY, panelOf, scale } from "./groceryGoods.js";
 
-/** A strip light along its item's `r` axis: `p0` long (1.8 m), 14 cm wide and 6 cm deep, under the ceiling, a bright pane under it. */
+/** A strip light along its item's `r` axis: `p0` long (1.8 m), a single tube 14 cm wide, or (`p1` 1) a double fluorescent fitting 20 cm wide with two tubes, 6 cm deep, under the ceiling. */
 export function stripLight(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
   const len = (it.p[0] ?? 1.8) / 2;
   const y = g.ceiling;
-  L.box(-0.07, 0.07, -len, len, y - 0.06, y - 0.005, "painted", { tint: CREAM }, true, false);
-  L.poly([[-0.055, -len + 0.02, y - 0.0615], [0.055, -len + 0.02, y - 0.0615], [0.055, len - 0.02, y - 0.0615], [-0.055, len - 0.02, y - 0.0615]], [0, 0, -1], "paper", { glow: 4.5, tint: [1, 0.97, 0.9] });
+  const dbl = it.p[1] === 1;
+  const wd = dbl ? 0.1 : 0.07;
+  L.box(-wd, wd, -len, len, y - 0.06, y - 0.005, "painted", { tint: CREAM }, true, false);
+  const tubes = dbl ? [-0.05, 0.05] : [0];
+  for (const c of tubes) {
+    const hw = dbl ? 0.022 : 0.055;
+    L.poly([[c - hw, -len + 0.02, y - 0.0615], [c + hw, -len + 0.02, y - 0.0615], [c + hw, len - 0.02, y - 0.0615], [c - hw, len - 0.02, y - 0.0615]], [0, 0, -1], "paper", { glow: 4.5, tint: [1, 0.97, 0.9] });
+  }
 }
 
 /** An aisle sign: `p0` the aisle's number, `p1` the palette; a board 70 by 26 cm hung 40 cm from the ceiling on two rods, facing along its item's `f` and back. */

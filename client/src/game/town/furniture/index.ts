@@ -13,6 +13,7 @@ import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, ligh
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
 import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
 import { aisleSign, stripLight } from "./groceryCeiling.js";
+import { bulbCord, ceilingTiles, floorChecker, floorWear } from "./groceryCharacter.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
@@ -119,6 +120,10 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   basket_stack: basketStack,
   aisle_sign: aisleSign,
   strip_light: stripLight,
+  floor_checker: floorChecker,
+  floor_wear: floorWear,
+  ceiling_tiles: ceilingTiles,
+  bulb_cord: bulbCord,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {

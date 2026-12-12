@@ -72,7 +72,7 @@ export function bottle(L: Local, s: 1 | -1, fc: number, rc: number, y0: number, 
 }
 
 /** One board of goods: what a gondola's board, a chiller's shelf holds along `r0` to `r1` with its fronts at `fFront`, as packs, runs of tins and bottles by `lean` (0 packs, 1 tins and jars, 2 both), with a gap now and then. */
-export type Board = { readonly s: 1 | -1; readonly fFront: number; readonly deepMax: number; readonly r0: number; readonly r1: number; readonly yb: number; readonly zone: number; readonly key: number; readonly pal: readonly Rgb[]; readonly lean: number };
+export type Board = { readonly s: 1 | -1; readonly fFront: number; readonly deepMax: number; readonly r0: number; readonly r1: number; readonly yb: number; readonly zone: number; readonly key: number; readonly pal: readonly Rgb[]; readonly lean: number; readonly gapP?: number };
 
 export function stockBoard(L: Local, o: Board): void {
   let r = o.r0;
@@ -81,7 +81,7 @@ export function stockBoard(L: Local, o: Board): void {
   while (r < o.r1 - 0.05 && i < 40) {
     const at = o.key + i * 17;
     i++;
-    if (hash01(at, 70) < 0.08) {
+    if (hash01(at, 70) < (o.gapP ?? 0.08)) {
       r += 0.1 + 0.1 * hash01(at, 71);
       continue;
     }
@@ -91,24 +91,38 @@ export function stockBoard(L: Local, o: Board): void {
     if (kind === 0) {
       const w = Math.min(0.1 + 0.12 * hash01(at, 74), o.r1 - r);
       const h = o.zone * (0.55 + 0.4 * hash01(at, 75));
-      pack(L, o.s, o.fFront, Math.min(o.deepMax, 0.09 + 0.09 * hash01(at, 76)), r, r + w, o.yb, o.yb + h, col, hash01(at, 77) < 0.8 ? bandOf(col) : null, hash01(at, 81) < 0.25);
+      pack(L, o.s, o.fFront, Math.min(o.deepMax, 0.07 + 0.11 * hash01(at, 76)), r, r + w, o.yb, o.yb + h, col, hash01(at, 77) < 0.8 ? bandOf(col) : null, hash01(at, 81) < 0.25);
       r += w + 0.012;
     } else if (kind === 1) {
-      const n = 2;
+      // A run of tins seen from the front: one quad with a divider line between each pair, and a pale lid strip along its top.
+      const n = 2 + Math.floor(hash01(at, 78) * 2);
       const h = 0.075 + 0.05 * hash01(at, 79);
-      for (let k = 0; k < n && r + 0.07 < o.r1; k++) {
-        half(L, o.s, o.fFront - o.s * 0.04, r + 0.034, o.yb, o.yb + h, 0.034, 0.034, col, LID, null);
-        r += 0.07;
-      }
-      r += 0.012;
+      const w = Math.min(0.07 * n, o.r1 - r);
+      const f = o.fFront - o.s * 0.04;
+      L.g.out.solid(() => {
+        L.poly([[f, r, o.yb], [f, r + w, o.yb], [f, r + w, o.yb + h], [f, r, o.yb + h]], [o.s, 0, 0], "painted", { tint: col });
+        L.poly([[f - o.s * 0.06, r, o.yb + h], [f, r, o.yb + h], [f, r + w, o.yb + h], [f - o.s * 0.06, r + w, o.yb + h]], [0, 0, 1], "painted", { tint: LID });
+        for (let k = 1; k < n && k * 0.07 < w; k++) {
+          const x = r + k * 0.07;
+          const ff = f + o.s * 0.002;
+          L.poly([[ff, x - 0.002, o.yb], [ff, x + 0.002, o.yb], [ff, x + 0.002, o.yb + h], [ff, x - 0.002, o.yb + h]], [o.s, 0, 0], "painted", { tint: bandOf(col) });
+        }
+      });
+      r += w + 0.012;
     } else {
-      const n = 2;
+      // Two bottles: a body, a neck and a cap each, as flat shapes.
       const h = 0.12 + 0.05 * hash01(at, 80);
       const cap = pick(at + 7);
-      for (let k = 0; k < n && r + 0.065 < o.r1; k++) {
-        bottle(L, o.s, o.fFront - o.s * 0.04, r + 0.03, o.yb, h, col, cap);
-        r += 0.066;
-      }
+      const f = o.fFront - o.s * 0.04;
+      L.g.out.solid(() => {
+        for (let k = 0; k < 2 && r + 0.065 < o.r1; k++) {
+          const rc = r + 0.03;
+          L.poly([[f, rc - 0.03, o.yb], [f, rc + 0.03, o.yb], [f, rc + 0.027, o.yb + h], [f, rc - 0.027, o.yb + h]], [o.s, 0, 0], "painted", { tint: col });
+          L.poly([[f, rc - 0.011, o.yb + h], [f, rc + 0.011, o.yb + h], [f, rc + 0.011, o.yb + h + 0.04], [f, rc - 0.011, o.yb + h + 0.04]], [o.s, 0, 0], "painted", { tint: scale(col, 0.9) });
+          L.poly([[f, rc - 0.013, o.yb + h + 0.04], [f, rc + 0.013, o.yb + h + 0.04], [f, rc + 0.013, o.yb + h + 0.06], [f, rc - 0.013, o.yb + h + 0.06]], [o.s, 0, 0], "painted", { tint: cap });
+          r += 0.066;
+        }
+      });
       r += 0.012;
     }
   }
