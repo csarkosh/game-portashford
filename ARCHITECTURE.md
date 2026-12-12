@@ -2535,12 +2535,17 @@ self-drive, the world's rules), `client/src/sim/driveIn.ts` and `client/src/sim/
   or a party during it, and every other way out, makes the HUD whole at once, and a party that ends the scene before the
   hand-over gives the HUD back with no fade. The map button and the Pause button stand through the drive and are no part of
   it (the Pause button is a phone player's only way to pause).
-- **The way to the lodging.** The hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's
-  `map to lodging` does, so the route is drawn on the car's map from its first frame) and puts the watch on
-  (`WATCH_SEEN.on`), whose unit the car's map is; the large map is not opened, as it would cover the road just given. The
-  watch goes on at the hand-over and stays on until the player puts it away (G, the map button or the console's `watch`),
-  in the car and out of it: on foot the watch is the map, with the same route on it. Nothing of either is done before the
-  hand-over or by any other end of the scene.
+- **The way to the lodging.** The car's map is made ahead (`mapAhead.ts`): from the scene's making, under the title card,
+  the unit is up as the console's `map dash` puts it, with the lodging asked for as the map's destination (`mapAsk.to`, as
+  the console's `map to lodging` does), and the HUD keeps it out of sight and out of reach (the page's root wears
+  `cape-map-ahead`, set from the map's frame). Its first drawing, its text and the route are then made before the cut, and
+  the hand-over frame has none of them to do. The hand-over puts the watch on (`WATCH_SEEN.on`), whose unit the car's map
+  is, and lets the map made ahead go in the same frame as the fade begins at nought; the large map is not opened, as it
+  would cover the road just given. The watch stays on until the player puts it away (G, the map button or the console's
+  `watch`), in the car and out of it: on foot the watch is the map, with the same route on it. Any other end of the scene
+  takes the unit down and leaves no way to the lodging. The gauges' layout reads the view's size once and again after the
+  window's size changes (`hud.ts`, `setDrive`), never each frame: a read right after the HUD's styles change has the
+  browser lay the page out inside the frame.
 - **The arrival and the waiting line** (`arrival.ts`, `arrivalLines.ts`). After the hand-over the detective says two more
   lines in the same voice, each with its caption: on first reaching the town's edge (`townZ` of the run, 300 m past the
   hand-over; the driven car's place while the player drives it, theirs on foot), that he should check in (`ARRIVAL_SAID`),
