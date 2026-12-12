@@ -75,6 +75,15 @@ export function placeWaypoint(x: number, z: number): Waypoint {
   return w;
 }
 
+/**
+ * Puts a flag at a village's centre and makes it the destination, after taking away every earlier flag that lies at a village's centre
+ * (`atVillage` says whether a point does): the flags a village's row put do not pile up, while a flag the player put by hand elsewhere stays.
+ */
+export function placeVillageFlag(x: number, z: number, atVillage: (x: number, z: number) => boolean): Waypoint {
+  nav.waypoints = nav.waypoints.filter((w) => !atVillage(w.x, w.z));
+  return placeWaypoint(x, z);
+}
+
 /** Takes a flag away; if it was the destination there is none. */
 export function removeWaypoint(id: number): void {
   nav.waypoints = nav.waypoints.filter((w) => w.id !== id);

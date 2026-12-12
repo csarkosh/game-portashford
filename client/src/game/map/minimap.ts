@@ -30,7 +30,7 @@ import { MapDrawer, OVERVIEW_MPP, type Scene } from "./mapDraw.js";
 import { FrameBudget } from "./mapBudget.js";
 import { TEXT_NEW_MAX } from "./mapCtx.js";
 import type { MapFrame } from "./mapFeed.js";
-import { ARRIVED, VILLAGE_FLAG_NEAR, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
+import { ARRIVED, VILLAGE_FLAG_NEAR, chooseDestination, clearDestination, formatDistance, goalOf, nav, navFor, newTracker, placeVillageFlag, placeWaypoint, removeWaypoint, restoreNav, routeSeen, saveNav, updateTracker } from "./mapNav.js";
 import { createMapReady, type MapReady } from "./mapReady.js";
 import { graphIfMade, type Graph, type Profile } from "./mapRoute.js";
 import { placeSpots, type Spot } from "./mapMarks.js";
@@ -379,7 +379,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       pickVillage: (i) => {
         const r = listed[i];
         if (r === undefined) return;
-        placeWaypoint(r.x, r.z);
+        placeVillageFlag(r.x, r.z, (x, z) => villageAt(x, z) !== null);
         vs.lcx = r.x;
         vs.lcz = r.z;
         dirty = true;
