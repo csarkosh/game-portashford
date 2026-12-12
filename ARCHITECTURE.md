@@ -3047,7 +3047,8 @@ and turned away, the players' line and, under it, "Your sessions"), Players (`kp
 often and how far; the query has no load time or frame rate, which are by machine), Machines and tiers (`machines`: each chip and tier
 with its median black before the drive), Opening and transition (`transition`: one number a device, the players' median black after
 the title, read from the device's row over every tier where the query has one; then the outcomes, the drives hidden on the black and
-the click's wait, and each stage, the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
+the click's wait, each stage, and where the time went (`OPENING_WHY`: the black split into its waits, the pipelines compiled, the
+device kept, the stalls of the drive's first 15 s and of the 30 s after the hand-over), the players' lines and "Your sessions" apart), and What went wrong (`errors`). Your own sessions,
 which the server marks by your home address, are out of the players' numbers and shown on lines of their own (`who` or `whose` is
 `you`).
 The queries are in Day Hike's repository, because one service reads them from one image. There is no world map: it would need a map
