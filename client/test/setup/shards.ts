@@ -62,6 +62,7 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/town/determinism.test.ts": 68,
   "test/car/driveRunSeeds.test.ts": 67,
   "test/map/grocery.test.ts": 20,
+  "test/needs/grocerySound.test.ts": 10,
   "test/map/estuary.test.ts": 67,
   "test/coldOpen/coldQueue.test.ts": 66,
   "test/town/estuaryPort.test.ts": 64,

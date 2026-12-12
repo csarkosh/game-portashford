@@ -13,7 +13,7 @@ import type { WalkClient, WalkHost, WalkRenderer } from "../../game.js";
 import type { WalkHud } from "../../hud.js";
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { FOOT } from "../../sim/car/types.js";
-import { ASLEEP, WASHING } from "../../sim/inside/rooms.js";
+import { ASLEEP, BUYING, WASHING, isInRoom, roomOf } from "../../sim/inside/rooms.js";
 import { drinksNow, hoursAt, levelOf } from "../../sim/needs/needs.js";
 import { STORE_CLOCK, STORE_LINE } from "./storeClock.js";
 import { THOUGHTS, THOUGHT_IDS } from "../peopleWords.js";
@@ -99,6 +99,8 @@ export function createNeedsSide(
   }
   // Whether the waiting line stands over the door's line.
   let waiting = false;
+  // Whether the local player was buying in a grocery last frame, so the till beeps once as the purchase starts to go through.
+  let buyingWas = false;
   // Whether the state stands at its start (no local player seen since a reset), so a frame with none does no work.
   let clean = true;
   const levels = { thirst: 0 as 0 | 1 | 2, hunger: 0 as 0 | 1 | 2, sleep: 0 as 0 | 1 | 2, smell: 0 as 0 | 1 | 2 };
@@ -125,6 +127,8 @@ export function createNeedsSide(
     wet = 0;
     wetAt = -1;
     host.ambient.shower(false);
+    host.ambient.grocery(false);
+    buyingWas = false;
     waiting = false;
   };
   const press = { down: () => host.touchModel.interactDown(), up: () => host.touchModel.interactUp() };
@@ -189,6 +193,13 @@ export function createNeedsSide(
       if (wetNext !== wet || (washing && wet === 0)) host.hud.setWet(wetNext);
       wet = wetNext;
       host.ambient.shower(washing);
+
+      // A grocery's chiller hum while the local player stands in one, and the till's beep as a purchase there goes through (`grocerySound.ts`).
+      const inGrocery = onFoot && self.inside.place > 0 && isInRoom(self.inside) && roomOf(world === undefined ? state.rngSeed : (world as WalkWorld).forest.seed, self.inside.place)?.name === "grocery";
+      host.ambient.grocery(inGrocery);
+      const buying = inGrocery && self.inside.phase === BUYING && self.order.item !== -1;
+      if (buying && !buyingWas) host.ambient.till();
+      buyingWas = buying;
 
       // The drinks: the view's sway for the town's `shot` and the page's blur.
       swayOf(drinks, now, reduced(), DRUNK_VIEW);
