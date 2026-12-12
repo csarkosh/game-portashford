@@ -24,7 +24,9 @@ import { spanAt } from "../../src/sim/town/bridgeDeck.js";
 import { FURNITURE_ID_BASE } from "../../src/sim/furniture/lookup.js";
 import { reachOf } from "../../src/sim/furniture/slots.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
-import { walked, WORLDS } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 const SEED = 20261121;
 const none: CarControls = { throttle: 0, turn: 0, handbrake: false, boost: false, horn: false };

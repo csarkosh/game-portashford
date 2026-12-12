@@ -12,7 +12,9 @@ import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padsOf, padX, tangentOf } from "../../src/sim/roadside/pad.js";
 import { LINE_ARM_WIRE, LINE_FOOT, LINE_SAG, LINE_SAG_SPAN, SIGN_HIGH, SIGN_LOW_MIN, SIGN_WIRE_CLEAR, lowestWireAt } from "../../src/sim/roadside/station.js";
 import { SIGN_POST_U } from "../../src/sim/roadside/tunables.js";
-import { WORLDS, walked } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 type P3 = readonly [number, number, number];
 
