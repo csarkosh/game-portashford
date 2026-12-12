@@ -1415,7 +1415,7 @@ While the town's part lives, `globalThis.__portAshtonCar` (`carDebug.ts`) answer
 
 ## Walking into a building
 
-Rooms 6 to 255 are the town's open downtown groceries (`sim/inside/townShops.ts`: the shop list from the plan alone, in plan order, those whose room holds the smallest aisle arrangement, at most 250; the village general store is separate). Beyond them, the bar, the cafe, the lodging and the municipal building (where the player's office is) can be walked into: the first three are rooms of the plan, the fourth is made from the building's frame (below). A click
+Rooms 1 to 5 are the bar, the cafe, the lodging, the municipal building (where the player's office is) and the restaurant, and rooms 6 to 255 are the town's open downtown groceries ("The grocery", below). The first three are rooms of the plan, the fourth is made from the building's frame (below). A click
 at a building's street door holds the player still while the screen goes dark, the host then moves the player into a copy of
 the room, and a click at the room's own door fades back out to the street. The buildings stay solid to everyone outside: no
 one in the street ever sees a room, and no one in a room sees the street.
@@ -1518,6 +1518,14 @@ floor (`floorY`). It is plain data: material names, kinds of furniture and activ
   left wall from near the front (further in where the way from the door reaches its side) to about two-thirds of the depth, a bartender's aisle, a back bar of three shelves of bottles with two televisions, stools; high-tops with stools along the brick
   right wall where the room is 5.7 m wide or more; a column where it is 7 m wide or more; lower round tables with chairs toward the back where the way beside the bar is wide enough to leave a clear lane; a banquette with tables along the back wall,
   an archway with a shut door and a sign over it, a board with the tavern's name, guitars and posters, bulbs on strings, and its people.
+- **The grocery** (`designs/aisle.ts`, `townShops.ts`, `game/town/furniture/grocery.ts`) is every open downtown grocery, a room of its own. `townShopsOf(plan)` lists them from the finished plan alone, so every peer makes the same list: the units of the downtown's blocks whose
+  trade is "grocery", open, not in a building that never shuts, in plan order, those whose width and depth hold the smallest arrangement (6.5 by 7.0 m), at most 250, ids 6 upward (`WALK_PROTOCOL` 14; `TOWN_GEN` is untouched, since nothing of the plan changes). The room is named
+  `"grocery"` and serves as the village store does (a counter spot, the four-item menu, hours). `aisleDesign` is one function with three arrangements (straight aisles, aisles with a side counter, aisles round a centre island), the unit's hash choosing one and stepping down to the first
+  the room is big enough for, then its palette, stock, checkout side, customers (0 to 2 standing, and the keeper at the till) and noticeboard from salted hashes of the unit; two groceries in one town are not the same room. Its furniture (gondola shelves, produce bins, a chiller wall,
+  a checkout belt, baskets, a noticeboard) is the grocery's own kinds. A grocery's hours are the street's own for that unit (`groceryHoursOf` equals `unitHours`), shut at night: the host refuses a purchase and the street line says nothing. The map lists each grocery as a pin with
+  a basket glyph, the tenant's name and a row in the phone's list. Inside, a bed of the chiller wall's hum (`needs/grocerySound.ts`, quiet, faded in and out, heard only while the local player stands in a grocery) plays, and the till beeps as a purchase goes through.
+  **The rig's read-out** is `__portAshtonRoom` (`game/town/roomDebug.ts`): `last()`, `lastOf("grocery")` and `builds()` give each room's build in milliseconds with its vertices, triangles and bytes; `rooms()` and `groceries()` list the running world's rooms (id, tenant, door point, size,
+  arrangement, palette, stock), so two different groceries can be chosen from a random world; and the console's `goin grocery` (the nearest) and `goin room<N>` (by id) put the player in.
 
 ### Walking on levels
 

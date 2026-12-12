@@ -162,6 +162,8 @@ export type Design = {
   readonly frontCurtains?: boolean;
   /** Places a test or a tool may ask for by name: a point inside the player's room, one past a barrier. `y` is the height of the floor there. */
   readonly marks?: readonly { readonly name: string; readonly s: number; readonly d: number; readonly y: number }[];
+  /** The grocery's alone: which arrangement of the aisle family the room is, its palette (0 to 3) and its stock (0 to 2), for a tool's read-out. */
+  readonly dressing?: { readonly arrangement: string; readonly palette: number; readonly goods: number };
   /** The lodging's alone: the player's room's door, a block to a walker without the key (`constrainDesign`'s `lock`). */
   readonly lock?: RoomLock;
   /** The lodging's alone: where a guest stands at the reception desk to check in. */

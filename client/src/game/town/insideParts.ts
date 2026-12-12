@@ -32,6 +32,7 @@ import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
 import { insideGeometry } from "./insideGeometry.js";
+import { recordBuild, roomDebug, useSeed } from "./roomDebug.js";
 import { retargetLayers } from "./insideLayers.js";
 import { leafArrays } from "./roomLeaf.js";
 import { createInteriorTextures } from "./interiorTextures.js";
@@ -127,6 +128,9 @@ export type InsideParts = {
 type Textures = "idle" | "loading" | "ready" | "failed";
 
 export function createInsideParts(host: InsideHost): InsideParts {
+  // The rig's read-out of builds (`roomDebug.ts`): made once, told which world is drawn.
+  roomDebug();
+  useSeed(host.ground.seed);
   let room = 0;
   let mesh: Mesh | null = null;
   let glass: Mesh | null = null;
@@ -262,6 +266,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
   };
 
   const build = (r: InsideRoom): void => {
+    const t0 = performance.now();
     const a = insideGeometry(host.ground, r, host.detail, undefined, host.through !== null && host.textured);
     // A designed room is drawn on the rooms' own arrays if they landed, else on the town's (`insideLayers.ts`).
     const own = !r.design.legacy && textures === "ready" && rooms !== null;
@@ -274,6 +279,8 @@ export function createInsideParts(host: InsideHost): InsideParts {
     host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
     host.uploads.made();
     mesh = made;
+    let outsideVertices = 0;
+    let glassVertices = 0;
     // The street and the yard outside its windows: a mesh of its own on the same material, lit by the scene (`roomOutside.ts`).
     const o = a.outside;
     if (o !== undefined && o !== null) {
@@ -286,6 +293,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
       host.uploads.count("geometry", packedBytes(o.positions.length / 3, o.indices.length, o.surface.byteLength), 4);
       host.uploads.made();
       outsideMesh = scenery;
+      outsideVertices = o.positions.length / 3;
     }
     // The panes: their own mesh, an opaque draw after the break that reads the sky and the far land out of focus (`roomGlass.ts`).
     const g = a.through;
@@ -299,8 +307,12 @@ export function createInsideParts(host: InsideHost): InsideParts {
       host.uploads.count("geometry", packedBytes(g.positions.length / 3, g.indices.length, g.surface.byteLength), 4);
       host.uploads.made();
       glass = sheet;
+      glassVertices = g.positions.length / 3;
     }
     room = r.id;
+    recordBuild({
+      id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs: performance.now() - t0, own, outsideVertices, glassVertices,
+    });
   };
 
   return {

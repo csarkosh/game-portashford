@@ -361,6 +361,7 @@ export function aisleDesign(site: AisleSite): Design {
 
   return b.build({
     name: "grocery",
+    dressing: { arrangement, palette, goods },
     legacy: false,
     doorS: site.doorS,
     doorWidth: site.doorWidth,
