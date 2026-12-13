@@ -16,13 +16,13 @@ import { municipalFrame } from "../../sim/inside/designs/municipal.js";
 import type { Opening } from "../../sim/town/types.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { pickOf } from "./buildingKit.js";
-import { designMesh, type DrawIn } from "./designGeometry.js";
+import type { DrawIn } from "./designGeometry.js";
+import { insideArrays, type InsideArrays, type InsideWork } from "./insideArrays.js";
+
+export { insideArrays, type InsideArrays, type InsideWork };
 import { unitHours } from "./hours.js";
 import { villageOfRoom } from "../../sim/inside/villageRooms.js";
-import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { villageGround, villageRecords } from "./villageBuildings.js";
-import { roomGeometry } from "./roomGeometry.js";
-import type { RoomIn } from "./roomShell.js";
 import { glassOffOf, isMasonry } from "./windowGeometry.js";
 import type { Detail, TownGround } from "./townTypes.js";
 
@@ -33,15 +33,6 @@ export const FLOOR_LIFT = 0.08;
 export function doorHeadOf(era: number, fascia: number): number {
   return era < 1940 && fascia > 3.1 ? 2.65 : 2.2;
 }
-
-/** The room's arrays, as built into: what `insideArrays` returns. */
-export type InsideArrays = MeshArrays & { readonly through?: MeshArrays | null; readonly outside?: MeshArrays | null };
-
-/**
- * What a room is built from, made on the page's thread (it reads the plan and the terrain) and plain data all through, so that it can be posted to a worker (`insideBuild.ts`): a designed room's `DrawIn`
- * (with no `report`), or the converter's room's `RoomIn`. `insideArrays` makes the arrays from it and reads nothing else.
- */
-export type InsideWork = { readonly kind: "designed"; readonly drawIn: DrawIn } | { readonly kind: "legacy"; readonly roomIn: RoomIn };
 
 /** The hidden room's work: the cheap half of `insideGeometry`. Throws for a room the plan has no unit for. */
 export function insideWork(g: TownGround, room: InsideRoom, detail: Detail, glass = false): InsideWork {
@@ -79,14 +70,6 @@ export function insideWork(g: TownGround, room: InsideRoom, detail: Detail, glas
       glassIn: -glassOffOf(detail === "full", isMasonry(b.material)) - 0.07,
     },
   };
-}
-
-/** The hidden room's arrays from its work: the heavy half of `insideGeometry`, pure (the worker runs it). `report` is told what each part took, for a measuring read-out. */
-export function insideArrays(work: InsideWork, report?: (part: string, vertices: number) => void): InsideArrays {
-  if (work.kind === "designed") return designMesh(report === undefined ? work.drawIn : { ...work.drawIn, report });
-  const out = new MeshBuilder(true);
-  roomGeometry(out, work.roomIn);
-  return out.take();
 }
 
 /**

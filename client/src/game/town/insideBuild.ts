@@ -9,7 +9,7 @@
  * `MeshBuilder.trace` and the sign shop's `NOLIFE` are measuring switches that are off in a worker.
  */
 import type { Detail } from "./townTypes.js";
-import { insideArrays, type InsideArrays, type InsideWork } from "./insideGeometry.js";
+import { insideArrays, type InsideArrays, type InsideWork } from "./insideArrays.js";
 import type { MeshArrays } from "./meshBuilder.js";
 
 /** The key a room's arrays are kept and asked for by: the world, the room, and what the build depends on besides (the detail and whether the panes are a layer of their own). */

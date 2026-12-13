@@ -22,9 +22,9 @@
  * Full tier only: the low tier has none.
  */
 import { penetration, solidsNear } from "../../sim/town/solid.js";
-import { CONTACT_SEED } from "./contactShade.js";
+import { CONTACT_SEED, FOOT_COLOUR } from "./contactShade.js";
 import type { Building } from "../../sim/town/types.js";
-import { hash01, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { hash01, type MeshBuilder, type Vec3 } from "./meshBuilder.js";
 import type { TownGround } from "./townTypes.js";
 
 /** What marks a foot's sheet in the float a pane keeps its seed in (a pane's is 0 to 1, a room's haze is 2). */
@@ -37,8 +37,7 @@ export const FOOT_OUT = 1.1;
  * foundation's face) stands out that far over it, and hid the whole core of it. A corner's v is over 1 at the wall for it, which the material clamps.
  */
 export const FOOT_CORE = 0.12;
-/** The dark's colour: the cold near-black of an unlit crevice out of doors. */
-export const FOOT_COLOUR: Rgb = [0.012, 0.013, 0.017];
+export { FOOT_COLOUR };
 /** The sheet lies this much over the ground, metres: over the yard's patches and the marks (0.04). */
 const LIFT = 0.06;
 /** A wall is asked whether it has open ground before it this often along it, metres, and a strip is no longer than `LONGEST`: a long one would leave sloping ground. */
