@@ -65,8 +65,8 @@ export function marketStands(L: Local, r: number, rr: number): void {
   for (let row = 0; row < 3; row++) for (let j = 0; j < 4; j++) L.poly([[0.301, rr - 0.08 + j * 0.04, 0.97 + row * 0.075], [0.301, rr - 0.045 + j * 0.04, 0.97 + row * 0.075], [0.301, rr - 0.045 + j * 0.04, 1.03 + row * 0.075], [0.301, rr - 0.08 + j * 0.04, 1.03 + row * 0.075]], [1, 0, 0], "painted", { tint: ([[1.8, 0.4, 0.4], [0.3, 0.8, 1.6], [1.8, 1.4, 0.3], [0.4, 1.4, 0.5]] as Rgb[])[(row * 2 + j) % 4] as Rgb });
 }
 
-/** A hot case on the desk between `r0` and `r1`: a glass warmer with a lit shelf and golden lumps (jojos and chicken), and a specials board hung over it on two rods. */
-export function hotCase(L: Local, g: Geo, r0: number, r1: number, key: number): void {
+/** A hot case on the desk between `r0` and `r1`: a glass warmer with a lit shelf and golden lumps (jojos and chicken). The specials board is on the wall behind the keeper. */
+export function hotCase(L: Local, _g: Geo, r0: number, r1: number, key: number): void {
   L.box(-0.38, -0.04, r0, r1, 0.95, 0.99, "painted", { tint: GREY });
   for (const f of [-0.37, -0.05]) for (const r of [r0 + 0.01, r1 - 0.01]) L.box(f - 0.01, f + 0.01, r - 0.01, r + 0.01, 0.99, 1.3, "painted", { tint: GREY });
   L.box(-0.38, -0.04, r0, r1, 1.3, 1.34, "painted", { tint: GREY });
@@ -77,14 +77,6 @@ export function hotCase(L: Local, g: Geo, r0: number, r1: number, key: number): 
     const r = r0 + 0.07 + j * ((r1 - r0 - 0.14) / Math.max(1, n - 1));
     for (const [y, f] of [[0.99, -0.2], [1.115, -0.22]] as const) L.frustum(f, r + 0.02 * (hash01(key + j * 3 + y * 10, 137) - 0.5), y, y + 0.07 + 0.03 * hash01(key + j, 138), 0.04, 0.035, 5, "painted", { tint: hash01(key + j, 139) < 0.5 ? [1.7, 1.1, 0.4] : [1.5, 0.85, 0.3] });
   }
-  // The board: dark, two lines of lettering in chalk, hung from the ceiling over the case.
-  const bw = (r1 - r0) / 2 + 0.05;
-  const rm = (r0 + r1) / 2;
-  const y1 = Math.min(g.ceiling - 0.3, 1.95);
-  for (const r of [rm - bw + 0.04, rm + bw - 0.04]) L.box(-0.2 - 0.006, -0.2 + 0.006, r - 0.006, r + 0.006, y1, g.ceiling, "painted", { tint: GREY }, true, false);
-  L.box(-0.215, -0.185, rm - bw, rm + bw, y1 - 0.34, y1, "dark_wood", { tint: [1.2, 1.1, 1.0] });
-  L.poly([[-0.1845, rm - bw + 0.02, y1 - 0.32], [-0.1845, rm + bw - 0.02, y1 - 0.32], [-0.1845, rm + bw - 0.02, y1 - 0.02], [-0.1845, rm - bw + 0.02, y1 - 0.02]], [1, 0, 0], "painted", { tint: [0.1, 0.13, 0.11] });
-  lettering(L, ["TODAY", "JOJOS", "CHICKEN"], rm, y1 - 0.045, Math.min(0.012, (2 * bw - 0.06) / 20), -0.1835 + 0.0, { tint: [1.6, 1.6, 1.5] });
 }
 
 /** The cigarette case on the wall behind the keeper (hung; its back on the wall): a case 1.2 m wide, a dark frame, rows of packs in red, white and gold, and a lit strip under it. */

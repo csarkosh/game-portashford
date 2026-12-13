@@ -83,7 +83,7 @@ describe("the grocery's aisle family", () => {
       for (const sg of signs) {
         // The board is 0.7 m across its item's `r` axis and 3 cm thick; the strip 2.0 m along `r` (the depth, facing the right) and 14 cm wide.
         const alongS = sg.face.d !== 0;
-        const sw = alongS ? 0.35 : 0.015;
+        const sw = alongS ? 0.7 : 0.015;
         const sd = alongS ? 0.015 : 0.35;
         for (const st of strips) {
           const gapS = Math.max(0, Math.abs(sg.s - st.s) - (sw + (st.p[1] === 1 ? 0.1 : 0.07)));
@@ -149,9 +149,23 @@ describe("the grocery's aisle family", () => {
       const arr = room.design.arrive;
       expect(f.states.some((st) => Math.abs(centre(st.i, st.j).s - arr.s) < CELL && Math.abs(centre(st.i, st.j).d - arr.d) < CELL), `room ${room.id}: the arrival is reached`).toBe(true);
     }
-    const local = ["newspaper_rack", "firewood_stack", "ice_chest", "coffee_table", "bait_fridge", "rod_barrel", "slicker_rack", "boot_row", "chest_freezer", "cigarette_case"].filter((k) => placed.has(k));
-    expect(local.length, `local things placed over the seeds: ${local.join(" ")}`).toBeGreaterThanOrEqual(5);
-    expect(placed.has("cigarette_case")).toBe(true);
+    expect(placed.has("floor_stock"), "floor stock at a run's end somewhere").toBe(true);
+  }, timeLimit(300_000));
+
+  it("gives a mercantile room the mercantile counter and shelving and a market room the market's, and every grocery the coastal corner, three of the door strip's kinds and the keeper's wall", () => {
+    for (const room of groceries()) {
+      const merc = room.design.dressing!.character === "mercantile";
+      const want = merc ? 0 : 1;
+      for (const it of room.design.items.filter((i) => i.kind === "checkout_belt")) expect(it.p[2], `room ${room.id}: the checkout's character`).toBe(want);
+      for (const it of room.design.items.filter((i) => i.kind === "grocery_shelf")) expect(it.p[5], `room ${room.id}: a shelf's character`).toBe(want);
+      const kinds = new Set(room.design.items.map((i) => i.kind));
+      for (const k of ["bait_fridge", "rod_barrel", "slicker_rack", "boot_row", "cigarette_case"]) expect(kinds.has(k), `room ${room.id} (${room.design.dressing!.arrangement}): ${k}`).toBe(true);
+      const decor = new Set(room.design.decor.map((d) => d.kind));
+      for (const k of ["tackle_board", "crab_gear"]) expect(decor.has(k), `room ${room.id}: ${k}`).toBe(true);
+      const door = ["firewood_stack", "ice_chest", "coffee_table", "newspaper_rack"].filter((k) => kinds.has(k)).length + (decor.has("notice_board") ? 1 : 0);
+      expect(door, `room ${room.id}: kinds by the door`).toBeGreaterThanOrEqual(3);
+      expect(decor.has("chalkboard"), `room ${room.id}: the specials board`).toBe(true);
+    }
   }, timeLimit(300_000));
 
   it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {

@@ -27,16 +27,22 @@ const bandOf = (c: Rgb): Rgb => (lum(c) > 0.9 ? [0.25, 0.25, 0.3] : [1.7, 1.65, 
 type P = readonly [number, number, number];
 
 /** A pack: its front, its top and its right side, from `fFront` back by `deep`, and (unless `band` is null) a label band across the front. */
-export function pack(L: Local, s: 1 | -1, fFront: number, deep: number, r0: number, r1: number, y0: number, y1: number, col: Rgb, band: Rgb | null, side = true): void {
+export function pack(L: Local, s: 1 | -1, fFront: number, deep: number, r0: number, r1: number, y0: number, y1: number, col: Rgb, band: Rgb | null, side = true, turn = 0): void {
   const fb = fFront - s * deep;
+  // Turned a few degrees about the pack's middle (drawing only).
+  const cf = (fFront + fb) / 2;
+  const cr = (r0 + r1) / 2;
+  const ca = Math.cos(turn);
+  const sa = Math.sin(turn);
+  const T = (q: readonly [number, number, number]): [number, number, number] => (turn === 0 ? [q[0], q[1], q[2]] : [cf + (q[0] - cf) * ca - (q[1] - cr) * sa, cr + (q[0] - cf) * sa + (q[1] - cr) * ca, q[2]]);
   L.g.out.solid(() => {
-    L.poly([[fFront, r0, y0], [fFront, r1, y0], [fFront, r1, y1], [fFront, r0, y1]], [s, 0, 0], "painted", { tint: col });
-    L.poly([[fb, r0, y1], [fFront, r0, y1], [fFront, r1, y1], [fb, r1, y1]], [0, 0, 1], "painted", { tint: scale(col, 1.1) });
-    if (side) L.poly([[fb, r1, y0], [fFront, r1, y0], [fFront, r1, y1], [fb, r1, y1]], [0, 1, 0], "painted", { tint: scale(col, 0.75) });
+    L.poly([T([fFront, r0, y0]), T([fFront, r1, y0]), T([fFront, r1, y1]), T([fFront, r0, y1])], [s, 0, 0], "painted", { tint: col });
+    L.poly([T([fb, r0, y1]), T([fFront, r0, y1]), T([fFront, r1, y1]), T([fb, r1, y1])], [0, 0, 1], "painted", { tint: scale(col, 1.1) });
+    if (side) L.poly([T([fb, r1, y0]), T([fFront, r1, y0]), T([fFront, r1, y1]), T([fb, r1, y1])], [0, 1, 0], "painted", { tint: scale(col, 0.75) });
     if (band !== null) {
       const h = y1 - y0;
       const f = fFront + s * 0.002;
-      L.poly([[f, r0 + 0.005, y0 + h * 0.3], [f, r1 - 0.005, y0 + h * 0.3], [f, r1 - 0.005, y0 + h * 0.62], [f, r0 + 0.005, y0 + h * 0.62]], [s, 0, 0], "painted", { tint: band });
+      L.poly([T([f, r0 + 0.005, y0 + h * 0.3]), T([f, r1 - 0.005, y0 + h * 0.3]), T([f, r1 - 0.005, y0 + h * 0.62]), T([f, r0 + 0.005, y0 + h * 0.62])], [s, 0, 0], "painted", { tint: band });
     }
   });
 }
@@ -91,7 +97,7 @@ export function stockBoard(L: Local, o: Board): void {
     if (kind === 0) {
       const w = Math.min(0.1 + 0.12 * hash01(at, 74), o.r1 - r);
       const h = o.zone * (0.55 + 0.4 * hash01(at, 75));
-      pack(L, o.s, o.fFront, Math.min(o.deepMax, 0.07 + 0.11 * hash01(at, 76)), r, r + w, o.yb, o.yb + h, col, hash01(at, 77) < 0.8 ? bandOf(col) : null, hash01(at, 81) < 0.25);
+      pack(L, o.s, o.fFront, Math.min(o.deepMax, 0.07 + 0.11 * hash01(at, 76)), r, r + w, o.yb, o.yb + h, col, hash01(at, 77) < 0.8 ? bandOf(col) : null, hash01(at, 81) < 0.25, hash01(at, 145) < 0.15 ? (hash01(at, 146) - 0.5) * 0.15 : 0);
       r += w + 0.012;
     } else if (kind === 1) {
       // A run of tins seen from the front: one quad with a divider line between each pair, and a pale lid strip along its top.

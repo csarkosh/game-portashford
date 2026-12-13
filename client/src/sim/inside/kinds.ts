@@ -187,12 +187,14 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   bait_fridge: () => ({ ha: 0.3, hb: 0.3, h: 1.0 }),
   rod_barrel: () => ({ ha: 0.25, hb: 0.25, h: 1.4 }),
   slicker_rack: () => ({ ha: 0.25, hb: 0.6, h: 1.8 }),
-  boot_row: () => ({ ha: 0.2, hb: 0.6, h: 0.35 }),
+  boot_row: () => ({ ha: 0.15, hb: 0.6, h: 0.35 }),
   chest_freezer: () => ({ ha: 0.4, hb: 0.6, h: 0.9 }),
+  /** Floor stock at a run's end: a crate of potatoes, sacks or a case of bottles, 0.6 m square. */
+  floor_stock: () => ({ ha: 0.3, hb: 0.3, h: 0.5 }),
 };
 
 /** The kinds that hang on a wall (`Decor`). */
-export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish", "notice_board", "old_photo", "enamel_sign", "butcher_paper", "tackle_board", "crab_gear"];
+export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish", "notice_board", "old_photo", "enamel_sign", "butcher_paper", "tackle_board", "crab_gear", "pennant", "license_board"];
 
 /** A kind's footprint as the builder of a design asks for it. A kind that is not named is a mistake, not a kind without one. */
 export function footOf(kind: string, p: readonly number[]): Foot | null {

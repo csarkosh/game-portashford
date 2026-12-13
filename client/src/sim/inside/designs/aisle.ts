@@ -22,7 +22,7 @@ import { arrivalOf } from "../convert.js";
 import { footOf } from "../kinds.js";
 import { groceryFits } from "../townShops.js";
 
-const { floor, max, min } = Math;
+const { abs, floor, max, min } = Math;
 
 /** `taken`: the arrangement and character ("straight:market") of the town's groceries made before this one, so that two shops of a town differ in one of them while a combination is left. */
 export type AisleSite = { readonly id: number; readonly width: number; readonly maxDepth: number; readonly height: number; readonly doorS: number; readonly doorWidth: number; readonly name: string; readonly taken?: readonly string[] };
@@ -172,8 +172,8 @@ export function aisleDesign(site: AisleSite): Design {
   };
 
   // The mercantile's floor is worn dark planks and its ceiling tongue-and-groove boards; the market's is cream vinyl with dark squares over it (`floor_checker`) under acoustic tiles.
-  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [1.1, 0.95, 0.85] : [1.15, 1.13, 1.05] });
-  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [1.7, 1.45, 1.2] : look.ceiling });
+  b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [0.8, 0.7, 0.65] : [1.15, 1.13, 1.05] });
+  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [0.6, 0.5, 0.45] : look.ceiling });
   if (!merc) {
     b.item("floor_checker", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, palette], { anywhere: true });
     b.item("ceiling_tiles", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, site.id], { anywhere: true });
@@ -191,6 +191,7 @@ export function aisleDesign(site: AisleSite): Design {
   const signs: { readonly s: number; readonly d: number; readonly along: "d" | "s" }[] = [];
   /** The places a customer browses at, one before each free gondola's face (see `stand`). */
   const stands: Place[] = [];
+  let floorStocks = 0;
   /** A browsing customer's place before a free gondola's face: 0.62 m from it (0.92 from the gondola's middle), at the middle of the piece (at least 0.6 m from its ends), facing it. `side` is the face's side (-1 the low side of the gondola's cross axis). */
   const stand = (along: "d" | "s", at: number, c: number, side: -1 | 1): void => {
     const o = GONDOLA_HALF + STAND_FROM;
@@ -211,6 +212,7 @@ export function aisleDesign(site: AisleSite): Design {
       // Along the depth either side of the run is an aisle; across it, the pairs back to back (island, side counter) are stood before on the outer face only.
       const side: -1 | 1 = along === "d" ? ((stands.length + i) % 2 === 0 ? 1 : -1) : face.d < 0 ? -1 : 1;
       stand(along, at, c, side);
+      if (along === "d" && i === m - 1 && floorStocks < 3 && arrangement === "straight" && put("floor_stock", at, cm(c + len / 2 + 0.5), TOWARD_FRONT, [floorStocks], { gap: 0.1 })) floorStocks++;
     }
   };
   /** Shelving down the left wall (`s` 0.26) from `d0` to `d1`, and the right wall's, in gondolas of 2.0 m against the wall. */
@@ -231,6 +233,10 @@ export function aisleDesign(site: AisleSite): Design {
     const big = gaps[0]![1] - gaps[0]![0] >= gaps[1]![1] - gaps[1]![0] ? 0 : 1;
     for (let k = 0; k < 2; k++) {
       let [a, c] = gaps[k] as [number, number];
+      if (arrangement === "side-counter" && k === big) {
+        if (big === 0) a += 2.6;
+        else c -= 2.6;
+      }
       if (chiller && k === big && c - a >= 2.4) {
         const len = cm(min(3.6, c - a));
         // Against the jamb of the back room's door.
@@ -244,7 +250,7 @@ export function aisleDesign(site: AisleSite): Design {
   };
   /** The checkout down the left wall: a belt `len` long at depth `d`, its clerk's aisle behind it shut by sideboards, a strip light over the till; the keeper's desk is the belt's own. */
   const wallBelt = (len: number, d: number): void => {
-    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len, palette], { gap: 0, anywhere: true });
+    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len, palette, ch], { gap: 0, anywhere: true });
     for (let t = d - len / 2 + 0.6; t <= d + len / 2; t += 1.2) put("sideboard", 0.25, t, TOWARD_RIGHT, [], { gap: 0, anywhere: true });
     b.light({ s: X(0.9), d: cm(d - len / 2 + 0.8), y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
   };
@@ -260,6 +266,49 @@ export function aisleDesign(site: AisleSite): Design {
     put("basket_stack", cm(near - site.doorWidth / 2 - 0.55 - 0.35), 0.5, TOWARD_BACK, [], { gap: 0.05 });
   };
 
+  // ---- the places kept for the local things (every shop has them). By the door, on the side away from the checkout, a strip along the front wall holds the firewood, the ice chest, the coffee table and the newspaper rack, as many as the wall leaves
+  // beside the door's zone (the notice board has its own). In a coastal corner of 2.5 m of wall, kept free of shelving, stand the bait fridge, the rod barrel, the slicker rack with the boots before it, and over them hang the tackle pegboard and the crab gear.
+  const queue = ["firewood_stack", "ice_chest", "coffee_table", "newspaper_rack"];
+  const strip = (dir: 1 | -1): void => {
+    let cursor = dir > 0 ? zoneR + 0.1 : zoneL - 0.1;
+    for (const kind of [...queue]) {
+      const foot = footOf(kind, []);
+      const hb = foot?.hb ?? 0.3;
+      const ha = foot?.ha ?? 0.3;
+      const c = cursor + dir * hb;
+      if (c - hb < 0.25 || c + hb > W - 0.25) continue;
+      if (b.item(kind, cm(c), cm(FRONT_WALL + ha + 0.03), TOWARD_BACK, [], { anywhere: true, gap: 0 })) {
+        cursor = c + dir * (hb + 0.1);
+        queue.splice(queue.indexOf(kind), 1);
+      }
+    }
+  };
+  strip(left ? 1 : -1);
+  if (queue.length > 2) strip(left ? -1 : 1);
+  // The corner's wall and where it starts along it: the straight's far side wall and the island's near one, behind the shelving's end; the side-counter's back wall, at the outer end of its wider gap.
+  const gapsB: [number, number][] = [[0.6, archS - 0.85], [archS + 0.85, W - 0.6]];
+  const bigB = gapsB[0]![1] - gapsB[0]![0] >= gapsB[1]![1] - gapsB[1]![0] ? 0 : 1;
+  const corner: { readonly wall: "back" | "right" | "left"; readonly u0: number } =
+    arrangement === "straight" ? { wall: "right", u0: cm(D - 3.3) } : arrangement === "island" ? { wall: "left", u0: cm(D - 3.3) } : { wall: "back", u0: cm(bigB === 0 ? gapsB[0]![0] + 0.05 : gapsB[1]![1] - 2.55) };
+  {
+    const at = (u: number, v: number): { s: number; d: number } => (corner.wall === "back" ? { s: u, d: D - v } : { s: corner.wall === "right" ? W - v : v, d: u });
+    const face = corner.wall === "back" ? TOWARD_FRONT : corner.wall === "right" ? TOWARD_LEFT : TOWARD_RIGHT;
+    const stand: [string, number, number][] = [["bait_fridge", 0.3, 0.34], ["rod_barrel", 0.9, 0.29], ["slicker_rack", 1.8, 0.29], ["boot_row", 1.8, 0.7]];
+    for (const [kind, u, v] of stand) {
+      const a = at(corner.u0 + u, v);
+      if (corner.wall === "back") b.item(kind, cm(a.s), cm(a.d), face, [], { anywhere: true, gap: 0 });
+      else put(kind, a.s, cm(a.d), face, [], { anywhere: true, gap: 0 });
+    }
+    // The wall over them: wall name in the room's frame (the layout's left is the room's right when the checkout is on the right).
+    const wallName = corner.wall === "back" ? "back" : (corner.wall === "left") === left ? "left" : "right";
+    for (const [kind, u, w, h, y] of [["tackle_board", 0.6, 1.0, 0.9, 1.95], ["crab_gear", 1.9, 1.6, 1.0, 2.1]] as const) {
+      const a = at(corner.u0 + u, 0);
+      const pos = corner.wall === "back" ? a.s : a.d;
+      const on = onWall(wallName, cm(pos), W, D);
+      if (H >= 2.8) b.decorate({ kind, s: on.s, d: on.d, y: min(y, H - 0.4), face: on.face, w, h });
+    }
+  }
+
   let layout: Layout;
   if (arrangement === "straight") {
     // ---- the checkout 2.2 m long down the left wall behind the front hall, at a depth the hash picks.
@@ -270,7 +319,7 @@ export function aisleDesign(site: AisleSite): Design {
     const binEnd = bins();
     baskets();
     sideShelves(HALL, D - 0.5, true, false);
-    for (let d = max(HALL, binEnd) + 1.0; d + 1.0 <= D - 0.5; d += 2.1) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
+    for (let d = max(HALL, binEnd) + 1.0; d + 1.0 <= D - 3.5; d += 2.1) gondola(cm(W - 0.26), d, TOWARD_LEFT, 2.0, true, 0.1);
     backWall(true);
     // Free runs, front to back, with aisles between them and the shelving: at most 8 free gondolas in all.
     const xL = COUNTER_FACE;
@@ -337,14 +386,14 @@ export function aisleDesign(site: AisleSite): Design {
     const tillD = 1.55;
     const spotD = cm(tillD + 0.4 + 0.55);
     route(tillS, spotD);
-    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len, palette], { gap: 0, anywhere: true });
+    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len, palette, ch], { gap: 0, anywhere: true });
     put("slat_screen", cm(0.4 + len + 0.07), 0.66, TOWARD_RIGHT, [0.96], { gap: 0, anywhere: true, margin: 0.01 });
     b.light({ s: X(tillS), d: 0.9, y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
     b.reserve(left ? { s0: 0.3, s1: cm(tillS + 1.4), d0: 1.9, d1: 3.3 } : { s0: cm(W - tillS - 1.4), s1: cm(W - 0.3), d0: 1.9, d1: 3.3 });
     const binEnd = bins();
     baskets();
     // Shelving down the left wall past the checkout and across the back wall, an L; low sideboards down the right wall past the bins.
-    for (let d = 4.1; d + 1.0 <= D - 0.5; d += 2.1) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
+    for (let d = 4.1; d + 1.0 <= D - 3.5; d += 2.1) gondola(0.26, d, TOWARD_RIGHT, 2.0, true, 0.1);
     backWall(true);
     for (let d = max(3.6, binEnd + 0.7); d + 0.6 <= D - 0.9; d += 1.3) put("sideboard", cm(W - 0.25), d, TOWARD_LEFT, [], { gap: 0.1 });
     // The island: two rows of free gondolas back to back, 1.22 m deep, with a lane of 1.4 m round it, in the open floor.
@@ -374,7 +423,7 @@ export function aisleDesign(site: AisleSite): Design {
       const w = floor(hash01(site.id * 13 + k * 29, salt) * 4);
       const u = hash01(site.id * 7 + k * 31, salt + 50);
       let ok = false;
-      if (w === 0) ok = b.item(kind, cm(0.4 + hb + u * max(0, W - 0.8 - 2 * hb)), cm(ha + 0.04), TOWARD_BACK, p, { gap });
+      if (w === 0) ok = b.item(kind, cm(0.4 + hb + u * max(0, W - 0.8 - 2 * hb)), cm(FRONT_WALL + ha + 0.03), TOWARD_BACK, p, { gap });
       else if (w === 1) ok = b.item(kind, cm(ha + 0.04), cm(1.4 + hb + u * max(0, D - 2.8 - 2 * hb)), TOWARD_RIGHT, p, { gap });
       else if (w === 2) ok = b.item(kind, cm(W - ha - 0.04), cm(1.4 + hb + u * max(0, D - 2.8 - 2 * hb)), TOWARD_LEFT, p, { gap });
       else ok = b.item(kind, cm(0.4 + hb + u * max(0, W - 0.8 - 2 * hb)), cm(D - ha - 0.04), TOWARD_FRONT, p, { gap });
@@ -382,34 +431,18 @@ export function aisleDesign(site: AisleSite): Design {
     }
     return false;
   };
-  /** Along the front wall outward from the door, alternating sides by the hash. */
-  const byDoor = (kind: string, p: readonly number[], salt: number): boolean => {
-    const foot = footOf(kind, p);
-    const ha = foot?.ha ?? 0.3;
-    const hb = foot?.hb ?? 0.3;
-    const dir = hash01(site.id, salt) < 0.5 ? 1 : -1;
-    for (const sg of [dir, -dir]) {
-      for (let off = 0; off < 5; off++) {
-        const s0 = sg > 0 ? zoneR + 0.1 + hb + off * 0.45 : zoneL - 0.1 - hb - off * 0.45;
-        if (s0 < 0.3 + hb || s0 > W - 0.3 - hb) break;
-        if (b.item(kind, cm(s0), cm(ha + 0.04), TOWARD_BACK, p, { gap: 0.65 })) return true;
-      }
-    }
-    return false;
-  };
-  byDoor("newspaper_rack", [], 21);
-  byDoor("firewood_stack", [], 22);
-  byDoor("ice_chest", [], 23);
-  byDoor("coffee_table", [], 24);
-  place("bait_fridge", [], 25);
-  place("rod_barrel", [], 26);
-  place("slicker_rack", [], 25 + 10);
-  place("boot_row", [], 26 + 10);
   if (!merc) place("chest_freezer", [], 25 + 20);
   // The cigarette case on the wall behind the keeper, and the front window's OPEN neon and two sheets of butcher paper, off the door's glass (beyond the notice board's side).
   const kp = layout.keeper;
+  // The wall behind the keeper: the cigarette case, and above it the specials board (the shop's name on its first line if it is short enough for the sign font, else TODAY), flat on the wall.
+  const keeperWall = arrangement === "island" ? "front" : left ? "left" : "right";
   if (arrangement === "island") b.item("cigarette_case", cm(X(kp.s)), 0.06, TOWARD_BACK, [], { anywhere: true });
   else b.item("cigarette_case", left ? 0.06 : cm(W - 0.06), cm(kp.d), left ? TOWARD_RIGHT : TOWARD_LEFT, [], { anywhere: true });
+  if (H >= 2.9) {
+    const nm = site.name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim();
+    const at = onWall(keeperWall, cm(arrangement === "island" ? X(kp.s) : kp.d), W, D);
+    b.decorate({ kind: "chalkboard", s: at.s, d: at.d, y: min(H - 0.45, 2.45), face: at.face, w: 1.3, h: 0.7, text: `${nm.length > 0 && nm.length <= 10 ? nm : "TODAY"}|JOJOS|CHICKEN` });
+  }
   const winL = zoneL - 1.75;
   const winR = zoneR + 1.75;
   const neonAt = roll(27) < 0.5 ? winL : winR;
@@ -484,32 +517,32 @@ export function aisleDesign(site: AisleSite): Design {
     const at = onWall("front", cm(board), W, D);
     b.decorate({ kind: "notice_board", s: at.s, d: at.d, y: 1.5, face: at.face, w: 0.9, h: 0.7 });
   }
-  // The walls above the shelving and the wainscot: old photographs hung a little unevenly, a mounted fish, an enamel sign with no brand, a tackle pegboard and crab gear; the market keeps a picture and a shelf.
-  const wallSpecs = merc
-    ? [
-        { kind: "old_photo", w: 0.5, h: 0.4, y: 1.7 },
-        { kind: "old_photo", w: 0.4, h: 0.5, y: 1.95 },
-        { kind: "mounted_fish", w: 1.1, h: 0.45, y: 1.9 },
-        { kind: "enamel_sign", w: 0.7, h: 0.45, y: 1.8 },
-        { kind: "old_photo", w: 0.6, h: 0.45, y: 1.75 },
-      ]
-    : [
-        { kind: "frame_art", w: 0.7, h: 0.9, y: 1.6 },
-        { kind: "old_photo", w: 0.5, h: 0.4, y: 1.75 },
-        { kind: "enamel_sign", w: 0.7, h: 0.45, y: 1.9 },
-        { kind: "wall_shelf", w: 1.1, h: 0.4, y: 1.5 },
-        { kind: "old_photo", w: 0.45, h: 0.55, y: 1.7 },
-        { kind: "old_photo", w: 0.6, h: 0.45, y: 1.85 },
-      ];
+  // The walls above the shelving, along both side walls (and the mercantile's back wall): old photographs a little uneven, brand-less enamel signs, a clock, a pennant and a licences board in the market; the mercantile's photographs and signs only where
+  // the ceiling leaves 0.4 m over its tall shelving. Kept off the wall behind the keeper and the coastal corner's stretch.
+  const HIGH: readonly { readonly kind: string; readonly w: number; readonly h: number }[] = merc
+    ? [{ kind: "old_photo", w: 0.5, h: 0.4 }, { kind: "enamel_sign", w: 0.6, h: 0.4 }, { kind: "old_photo", w: 0.6, h: 0.4 }]
+    : [{ kind: "old_photo", w: 0.5, h: 0.4 }, { kind: "enamel_sign", w: 0.7, h: 0.45 }, { kind: "clock", w: 0.4, h: 0.4 }, { kind: "pennant", w: 0.7, h: 0.4 }, { kind: "old_photo", w: 0.45, h: 0.55 }, { kind: "license_board", w: 0.6, h: 0.3 }, { kind: "enamel_sign", w: 0.6, h: 0.4 }, { kind: "old_photo", w: 0.6, h: 0.45 }];
+  const highY = merc ? (2.75 + H - 0.05) / 2 : min(2.15, H - 0.5);
+  if (!merc || H >= 3.3) {
+    let n = 0;
+    for (const wall of ["left", "right"] as const) {
+      const layoutLeft = (wall === "left") === left;
+      for (let d = 1.2; d + 0.6 < D - 0.5; d += 1.7) {
+        if (layoutLeft && abs(d - kp.d) < 1.7 && arrangement !== "island") continue;
+        if (corner.wall !== "back" && (corner.wall === "left") === layoutLeft && d + 0.8 > corner.u0 - 0.1) continue;
+        const sp = HIGH[n++ % HIGH.length] as (typeof HIGH)[number];
+        const at = onWall(wall, cm(d), W, D);
+        b.decorate({ kind: sp.kind, s: at.s, d: at.d, y: highY + (hash01(site.id + n * 9, 29) - 0.5) * 0.08, face: at.face, w: sp.w, h: sp.h });
+      }
+    }
+  }
   if (merc) {
-    // The mercantile's side walls are shelved to 2.4 m and more; its photographs and sign hang on the back wall to each side of the board, and the enamel sign beside the left one.
+    // The back wall, to each side of the shop's board: two photographs and an enamel sign.
     for (const [kind, s0, w, h, y] of [["old_photo", 0.8, 0.5, 0.4, 2.15], ["old_photo", W - 0.8, 0.5, 0.4, 2.3], ["enamel_sign", 1.7, 0.6, 0.4, 2.2]] as const) {
+      if (corner.wall === "back" && s0 > corner.u0 - 0.2 && s0 < corner.u0 + 2.7) continue;
       const at = onWall("back", cm(s0), W, D);
       b.decorate({ kind, s: at.s, d: at.d, y, face: at.face, w, h });
     }
-  } else {
-    b.fillWall("left", 1.4, wallSpecs);
-    b.fillWall("right", 1.4, wallSpecs);
   }
 
   // ---- the people: the clerk at the till, and up to two who browse (a third of the groceries have none, two in five one, the rest two).

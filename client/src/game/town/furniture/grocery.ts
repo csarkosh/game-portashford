@@ -67,6 +67,8 @@ export function groceryShelf(g: Geo, it: Item): void {
   for (const y of levels) L.box(-ha + 0.02, ha - 0.02, rl + 0.03, rh - 0.03, y, y + 0.025, mat, { tint: body });
   if (!merc) L.box(-ha, ha, rl, rh, top + 0.06, top + 0.12, "painted", { tint: scale(panel, 1.15) });
   const rows = levels.length - 1;
+  // The far wall's shelving (facing the front) is stocked more thinly: it is seen from the door at a distance.
+  const far = single && it.face.d !== 0;
   for (const sgn of single ? [1] : [1, -1]) {
     const salt = sgn > 0 ? 0 : 977;
     const front = sgn * (ha - 0.019);
@@ -84,7 +86,7 @@ export function groceryShelf(g: Geo, it: Item): void {
         L.poly([[front + sgn * 0.0015, r + 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.55], [front + sgn * 0.0015, r + 0.012, y + ch * 0.55]], [sgn, 0, 0], "painted", { tint: [0.2, 0.2, 0.22] });
         r += 0.22 + 0.5 * hash01(at, 144);
       }
-      stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: rl + 0.07, r1: rh - 0.07, yb: y + 0.025, zone: (levels[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean, gapP: z === 0 ? 0.2 : z >= rows - 2 ? 0.04 : 0.08 });
+      stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: rl + 0.07, r1: rh - 0.07, yb: y + 0.025, zone: (levels[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean, gapP: z === 0 ? (far ? 0.7 : 0.4) : z >= rows - 2 ? 0.04 : far ? 0.2 : 0.08 });
     }
   }
   // On the top of the mercantile's wall shelving: galvanised tubs, kerosene lamps, cast-iron pans and enamel pots.
@@ -259,7 +261,7 @@ export function checkoutBelt(g: Geo, it: Item): void {
     L.box(0.02, 0.38, h - 0.08, h, 0.95, 0.99, "dark_wood", { tint: [2.0, 1.6, 1.3] });
     showcase(L, h, len);
     register(L, g, rm);
-    hotCase(L, g, t1 + 0.1, t1 + 0.55, key);
+    hotCase(L, g, t1 + 0.05, t1 + 0.45, key);
   } else {
     // The belt: its cabinet (painted laminate with a stripe of the shop's colour), the belt itself (near black, with pale ribs), the two rails and the gate at its end.
     L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "painted", body);
@@ -280,8 +282,8 @@ export function checkoutBelt(g: Geo, it: Item): void {
     L.poly([[-0.34, rm - 0.12, 1.041], [-0.2, rm - 0.12, 1.041], [-0.2, rm + 0.12, 1.041], [-0.34, rm + 0.12, 1.041]], [0, 0, 1], "painted", { tint: [1.5, 1.5, 1.55] });
     L.box(0.16, 0.3, -h + 0.12, -h + 0.26, 0.95, 1.0, "painted", { tint: [0.3, 0.3, 0.33] });
     L.poly([[0.17, -h + 0.14, 1.001], [0.29, -h + 0.14, 1.001], [0.29, -h + 0.24, 1.001], [0.17, -h + 0.24, 1.001]], [0, 0, 1], "paper", { glow: 1.4, tint: [0.6, 1.2, 1.4] });
-    marketStands(L, 0.1, -h + 0.38);
-    hotCase(L, g, t1 + 0.1, t1 + 0.55, key);
+    marketStands(L, h - 0.55, -h + 0.38);
+    hotCase(L, g, t1 + 0.05, t1 + 0.45, key);
   }
   // The bag stand at the far end: a foot plate, two posts, a rail and three bags hung from it (two white, one brown).
   L.box(-0.32, -0.06, h - 0.38, h - 0.06, 0.95, 0.97, "painted", { tint: GREY });

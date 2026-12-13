@@ -36,7 +36,7 @@ export function floorWear(g: Geo, it: Item): void {
   const a = Math.min(d0, d1) - (d0 === d1 ? w / 2 : 0);
   const b = Math.max(d0, d1) + (d0 === d1 ? w / 2 : 0);
   const mat = kind === 0 ? "dark_wood" : "painted";
-  const tint: Rgb = kind === 0 ? [3.0, 2.8, 2.5] : [1.25, 1.22, 1.12];
+  const tint: Rgb = kind === 0 ? [1.5, 1.4, 1.3] : [1.25, 1.22, 1.12];
   L.poly([[lo, a, 0.008], [hi, a, 0.008], [hi, b, 0.008], [lo, b, 0.008]], [0, 0, 1], mat, { tint });
 }
 

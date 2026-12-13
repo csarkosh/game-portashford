@@ -14,7 +14,7 @@ import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard
 import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
 import { aisleSign, stripLight } from "./groceryCeiling.js";
 import { cigaretteCase } from "./groceryCounter.js";
-import { baitFridge, bootRow, butcherPaper, chestFreezer, coffeeTable, crabGear, enamelSign, firewoodStack, hungThing, iceChest, oldPhoto, rodBarrel, slickerRack, tackleBoard } from "./groceryLocal.js";
+import { baitFridge, bootRow, butcherPaper, chestFreezer, coffeeTable, crabGear, enamelSign, firewoodStack, floorStock, hungThing, licenseBoard, pennant, iceChest, oldPhoto, rodBarrel, slickerRack, tackleBoard } from "./groceryLocal.js";
 import { bulbCord, ceilingTiles, floorChecker, floorWear } from "./groceryCharacter.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
@@ -136,6 +136,7 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   boot_row: bootRow,
   chest_freezer: chestFreezer,
   hung_thing: hungThing,
+  floor_stock: floorStock,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -153,6 +154,8 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   lit_letters: litLetters,
   frame_art: art,
   old_photo: oldPhoto,
+  pennant,
+  license_board: licenseBoard,
   tackle_board: tackleBoard,
   crab_gear: crabGear,
   enamel_sign: enamelSign,

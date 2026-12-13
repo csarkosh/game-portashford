@@ -4,6 +4,7 @@
  * butcher paper; and a framed old photograph. The floor-standing ones have a footprint (`sim/inside/kinds.ts`), the hung ones none. A thing faces `f` into the room with its back at `-f` against the wall.
  */
 import type { Decor, Item } from "../../../sim/inside/design.js";
+import { textPixels, textRuns } from "../signFont.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
 import { CREAM, GREY, LID, WHITE, panelOf, scale } from "./groceryGoods.js";
 import type { Geo } from "./kit.js";
@@ -92,12 +93,13 @@ export function chestFreezer(g: Geo, it: Item): void {
 /** A tackle pegboard on a wall: a board 1.0 by 0.9 m with rows of hooks, small packets in colours and a few lures (hung; `y` 1.5 m the middle). */
 export function tackleBoard(g: Geo, it: Decor): void {
   const L = g.at(it.s, it.d, it.face);
-  L.box(0, 0.03, -0.5, 0.5, 1.05, 1.95, "painted", { tint: [1.2, 1.1, 0.8] });
+  const dy = it.y - 1.5;
+  L.box(0, 0.03, -0.5, 0.5, 1.05 + dy, 1.95 + dy, "painted", { tint: [1.2, 1.1, 0.8] });
   for (let row = 0; row < 4; row++) for (let j = 0; j < 6; j++) {
     const at = it.id * 11 + row * 7 + j;
     if (hash01(at, 131) < 0.2) continue;
     const r = -0.42 + j * 0.17;
-    const y = 1.12 + row * 0.2;
+    const y = 1.12 + row * 0.2 + dy;
     if (hash01(at, 132) < 0.7) L.poly([[0.034, r, y], [0.034, r + 0.09, y], [0.034, r + 0.09, y + 0.13], [0.034, r, y + 0.13]], [1, 0, 0], "painted", { tint: hash01(at, 133) < 0.5 ? [1.7, 0.4, 0.2] : [0.3, 0.8, 1.5] });
     else L.poly([[0.034, r + 0.03, y], [0.034, r + 0.06, y], [0.034, r + 0.05, y + 0.12], [0.034, r + 0.04, y + 0.12]], [1, 0, 0], "painted", { tint: [1.8, 1.6, 0.4] });
   }
@@ -106,12 +108,51 @@ export function tackleBoard(g: Geo, it: Decor): void {
 /** Crab rings and buoys on a wall: two flat mesh hoops (a ring of dark wire with a pale net) and three round buoys in red and orange, hung from hooks (`w` 1.6 m). */
 export function crabGear(g: Geo, it: Decor): void {
   const L = g.at(it.s, it.d, it.face);
+  const dy = it.y - 1.6;
   for (const r of [-0.55, 0.15]) {
-    L.disc(r, 1.6, 0.28, 0.05, 0.075, 10, "painted", { tint: [0.3, 0.3, 0.3] });
-    L.poly(Array.from({ length: 10 }, (_, i): [number, number, number] => [0.08, r + Math.cos((i / 10) * Math.PI * 2) * 0.24, 1.6 + Math.sin((i / 10) * Math.PI * 2) * 0.24]), [1, 0, 0], "painted", { tint: [1.0, 1.0, 0.85] });
+    L.disc(r, 1.6 + dy, 0.28, 0.05, 0.075, 10, "painted", { tint: [0.3, 0.3, 0.3] });
+    L.poly(Array.from({ length: 10 }, (_, i): [number, number, number] => [0.08, r + Math.cos((i / 10) * Math.PI * 2) * 0.24, 1.6 + dy + Math.sin((i / 10) * Math.PI * 2) * 0.24]), [1, 0, 0], "painted", { tint: [1.0, 1.0, 0.85] });
   }
   const buoys: [number, Rgb][] = [[0.62, [1.8, 0.3, 0.2]], [0.8, [1.9, 0.9, 0.2]], [0.68, [1.8, 0.3, 0.2]]];
-  buoys.forEach(([r, c], k) => L.disc(r, 1.9 - k * 0.15, 0.1, 0.05, 0.128, 6, "painted", { tint: c }));
+  buoys.forEach(([r, c], k) => L.disc(r, 1.9 + dy - k * 0.15, 0.1, 0.05, 0.128, 6, "painted", { tint: c }));
+}
+
+/** A high-school pennant: a felt triangle pointing along the wall in the school's colour, a pale band across it and a small white block (`w` by `h`). */
+export function pennant(g: Geo, dc: Decor): void {
+  const L = g.at(dc.s, dc.d, dc.face);
+  const w = dc.w / 2;
+  const col = scale(panelOf(dc.id + 1), 1.8);
+  L.poly([[0.015, -w, dc.y + dc.h / 2], [0.015, w, dc.y], [0.015, -w, dc.y - dc.h / 2]], [1, 0, 0], "painted", { tint: col });
+  L.poly([[0.02, -w, dc.y + dc.h * 0.12], [0.02, -w * 0.45, dc.y + dc.h * 0.12], [0.02, -w * 0.45, dc.y - dc.h * 0.12], [0.02, -w, dc.y - dc.h * 0.12]], [1, 0, 0], "painted", { tint: [1.7, 1.7, 1.6] });
+}
+
+/** A small board of licences in the sign font: a dark board with the word LICENSES in pale blocks and a line of small cards under it (`w` by `h`). */
+export function licenseBoard(g: Geo, dc: Decor): void {
+  const L = g.at(dc.s, dc.d, dc.face);
+  const w = dc.w / 2;
+  L.box(0, 0.025, -w, w, dc.y - dc.h / 2, dc.y + dc.h / 2, "dark_wood", { tint: [1.2, 1.1, 1.0] }, false);
+  L.poly([[0.027, -w + 0.02, dc.y - dc.h / 2 + 0.02], [0.027, w - 0.02, dc.y - dc.h / 2 + 0.02], [0.027, w - 0.02, dc.y + dc.h / 2 - 0.02], [0.027, -w + 0.02, dc.y + dc.h / 2 - 0.02]], [1, 0, 0], "painted", { tint: [0.1, 0.16, 0.14] });
+  const word = "LICENSES";
+  const px = Math.min(0.012, (2 * w - 0.08) / (textPixels(word) + 1));
+  const left = -(textPixels(word) * px) / 2;
+  const top = dc.y + dc.h / 2 - 0.05;
+  for (const run of textRuns(word)) L.poly([[0.03, left + run.c0 * px, top - run.r1 * px], [0.03, left + run.c1 * px, top - run.r1 * px], [0.03, left + run.c1 * px, top - run.r0 * px], [0.03, left + run.c0 * px, top - run.r0 * px]], [1, 0, 0], "painted", { tint: [1.6, 1.6, 1.5] });
+  for (let k = 0; k < 4; k++) L.poly([[0.03, -w + 0.05 + k * ((2 * w - 0.1) / 4), dc.y - dc.h / 2 + 0.03], [0.03, -w + 0.05 + (k + 0.8) * ((2 * w - 0.1) / 4), dc.y - dc.h / 2 + 0.03], [0.03, -w + 0.05 + (k + 0.8) * ((2 * w - 0.1) / 4), dc.y - dc.h / 2 + 0.07], [0.03, -w + 0.05 + k * ((2 * w - 0.1) / 4), dc.y - dc.h / 2 + 0.07]], [1, 0, 0], "painted", { tint: [1.5, 1.45, 1.2] });
+}
+
+/** Floor stock at a run's end (0.6 by 0.6 m, 0.5 m high): `p0` 0 a crate of potatoes, 1 a stack of sacks, 2 a case of bottles. */
+export function floorStock(g: Geo, it: Item): void {
+  const L = g.at(it.s, it.d, it.face);
+  const kind = it.p[0] ?? 0;
+  if (kind === 0) {
+    L.box(-0.25, 0.25, -0.28, 0.28, 0, 0.28, "dark_wood", { tint: [2.0, 1.6, 1.3] });
+    for (let k = 0; k < 6; k++) L.frustum(-0.15 + (k % 2) * 0.28, -0.18 + Math.floor(k / 2) * 0.18, 0.28, 0.4, 0.07, 0.05, 5, "painted", { tint: [1.1, 0.72, 0.4] });
+  } else if (kind === 1) {
+    for (let k = 0; k < 3; k++) L.box(-0.22, 0.22, -0.28, 0.28, k * 0.17, k * 0.17 + 0.16, "painted", { tint: k % 2 === 0 ? [1.5, 1.25, 0.9] : [1.3, 1.1, 0.8] });
+  } else {
+    L.box(-0.2, 0.2, -0.28, 0.28, 0, 0.1, "dark_wood", { tint: [2.0, 1.6, 1.3] });
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 2; i++) L.frustum(-0.1 + i * 0.2, -0.21 + j * 0.14, 0.1, 0.32, 0.045, 0.04, 5, "painted", { tint: j % 2 === 0 ? [0.3, 0.8, 0.4] : [0.8, 0.5, 0.2] });
+  }
 }
 
 /** An old framed photograph in sepia: a dark frame, a cream mount and a brown print with a pale sky and a dark line of hills (`w` by `h`, `y` its middle). */
