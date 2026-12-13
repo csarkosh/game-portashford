@@ -82,8 +82,11 @@ export function groceryShelf(g: Geo, it: Item): void {
         const cw = sale ? 0.11 : 0.065;
         const ch = sale ? 0.07 : 0.04;
         const c: Rgb = sale ? (hash01(at, 142) < 0.5 ? [1.8, 1.6, 0.3] : [1.9, 1.0, 0.25]) : [1.6, 1.6, 1.5];
-        L.poly([[front, r, y - 0.005 + 0.005 * hash01(at, 143)], [front, r + cw, y], [front, r + cw, y + ch], [front, r, y + ch - 0.004]], [sgn, 0, 0], merc ? "paper" : "painted", { tint: c });
-        L.poly([[front + sgn * 0.0015, r + 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.55], [front + sgn * 0.0015, r + 0.012, y + ch * 0.55]], [sgn, 0, 0], "painted", { tint: [0.2, 0.2, 0.22] });
+        // A card stands on the board's edge: its back is never seen.
+        L.g.out.solid(() => {
+          L.poly([[front, r, y - 0.005 + 0.005 * hash01(at, 143)], [front, r + cw, y], [front, r + cw, y + ch], [front, r, y + ch - 0.004]], [sgn, 0, 0], merc ? "paper" : "painted", { tint: c });
+          L.poly([[front + sgn * 0.0015, r + 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.35], [front + sgn * 0.0015, r + cw - 0.012, y + ch * 0.55], [front + sgn * 0.0015, r + 0.012, y + ch * 0.55]], [sgn, 0, 0], "painted", { tint: [0.2, 0.2, 0.22] });
+        });
         r += 0.22 + 0.5 * hash01(at, 144);
       }
       stockBoard(L, { s: sgn as 1 | -1, fFront: sgn * edge, deepMax: single ? 0.17 : 0.2, r0: rl + 0.07, r1: rh - 0.07, yb: y + 0.025, zone: (levels[z + 1] as number) - 0.01 - (y + 0.025), key: key + z * 131 + salt, pal, lean, gapP: z === 0 ? (far ? 0.7 : 0.4) : z >= rows - 2 ? 0.04 : far ? 0.2 : 0.08 });

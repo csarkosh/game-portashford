@@ -45,22 +45,27 @@ export function aisleSign(g: Geo, it: Item): void {
   // The board's corners: its left end `tilt` higher than its right.
   const yl = y1 + tilt;
   const yr = y1 - tilt;
-  for (const [r, y] of [[-w + 0.05, yl], [w - 0.05, yr]] as const) L.box(-0.006, 0.006, r - 0.006, r + 0.006, y, g.ceiling, "painted", { tint: GREY }, true, false);
-  for (const f of [0.0165, -0.0165]) L.poly([[f, -w, yl - h], [f, w, yr - h], [f, w, yr], [f, -w, yl]], [Math.sign(f), 0, 0], "painted", { tint: board });
-  L.poly([[-0.0165, -w, yl], [0.0165, -w, yl], [0.0165, w, yr], [-0.0165, w, yr]], [0, 0, 1], "painted", { tint: scale(board, 0.8) });
-  L.poly([[-0.0165, -w, yl - h], [0.0165, -w, yl - h], [0.0165, w, yr - h], [-0.0165, w, yr - h]], [0, 0, -1], "painted", { tint: scale(board, 0.7) });
-  for (const sgn of [1, -1]) {
-    lines.forEach((line, k) => {
-      const lc = textPixels(line);
-      for (const run of textRuns(line)) {
-        // A face looks along `sgn` and its right is the other way round on the back, so the letters read from there too.
-        const a = (-lc / 2 + run.c0) * px * sgn;
-        const b = (-lc / 2 + run.c1) * px * sgn;
-        const top = y1 - 0.05 - k * (GLYPH_H * px + 2 * px);
-        const f = sgn * 0.0172;
-        const lean = (r: number): number => tilt * (-r / w);
-        L.poly([[f, a, top - run.r1 * px + lean(a)], [f, b, top - run.r1 * px + lean(b)], [f, b, top - run.r0 * px + lean(b)], [f, a, top - run.r0 * px + lean(a)]], [sgn, 0, 0], "painted", { tint: [1.7, 1.7, 1.6] });
-      }
-    });
-  }
+  // The board is a closed slab (its ends are laid too), so its faces and letters have no backs: they would only lie inside it.
+  g.out.solid(() => {
+    for (const [r, y] of [[-w + 0.05, yl], [w - 0.05, yr]] as const) L.box(-0.006, 0.006, r - 0.006, r + 0.006, y, g.ceiling, "painted", { tint: GREY }, true, false);
+    for (const f of [0.0165, -0.0165]) L.poly([[f, -w, yl - h], [f, w, yr - h], [f, w, yr], [f, -w, yl]], [Math.sign(f), 0, 0], "painted", { tint: board });
+    L.poly([[-0.0165, -w, yl], [0.0165, -w, yl], [0.0165, w, yr], [-0.0165, w, yr]], [0, 0, 1], "painted", { tint: scale(board, 0.8) });
+    L.poly([[-0.0165, -w, yl - h], [0.0165, -w, yl - h], [0.0165, w, yr - h], [-0.0165, w, yr - h]], [0, 0, -1], "painted", { tint: scale(board, 0.7) });
+    for (const sgn of [1, -1]) {
+      lines.forEach((line, k) => {
+        const lc = textPixels(line);
+        for (const run of textRuns(line)) {
+          // A face looks along `sgn` and its right is the other way round on the back, so the letters read from there too.
+          const a = (-lc / 2 + run.c0) * px * sgn;
+          const b = (-lc / 2 + run.c1) * px * sgn;
+          const top = y1 - 0.05 - k * (GLYPH_H * px + 2 * px);
+          const f = sgn * 0.0172;
+          const lean = (r: number): number => tilt * (-r / w);
+          L.poly([[f, a, top - run.r1 * px + lean(a)], [f, b, top - run.r1 * px + lean(b)], [f, b, top - run.r0 * px + lean(b)], [f, a, top - run.r0 * px + lean(a)]], [sgn, 0, 0], "painted", { tint: [1.7, 1.7, 1.6] });
+        }
+      });
+    }
+    L.poly([[-0.0165, -w, yl - h], [0.0165, -w, yl - h], [0.0165, -w, yl], [-0.0165, -w, yl]], [0, -1, 0], "painted", { tint: scale(board, 0.75) });
+    L.poly([[-0.0165, w, yr - h], [0.0165, w, yr - h], [0.0165, w, yr], [-0.0165, w, yr]], [0, 1, 0], "painted", { tint: scale(board, 0.75) });
+  });
 }
