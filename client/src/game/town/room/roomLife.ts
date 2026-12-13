@@ -25,6 +25,7 @@ import { ROOM_FEED } from "./roomFeed.js";
 import { served } from "./roomQueue.js";
 import { bindRoomLife, installRoomLife, noteColdFrames, noteEnterFrame, noteFrame, noteNav, noteSaid, noteSlice, noteWarm } from "./roomLifeDebug.js";
 import { navReady } from "./roomNav.js";
+import { stepTalk } from "./talkTarget.js";
 import { keyOf } from "./visits.js";
 
 export { SLOT_ACTIVITY } from "./roomActors.js";
@@ -282,6 +283,7 @@ export function holdWarm(room: InsideRoom, clock: () => number = now): boolean {
  */
 export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, blocked: (x: number, z: number) => boolean, leave?: (key: number) => boolean): void {
   void blocked;
+  stepTalk(set, people, room, leave);
   if (room === undefined || room.name !== "grocery") return;
   const t0 = now();
   installRoomLife();

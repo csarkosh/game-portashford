@@ -9,44 +9,18 @@ import { BUY, GET_UP, GO_IN, GO_OUT, TALK } from "../../src/game/words.js";
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
-import { checkInPressed, deskAt, lockLineAt } from "../../src/sim/inside/checkIn.js";
-import { arriveIn, arriveOut, BUYING, fromRoom, INSIDE, insideRooms, newInside, OUTSIDE, roomDoorAt, SITTING, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { checkInPressed } from "../../src/sim/inside/checkIn.js";
+import { arriveIn, arriveOut, BUYING, fromRoom, INSIDE, newInside, OUTSIDE, SITTING, type Inside } from "../../src/sim/inside/rooms.js";
 import { insidePressed } from "../../src/sim/inside/rules.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import { needsPressed } from "../../src/sim/needs/rules.js";
-import { spotAt, spotsOf } from "../../src/sim/needs/spots.js";
-import { fitsDesign } from "../../src/sim/inside/designWalk.js";
-import { HULL_RADIUS } from "../../src/sim/town/hull.js";
+import { spotsOf } from "../../src/sim/needs/spots.js";
 import { worldFor } from "../townWorld/world.js";
-import { GAME_SEEDS } from "../inside/seeds.js";
+import { freePlace, grocery } from "../inside/talkPlace.js";
 
 const walker = (pos: { x: number; y: number; z: number }, inside: Inside = newInside()): Walker => ({
   id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside, order: { item: -1, ticks: 0 }, key: false,
 });
-
-/** The first grocery of the game seeds. */
-function grocery(): { seed: number; room: InsideRoom } {
-  for (const seed of GAME_SEEDS) {
-    const room = insideRooms(seed).find((r) => r.name === "grocery");
-    if (room !== undefined) return { seed, room };
-  }
-  throw new Error("no grocery in the game seeds");
-}
-
-/** A place on the room's floor where no spot, door, desk or lock reaches and a hull fits. */
-function freePlace(room: InsideRoom): { x: number; y: number; z: number } {
-  for (let d = 2; d < room.design.depth; d += 0.5) {
-    for (let s = 0.5; s < room.design.width; s += 0.5) {
-      const p = fromRoom(room, room.s0 + s, d);
-      const feet = room.floorY;
-      if (!fitsDesign(room.design, s, d, 0, HULL_RADIUS, 0)) continue;
-      const pos = { x: p.x, y: feet + PLAYER_HALF.y, z: p.z };
-      if (spotAt(room, pos.x, pos.z, room.floorY) !== undefined || roomDoorAt(room, pos) || deskAt(room, pos) || lockLineAt(room, pos)) continue;
-      return pos;
-    }
-  }
-  throw new Error("no free place");
-}
 
 afterEach(resetTalkFeed);
 

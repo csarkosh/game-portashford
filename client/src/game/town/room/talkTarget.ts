@@ -1,10 +1,15 @@
 // Who the player can talk to: the person in the room the view's centre is on, within 2.2 m. `aimAt` is one pass over the drawn people with no allocation, into a record the caller keeps. A body that a reaction holds
 // (`leave`), that is parked under the floor or that is not the room's is never chosen, so no line is offered at a hidden body.
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
+import { HOUR_S } from "../../dayClock.js";
+import { TALK } from "../../words.js";
 import { hashN } from "../groundNoise.js";
-import type { Seen } from "../peopleReact.js";
+import { say, type ReactSet, type Seen } from "../peopleReact.js";
+import { ROOM_FEED } from "./roomFeed.js";
 import { slotInfo, type SlotInfo } from "./roomLife.js";
-import type { Doing, TalkWho, Venue4 } from "./talkPick.js";
+import { installRoomLife, noteSaid } from "./roomLifeDebug.js";
+import { onTalkReset, TALK_FEED } from "./talkFeed.js";
+import { newTalkMemory, pickLine, pickReply, type Doing, type TalkCtx, type TalkMemory, type TalkWho, type Venue4 } from "./talkPick.js";
 
 /** How far a person may be to be talked to (m), the cone either side of the view's centre horizontally (rad) and vertically around the head (rad), and the height of a person's head over their feet at scale 1 and of the eye. */
 export const TALK_RANGE = 2.2;
@@ -100,4 +105,77 @@ export function aimAt(people: readonly Seen[], p: { x: number; y: number; z: num
   }
   if (!found) out.key = -1;
   return found;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------- the frame's hook
+
+const AIM: TalkAim = newTalkAim();
+let MEM: TalkMemory | null = null;
+/** The keys of the last three exchanges, newest last. */
+const LAST: number[] = [-1, -1, -1];
+
+/** The line memory for a world's seed: kept while the seed is the same, made new when it changes. */
+export function talkMemoryFor(seed: number): TalkMemory {
+  if (MEM === null || MEM.seed !== seed) {
+    MEM = newTalkMemory(seed);
+    LAST[0] = LAST[1] = LAST[2] = -1;
+  }
+  return MEM;
+}
+
+onTalkReset(() => {
+  MEM = null;
+  LAST[0] = LAST[1] = LAST[2] = -1;
+});
+
+/** Forgets the memory and the last three (the debug read-out's reset). */
+export function resetTalkMemory(): void {
+  MEM = null;
+  LAST[0] = LAST[1] = LAST[2] = -1;
+}
+
+/** Writes the context an exchange with `AIM` is picked from. */
+function ctxOf(): TalkCtx {
+  const me = TALK_FEED.me;
+  return { who: AIM.who, venue: AIM.venue, doing: AIM.doing, seated: AIM.seated, hour: ROOM_FEED.hour, rain: me.rain, soaked: me.soaked, drunk: me.drunk, torch: me.torch, key: AIM.key };
+}
+
+/**
+ * One frame, called first by `stepRoomLife` for every room the player is in: finds who is aimed at, sets the talk feed's line, and takes a press waiting in the feed. A press is for the person who was aimed at when it was made; if they have
+ * been shoved, have left or are no longer in reach, nothing is said and the line goes with them.
+ */
+export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, leave?: (key: number) => boolean): void {
+  const me = ROOM_FEED.player;
+  const fm = TALK_FEED.me;
+  if (room === undefined || me === null || !me.onFoot || !fm.onFoot || fm.inRoom !== room.id || !aimAt(people, me, TALK_FEED.aimYaw, TALK_FEED.aimPitch, leave, room, AIM)) {
+    TALK_FEED.line = null;
+    TALK_FEED.target = -1;
+    TALK_FEED.request = -1;
+    return;
+  }
+  installRoomLife();
+  TALK_FEED.line = TALK;
+  TALK_FEED.target = AIM.key;
+  if (TALK_FEED.request < 0) return;
+  const asked = TALK_FEED.request;
+  TALK_FEED.request = -1;
+  if (asked !== AIM.key) return;
+  let who: Seen | null = null;
+  for (let i = 0; i < people.length; i++) if ((people[i] as Seen).key === AIM.key) who = people[i] as Seen;
+  if (who === null) return;
+  const mem = talkMemoryFor(TALK_FEED.seed);
+  const ctx = ctxOf();
+  const picked = pickLine(mem, ctx);
+  say(set, who, picked.text, "talk");
+  const slot = slotInfo(room, AIM.key);
+  noteSaid(ROOM_FEED.hour * HOUR_S, slot === null ? -1 : slot.slot, picked.text);
+  TALK_FEED.reply = pickReply(mem, ctx);
+  TALK_FEED.replyKey = AIM.key;
+  TALK_FEED.replyX = AIM.x;
+  TALK_FEED.replyZ = AIM.z;
+  // Three in a row is being pestered (the remarks).
+  LAST[0] = LAST[1] as number;
+  LAST[1] = LAST[2] as number;
+  LAST[2] = AIM.key;
+  TALK_FEED.pestered = LAST[0] === LAST[1] && LAST[1] === LAST[2] ? AIM.key : -1;
 }

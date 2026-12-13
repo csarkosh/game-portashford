@@ -20,8 +20,14 @@ export type TalkFeed = {
   request: number;
   /** The detective's own line for the exchange just made, for the side to show, or null. */
   reply: string | null;
-  /** The key the reply belongs to, and the room's id. */
+  /** The key the reply belongs to, and where the person stood (plan). */
   replyKey: number;
+  replyX: number;
+  replyZ: number;
+  /** The key of a person the detective has talked to three times in a row (the remarks read it), or -1. */
+  pestered: number;
+  /** The world's seed, written by the side: the line memory starts again when it changes. */
+  seed: number;
   /** A rig's override of the player's state, or null. */
   force: TalkForce | null;
 };
@@ -35,11 +41,21 @@ export const TALK_FEED: TalkFeed = {
   request: -1,
   reply: null,
   replyKey: -1,
+  replyX: 0,
+  replyZ: 0,
+  pestered: -1,
+  seed: 0,
   force: null,
 };
 
 /** The line the door's line may fall back on. */
 export const talkLineNow = (): string | null => TALK_FEED.line;
+
+/** What to call to forget the line memory (`talkTarget.ts` sets it; the feed does not import the picker's state). */
+let resetTalkMemory: () => void = () => undefined;
+export const onTalkReset = (f: () => void): void => {
+  resetTalkMemory = f;
+};
 
 /** Puts the feed back as it starts (a new world, a test). */
 export function resetTalkFeed(): void {
@@ -50,7 +66,12 @@ export function resetTalkFeed(): void {
   TALK_FEED.request = -1;
   TALK_FEED.reply = null;
   TALK_FEED.replyKey = -1;
+  TALK_FEED.replyX = 0;
+  TALK_FEED.replyZ = 0;
+  TALK_FEED.pestered = -1;
+  TALK_FEED.seed = 0;
   TALK_FEED.force = null;
+  resetTalkMemory();
   const m = TALK_FEED.me;
   m.soaked = false;
   m.drunk = 0;
