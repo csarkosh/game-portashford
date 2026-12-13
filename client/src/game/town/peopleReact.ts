@@ -71,6 +71,8 @@ export const BUMP_NEAR = 0.78, BUMP_FROM = 0.5, BUMP_BACK = 0.55, BUMP_SECONDS =
 export const BUMP_STAY = 1.8, HOME_SECONDS = 1.1, LEAP_LEAN = 0.3, BUMP_LEAN = 0.34;
 /** A greeting: how near (m), the seconds before the same person greets again, the seconds between any two greetings, and the share of walkers and of standers who greet at all. */
 export const GREET_NEAR = 3.4, GREET_AGAIN = 90, GREET_GAP = 2.5, GREET_WALKERS = 0.85, GREET_STANDERS = 0.4;
+/** Inside a room (its own people, `fixed`): the seconds between two greetings in it. Each person greets once a visit; a visit ends in any frame the room's people are not drawn. */
+export const GREET_ROOM_GAP = 20;
 /** Talk: how near the player must be (m), and the least and most seconds between one pair's lines. */
 export const CHAT_NEAR = 8, CHAT_GAP: readonly [number, number] = [4.5, 9];
 /** How long a line is shown (s): its least, and more for each letter; and the most lines shown at once. */
@@ -209,6 +211,8 @@ export type ActSpecs = { readonly [A in Exclude<ActId, "dive">]?: DiveSpec };
 
 export type ReactSet = {
   readonly minds: Map<number, Mind>; readonly said: Said[]; clock: number; stamp: number; lastGreeting: number; readonly dive: DiveSpec | null; readonly acts: ActSpecs;
+  /** The room's people who have greeted in this visit, and when the last greeting in the room was (the set's clock). */
+  readonly roomGreeted: Set<number>; roomGreeting: number;
   /** The ground one outside stands on at a world place, where whoever draws them has said (`townParts.ts`): what one moved off their place says is over their head where they now are. Null: at the height of the place they left. */
   ground: ((x: number, z: number) => number) | null;
 };
@@ -229,7 +233,7 @@ export function newReact(dive: DiveSpec | null = null, acts: ActSpecs = {}): Rea
     const spec = soundSpec(acts[act]);
     if (spec !== null) kept[act] = spec;
   }
-  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, dive: soundSpec(dive), acts: kept, ground: null };
+  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, roomGreeted: new Set(), roomGreeting: -1e9, dive: soundSpec(dive), acts: kept, ground: null };
 }
 
 /** A number from 0 to 1 for two counts: the same for the same counts. */
@@ -316,6 +320,15 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
   set.clock += step;
   set.stamp++;
   const now = set.clock;
+  // A visit to a room lasts while its people are drawn.
+  if (set.roomGreeted.size > 0 || set.roomGreeting > -1e8) {
+    let indoors = false;
+    for (const p of people) if (p.fixed === true) indoors = true;
+    if (!indoors) {
+      set.roomGreeted.clear();
+      set.roomGreeting = -1e9;
+    }
+  }
 
   // The moves in hand go on, and those who have stayed their time walk back.
   for (const p of people) {
@@ -529,6 +542,8 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
         if (m !== undefined && (now - m.greeted < GREET_AGAIN || now - m.bumped < 20 || now - m.leapt < 20)) continue;
         // Most of those who walk, some of those who stand: the same ones each time.
         if (chance(p.key, 11) >= (p.walking ? GREET_WALKERS : GREET_STANDERS)) continue;
+        // In a room: once a visit, and one greeting in the room every `GREET_ROOM_GAP` s.
+        if (p.fixed === true && (set.roomGreeted.has(p.key) || now - set.roomGreeting < GREET_ROOM_GAP)) continue;
         // Face to face: the player is ahead of them, or they are ahead of the player.
         const facing = (-rx * Math.sin(p.yaw) - rz * Math.cos(p.yaw)) / (d || 1);
         const seen = speed > 0.2 ? (player.vx * rx + player.vz * rz) / (speed * (d || 1)) : 0;
@@ -537,6 +552,10 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
         say(set, p, lineOf(greetingsAt(hour), p.key, mind.lines++), "greeting");
         mind.greeted = now;
         set.lastGreeting = now;
+        if (p.fixed === true) {
+          set.roomGreeted.add(p.key);
+          set.roomGreeting = now;
+        }
         if (!p.walking && !p.seated) {
           mind.turnTo = Math.atan2(-rx, -rz);
           mind.turnLeft = GREET_TURN;
