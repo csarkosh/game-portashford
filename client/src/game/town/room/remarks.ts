@@ -8,10 +8,12 @@ export { REMARK_KINDS, type RemarkKind };
 /** The least between two remarks of a room (s), and between two of a kind (s); the latest a held remark is said, after its moment (s). */
 export const ANY_GAP = 8;
 export const KIND_GAP = 60;
+/** The least between two "block" remarks of a room (s): a shopper stuck behind a still player is remarked on rarely. */
+export const BLOCK_GAP = 90;
 export const HELD_MAX = 20;
 
-/** The thresholds: waited in the line before being cut in front of (s); a browser this near (m; the room's life moves a browser aside from 0.9 m and keeps bodies 0.7 m off, so the plan's 0.5 m could never be met) for this long (s); a blocked body this near (m) for over this long (s); in a store this long without buying (s); in the room this long before a soaked or drunk entry is remarked (s); behind the counter this long (s). */
-export const T = { waited: 1, closeM: 1.2, closeS: 3, blockM: 1.5, blockS: 4, loiterS: 180, entryS: 1.2, behindS: 2 } as const;
+/** The thresholds: waited in the line before being cut in front of (s); a browser this near (m; the room's life moves a browser aside from 0.9 m and keeps bodies 0.7 m off, so the plan's 0.5 m could never be met) for this long (s); a blocked body with no other way round, this near (m) for over this long (s); in a store this long without buying (s); in the room this long before a soaked or drunk entry is remarked (s); behind the counter this long (s). */
+export const T = { waited: 1, closeM: 1.2, closeS: 3, blockM: 1.5, blockS: 6, loiterS: 180, entryS: 1.2, behindS: 2 } as const;
 
 export type RemarkGate = { lastAny: number; last: Record<RemarkKind, number> };
 
@@ -22,7 +24,7 @@ export function newGate(): RemarkGate {
 }
 
 /** Whether a remark of `kind` may be said now. */
-export const allow = (g: RemarkGate, kind: RemarkKind, now: number): boolean => now - g.lastAny >= ANY_GAP && now - g.last[kind] >= KIND_GAP;
+export const allow = (g: RemarkGate, kind: RemarkKind, now: number): boolean => now - g.lastAny >= ANY_GAP && now - g.last[kind] >= (kind === "block" ? BLOCK_GAP : KIND_GAP);
 
 /** Records a remark said. */
 export function note(g: RemarkGate, kind: RemarkKind, now: number): void {
@@ -30,7 +32,9 @@ export function note(g: RemarkGate, kind: RemarkKind, now: number): void {
   g.last[kind] = now;
 }
 
-export type RemarkActor = { slot: number; x: number; z: number; job: string; state: string; blocked: boolean; parked: boolean };
+export type RemarkActor = { slot: number; x: number; z: number; job: string; state: string; blocked: boolean; parked: boolean;
+  /** Whether the room's nav gives this body a way round the player within 3 m more than its direct one (it goes round, silently): the block remark is for one with none. Left out, there is none. */
+  other?: boolean };
 
 export type RemarkIn = {
   dt: number;
@@ -110,7 +114,7 @@ export function stepRemarks(s: RemarkState, g: RemarkGate, i: RemarkIn): { kind:
     const d2 = dx * dx + dz * dz;
     const near = !a.parked && (a.job === "browse" && (a.state === "dwell" || a.state === "look" || a.state === "aside")) && d2 < T.closeM * T.closeM;
     s.closeT[a.slot] = near ? (s.closeT[a.slot] as number) + dt : 0;
-    const stuck = !a.parked && a.blocked && d2 < T.blockM * T.blockM;
+    const stuck = !a.parked && a.blocked && a.other !== true && d2 < T.blockM * T.blockM;
     s.blockT[a.slot] = stuck ? (s.blockT[a.slot] as number) + dt : 0;
     if (closeSlot < 0 && (s.closeT[a.slot] as number) >= T.closeS - EPS) closeSlot = a.slot;
     if (blockSlot < 0 && (s.blockT[a.slot] as number) > T.blockS) blockSlot = a.slot;

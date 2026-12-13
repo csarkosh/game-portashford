@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { newReact, stepReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
-import { navOf } from "../../src/game/town/room/roomNav.js";
+import { wayRound } from "../../src/game/town/room/roomActors.js";
+import { navOf, type Nav } from "../../src/game/town/room/roomNav.js";
 import { currentRoomLife, forgetRoomLife, stepRoomLife } from "../../src/game/town/room/roomLife.js";
 import { clearSaid } from "../../src/game/town/room/roomLifeDebug.js";
 import { setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
@@ -48,6 +49,23 @@ beforeEach(() => {
   resetRemarks();
   forgetRoomLife();
   clearSaid();
+});
+
+describe("a way round the player", () => {
+  const to = { name: "stop:a", kind: "stop", x: 5, z: 0, fx: 0, fz: 1, id: 1 };
+  const nav = (direct: number | null, around: number | null): Pick<Nav, "detour"> => ({
+    detour: (_x, _z, _to, avoid) => {
+      const len = avoid.length === 0 ? direct : around;
+      return len === null ? null : { pts: new Float32Array([0, 0, 5, 0]), len };
+    },
+  });
+  it("is one within 3 m more than the direct way, and not a longer one, none, or no destination", () => {
+    expect(wayRound(nav(6, 8.9), 0, 0, to, 1, 0)).toBe(true);
+    expect(wayRound(nav(6, 9.1), 0, 0, to, 1, 0)).toBe(false);
+    expect(wayRound(nav(6, null), 0, 0, to, 1, 0)).toBe(false);
+    expect(wayRound(nav(null, 5), 0, 0, to, 1, 0)).toBe(false);
+    expect(wayRound(nav(6, 6), 0, 0, null, 1, 0)).toBe(false);
+  });
 });
 
 describe("remarks in a grocery", () => {

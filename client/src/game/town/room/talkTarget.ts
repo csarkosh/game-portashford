@@ -11,8 +11,8 @@ import { ROOM_FEED } from "./roomFeed.js";
 import { slotInfo, type SlotInfo } from "./roomLife.js";
 import { bindTalkDebug, installRoomLife, noteSaid } from "./roomLifeDebug.js";
 import { behindPlayer, PLAYER, placeOf as queuePlaceOf, waitOf } from "./roomQueue.js";
-import type { RoomSim } from "./roomActors.js";
-import { newGate, newRemarkState, stepRemarks, type RemarkActor, type RemarkGate, type RemarkIn, type RemarkState } from "./remarks.js";
+import { wayRound, type RoomSim } from "./roomActors.js";
+import { newGate, newRemarkState, stepRemarks, T, type RemarkActor, type RemarkGate, type RemarkIn, type RemarkState } from "./remarks.js";
 import { effectiveMe, onTalkReset, TALK_FEED } from "./talkFeed.js";
 import { newTalkMemory, pickLine, pickRemark, pickReply, type Doing, type TalkCtx, type TalkMemory, type TalkWho, type Venue4 } from "./talkPick.js";
 
@@ -257,13 +257,18 @@ const VISIT_GAP_S = 1;
 const BEHIND_FROM = 0.7;
 const BEHIND_TO = 2.0;
 const BEHIND_HALF = 1.1;
+/** How near the player a blocked body is for its way round to be looked for (m): the remark's own distance, `T.blockM`. */
+const BLOCK_LOOK = T.blockM;
 
 const IN: RemarkIn = { dt: 0, now: 0, entered: 0, me: { x: 0, z: 0, soaked: false, drunk: 0, bought: false }, inLine: false, behindPlayer: [], behindWaited: [], actors: [], pestered: false, behindCounter: false };
 const BEHIND: number[] = [];
 const WAITED: number[] = [];
 const ACTORS: RemarkActor[] = [];
 const VIEW: RemarkActor[] = [];
-for (let k = 0; k < 5; k++) ACTORS.push({ slot: k, x: 0, z: 0, job: "", state: "", blocked: false, parked: false });
+for (let k = 0; k < 5; k++) ACTORS.push({ slot: k, x: 0, z: 0, job: "", state: "", blocked: false, parked: false, other: false });
+/** When (the people's clock) each slot's way round the player was last looked for, and the answer: looked for no oftener than once a second, and only for a body blocked near the player. */
+const OTHER_AT = [-1e9, -1e9, -1e9, -1e9, -1e9];
+const OTHER_EVERY = 1;
 
 function remarksOf(room: InsideRoom, now: number): RoomRemarks {
   let r = REMARKS.get(room);
@@ -300,9 +305,10 @@ export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: In
   const me = ROOM_FEED.player;
   const fm = effectiveMe();
   if (me === null || !me.onFoot || !fm.onFoot || fm.inRoom !== room.id || venueOf(room) === null) return;
-  const r = remarksOf(room, set.clock);
+  const now = set.clock;
+  const r = remarksOf(room, now);
   IN.dt = ROOM_FEED.dt;
-  IN.now = set.clock;
+  IN.now = now;
   IN.entered = r.entered;
   IN.me.x = me.x;
   IN.me.z = me.z;
@@ -335,6 +341,15 @@ export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: In
       o.state = a.state;
       o.blocked = a.blocked;
       o.parked = a.parked;
+      if (a.blocked && !a.parked && (a.x - me.x) * (a.x - me.x) + (a.z - me.z) * (a.z - me.z) < BLOCK_LOOK * BLOCK_LOOK) {
+        if (now - (OTHER_AT[k] as number) >= OTHER_EVERY) {
+          OTHER_AT[k] = now;
+          o.other = wayRound(sim.nav, a.x, a.z, a.to, me.x, me.z);
+        }
+      } else {
+        OTHER_AT[k] = -1e9;
+        o.other = false;
+      }
       VIEW.push(o);
     }
     const c = sim.counter;

@@ -48,14 +48,31 @@ describe("the detectors", () => {
     expect(stepRemarks(s, g, base({ dt: 1, actors: [actor(2, 1.0, 0)] }))).toBeNull();
     for (const a of [actor(2, 0.8, 0, { parked: true }), actor(2, 0.8, 0, { state: "queue" }), actor(2, 0.8, 0, { job: "read" })]) expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 5, actors: [a] }))).toBeNull();
   });
-  it("block: a blocked body with the player within 1.5 m for over 4 s", () => {
+  it("block: a blocked body with the player within 1.5 m for over 6 s, and only with no other way round", () => {
     const s = newRemarkState(5);
     const g = newGate();
     const a = { actors: [actor(1, 1.2, 0, { blocked: true })] };
-    expect(stepRemarks(s, g, base({ dt: 4, ...a }))).toBeNull();
-    expect(stepRemarks(s, g, base({ dt: 0.1, now: 1004.1, ...a }))).toMatchObject({ kind: "block", slot: 1 });
+    expect(stepRemarks(s, g, base({ dt: 6, ...a }))).toBeNull();
+    expect(stepRemarks(s, g, base({ dt: 0.1, now: 1006.1, ...a }))).toMatchObject({ kind: "block", slot: 1 });
     expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 9, actors: [actor(1, 1.6, 0, { blocked: true })] }))).toBeNull();
     expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 9, actors: [actor(1, 1.2, 0)] }))).toBeNull();
+    // With another way within 3 m extra they go round, silently.
+    expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 9, actors: [actor(1, 1.2, 0, { blocked: true, other: true })] }))).toBeNull();
+    expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 9, actors: [actor(1, 1.2, 0, { blocked: true, other: false })] }))?.kind).toBe("block");
+    // The way found part way through starts the wait again.
+    const u = newRemarkState(5);
+    stepRemarks(u, newGate(), base({ dt: 5, actors: [actor(1, 1.2, 0, { blocked: true, other: false })] }));
+    stepRemarks(u, newGate(), base({ dt: 0.5, actors: [actor(1, 1.2, 0, { blocked: true, other: true })] }));
+    expect(stepRemarks(u, newGate(), base({ dt: 2, actors: [actor(1, 1.2, 0, { blocked: true, other: false })] }))).toBeNull();
+  });
+  it("block: one a minute and a half of its kind, the others a minute", () => {
+    const g = newGate();
+    note(g, "block", 0);
+    expect(allow(g, "block", 60)).toBe(false);
+    expect(allow(g, "block", 89.9)).toBe(false);
+    expect(allow(g, "block", 90)).toBe(true);
+    note(g, "close", 0);
+    expect(allow(g, "close", 60)).toBe(true);
   });
   it("cut: the frame the player enters the line with someone behind who waited 1 s", () => {
     const g = newGate();

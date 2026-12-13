@@ -1543,6 +1543,19 @@ function onBlocked(sim: RoomSim, a: Actor, hit: Actor, local: LocalFeed | null):
   if (a.aside === 0 && later && a.blockT > 3 && a.noLatT <= 0) startAside(sim, a, a.x - hit.x, a.z - hit.z, local, hit);
 }
 
+/** How much longer than its direct way (m) a way round the player may be for the body to be said to have one. */
+export const WAY_ROUND_EXTRA = 3;
+
+/**
+ * Whether a body at (`x`, `z`) bound for `to` has a way round the player at (`px`, `pz`) no more than `extra` m longer than its direct one (it goes round, and nothing is said of it); false with no destination or no way round.
+ */
+export function wayRound(nav: Pick<Nav, "detour">, x: number, z: number, to: NavNode | null, px: number, pz: number, extra: number = WAY_ROUND_EXTRA): boolean {
+  if (to === null) return false;
+  const direct = nav.detour(x, z, to, []);
+  const around = nav.detour(x, z, to, [px, pz, PLAYER_GAP + 0.1]);
+  return direct !== null && around !== null && around.len <= direct.len + extra;
+}
+
 /** A route round the bodies near, from where the body stands to where it is going; true if there is one (the old route is dropped for it). */
 function replan(sim: RoomSim, a: Actor, local: LocalFeed | null): boolean {
   const avoid: number[] = [];
