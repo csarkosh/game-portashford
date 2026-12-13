@@ -26,10 +26,15 @@ function page(width: number, height: number, dpr = 2, spread = false) {
   const container = doc.createElement("div");
   doc.body.append(container);
   const keys: Listener[] = [];
+  // The window's other listeners by type, and the visual viewport's, for the size the layout keeps.
+  const heard: Record<string, Listener[]> = {};
+  const listen = (type: string, fn: Listener): void => void (heard[type] ??= []).push(fn);
+  const unlisten = (type: string, fn: Listener): void => { const l = heard[type] ?? []; if (l.includes(fn)) l.splice(l.indexOf(fn), 1); };
   const win = {
     innerWidth: width, innerHeight: height, devicePixelRatio: dpr,
-    addEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.push(fn); },
-    removeEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.splice(keys.indexOf(fn), 1); },
+    addEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.push(fn); else listen(type, fn); },
+    removeEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.splice(keys.indexOf(fn), 1); else unlisten(type, fn); },
+    visualViewport: { addEventListener: (type: string, fn: Listener) => listen(`viewport:${type}`, fn), removeEventListener: (type: string, fn: Listener) => unlisten(`viewport:${type}`, fn) },
   };
   const ctx = new RecordingCtx();
   // These tests are of the corner screen, which is a car's (M switches it); the watch's own are below.
@@ -70,7 +75,7 @@ function page(width: number, height: number, dpr = 2, spread = false) {
   const map: Minimap = createMinimap(asHtml(container), { onPause: () => calls.pause++ }, env);
   const frame = (over: Partial<MapFrame> = {}): MapFrame => ({ seed: SEED, x: -254.7, z: 83.5, heading: 0, driving: true, place: 0, hour: 12, engaged: true, touch: false, rtt: null, ...over });
   return {
-    doc, container, win, ctx, map, calls, logs, frame,
+    doc, container, win, ctx, map, calls, logs, frame, heard,
     tick: (seconds: number) => { now += seconds; },
     /** Frames until all the map makes beforehand is made. */
     settle: (over: Partial<MapFrame> = {}) => {
@@ -124,6 +129,28 @@ describe("the minimap on the screen", () => {
     expect(wide.root().style.left).toContain("env(safe-area-inset-right");
     expect(CSS).toMatch(/\.capemap \{[^}]*border-radius: 14px[^}]*border: 1px solid[^}]*box-shadow/);
     expect(CSS).toMatch(/\.capemap\.corner \{[^}]*border: none[^}]*box-shadow: none/);
+  });
+
+  it("reads the window's size once and again after the window, the device's turn or the visual viewport says it changed", () => {
+    for (const type of ["resize", "orientationchange", "viewport:resize"]) {
+      const p = page(1440, 900, 2);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(1440, 900, SIZE));
+      // A size that changed with nothing said is not read: the layout runs every frame and asks the browser for nothing.
+      p.win.innerWidth = 400;
+      p.win.innerHeight = 800;
+      p.tick(0.1);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(1440, 900, SIZE));
+      expect(p.heard[type]).toHaveLength(1);
+      for (const fn of p.heard[type] ?? []) fn({});
+      p.tick(0.1);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(400, 800, SIZE_NARROW));
+      // The map's going takes its listeners off.
+      p.map.dispose();
+      expect(p.heard[type]).toHaveLength(0);
+    }
   });
 
   it("takes no pointer while playing on a desktop, a tap on a touch screen, and shows from the first frame with a player to none without", () => {

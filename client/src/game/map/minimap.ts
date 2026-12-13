@@ -65,7 +65,7 @@ export type MinimapHooks = { onPause(): void };
 /** What the minimap reads of the page: kept apart so that a test can give it a fake document. */
 export type MinimapEnv = {
   readonly doc: Document;
-  readonly win: Pick<Window, "innerWidth" | "innerHeight" | "devicePixelRatio" | "addEventListener" | "removeEventListener">;
+  readonly win: Pick<Window, "innerWidth" | "innerHeight" | "devicePixelRatio" | "addEventListener" | "removeEventListener"> & { readonly visualViewport?: Pick<VisualViewport, "addEventListener" | "removeEventListener"> | null };
   /** Seconds. */
   now(): number;
   /** Milliseconds, for timing a draw. */
@@ -231,6 +231,23 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     root.style.height = `${r.height}px`;
   };
 
+  /**
+   * The window's size as the layout reads it: read when first wanted and again after it has changed (`viewStale`), never each frame. A read of it
+   * right after the page's styles change has the browser lay the page out inside the frame, and the corner's layout runs every frame.
+   */
+  const sized = { w: 0, h: 0, read: false };
+  const viewStale = (): void => {
+    sized.read = false;
+  };
+  const viewRead = (): void => {
+    if (sized.read) return;
+    sized.w = win.innerWidth;
+    sized.h = win.innerHeight;
+    sized.read = true;
+  };
+  const viewW = (): number => (viewRead(), sized.w);
+  const viewH = (): number => (viewRead(), sized.h);
+
   const placeDash = (): void => {
     const r = rect;
     dash.style.left = `calc(${r.left - BEZEL}px - env(safe-area-inset-right, 0px))`;
@@ -243,8 +260,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
 
   const layout = (): void => {
     // A touch driver's screen stands upright in the corner on the stick's line (`dockLayout`), with no unit of its own round it.
-    const dock = touch && mode === "corner" ? dockLayout(win.innerWidth, win.innerHeight, true).map : null;
-    const size = dock !== null ? dock.w : win.innerWidth < NARROW ? SIZE_NARROW : SIZE;
+    const dock = touch && mode === "corner" ? dockLayout(viewW(), viewH(), true).map : null;
+    const size = dock !== null ? dock.w : viewW() < NARROW ? SIZE_NARROW : SIZE;
     const tall = dock !== null ? dock.h : size;
     const resized = size !== smallSize || tall !== smallH;
     smallSize = size;
@@ -252,9 +269,9 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     if (paused) return;
     root.classList.toggle("docked", dock !== null);
     dash.classList.toggle("docked", dock !== null);
-    if (dock !== null) setRect({ left: dock.left, top: win.innerHeight - dock.bottom - dock.h, width: dock.w, height: dock.h }, true, true);
+    if (dock !== null) setRect({ left: dock.left, top: viewH() - dock.bottom - dock.h, width: dock.w, height: dock.h }, true, true);
     else {
-      setRect(cornerRect(win.innerWidth, win.innerHeight, smallSize), true);
+      setRect(cornerRect(viewW(), viewH(), smallSize), true);
       placeDash();
     }
     if (resized && started && canvasIn === "root" && mode !== "watch") setBitmap(smallSize, smallH, canvasScale(smallSize, smallH, win.devicePixelRatio || 1, LARGE_BYTES));
@@ -413,7 +430,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     if (next) {
       if (data !== null) ensurePhone(data);
       if (phone === null) return;
-      const l = phoneLayout(win.innerWidth, win.innerHeight);
+      const l = phoneLayout(viewW(), viewH());
       phoneLayoutNow = l;
       phone.place(l);
       bigW = l.screenW;
@@ -586,6 +603,15 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     hooks.onPause();
   });
   win.addEventListener("keydown", onKey, true);
+  // The window's size goes stale with the window, the device's turn and the visual viewport (a phone's bars, a pinch).
+  win.addEventListener("resize", viewStale);
+  win.addEventListener("orientationchange", viewStale);
+  win.visualViewport?.addEventListener?.("resize", viewStale);
+  keysOff.push(() => {
+    win.removeEventListener("resize", viewStale);
+    win.removeEventListener("orientationchange", viewStale);
+    win.visualViewport?.removeEventListener?.("resize", viewStale);
+  });
   keysOff.push(() => win.removeEventListener("keydown", onKey, true));
 
   const uninstall = installMapDebug(mapDebug({
@@ -725,8 +751,8 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
         fade = level;
         root.style.opacity = String(+level.toFixed(3));
       }
-      const vw = win.innerWidth;
-      const vh = win.innerHeight;
+      const vw = viewW();
+      const vh = viewH();
       placement.place(seen.quad, vw, vh);
       const q = seen.quad;
       const across = Math.hypot(((q[2] as number) - (q[0] as number)) * vw, ((q[3] as number) - (q[1] as number)) * vh);
