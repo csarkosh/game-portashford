@@ -31,9 +31,22 @@ export { SLOT_ACTIVITY } from "./roomActors.js";
 
 /** How long the room's sim is kept after the player left it before it is dropped (s of the people's clock). */
 export const KEEP_S = 30;
-/** How far the keeper's word reaches: the player this near the counter node, with a shopper served (m); the least between two of them (s). */
-const MOMENT_RANGE = 0.8;
+/** The least between two of the keeper's words (s); where the keeper's word reaches is `TILL_ZONE`. */
 const MOMENT_EVERY = 20;
+/**
+ * The keeper's zone: the strip in front of the counter's face, from the face out `out` m and `half` m to either side of the mark (the belt is 2.2 m long). `face` is how far the counter's face is from its mark (the
+ * customer's place is 0.55 m from the belt, `designs/aisle.ts`). The player does not stand on the mark: a body that is served stands on it, and keeps 0.7 m or more from a player.
+ */
+export const TILL_ZONE = { face: 0.55, out: 1.2, half: 1.1 } as const;
+
+/** Whether a place is in the keeper's zone (`TILL_ZONE`): `counter` is the till's node (its facing is toward the keeper). */
+export function inTillZone(counter: { readonly x: number; readonly z: number; readonly fx: number; readonly fz: number }, x: number, z: number): boolean {
+  const dx = x - counter.x;
+  const dz = z - counter.z;
+  const out = TILL_ZONE.face - (dx * counter.fx + dz * counter.fz);
+  const lat = dx * -counter.fz + dz * counter.fx;
+  return out >= 0 && out <= TILL_ZONE.out && Math.abs(lat) <= TILL_ZONE.half;
+}
 /** How near a standing shopper must be to say a greeting (m). */
 const GREET_RANGE = 2;
 /** How long a body that a reaction has let go of takes to come back to where the room's life has it (s). */
@@ -280,11 +293,9 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
   // makes the served shopper step aside (they are not served with the player at their side), and the keeper speaks first, at 0.8 m, however fast the player came.
   if (me !== null && !sim.warming && set.clock - st.momentAt >= MOMENT_EVERY) {
     const who = served(sim.queue);
-    const dx = sim.counter.x - me.x;
-    const dz = sim.counter.z - me.z;
-    if (who !== null && who >= 0 && dx * dx + dz * dz < MOMENT_RANGE * MOMENT_RANGE) {
+    if (who !== null && who >= 0 && inTillZone(sim.counter, me.x, me.z)) {
       let keeper: Seen | null = null;
-      let best = 9;
+      let best = 16;
       for (let i = 0; i < people.length; i++) {
         const p = people[i] as Seen;
         if (p.place !== -1 || p.fixed !== true) continue;

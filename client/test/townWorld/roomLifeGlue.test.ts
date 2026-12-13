@@ -233,9 +233,9 @@ describe("the hook", () => {
       }
     }
     expect(heard, `the keeper asked for a moment f ${fEnd} walking ${walking}  said ${JSON.stringify((globalThis as { __portAshtonRoomLife?: { said(): unknown } }).__portAshtonRoomLife!.said())} me ${me.x.toFixed(2)},${me.z.toFixed(2)} counter ${counter.x.toFixed(2)},${counter.z.toFixed(2)}`).not.toBeNull();
-    // At 0.8 m, with the shopper still served (not yet made way by the player's step up).
-    expect(heard!.dist).toBeGreaterThan(0.7);
-    expect(heard!.dist).toBeLessThanOrEqual(0.8 + 1e-6);
+    // As the player comes into the strip in front of the counter's face (1.2 m out from it, 0.65 m from the mark on its axis), with the shopper still served (not yet made way by the player's step up).
+    expect(heard!.dist).toBeGreaterThan(0.5);
+    expect(heard!.dist).toBeLessThanOrEqual(1.7);
     expect(heard!.state).toBe("served");
     expect(set.said.some((q) => q.text === ONE_MOMENT)).toBe(true);
   }, timeLimit(240_000));
