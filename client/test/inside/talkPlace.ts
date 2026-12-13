@@ -16,8 +16,8 @@ export function grocery(): { seed: number; room: InsideRoom } {
   throw new Error("no grocery in the game seeds");
 }
 
-/** A place on the room's floor where no spot, door, desk or lock reaches and a hull fits. */
-export function freePlace(room: InsideRoom): { x: number; y: number; z: number } {
+/** A place on the room's floor where no spot, door, desk or lock reaches and a hull fits, or null. */
+export function tryFreePlace(room: InsideRoom): { x: number; y: number; z: number } | null {
   for (let d = 2; d < room.design.depth; d += 0.5) {
     for (let s = 0.5; s < room.design.width; s += 0.5) {
       const p = fromRoom(room, room.s0 + s, d);
@@ -27,5 +27,12 @@ export function freePlace(room: InsideRoom): { x: number; y: number; z: number }
       return pos;
     }
   }
-  throw new Error("no free place");
+  return null;
+}
+
+/** The same, or an error. */
+export function freePlace(room: InsideRoom): { x: number; y: number; z: number } {
+  const at = tryFreePlace(room);
+  if (at === null) throw new Error("no free place");
+  return at;
 }

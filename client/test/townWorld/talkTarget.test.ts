@@ -1,10 +1,18 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { Seen } from "../../src/game/town/peopleReact.js";
 import type { SlotInfo } from "../../src/game/town/room/roomLife.js";
 import { aimAt, doingOf, newTalkAim, type TalkAim } from "../../src/game/town/room/talkTarget.js";
-import { insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
-import { GAME_SEEDS } from "../inside/seeds.js";
+import { doorLine } from "../../src/game/doors.js";
+import { resetTalkFeed, TALK_FEED } from "../../src/game/town/room/talkFeed.js";
+import { GET_UP, TALK } from "../../src/game/words.js";
+import { INSIDE, insideRooms, newInside, SITTING, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { newRide } from "../../src/sim/car/rules.js";
+import { newNeeds } from "../../src/sim/needs/needs.js";
+import type { Walker } from "../../src/sim.js";
+import { GAME_SEEDS, HEAVY_SEEDS } from "../inside/seeds.js";
+import { tryFreePlace } from "../inside/talkPlace.js";
 
 const roomNamed = (name: string): InsideRoom => {
   for (const seed of GAME_SEEDS) {
@@ -109,5 +117,45 @@ describe("a grocery's people", () => {
       expect(doingOf(job, state), `${job}/${state}`).toBe(doing);
       expect(run(slots({ job, state }), [person(1, 0, 1.5, { place: here })])?.doing).toBe(doing);
     }
+  });
+});
+
+describe("the keepers of the cafe, bar and restaurant", () => {
+  const walker = (pos: { x: number; y: number; z: number }, inside: Inside): Walker =>
+    ({ id: 1, pos, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, grounded: true, lastProcessedInput: 0, ride: newRide(), needs: newNeeds(), inside, order: { item: -1, ticks: 0 }, key: false }) as Walker;
+
+  it("are aimed at and offered Talk from a free place 1.8 m off, in every such room of the game and heavy seeds", () => {
+    const seeds = [...new Set([...GAME_SEEDS, ...HEAVY_SEEDS])];
+    const per: Record<string, { rooms: number; offered: number }> = { cafe: { rooms: 0, offered: 0 }, bar: { rooms: 0, offered: 0 }, restaurant: { rooms: 0, offered: 0 } };
+    for (const seed of seeds) {
+      for (const room of insideRooms(seed)) {
+        const row = per[room.name];
+        if (row === undefined) continue;
+        row.rooms++;
+        const at = tryFreePlace(room);
+        if (at === null) continue;
+        const feet = { x: at.x, y: room.floorY, z: at.z };
+        const keeper = person(7, at.x, at.z + 1.8, { y: room.floorY, staff: true, place: placeOf(room) });
+        const out = newTalkAim();
+        expect(aimAt([keeper], feet, 0, 0, undefined, room, out), `${room.name} ${room.id} of ${seed}`).toBe(true);
+        expect(out.who).toBe("keeper");
+        TALK_FEED.line = TALK;
+        expect(doorLine(walker(at, { place: room.id, phase: INSIDE, ticks: 0, spot: 0 }), seed)).toBe(TALK);
+        // Seated: the seat's own line, never Talk. In the street: never Talk.
+        expect(doorLine(walker(at, { place: room.id, phase: SITTING, ticks: 0, spot: 0 }), seed)).toBe(GET_UP);
+        expect(doorLine(walker(at, newInside()), seed)).not.toBe(TALK);
+        resetTalkFeed();
+        row.offered++;
+      }
+    }
+    // The controller reads this: how many rooms of each kind offer a talk.
+    process.stderr.write(`talk offered: ${JSON.stringify(per)}\n`);
+    for (const row of Object.values(per)) expect(row.offered).toBeGreaterThan(0);
+  }, timeLimit(120_000));
+
+  it("the lodging's clerk gets none", () => {
+    const lodging = insideRooms(GAME_SEEDS[0] as number).find((r) => r.name === "lodging") as InsideRoom;
+    const clerk = person(8, 0, 1.5, { staff: true, place: placeOf(lodging) });
+    expect(aimAt([clerk], ME, 0, 0, undefined, lodging, newTalkAim())).toBe(false);
   });
 });
