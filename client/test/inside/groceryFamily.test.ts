@@ -2,10 +2,12 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { aisleDesign, wallBoxes, type AisleSite, type WallName } from "../../src/sim/inside/designs/aisle.js";
+import { roomDebug } from "../../src/game/town/roomDebug.js";
+import { textRuns } from "../../src/game/town/signFont.js";
 import { insideRooms, spotOf } from "../../src/sim/inside/rooms.js";
 import { DECOR_KINDS, ITEM_FOOT } from "../../src/sim/inside/kinds.js";
 import { DECOR, ITEMS } from "../../src/game/town/furniture/index.js";
-import { reachOf } from "../../src/game/town/furniture/groceryWalls.js";
+import { ghostLines, letteringRects, reachOf } from "../../src/game/town/furniture/groceryWalls.js";
 import { planeOf, rectOf, samePlane } from "../../src/sim/inside/wallSpace.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { ACTIVITIES } from "../../src/game/town/people.js";
@@ -284,6 +286,33 @@ describe("the grocery's walls", () => {
     }
     expect(bad, bad.slice(0, 10).join("\n")).toEqual([]);
   }, timeLimit(300_000));
+
+  it("draws the mercantile's ghost sign with the tenant's own first words, and every pixel of every letter", () => {
+    let signs = 0;
+    for (const seed of ALL_SEEDS) {
+    const tenants = new Map(roomDebug().rooms(seed).map((r) => [r.id, r.tenant] as const));
+    for (const room of insideRooms(seed).filter((r) => r.name === "grocery")) {
+      if (room.design.dressing!.character !== "mercantile") continue;
+      const name = tenants.get(room.id);
+      for (const g of room.design.decor.filter((x) => x.kind === "ghost_sign")) {
+        signs++;
+        const words = (name ?? "").toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim().split(" ").filter((x) => x.length > 0);
+        const two = words.slice(0, 2).join(" ");
+        const want = two.length <= 13 ? two : words[0]!.slice(0, 12);
+        const lines = ghostLines(g.text!);
+        expect(lines[0], `room ${room.id}: ${name}`).toBe(want);
+        expect(lines[1]).toMatch(/^EST \d{4}$/);
+        // Every lit pixel of every letter is drawn: the rectangles hold as many pixels as the font's runs do, whatever the wear.
+        for (const l of lines) {
+          const px = 0.05;
+          const area = letteringRects(l, 0, 0, px).reduce((a, q) => a + Math.round(((q.r1 - q.r0) / px) * ((q.y1 - q.y0) / px)), 0);
+          expect(area, l).toBe(textRuns(l).reduce((a, q) => a + (q.c1 - q.c0) * (q.r1 - q.r0), 0));
+        }
+      }
+    }
+    }
+    expect(signs).toBeGreaterThan(0);
+  }, timeLimit(120_000));
 
   it("panels the lower walls in every grocery, paints the market's frieze with words from the list and the mercantile's ghost sign with its year between 1889 and 1931, and gives no two groceries the same wall pieces", () => {
     const WORDS = ["GROCERIES", "MEATS", "PRODUCE", "DAIRY", "BAIT", "ICE", "COFFEE"];

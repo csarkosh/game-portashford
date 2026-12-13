@@ -39,21 +39,9 @@ function bar(L: Local, f: number, a: readonly [number, number], b: readonly [num
   flat(L, f, [[a[0] + nr, a[1] + ny], [a[0] - nr, a[1] - ny], [b[0] - nr, b[1] - ny], [b[0] + nr, b[1] + ny]], tint, mat);
 }
 
-/** A text's runs of lit pixels as quads from `left` along the wall, its top at `top`, a pixel `px` metres, columns `skip` says are worn away left out. */
-function lettering(L: Local, text: string, left: number, top: number, px: number, f: number, tint: Rgb, skip?: (col: number) => boolean): void {
-  for (const run of textRuns(text)) {
-    let c = run.c0;
-    while (c < run.c1) {
-      if (skip !== undefined && skip(c)) {
-        c++;
-        continue;
-      }
-      let e = c;
-      while (e < run.c1 && !(skip !== undefined && skip(e))) e++;
-      quad(L, f, left + c * px, left + e * px, top - run.r1 * px, top - run.r0 * px, tint);
-      c = e;
-    }
-  }
+/** A text's lit pixels as quads (`letteringRects`) from `left` along the wall, its top at `top`, a pixel `px` metres. */
+function lettering(L: Local, text: string, left: number, top: number, px: number, f: number, tint: Rgb): void {
+  for (const q of letteringRects(text, left, top, px)) quad(L, f, q.r0, q.r1, q.y0, q.y1, tint);
 }
 
 const split = (dc: Decor): string[] => (dc.text ?? "").split(":");
@@ -113,22 +101,50 @@ function wallFriezeDraw(g: Geo, dc: Decor): void {
   });
 }
 
-/** The mercantile's ghost sign (`dc.text` `palette:LINE|LINE|LINE`): a faded board with a double border and two or three lines of big lettering, low in contrast, a few pixel columns worn away. */
+/** A rectangle of a text's lettering, in the wall's own metres: along the wall from `r0` to `r1`, from `y0` to `y1` up. */
+export type LetterRect = { readonly r0: number; readonly r1: number; readonly y0: number; readonly y1: number };
+
+/** The rectangles of a text's lit pixels from `left` along the wall, its top at `top`, a pixel `px` metres: its runs (`textRuns`), every pixel of every glyph in them. */
+export function letteringRects(text: string, left: number, top: number, px: number): LetterRect[] {
+  return textRuns(text).map((run) => ({ r0: left + run.c0 * px, r1: left + run.c1 * px, y0: top - run.r1 * px, y1: top - run.r0 * px }));
+}
+
+/** The lines a ghost sign (`dc.text` `palette:LINE|LINE|LINE`) draws: the shop's own name first, then what it says under it. */
+export function ghostLines(text: string): string[] {
+  return (text.split(":")[1] ?? "").split("|").filter((x) => x.length > 0);
+}
+
+/**
+ * The mercantile's ghost sign: a faded board with a double border and two or three lines of big lettering. It is worn without ever changing what a letter is: the lettering is drawn whole, and the wear is
+ * two or three soft-edged patches in which it is lower in contrast (the ink drawn nearer the board's colour, a step at a time out to a patch's edge), and a few pieces of the border left out.
+ */
 function ghostSignDraw(g: Geo, dc: Decor): void {
   const L = g.at(dc.s, dc.d, dc.face);
-  const [pal, list] = split(dc);
-  const lines = (list ?? "").split("|").filter((x) => x.length > 0);
+  const [pal] = split(dc);
+  const lines = ghostLines(dc.text ?? "");
   const w = dc.w / 2;
   const h = dc.h / 2;
   const key = dc.id * 11 + g.seed;
   const bg = mix(scale(panelOf(Number(pal ?? 0)), 0.8), [0.78, 0.74, 0.62], 0.55);
   const edge = mix(bg, [1.5, 1.45, 1.3], 0.5);
   quad(L, 0.012, -w, w, dc.y - h, dc.y + h, bg);
+  // The border: the thick ring in pieces of about 0.6 m, a seventh of them worn away; the thin ring whole.
+  const piece = (a: number, t: number, along: "r" | "y", from: number, to: number, id: number): void => {
+    const n = t < 0.02 ? 1 : Math.max(1, Math.round((to - from) / 0.6));
+    for (let k = 0; k < n; k++) {
+      if (n > 1 && hash01(key * 7 + id * 13 + k, 152) < 0.15) continue;
+      const lo = from + ((to - from) * k) / n;
+      const hi = from + ((to - from) * (k + 1)) / n;
+      if (along === "r") quad(L, 0.016, lo, hi, a, a + t, edge);
+      else quad(L, 0.016, a, a + t, lo, hi, edge);
+    }
+  };
+  let id = 0;
   for (const [a, t] of [[0.04, 0.025], [0.09, 0.012]] as const) {
-    quad(L, 0.016, -w + a, w - a, dc.y + h - a - t, dc.y + h - a, edge);
-    quad(L, 0.016, -w + a, w - a, dc.y - h + a, dc.y - h + a + t, edge);
-    quad(L, 0.016, -w + a, -w + a + t, dc.y - h + a, dc.y + h - a, edge);
-    quad(L, 0.016, w - a - t, w - a, dc.y - h + a, dc.y + h - a, edge);
+    piece(dc.y + h - a - t, t, "r", -w + a, w - a, id++);
+    piece(dc.y - h + a, t, "r", -w + a, w - a, id++);
+    piece(-w + a, t, "y", dc.y - h + a, dc.y + h - a, id++);
+    piece(w - a - t, t, "y", dc.y - h + a, dc.y + h - a, id++);
   }
   // Each line as wide as the board lets it, the shop's own name the biggest.
   const room = 2 * w - 0.4;
@@ -139,10 +155,20 @@ function ghostSignDraw(g: Geo, dc: Decor): void {
   const k = Math.min(1, (2 * h - 0.3) / total);
   total *= k;
   let top = dc.y + total / 2;
-  const ink = mix(bg, [1.5, 1.45, 1.3], 0.38);
+  // The lettering reads from across the room: a good deal brighter than the board. The patches of wear: three at most, each a centre and a radius on the board, strongest at the centre, in three steps to its edge.
+  const full = mix(bg, [1.5, 1.45, 1.3], 0.55);
+  const patches = Array.from({ length: 2 + Math.floor(hash01(key, 153) * 2) }, (_, i) => ({ r: (hash01(key + i * 5, 154) - 0.5) * 2 * (w - 0.3), y: dc.y + (hash01(key + i * 5, 155) - 0.5) * (h * 1.2), rad: 0.25 + hash01(key + i * 5, 156) * 0.3 }));
+  const wearAt = (r: number, y: number): number => {
+    let best = 0;
+    for (const p of patches) {
+      const d = Math.hypot(r - p.r, y - p.y) / p.rad;
+      if (d < 1) best = Math.max(best, d < 0.4 ? 0.5 : d < 0.7 ? 0.35 : 0.18);
+    }
+    return best;
+  };
   lines.forEach((l, i) => {
     const p = (px[i] as number) * k;
-    lettering(L, l, -(textPixels(l) * p) / 2, top, p, 0.02, ink, (col) => hash01(col * 31 + i * 7 + key, 151) < 0.1);
+    for (const q of letteringRects(l, -(textPixels(l) * p) / 2, top, p)) quad(L, 0.02, q.r0, q.r1, q.y0, q.y1, mix(full, bg, wearAt((q.r0 + q.r1) / 2, (q.y0 + q.y1) / 2)));
     top -= 7 * p + gapY * k;
   });
 }
@@ -261,8 +287,8 @@ export function reachOf(dc: Decor): number {
 /** The security mirror: a dark rim, a convex face in three bright rings. */
 function mirror(L: Local, dc: Decor): void {
   const rad = dc.w / 2;
-  L.disc(0, dc.y, rad, 0, 0.04, 14, "steel", { tint: [0.45, 0.45, 0.5] });
-  ring(L, 0.05, 0, dc.y, rad * 0.9, 14, [0.9, 1.05, 1.2]);
+  L.disc(0, dc.y, rad, 0, 0.04, 14, "painted", { tint: [0.4, 0.4, 0.42] });
+  ring(L, 0.05, 0, dc.y, rad * 0.9, 14, [1.0, 1.15, 1.3]);
   ring(L, 0.058, 0, dc.y, rad * 0.68, 14, [1.2, 1.4, 1.6]);
   ring(L, 0.066, 0, dc.y, rad * 0.4, 12, [1.5, 1.7, 1.9]);
   quad(L, 0.068, -rad * 0.3, -rad * 0.1, dc.y + rad * 0.15, dc.y + rad * 0.3, [2.2, 2.2, 2.3]);
@@ -271,22 +297,22 @@ function mirror(L: Local, dc: Decor): void {
 /** The oscillating fan on its bracket: a plate, a motor on an arm, and a round guard with the blades behind it. */
 function fan(L: Local, dc: Decor): void {
   const y = dc.y;
-  L.box(0, 0.02, -0.06, 0.06, y - 0.09, y + 0.09, "steel", { tint: [0.5, 0.5, 0.55] });
-  L.box(0.02, 0.3, -0.04, 0.04, y - 0.04, y + 0.04, "steel", { tint: [0.4, 0.4, 0.42] });
-  L.disc(0, y, 0.22, 0.3, 0.4, 12, "steel", { tint: [1.0, 1.05, 1.1] });
-  bar(L, 0.402, [-0.18, y], [0.18, y], 0.05, [0.3, 0.3, 0.32], "steel");
-  bar(L, 0.402, [0, y - 0.18], [0, y + 0.18], 0.05, [0.3, 0.3, 0.32], "steel");
-  ring(L, 0.405, 0, y, 0.03, 6, [0.7, 0.7, 0.72], "steel");
+  L.box(0, 0.02, -0.06, 0.06, y - 0.09, y + 0.09, "painted", { tint: [0.5, 0.5, 0.55] });
+  L.box(0.02, 0.3, -0.04, 0.04, y - 0.04, y + 0.04, "painted", { tint: [0.4, 0.4, 0.42] });
+  L.disc(0, y, 0.22, 0.3, 0.4, 12, "painted", { tint: [1.25, 1.22, 1.1] });
+  bar(L, 0.402, [-0.18, y], [0.18, y], 0.05, [0.3, 0.3, 0.32], "painted");
+  bar(L, 0.402, [0, y - 0.18], [0, y + 0.18], 0.05, [0.3, 0.3, 0.32], "painted");
+  ring(L, 0.405, 0, y, 0.03, 6, [0.9, 0.88, 0.8], "painted");
 }
 
 /** Exposed conduit down the wall from the ceiling, clamped, a junction box on it and a light switch at its foot. */
 function conduit(L: Local, dc: Decor): void {
   const top = dc.y + dc.h / 2;
   const bottom = dc.y - dc.h / 2;
-  L.box(0.012, 0.04, -0.015, 0.015, bottom + 0.12, top, "steel", { tint: [0.95, 0.95, 1.0] });
-  for (let y = bottom + 0.9; y < top - 0.05; y += 0.8) L.box(0.005, 0.045, -0.03, 0.03, y, y + 0.03, "steel", { tint: [0.6, 0.6, 0.62] });
+  L.box(0.012, 0.04, -0.015, 0.015, bottom + 0.12, top, "painted", { tint: [0.95, 0.95, 1.0] });
+  for (let y = bottom + 0.9; y < top - 0.05; y += 0.8) L.box(0.005, 0.045, -0.03, 0.03, y, y + 0.03, "painted", { tint: [0.6, 0.6, 0.62] });
   const jb = bottom + 0.55;
-  L.box(0, 0.06, -0.07, 0.07, jb, jb + 0.12, "steel", { tint: [0.65, 0.66, 0.7] });
+  L.box(0, 0.06, -0.07, 0.07, jb, jb + 0.12, "painted", { tint: [0.65, 0.66, 0.7] });
   for (const [r, y] of [[-0.05, jb + 0.02], [0.05, jb + 0.02], [-0.05, jb + 0.1], [0.05, jb + 0.1]] as const) quad(L, 0.062, r - 0.006, r + 0.006, y - 0.006, y + 0.006, DARK);
   L.box(0, 0.014, -0.045, 0.045, bottom, bottom + 0.12, "painted", { tint: WHITE });
   L.box(0.014, 0.03, -0.007, 0.007, bottom + 0.05, bottom + 0.085, "painted", { tint: [1.2, 1.2, 1.2] });
@@ -295,10 +321,10 @@ function conduit(L: Local, dc: Decor): void {
 /** The extinguisher on its bracket with a small red sign over it. */
 function extinguisher(L: Local, dc: Decor): void {
   const y0 = dc.y - dc.h / 2;
-  L.box(0, 0.012, -0.05, 0.05, y0 + 0.1, y0 + 0.4, "steel", { tint: [0.3, 0.3, 0.32] });
+  L.box(0, 0.012, -0.05, 0.05, y0 + 0.1, y0 + 0.4, "painted", { tint: [0.3, 0.3, 0.32] });
   L.frustum(0.06, 0, y0 + 0.03, y0 + 0.4, 0.05, 0.05, 6, "painted", { tint: RED });
-  L.frustum(0.06, 0, y0 + 0.4, y0 + 0.46, 0.02, 0.02, 6, "steel", { tint: [0.3, 0.3, 0.32] });
-  L.box(0.05, 0.1, -0.03, 0.03, y0 + 0.46, y0 + 0.49, "steel", { tint: [0.3, 0.3, 0.32] });
+  L.frustum(0.06, 0, y0 + 0.4, y0 + 0.46, 0.02, 0.02, 6, "painted", { tint: [0.3, 0.3, 0.32] });
+  L.box(0.05, 0.1, -0.03, 0.03, y0 + 0.46, y0 + 0.49, "painted", { tint: [0.3, 0.3, 0.32] });
   quad(L, 0.012, -0.11, 0.11, y0 + 0.62, y0 + 0.86, RED);
   flat(L, 0.016, [[-0.05, y0 + 0.66], [0.05, y0 + 0.66], [0, y0 + 0.82]], WHITE);
 }
@@ -351,7 +377,7 @@ function clipboard(L: Local, dc: Decor): void {
   quad(L, 0.012, -w, w, y0, y1, [1.2, 0.95, 0.7], "dark_wood");
   quad(L, 0.016, -w + 0.015, w - 0.015, y0 + 0.02, y1 - 0.06, [1.6, 1.6, 1.5], "paper");
   for (let k = 0; k < 6; k++) quad(L, 0.018, -w + 0.04, w - 0.04 - 0.02 * (k % 3), y1 - 0.1 - k * 0.035, y1 - 0.095 - k * 0.035, [0.2, 0.2, 0.25]);
-  L.box(0.012, 0.03, -0.04, 0.04, y1 - 0.07, y1 - 0.02, "steel", { tint: [0.9, 0.9, 0.95] });
+  L.box(0.012, 0.03, -0.04, 0.04, y1 - 0.07, y1 - 0.02, "painted", { tint: [0.9, 0.9, 0.95] });
 }
 
 /** A wall phone of the pay-phone days: a black body with a dial, the handset on its hook and a curled cord down. */
@@ -367,7 +393,7 @@ function phone(L: Local, dc: Decor): void {
 function hooks(L: Local, dc: Decor): void {
   const top = dc.y + dc.h / 2;
   L.box(0, 0.02, -0.4, 0.4, top - 0.1, top, "dark_wood", { tint: [1.4, 1.1, 0.9] });
-  for (const r of [-0.1, 0.3]) L.box(0.02, 0.07, r - 0.012, r + 0.012, top - 0.07, top - 0.045, "steel", { tint: [0.7, 0.7, 0.72] });
+  for (const r of [-0.1, 0.3]) L.box(0.02, 0.07, r - 0.012, r + 0.012, top - 0.07, top - 0.045, "painted", { tint: [0.7, 0.7, 0.72] });
   L.box(0.02, 0.075, -0.2, 0.0, top - 0.9, top - 0.12, "painted", { tint: [1.9, 1.6, 0.25] });
   L.box(0.02, 0.07, -0.23, -0.2, top - 0.72, top - 0.14, "painted", { tint: [1.7, 1.45, 0.22] });
   L.box(0.02, 0.1, -0.17, -0.03, top - 0.2, top - 0.1, "painted", { tint: [1.7, 1.45, 0.22] });
@@ -396,8 +422,8 @@ function shelf(L: Local, dc: Decor, key: number): void {
   const y0 = dc.y - dc.h / 2;
   L.box(0, 0.28, -w, w, y0 + 0.07, y0 + 0.1, "dark_wood", { tint: [1.3, 1.0, 0.8] });
   for (let r = -w + 0.3; r <= w - 0.2; r += 1.2) {
-    L.box(0, 0.02, r - 0.012, r + 0.012, y0, y0 + 0.07, "steel", { tint: [0.5, 0.5, 0.52] });
-    L.poly([[0, r, y0 + 0.03], [0.24, r, y0 + 0.07], [0, r, y0 + 0.28]], [0, 1, 0], "steel", { tint: [0.5, 0.5, 0.52] });
+    L.box(0, 0.02, r - 0.012, r + 0.012, y0, y0 + 0.07, "painted", { tint: [0.5, 0.5, 0.52] });
+    L.poly([[0, r, y0 + 0.03], [0.24, r, y0 + 0.07], [0, r, y0 + 0.28]], [0, 1, 0], "painted", { tint: [0.5, 0.5, 0.52] });
   }
   const top = y0 + 0.1;
   for (let r = -w + 0.2, i = 0; r < w - 0.2; i++) {
@@ -407,14 +433,14 @@ function shelf(L: Local, dc: Decor, key: number): void {
       L.frustum(0.12, r, top + 0.1, top + 0.3, 0.045, 0.04, 6, "painted", { tint: [1.4, 1.6, 1.7] });
       r += 0.4;
     } else if (t === 1) {
-      L.frustum(0.12, r, top, top + 0.34, 0.06, 0.06, 6, "steel", { tint: hash01(key + i, 174) < 0.5 ? [0.8, 0.8, 0.85] : [1.6, 0.25, 0.2] });
+      L.frustum(0.12, r, top, top + 0.34, 0.06, 0.06, 6, "painted", { tint: hash01(key + i, 174) < 0.5 ? [0.8, 0.8, 0.85] : [1.6, 0.25, 0.2] });
       r += 0.3;
     } else if (t === 2) {
       L.box(0.03, 0.22, r - 0.16, r + 0.16, top, top + 0.26, "painted", { tint: [1.7, 0.25, 0.2] });
       L.box(0.03, 0.22, r - 0.16, r + 0.16, top + 0.17, top + 0.26, "painted", { tint: WHITE });
       r += 0.55;
     } else {
-      L.frustum(0.12, r, top, top + 0.22, 0.09, 0.11, 8, "steel", { tint: [1.0, 1.05, 1.1] });
+      L.frustum(0.12, r, top, top + 0.22, 0.09, 0.11, 8, "painted", { tint: [1.0, 1.05, 1.1] });
       r += 0.42;
     }
   }
@@ -489,11 +515,11 @@ function wallWearDraw(g: Geo, dc: Decor): void {
 /** The market's gumball and toy-capsule machine by the door: a steel base, a red body with a coin slot and a chute, and a glass globe over it with gumballs showing. */
 function gumballMachineDraw(g: Geo, it: Item): void {
   const L = g.at(it.s, it.d, it.face);
-  L.box(-0.17, 0.17, -0.17, 0.17, 0, 0.04, "steel", { tint: [0.4, 0.4, 0.42] });
+  L.box(-0.17, 0.17, -0.17, 0.17, 0, 0.04, "painted", { tint: [0.4, 0.4, 0.42] });
   L.frustum(0, 0, 0.04, 0.72, 0.13, 0.11, 6, "painted", { tint: RED });
-  L.box(0.1, 0.15, -0.035, 0.035, 0.42, 0.52, "steel", { tint: [0.7, 0.7, 0.74] });
+  L.box(0.1, 0.15, -0.035, 0.035, 0.42, 0.52, "painted", { tint: [0.7, 0.7, 0.74] });
   L.box(0.09, 0.16, -0.05, 0.05, 0.2, 0.3, "painted", { tint: [0.15, 0.15, 0.17] });
-  L.frustum(0, 0, 0.72, 0.76, 0.16, 0.16, 6, "steel", { tint: [0.4, 0.4, 0.42] });
+  L.frustum(0, 0, 0.72, 0.76, 0.16, 0.16, 6, "painted", { tint: [0.4, 0.4, 0.42] });
   L.frustum(0, 0, 0.76, 1.16, 0.17, 0.17, 6, "painted", { tint: [1.45, 1.6, 1.7] }, false, true);
   const cols: Rgb[] = [[1.8, 0.2, 0.2], [0.2, 1.4, 0.3], [1.8, 1.5, 0.2], [0.3, 0.5, 1.8], [1.7, 0.5, 1.2], [1.8, 0.8, 0.2]];
   for (let k = 0; k < 6; k++) {
@@ -501,7 +527,7 @@ function gumballMachineDraw(g: Geo, it: Item): void {
     const y = 0.88 + 0.12 * Math.floor(k / 3);
     quad(L, 0.16, r - 0.035, r + 0.035, y, y + 0.09, cols[(k + it.id) % cols.length] as Rgb);
   }
-  L.frustum(0, 0, 1.16, 1.2, 0.1, 0.05, 6, "steel", { tint: [0.4, 0.4, 0.42] });
+  L.frustum(0, 0, 1.16, 1.2, 0.1, 0.05, 6, "painted", { tint: [0.4, 0.4, 0.42] });
 }
 
 /** A wall piece is laid with no backs: its back lies on the wall and is never seen (the faces are stood off as any other, and a piece costs half the vertices). */

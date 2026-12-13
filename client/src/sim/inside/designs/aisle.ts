@@ -362,8 +362,9 @@ function dressWalls(b: DesignBuilder, c: WallCtx): void {
     if (pick !== null) {
       const nm = c.name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim();
       const words = nm.split(" ").filter((x) => x.length > 0);
-      let first = words.length > 0 ? words.join(" ") : "GENERAL";
-      if (first.length > 12) first = words.length > 1 && (words[0] as string).length <= 12 ? (words[0] as string) : first.slice(0, 12);
+      // The first line is the tenant's first word or two when they fit the board (13 characters: MARTHA STREET), else the first word cut to 12.
+      const two = words.slice(0, 2).join(" ");
+      const first = words.length === 0 ? "GENERAL" : two.length <= 13 ? two : (words[0] as string).slice(0, 12);
       const year = 1889 + floor(hv(7) * 43);
       const len = min(3.0, pick.z - pick.a - 0.2);
       hang(pick.wall, "ghost_sign", `${c.palette}:${first}|EST ${year}`, len, 1.0, pick.y, (pick.a + pick.z) / 2);
