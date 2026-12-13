@@ -141,7 +141,7 @@ describe("the cap, lowered with people in the room and lifted again", () => {
     expect(dbg.people().some((r) => !r.parked), "and the day's own arrivals come again").toBe(true);
   }, 120_000);
 
-  it("lets a forced visit in while the player stands on the door node (where `goin` puts them), after cap(0) then cap(4), and keeps the body off the player", () => {
+  it("holds a forced visit outside while the player stands on the door node (where `goin` puts them), after cap(0) then cap(4), lets it in once they step away, and keeps every body off the player", () => {
     const { sim, dbg } = ready();
     const at = arriveIn(sim.room);
     const player = { x: at.x, z: at.z, vx: 0, vz: 0, onFoot: true };
@@ -156,10 +156,15 @@ describe("the cap, lowered with people in the room and lifted again", () => {
     dbg.cap(4);
     run(15);
     const id = dbg.visit("solo");
-    run(8);
+    // With the player in the doorway the visit waits outside it (the staff member's arrival, which began first, in the lane before it); nobody comes within a body's reach of them.
+    run(18);
+    for (const r of dbg.people()) if (!r.parked) expect(Math.hypot(r.x - player.x, r.z - player.z), `slot ${r.slot} (${r.state})`).toBeGreaterThanOrEqual(0.7 - 0.08);
+    // The player steps away from the door: the forced visit comes in.
+    player.x += sim.door.fx * 4;
+    player.z += sim.door.fz * 4;
+    run(40);
     const here = dbg.people().filter((r) => !r.parked && r.slot < 4 && r.visit === id);
-    expect(here.length, "the forced visit came with the player at the door").toBe(1);
-    run(10);
+    expect(here.length, "the forced visit came once the doorway was clear").toBe(1);
     for (const r of dbg.people()) if (!r.parked) expect(Math.hypot(r.x - player.x, r.z - player.z), `slot ${r.slot} (${r.state})`).toBeGreaterThanOrEqual(0.7 - 0.08);
   }, 60_000);
 });

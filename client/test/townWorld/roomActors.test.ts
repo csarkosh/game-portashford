@@ -55,6 +55,8 @@ describe("a grocery's actors, headless", () => {
       let went = 0;
       const was = new Map<number, boolean>();
       advanceTo(sim, HOUR(12), null);
+      // (This player has been in the room all along: nobody is moved from round them as at the moment of entering, which `roomDoor.test.ts` has.)
+      sim.guard = false;
       let forcedBefore = sim.forced;
       for (const a of sim.actors) was.set(a.slot, a.parked);
       for (let i = 1; i <= 9000; i++) {

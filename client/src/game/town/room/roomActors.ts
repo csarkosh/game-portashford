@@ -591,7 +591,8 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
     return "skip";
   };
   if (untilClose < 60 || (sim.hold && p.forced !== true)) return no(0);
-  if (now - p.born > 12) return no(1);
+  // (A visit a rig operator made up waits as long as the doorway needs: it is theirs to see.)
+  if (now - p.born > 12 && p.forced !== true) return no(1);
   let present = 0;
   for (let s = 0; s < 4; s++) if (!(sim.actors[s] as Actor).parked) present++;
   if (present >= Math.min(MAX_SHOPPERS, sim.cap)) return no(2);
