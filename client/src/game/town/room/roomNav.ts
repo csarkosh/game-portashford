@@ -6,7 +6,8 @@
 // No search runs in a frame, so what a walk is does not depend on the frame rate: it is a function of the room.
 import { fitsDesign } from "../../../sim/inside/designWalk.js";
 import { FRONT_WALL } from "../../../sim/inside/design.js";
-import { arriveIn, fromRoom, inRoom, type InsideRoom } from "../../../sim/inside/rooms.js";
+import { arriveIn, fromRoom, inRoom } from "../../../sim/inside/roomFrame.js";
+import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { HULL_RADIUS } from "../../../sim/town/hull.js";
 
 export const NAV_CELL = 0.25;
@@ -28,6 +29,8 @@ export type Nav = {
   free(x: number, z: number): boolean;
   nodeAt(name: string): NavNode | undefined;
   readonly nodes: readonly NavNode[];
+  /** What the nav is made of (the routes made so far included): see `NavData`. */
+  data(): NavData;
   /** The way from a node to another, or null if there is none. The same object for the same pair. */
   route(a: NavNode, b: NavNode): Route | null;
   /** Whether a hull fits all along the segment (sampled every 10 cm). */
@@ -39,19 +42,53 @@ export type Nav = {
   detour(x0: number, z0: number, to: NavNode, avoid: readonly number[]): Route | null;
 };
 
-const NAVS = new WeakMap<InsideRoom, Nav>();
+/**
+ * What a nav is made of that depends on the room's design alone: the walkable grid, the cell each node walks in by, the search from each node, and every route between two nodes (null where there is none). Plain typed
+ * arrays: a worker makes it (`insideBuild.ts`) and the page takes it, so entering a room builds none of it.
+ */
+export type NavData = {
+  readonly ok: Uint8Array;
+  readonly anchors: Int32Array;
+  readonly parents: readonly (Int32Array | null)[];
+  readonly routes: readonly { readonly a: number; readonly b: number; readonly pts: Float32Array | null; readonly len: number }[];
+};
 
-/** The room's nav, built on the first call. */
+const NAVS = new WeakMap<InsideRoom, Nav>();
+/** The data a worker made, for rooms not yet entered: at most `PRIMED_KEEP` of them, the oldest let go first. */
+const PRIMED = new Map<InsideRoom, NavData>();
+const PRIMED_KEEP = 3;
+
+/** Keeps a nav's data made elsewhere for the room's first `navOf`. */
+export function primeNav(room: InsideRoom, data: NavData): void {
+  if (NAVS.has(room)) return;
+  PRIMED.delete(room);
+  PRIMED.set(room, data);
+  while (PRIMED.size > PRIMED_KEEP) PRIMED.delete(PRIMED.keys().next().value as InsideRoom);
+}
+
+/** Whether the room's nav is made, or its data is at hand: entering it then builds nothing. */
+export const navReady = (room: InsideRoom): boolean => NAVS.has(room) || PRIMED.has(room);
+
+/** The room's nav, built on the first call (from the data primed for it, if there is any). */
 export function navOf(room: InsideRoom): Nav {
   let nav = NAVS.get(room);
   if (nav === undefined) {
-    nav = build(room);
+    const pre = PRIMED.get(room);
+    PRIMED.delete(room);
+    nav = build(room, pre);
     NAVS.set(room, nav);
   }
   return nav;
 }
 
-function build(room: InsideRoom): Nav {
+/** The room's nav data, made whole (every route too), without keeping the nav: a worker's work. */
+export function navDataOf(room: InsideRoom): NavData {
+  const nav = build(room, undefined);
+  for (const a of nav.nodes) for (const b of nav.nodes) nav.route(a, b);
+  return nav.data();
+}
+
+function build(room: InsideRoom, pre: NavData | undefined): Nav {
   const design = room.design;
   const W = design.width;
   const nx = Math.max(1, Math.ceil(W / NAV_CELL));
@@ -63,8 +100,8 @@ function build(room: InsideRoom): Nav {
   const cs = (i: number): number => (i + 0.5) * NAV_CELL;
   const cd = (j: number): number => FRONT_WALL + (j + 0.5) * NAV_CELL;
 
-  const ok = new Uint8Array(nx * nz);
-  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) ok[j * nx + i] = fitMargin(cs(i), cd(j)) ? 1 : 0;
+  const ok = pre !== undefined ? pre.ok : new Uint8Array(nx * nz);
+  if (pre === undefined) for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) ok[j * nx + i] = fitMargin(cs(i), cd(j)) ? 1 : 0;
 
   const toWorld = (s: number, d: number): { x: number; z: number } => fromRoom(room, room.s0 + s, d);
   const frame = (x: number, z: number): { s: number; d: number } => {
@@ -105,8 +142,8 @@ function build(room: InsideRoom): Nav {
   };
 
   // ---- the cell each node walks in by: its own, or the nearest walkable one a hull reaches in a straight line.
-  const anchors: number[] = [];
-  for (const p of at) {
+  const anchors: number[] = pre !== undefined ? Array.from(pre.anchors) : [];
+  for (const p of pre !== undefined ? [] : at) {
     const ci = Math.min(nx - 1, Math.max(0, Math.floor(p.s / NAV_CELL)));
     const cj = Math.min(nz - 1, Math.max(0, Math.floor((p.d - FRONT_WALL) / NAV_CELL)));
     let best = -1;
@@ -125,11 +162,11 @@ function build(room: InsideRoom): Nav {
   }
 
   // ---- one breadth-first search from each node's anchor: eight ways, a diagonal only where both of its sides are walkable.
-  const parents: (Int32Array | null)[] = [];
+  const parents: (Int32Array | null)[] = pre !== undefined ? [...pre.parents] : [];
   const DI = [1, -1, 0, 0, 1, 1, -1, -1];
   const DJ = [0, 0, 1, -1, 1, -1, 1, -1];
   const queue = new Int32Array(nx * nz);
-  for (let n = 0; n < nodes.length; n++) {
+  for (let n = 0; n < (pre !== undefined ? 0 : nodes.length); n++) {
     const root = anchors[n] as number;
     if (root < 0) {
       parents.push(null);
@@ -159,6 +196,7 @@ function build(room: InsideRoom): Nav {
   }
 
   const routes = new Map<number, Route | null>();
+  if (pre !== undefined) for (const r of pre.routes) routes.set(r.a * 4096 + r.b, r.pts === null ? null : { pts: r.pts, len: r.len });
   const route = (a: NavNode, b: NavNode): Route | null => {
     const key = a.id * 4096 + b.id;
     const kept = routes.get(key);
@@ -290,9 +328,16 @@ function build(room: InsideRoom): Nav {
   const byName = new Map<string, NavNode>();
   for (const n of nodes) byName.set(n.name, n);
 
+  const data = (): NavData => {
+    const out: { a: number; b: number; pts: Float32Array | null; len: number }[] = [];
+    for (const [key, r] of routes) out.push({ a: Math.floor(key / 4096), b: key % 4096, pts: r === null ? null : r.pts, len: r === null ? 0 : r.len });
+    return { ok, anchors: Int32Array.from(anchors), parents, routes: out };
+  };
+
   return {
     room,
     nodes,
+    data,
     free: (x, z) => {
       const p = frame(x, z);
       return fit(p.s, p.d);

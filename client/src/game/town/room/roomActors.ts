@@ -129,6 +129,8 @@ export type RoomSim = {
   abs: number;
   /** How many times the room has been warmed (reset and stepped from before the time asked): on entering, and after a jump of the hour. */
   warms: number;
+  /** A warm-up is in hand: begun and not at the time asked yet (`advanceSliced`). */
+  warming: boolean;
   ready: boolean;
   /** The fraction of a step the last `advanceTo` time was past its step, for interpolation. */
   alpha: number;
@@ -251,7 +253,7 @@ export function newRoomSim(room: InsideRoom): RoomSim {
   const out = room.design.doorPropped === true ? { x: door.x - door.fx * dOut, z: door.z - door.fz * dOut } : null;
   return {
     room, nav, shop, queue: newQueue(marks, counter), actors, door, out, counter, marks, blocks: roundsOf(shop, posts, keyed), keyed,
-    step: 0, abs: 0, warms: 0, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
+    step: 0, abs: 0, warms: 0, warming: false, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
     hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, seenBy: null, vanishes: [], log: null,
   };
 }
@@ -271,25 +273,68 @@ function reset(sim: RoomSim): void {
 }
 
 /**
- * Brings the room to time `T` (s since midnight of the game day, any real; the day wraps). Steps of `STEP`. A gap of over 20 s, or a step back, warms the room again (reset, then stepped from `WARM_S + MEMORY_S`
- * before `T` with no local player). `local` is the player, or null.
+ * Brings the room to time `T` (s since midnight of the game day, any real; the day wraps), whole: steps of `STEP`. A gap of over 20 s, or a step back, warms the room again (reset, then stepped from `WARM_S + MEMORY_S`
+ * before `T` with no local player). `local` is the player, or null. (The page uses `advanceSliced`, which does the same in pieces.)
  */
 export function advanceTo(sim: RoomSim, T: number, local: LocalFeed | null): void {
-  const exact = T / STEP;
-  const target = mod(Math.floor(exact + 1e-6), DAY_STEPS);
-  sim.alpha = Math.min(1, Math.max(0, exact - Math.floor(exact + 1e-6)));
+  advanceSliced(sim, T, local, Infinity, zeroClock);
+}
+
+const zeroClock = (): number => 0;
+
+/** The steps from the sim's time to the time asked, wrapped to a day's half either way. */
+function gapTo(sim: RoomSim, target: number): number {
   let d = target - sim.step;
   if (d < -DAY_STEPS / 2) d += DAY_STEPS;
   if (d > DAY_STEPS / 2) d -= DAY_STEPS;
-  if (!sim.ready || d < 0 || d > 200) {
+  return d;
+}
+
+const targetOf = (T: number): number => mod(Math.floor(T / STEP + 1e-6), DAY_STEPS);
+
+/** Whether the room, to be at time `T`, must be warmed (or is being): never warmed, a step back, or a gap of over 20 s. */
+export function needsWarm(sim: RoomSim, T: number): boolean {
+  if (sim.warming || !sim.ready) return true;
+  const d = gapTo(sim, targetOf(T));
+  return d < 0 || d > 200;
+}
+
+/** The steps taken between two looks at the clock while slicing (a look costs a little: it is made every this many steps). */
+const LOOK_EVERY = 16;
+
+/**
+ * As `advanceTo`, but a warm-up is done in slices: it steps at most about `budgetMs` of `clock()` (a look every `LOOK_EVERY` steps) and returns false while the room is still being warmed (the warm-up goes on at
+ * the next call, toward the time then asked: the schedule is a function of the clock, so a warm-up that began earlier ends in the room a whole one made at the end would). True once the room is at `T`.
+ * The ordinary steps to a time not far on are not sliced (a few at a frame).
+ */
+export function advanceSliced(sim: RoomSim, T: number, local: LocalFeed | null, budgetMs: number, clock: () => number): boolean {
+  const exact = T / STEP;
+  const target = targetOf(T);
+  sim.alpha = Math.min(1, Math.max(0, exact - Math.floor(exact + 1e-6)));
+  let d = gapTo(sim, target);
+  if (!sim.warming && sim.ready && d >= 0 && d <= 200) {
+    for (let i = 0; i < d; i++) stepOnce(sim, local);
+    return true;
+  }
+  if (!sim.warming || d < 0 || d > WARM_STEPS + 200) {
     reset(sim);
     sim.step = mod(target - WARM_STEPS, DAY_STEPS);
-    sim.ready = true;
+    sim.ready = false;
+    sim.warming = true;
     sim.warms++;
-    for (let i = 0; i < WARM_STEPS; i++) stepOnce(sim, null);
-    return;
+    d = WARM_STEPS;
   }
-  for (let i = 0; i < d; i++) stepOnce(sim, local);
+  const t0 = clock();
+  let n = 0;
+  while (d > 0) {
+    stepOnce(sim, null);
+    d--;
+    if (++n % LOOK_EVERY === 0 && clock() - t0 >= budgetMs) break;
+  }
+  if (d > 0) return false;
+  sim.warming = false;
+  sim.ready = true;
+  return true;
 }
 
 /** Where an actor is `alpha` of the way from its last step to this one. */

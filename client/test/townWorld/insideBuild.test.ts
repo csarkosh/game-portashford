@@ -100,6 +100,29 @@ describe("serveBuild", () => {
     expect(buildKey(6, room.id, "full", true)).not.toBe(buildKey(6, room.id, "full", false));
   });
 
+  it("makes a grocery's nav in the same go when the room is posted, and hands its buffers over", () => {
+    for (const seed of [1175766972, 6]) {
+      const room = insideRooms(seed).find((r) => r.name === "grocery");
+      if (room === undefined) continue;
+      const g = groundOf(seed);
+      const work = insideWork(g, room, "full", true);
+      const posted: { reply: BuildReply; transfer: Transferable[] }[] = [];
+      serveBuild(structuredClone({ op: "build" as const, key: "k", work, nav: room }), (reply, transfer) => posted.push({ reply, transfer }));
+      const { reply, transfer } = posted[0]!;
+      if (reply.op !== "built") throw new Error("not built");
+      expect(reply.nav).not.toBeNull();
+      const nav = reply.nav!;
+      expect(transfer).toContain(nav.ok.buffer);
+      expect(nav.routes.length).toBeGreaterThan(10);
+      // A room asked for with no nav has none made.
+      const plain: { reply: BuildReply; transfer: Transferable[] }[] = [];
+      serveBuild({ op: "build", key: "k", work: structuredClone(work) }, (r, t) => plain.push({ reply: r, transfer: t }));
+      expect((plain[0]!.reply as { nav?: unknown }).nav).toBeNull();
+      return;
+    }
+    throw new Error("no grocery in the two seeds");
+  });
+
   it("answers a hello with ready and nothing else", () => {
     const posted: BuildReply[] = [];
     serveMessage({ op: "hello" }, (r) => posted.push(r));

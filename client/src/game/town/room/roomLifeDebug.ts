@@ -9,8 +9,11 @@ import { lengthOf, placeOf, served } from "./roomQueue.js";
 export type ActorRow = { slot: number; visit: number; state: string; job: string; x: number; z: number; yaw: number; speed: number; moving: boolean; parked: boolean; standT: number; queueIndex: number; stopsLeft: number };
 /** The line: who is in it in order (slots; -1 is the player), who is served now, and whether the player holds the till. */
 export type QueueRow = { who: number[]; served: number | null; blocked: boolean };
-/** What the room's life costs (ms): a fixed step, a frame's whole hook (mean and worst of the last 300 frames), the warm-up on entering a room (and after a jump of the hour), the build of the room's walkable grid, and the steps taken. */
-export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; navMs: number; steps: number };
+/**
+ * What the room's life costs (ms): a fixed step, a frame's whole glue (the wall time of everything the room's people do in a frame, `performance.now` around it: mean and worst of the last 300 frames), the warm-up of the
+ * last warm room (all its slices together), the longest slice of one, the build of the room's walkable grid on the page (0 where the worker made it), what the page did for the room's people in the frame of entering it, and the steps taken.
+ */
+export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; sliceMsMax: number; navMs: number; enterMs: number; steps: number };
 
 export type RoomLifeDebug = {
   people(): ActorRow[];
@@ -31,6 +34,8 @@ let count = 0;
 let head = 0;
 let warmMs = 0;
 let navMs = 0;
+let enterMs = 0;
+let sliceMsMax = 0;
 let steps = 0;
 let sim: RoomSim | null = null;
 
@@ -46,6 +51,26 @@ export function noteFrame(ms: number, stepsTaken: number): void {
   head = (head + 1) % FRAMES;
   count = Math.min(FRAMES, count + 1);
   steps += stepsTaken;
+}
+
+/** The grid's build on the page, in ms (0 where the room's nav came from the worker). */
+export function noteNav(ms: number): void {
+  navMs = ms;
+}
+
+/** A slice of a warm-up took `ms`; one that `begins` the warm-up starts the total again. */
+export function noteWarm(ms: number, begins: boolean): void {
+  warmMs = begins ? ms : warmMs + ms;
+}
+
+/** The longest slice of warm-up work seen (a slice of any room's). */
+export function noteSlice(ms: number): void {
+  sliceMsMax = Math.max(sliceMsMax, ms);
+}
+
+/** What the page's room people cost in the frame of entering a room. */
+export function noteEnterFrame(ms: number): void {
+  enterMs = ms;
 }
 
 /** What entering cost: the grid's build (when it was built now) and the warm-up (when the room was warmed now). */
@@ -86,7 +111,7 @@ const DEBUG: RoomLifeDebug = {
         stepN++;
       }
     }
-    return { stepMsAvg: stepN === 0 ? 0 : stepSum / stepN, frameMsAvg: count === 0 ? 0 : sum / count, frameMsMax: max, warmMs, navMs, steps };
+    return { stepMsAvg: stepN === 0 ? 0 : stepSum / stepN, frameMsAvg: count === 0 ? 0 : sum / count, frameMsMax: max, warmMs, sliceMsMax, navMs, enterMs, steps };
   },
   visit: (kind = "solo") => (sim === null ? -1 : forceVisit(sim, kind)),
   hold(on) {

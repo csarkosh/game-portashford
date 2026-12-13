@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { STEP, advanceTo, newRoomSim, type RoomSim } from "../../src/game/town/room/roomActors.js";
-import { bindRoomLife, installRoomLife, noteEnter, noteFrame, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
+import { bindRoomLife, installRoomLife, noteEnter, noteEnterFrame, noteFrame, noteSlice, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
 
 function groceries(): InsideRoom[] {
@@ -85,11 +85,45 @@ describe("the room life read-out", () => {
     noteEnter(3.5, 18);
     for (let i = 0; i < 10; i++) noteFrame(0.1 + i * 0.01, 1 + (i % 2));
     const t = dbg.timing();
-    for (const k of ["stepMsAvg", "frameMsAvg", "frameMsMax", "warmMs", "navMs", "steps"] as const) expect(Number.isFinite(t[k]), k).toBe(true);
+    noteEnterFrame(1.25);
+    noteSlice(1.9);
+    const t2 = dbg.timing();
+    expect(t2.enterMs).toBe(1.25);
+    expect(t2.sliceMsMax).toBeGreaterThanOrEqual(1.9);
+    for (const k of ["stepMsAvg", "frameMsAvg", "frameMsMax", "warmMs", "sliceMsMax", "navMs", "enterMs", "steps"] as const) expect(Number.isFinite(t[k]), k).toBe(true);
     expect(t.warmMs).toBe(18);
     expect(t.navMs).toBe(3.5);
     expect(t.frameMsMax).toBeGreaterThanOrEqual(0.19 - 1e-9);
     expect(t.frameMsAvg).toBeGreaterThan(0);
     expect(t.steps).toBeGreaterThanOrEqual(10);
   });
+});
+
+describe("the cap, lowered with people in the room and lifted again", () => {
+  it("lets a forced visit in after cap(0) then cap(4), with the player in the room, as it did before", () => {
+    const { sim, dbg } = ready();
+    const player = { x: 0, z: 0, vx: 0, vz: 0, onFoot: true };
+    const door = sim.door;
+    player.x = door.x - door.fx * 4;
+    player.z = door.z - door.fz * 4;
+    let t = HOUR12;
+    const run = (secs: number): void => {
+      const n = Math.round(secs / STEP);
+      for (let i = 1; i <= n; i++) advanceTo(sim, t + i * STEP, player);
+      t += n * STEP;
+    };
+    // Until somebody is in the room.
+    for (let k = 0; k < 120 && !dbg.people().some((r) => !r.parked && r.slot < 4); k++) run(5);
+    expect(dbg.people().some((r) => !r.parked && r.slot < 4), "somebody came").toBe(true);
+    dbg.cap(0);
+    expect(dbg.people().every((r) => r.parked)).toBe(true);
+    run(60);
+    dbg.cap(4);
+    run(15);
+    const id = dbg.visit("solo");
+    run(30);
+    expect(dbg.people().filter((r) => !r.parked && r.slot < 4 && r.visit === id).length, "the forced visit came").toBe(1);
+    run(400);
+    expect(dbg.people().some((r) => !r.parked), "and the day's own arrivals come again").toBe(true);
+  }, 120_000);
 });

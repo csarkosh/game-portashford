@@ -12,18 +12,19 @@
 import { HOUR_S } from "../../dayClock.js";
 import { ONE_MOMENT } from "../../words.js";
 import { greetingsAt } from "../../peopleWords.js";
-import { arriveIn, type InsideRoom } from "../../../sim/inside/rooms.js";
+import { arriveIn, arriveOut, type InsideRoom } from "../../../sim/inside/rooms.js";
 import type { TownGround } from "../townTypes.js";
 import { hashN } from "../groundNoise.js";
 import { unitHours } from "../hours.js";
 import { PERSON_MODELS, type PersonModel } from "../people.js";
 import type { PlacedPerson } from "../peopleParts.js";
 import { lineOf, mindOf, say, type ReactSet, type Seen } from "../peopleReact.js";
-import { advanceTo, newRoomSim, place, SLOT_ACTIVITY, type LocalFeed, type RoomSim } from "./roomActors.js";
+import { advanceSliced, needsWarm, newRoomSim, place, SLOT_ACTIVITY, type LocalFeed, type RoomSim } from "./roomActors.js";
 import { clipOf } from "./roomClips.js";
 import { ROOM_FEED } from "./roomFeed.js";
 import { served } from "./roomQueue.js";
-import { bindRoomLife, installRoomLife, noteEnter, noteFrame } from "./roomLifeDebug.js";
+import { bindRoomLife, installRoomLife, noteEnterFrame, noteFrame, noteNav, noteSlice, noteWarm } from "./roomLifeDebug.js";
+import { navReady } from "./roomNav.js";
 import { keyOf } from "./visits.js";
 
 export { SLOT_ACTIVITY } from "./roomActors.js";
@@ -40,6 +41,8 @@ const REJOIN_S = 0.5;
 /** How far under the floor a slot without an actor is kept (m): out of sight and with no shadow. */
 const PARKED_DROP = 4;
 const FOREVER = 1e9;
+/** The longest the player may be away from a room (s of the people's clock) for its next frame not to be "entering". */
+const ENTER_GAP_S = 1;
 
 /** The unit's number a slot's `Seen.place` carries (`peopleParts.ts`: building * 64 + unit). */
 const placeOf = (room: InsideRoom): number => room.building * 64 + room.unit;
@@ -75,7 +78,7 @@ export function grocerySlots(g: TownGround, room: InsideRoom): PlacedPerson[] {
 }
 
 type SlotState = { frozen: boolean; rejoin: number; fromX: number; fromZ: number; greeted: number };
-type RoomState = { sim: RoomSim; seen: number; slots: SlotState[]; momentAt: number };
+type RoomState = { sim: RoomSim; seen: number; slots: SlotState[]; momentAt: number; /** The frame (the people's clock count) a slice of warming was last done in, and the real time the dark hold began waiting for it (-1 none). */ slicedAt: number; holdSince: number };
 
 /** The room's own state, by the room itself (ids repeat from one world to the next). */
 const STATES = new Map<InsideRoom, RoomState>();
@@ -92,6 +95,138 @@ const SLOT_KEYS: number[] = [];
 const SLOT_SEEN: Seen[] = [];
 const now = (): number => (typeof performance === "undefined" ? 0 : performance.now());
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------- warming ahead
+
+/** The most wall time a frame spends warming rooms near the player's door (ms): the warm-up is done in slices of this, a few frames' worth, so no frame is a hitch. */
+export const WARM_SLICE_MS = 2;
+/** The slice in the dark hold before a room is shown (ms), and the longest the hold waits for a warm-up before the room is shown anyway (ms). */
+export const HOLD_SLICE_MS = 4;
+export const HOLD_MAX_MS = 3000;
+/** How many rooms are kept warm at once, and how far from the room's street door the player may go before its warm room is let go (m). */
+export const WARM_KEEP = 2;
+export const WARM_DROP_M = 20;
+/** The most rooms' states kept in all. */
+const STATES_MAX = 4;
+
+/** The rooms kept warm, the oldest first. */
+const WARM: InsideRoom[] = [];
+
+const isGrocery = (room: InsideRoom): boolean => room.name === "grocery" && room.site === undefined;
+
+/** The room's state, made (the sim: its nav is the worker's if it has come, else built here, which is timed) if there is none. */
+function stateOf(room: InsideRoom): RoomState {
+  let st = STATES.get(room);
+  if (st !== undefined) return st;
+  const primed = navReady(room);
+  const n0 = now();
+  const sim = newRoomSim(room);
+  noteNav(primed ? 0 : now() - n0);
+  st = { sim, seen: -1, slots: [], momentAt: -1e9, slicedAt: -1, holdSince: -1 };
+  for (let i = 0; i < 5; i++) st.slots.push({ frozen: false, rejoin: 1, fromX: 0, fromZ: 0, greeted: -1 });
+  STATES.set(room, st);
+  while (STATES.size > STATES_MAX) {
+    let oldest: InsideRoom | null = null;
+    for (const [r, held] of STATES) if (r !== room && !WARM.includes(r) && held !== CURRENT && (oldest === null || held.seen < (STATES.get(oldest) as RoomState).seen)) oldest = r;
+    if (oldest === null) break;
+    STATES.delete(oldest);
+  }
+  return st;
+}
+
+/** Brings a state's sim toward the time asked, in slices of the budget while it is warming, timing the warm-up. True once the sim is at the time. */
+function advance(st: RoomState, T: number, local: LocalFeed | null, budgetMs: number, clock: () => number): boolean {
+  const sim = st.sim;
+  const warmsBefore = sim.warms;
+  const was = sim.warming;
+  const t0 = clock();
+  const done = advanceSliced(sim, T, local, budgetMs, clock);
+  const ms = clock() - t0;
+  if (was || sim.warms !== warmsBefore) {
+    noteWarm(ms, !was);
+    noteSlice(ms);
+    st.slicedAt = ROOM_FEED.clocks;
+  }
+  return done;
+}
+
+/**
+ * The player is near a grocery's street door (the page asks as it makes the room's arrays ahead): its room is kept warm, so that entering it finds its shoppers where the schedule has them. It is warmed in slices (`stepWarm`)
+ * and stepped each frame until the player enters it or goes over `WARM_DROP_M` from the door; at most `WARM_KEEP` rooms are warm at once. Only a room whose nav is at hand is warmed (the worker made it with the room's
+ * arrays); one built here is built on entering, and warmed in the dark hold (`holdWarm`).
+ */
+export function warmNear(room: InsideRoom): void {
+  if (!isGrocery(room) || !navReady(room)) return;
+  const at = WARM.indexOf(room);
+  if (at >= 0) WARM.splice(at, 1);
+  WARM.push(room);
+  stateOf(room);
+  while (WARM.length > WARM_KEEP) {
+    const gone = WARM.shift() as InsideRoom;
+    STATES.delete(gone);
+  }
+}
+
+/** The sim kept for a room, for a test (undefined where there is none). */
+export const warmedSim = (room: InsideRoom): RoomSim | undefined => STATES.get(room)?.sim;
+
+/** The rooms warm now, for a test. */
+export const warmRooms = (): readonly InsideRoom[] => WARM;
+
+/** Lets go of every warm room and every state (a test's). */
+export function forgetRoomLife(): void {
+  WARM.length = 0;
+  STATES.clear();
+  CURRENT = null;
+}
+
+/**
+ * One frame of the street (or of the hold at a door): the player is at (x, z); the warm rooms are let go if over `WARM_DROP_M` from their door, and the rest are warmed or stepped for at most `WARM_SLICE_MS` in all. The
+ * room the player is in (`here`, its id) is the hook's own. Nothing is done before the people have had a frame (the hour is not known).
+ */
+export function stepWarm(x: number, z: number, here: number, clock: () => number = now): void {
+  if (WARM.length === 0) return;
+  for (let i = WARM.length - 1; i >= 0; i--) {
+    const room = WARM[i] as InsideRoom;
+    const out = arriveOut(room);
+    if ((out.x - x) * (out.x - x) + (out.z - z) * (out.z - z) > WARM_DROP_M * WARM_DROP_M) {
+      WARM.splice(i, 1);
+      if (here !== room.id) STATES.delete(room);
+    }
+  }
+  if (ROOM_FEED.clocks === 0 || WARM.length === 0) return;
+  const t0 = clock();
+  const T = ROOM_FEED.hour * HOUR_S;
+  for (const room of WARM) {
+    const st = STATES.get(room);
+    if (st === undefined || room.id === here || st.slicedAt === ROOM_FEED.clocks) continue;
+    const left = WARM_SLICE_MS - (clock() - t0);
+    if (left <= 0) break;
+    advance(st, T, null, left, clock);
+  }
+  noteFrame(clock() - t0, 0);
+}
+
+/**
+ * The dark hold before a grocery is shown (the room is being entered or is the player's): its warm-up, if it was not done ahead, goes on in slices of `HOLD_SLICE_MS`, and the answer is whether the room may be shown
+ * (its people are where the schedule has them). Never in one frame. After `HOLD_MAX_MS` of waiting it may be shown anyway (the hook goes on with the warm-up). Not a grocery, or no clock yet: true.
+ */
+export function holdWarm(room: InsideRoom, clock: () => number = now): boolean {
+  if (!isGrocery(room) || ROOM_FEED.clocks === 0) return true;
+  const st = stateOf(room);
+  const T = ROOM_FEED.hour * HOUR_S;
+  if (!needsWarm(st.sim, T)) {
+    st.holdSince = -1;
+    return true;
+  }
+  const t0 = clock();
+  if (st.holdSince < 0) st.holdSince = t0;
+  if (t0 - st.holdSince > HOLD_MAX_MS) return true;
+  advance(st, T, null, HOLD_SLICE_MS, clock);
+  const done = !needsWarm(st.sim, T);
+  if (done) st.holdSince = -1;
+  return done;
+}
+
 /**
  * One frame, in `stepWaiter` after the reactions: does nothing but in a grocery. `people` are those drawn now; the room's slots are those with the room's place, in key order; the keeper is the fixed person with no
  * place nearest the counter. `blocked` and `leave` are the hook's own: a body `leave` says a reaction holds is left alone.
@@ -99,8 +234,8 @@ const now = (): number => (typeof performance === "undefined" ? 0 : performance.
 export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, blocked: (x: number, z: number) => boolean, leave?: (key: number) => boolean): void {
   void blocked;
   if (room === undefined || room.name !== "grocery") return;
-  installRoomLife();
   const t0 = now();
+  installRoomLife();
   // The slots: everyone drawn with this room's place, in the order of their keys.
   const place0 = placeOf(room);
   SLOT_KEYS.length = 0;
@@ -114,19 +249,13 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
     SLOT_SEEN.splice(at, 0, p);
   }
   if (SLOT_SEEN.length === 0) return;
-  let st = STATES.get(room);
-  if (st === undefined) {
-    const n0 = now();
-    const sim = newRoomSim(room);
-    st = { sim, seen: set.clock, slots: [], momentAt: -1e9 };
-    for (let i = 0; i < 5; i++) st.slots.push({ frozen: false, rejoin: 1, fromX: 0, fromZ: 0, greeted: -1 });
-    STATES.set(room, st);
-    noteEnter(now() - n0, 0);
-  }
+  const st = stateOf(room);
+  // Entering: the first frame of this room's life, or the first after the player was away from it.
+  const entering = st.seen < 0 || set.clock - st.seen > ENTER_GAP_S;
   st.seen = set.clock;
   CURRENT = st;
   bindRoomLife(st.sim);
-  for (const [other, held] of STATES) if (other !== room && set.clock - held.seen > KEEP_S) STATES.delete(other);
+  for (const [other, held] of STATES) if (other !== room && !WARM.includes(other) && held.seen >= 0 && set.clock - held.seen > KEEP_S) STATES.delete(other);
   const sim = st.sim;
 
   // The player, as the room's people see them.
@@ -149,12 +278,13 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
   }
   const before = sim.abs;
   const warmsBefore = sim.warms;
+  const wasWarming = sim.warming;
   const w0 = now();
-  advanceTo(sim, ROOM_FEED.hour * HOUR_S, local);
+  advance(st, ROOM_FEED.hour * HOUR_S, local, WARM_SLICE_MS, now);
   const stepMs = now() - w0;
-  const warmed = sim.warms !== warmsBefore;
+  const warmed = wasWarming || sim.warms !== warmsBefore;
   const steps = warmed ? 0 : sim.abs - before;
-  if (warmed) noteEnter(0, stepMs);
+  void stepMs;
 
   // Each slot: the actor's place as an offset from the slot's own, in the mind.
   for (let i = 0; i < SLOT_SEEN.length && i < sim.actors.length; i++) {
@@ -237,5 +367,7 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
       }
     }
   }
-  noteFrame(now() - t0, steps);
+  const frameMs = now() - t0;
+  noteFrame(frameMs, steps);
+  if (entering) noteEnterFrame(frameMs);
 }
