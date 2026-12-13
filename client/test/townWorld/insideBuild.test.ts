@@ -20,13 +20,16 @@ vi.mock("@babylonjs/lite", async (original) => ({
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { insideArrays, insideGeometry, insideWork } from "../../src/game/town/insideGeometry.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
-import { buildKey, serveBuild, transferOf, type BuildReply } from "../../src/game/town/insideBuild.js";
+import { buildKey, serveBuild, serveMessage, transferOf, type BuildReply } from "../../src/game/town/insideBuild.js";
 import { createInsideParts, BUILD_AFTER, PREBUILD_KEEP, PREBUILD_WAIT_MS, type BuildWorker, type InsideHost } from "../../src/game/town/insideParts.js";
-import type { BuildRequest } from "../../src/game/town/insideBuild.js";
+import type { BuildMessage, BuildRequest } from "../../src/game/town/insideBuild.js";
 import { roomDebug } from "../../src/game/town/roomDebug.js";
 import { roomDrawn } from "../../src/game/insideReady.js";
 import { DOOR_TICKS, GOING_IN, INSIDE, OUTSIDE, arriveOut, insideRooms, type Inside } from "../../src/sim/inside/rooms.js";
 import { groundOf } from "./roomMeshes.js";
+import { planeGround } from "../../src/game/town/villageBuildings.js";
+import { roomOf } from "../../src/sim/inside/rooms.js";
+import { shops } from "../inside/villageRoomsHelp.js";
 
 function fnv(h: number, a: ArrayBufferView): number {
   const b = new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
@@ -60,6 +63,25 @@ describe("a room's work is plain data", () => {
   });
 });
 
+describe("a village room's work is plain data too", () => {
+  it("clones whole and gives the same arrays as made directly (the first shops of seed 20261121's villages)", () => {
+    const seed = 20261121;
+    let tried = 0;
+    for (const shop of shops([seed])) {
+      if (tried >= 3) break;
+      const room = roomOf(seed, shop.place);
+      if (room === undefined) continue;
+      const g = planeGround(seed, shop.v);
+      const work = insideWork(g, room, "full", true);
+      const clone = structuredClone(work);
+      expect(clone, shop.label).toEqual(work);
+      expect(digest(insideArrays(clone)), shop.label).toBe(digest(insideGeometry(g, room, "full", undefined, true)));
+      tried++;
+    }
+    expect(tried).toBeGreaterThan(0);
+  }, 120000);
+});
+
 describe("serveBuild", () => {
   it("posts the arrays of the work with every typed array in the transfer list, and the same arrays as made directly", () => {
     const g = groundOf(6);
@@ -76,6 +98,12 @@ describe("serveBuild", () => {
     expect(transfer).toEqual(transferOf(reply.arrays));
     expect(transfer.length).toBeGreaterThanOrEqual(6);
     expect(buildKey(6, room.id, "full", true)).not.toBe(buildKey(6, room.id, "full", false));
+  });
+
+  it("answers a hello with ready and nothing else", () => {
+    const posted: BuildReply[] = [];
+    serveMessage({ op: "hello" }, (r) => posted.push(r));
+    expect(posted).toEqual([{ op: "ready" }]);
   });
 
   it("posts a failed reply, with the reason, when the work throws", () => {
@@ -97,11 +125,17 @@ const mainOf = (id: number) => mocks.made.filter((m) => m.name === `inside_${id}
 function fakeWorker() {
   const w = {
     posts: [] as BuildRequest[],
+    hellos: 0,
     served: 0,
     onmessage: null as BuildWorker["onmessage"],
     onerror: null as BuildWorker["onerror"],
-    post(m: BuildRequest) {
-      w.posts.push(m);
+    post(m: BuildMessage) {
+      if (m.op === "hello") w.hellos++;
+      else w.posts.push(m);
+    },
+    /** The worker's script has loaded and answers its hello. */
+    ready() {
+      w.onmessage?.({ op: "ready" });
     },
     /** Serves the oldest post not yet served, as the real worker would (the request cloned, the reply as posted). */
     serve() {
@@ -174,6 +208,59 @@ describe("a room made ahead by the worker", () => {
     expect(p.built()).toBe(2);
     expect(roomDebug().last()).toMatchObject({ source: "worker", waitMs: 0 });
     expect(w.posts).toHaveLength(1);
+  });
+
+  it("is warmed on the first frame (one hello, no room asked for), and the read-out says whether it had answered before a build", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(OUTSIDE, 0));
+    p.frame(at(OUTSIDE, 0));
+    expect(w.hellos).toBe(1);
+    expect(w.posts).toHaveLength(0);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    w.serve();
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(roomDebug().last()).toMatchObject({ id: 2, source: "worker", ready: false });
+    w.ready();
+    p.frame(at(OUTSIDE, 0));
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(roomDebug().last()).toMatchObject({ id: 2, source: "worker", ready: true });
+  });
+
+  it("waits for the worker for 1500 ms, not less", () => {
+    expect(PREBUILD_WAIT_MS).toBe(1500);
+  });
+
+  it("goes next when the click is on a room while a speculative one is in flight: asked as soon as that reply comes, and built from the worker with no build on the page", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    const a = near(2, 5);
+    for (let i = 0; i < 20; i++) p.frame(at(OUTSIDE, 0), false, a.x, a.z);
+    expect(w.posts).toHaveLength(1);
+    // The click is on the bar while the cafe's is being made.
+    p.frame(at(GOING_IN, 1, DOOR_TICKS));
+    p.frame(at(GOING_IN, 1, BUILD_TICK));
+    expect(w.posts).toHaveLength(1);
+    expect(p.built()).toBe(0);
+    now += 400;
+    p.frame(at(GOING_IN, 1, BUILD_TICK - 1));
+    expect(p.built()).toBe(0);
+    w.serve();
+    // At once, with no frame between: the bar's is posted.
+    expect(w.posts.map((m) => m.key.split(":")[1])).toEqual(["2", "1"]);
+    p.frame(at(GOING_IN, 1, BUILD_TICK - 2));
+    expect(p.built()).toBe(0);
+    w.serve();
+    p.frame(at(GOING_IN, 1, BUILD_TICK - 3));
+    expect(p.built()).toBe(1);
+    expect(roomDebug().last()).toMatchObject({ id: 1, source: "worker", waitMs: 400 });
+    // The cafe's finished into the cache: entering it takes no post.
+    p.frame(at(OUTSIDE, 0));
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(w.posts).toHaveLength(2);
   });
 
   it("makes one at a time: a nearer room waits for the one in flight, and is asked for after its reply", () => {

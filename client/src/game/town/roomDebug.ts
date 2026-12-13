@@ -13,7 +13,8 @@ export type BuildParts = { geometryMs: number; bakeMs: number; stackedMs: number
 export type RoomBuilt = { id: number; name: string; vertices: number; triangles: number; bytes: number; buildMs: number; parts: BuildParts; own: boolean; outsideVertices?: number; glassVertices?: number;
   /** Where the arrays came from: `worker` (made off the page's thread before the click: `insideBuild.ts`) or `sync` (made by this frame). */ source: "worker" | "sync";
   /** Ms this room's build was put off waiting for the worker (0 when the arrays were there, or the worker was not asked). */ waitMs: number;
-  /** Ms the worker took to make the arrays (0 for `sync`). `buildMs` is only the page's thread's time in the frame that built. */ workerMs: number };
+  /** Ms the worker took to make the arrays (0 for `sync`). `buildMs` is only the page's thread's time in the frame that built. */ workerMs: number;
+  /** Whether the worker had answered its hello (its script loaded and its modules evaluated) before this build: a cold worker is told from a warm one. */ ready: boolean };
 
 /** One of the town's rooms: its id and name, the unit's tenant, the building, the point in the street a player arrives out at, its size in metres, and (a grocery's) its arrangement, character (`mercantile` or `market`), palette (0 to 3) and stock (0 to 2). */
 export type RoomRow = { id: number; name: string; tenant: string; building: number; doorX: number; doorZ: number; width: number; depth: number; arrangement: string; character: string; palette: number; goods: number };

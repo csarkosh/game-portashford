@@ -20,10 +20,17 @@ export function buildKey(seed: number, roomId: number, detail: Detail, glass: bo
 /** What the page posts: build this room's arrays from this work. */
 export type BuildRequest = { readonly op: "build"; readonly key: string; readonly work: InsideWork };
 
+/** What the page posts to warm the worker: nothing to do, answered with `ready` once its script is loaded and its modules are evaluated (the first request is then served at once). */
+export type HelloRequest = { readonly op: "hello" };
+
+/** What the worker is sent. */
+export type BuildMessage = BuildRequest | HelloRequest;
+
 /** What the worker answers: the arrays (every typed array of them handed over), with the worker's own time; or why it could not. */
 export type BuildReply =
   | { readonly op: "built"; readonly key: string; readonly arrays: InsideArrays; readonly ms: number }
-  | { readonly op: "failed"; readonly key: string; readonly why: string };
+  | { readonly op: "failed"; readonly key: string; readonly why: string }
+  | { readonly op: "ready" };
 
 /** Every distinct buffer of the typed arrays of a room's arrays, for a post's transfer list. */
 export function transferOf(a: InsideArrays): ArrayBuffer[] {
@@ -46,6 +53,12 @@ export function serveBuild(msg: BuildRequest, post: (reply: BuildReply, transfer
     return;
   }
   post({ op: "built", key: msg.key, arrays, ms: clock() - t0 }, transferOf(arrays));
+}
+
+/** One message served: a hello is answered `ready`, a request is built (`serveBuild`). */
+export function serveMessage(msg: BuildMessage, post: (reply: BuildReply, transfer: Transferable[]) => void, clock?: () => number): void {
+  if (msg.op === "hello") post({ op: "ready" }, []);
+  else serveBuild(msg, post, clock);
 }
 
 /** A copy of what a build keeps hold of or changes: the surface and uvs (the layers are laid on them in place), and the positions and indices (a mesh may hold them as they are). */

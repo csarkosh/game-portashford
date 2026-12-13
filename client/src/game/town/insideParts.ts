@@ -31,7 +31,7 @@ import { DOOR_TICKS, GOING_IN, GOING_OUT, OUTSIDE, arriveOut, fromRoom, isInRoom
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
-import { buildKey, copiedForUse, type BuildReply, type BuildRequest } from "./insideBuild.js";
+import { buildKey, copiedForUse, type BuildMessage, type BuildReply, type BuildRequest } from "./insideBuild.js";
 import { insideGeometry, insideWork, type InsideArrays } from "./insideGeometry.js";
 import { recordBuild, roomDebug, useSeed } from "./roomDebug.js";
 import { retargetLayers } from "./insideLayers.js";
@@ -61,8 +61,11 @@ export const PREBUILD_NEAR = 8;
 export const PREBUILD_EVERY = 10;
 /** How many rooms' arrays are kept made, oldest let go first. */
 export const PREBUILD_KEEP = 2;
-/** The longest a room's build is put off for the worker (ms), counted from the first frame it could have been built: after it the page builds the room itself. */
-export const PREBUILD_WAIT_MS = 250;
+/**
+ * The longest a room's build is put off for the worker (ms), counted from the first frame it could have been built: after it the page builds the room itself. A put-off build costs no frame time (the screen is
+ * dark and the player can walk on the design), a build on the page is a hitch, so the page waits for a worker that is working.
+ */
+export const PREBUILD_WAIT_MS = 1500;
 
 /** The id of the room the player is where: its id in INSIDE and GOING_OUT, else 0. */
 export function whereOf(inside: Inside | undefined): number {
@@ -124,7 +127,7 @@ export type InsideHost = {
 
 /** As much of a worker as the part uses: a request posted, a reply or a failure heard. */
 export type BuildWorker = {
-  post(message: BuildRequest): void;
+  post(message: BuildMessage): void;
   onmessage: ((reply: BuildReply) => void) | null;
   onerror: (() => void) | null;
   terminate?(): void;
@@ -199,6 +202,11 @@ export function createInsideParts(host: InsideHost): InsideParts {
   let worker: BuildWorker | null = null;
   let workerOff = host.worker === undefined && typeof Worker !== "function";
   let closed = false;
+  // Whether the worker has answered its hello, and whether it has been made (it is warmed on the first frame).
+  let ready = false;
+  let warmed = false;
+  // The room the player has asked for (the hold or the room itself) whose arrays are not there yet: asked for as soon as the worker is free.
+  let wantedNow: InsideRoom | null = null;
   // When the room being waited for was first put off for the worker, and the frame count for the throttled look.
   let waitingSince = -1;
   let waitingRoom = 0;
@@ -206,7 +214,12 @@ export function createInsideParts(host: InsideHost): InsideParts {
 
   const keyOf = (r: InsideRoom): string => buildKey(host.ground.seed, r.id, host.detail, host.through !== null && host.textured);
   const heard = (reply: BuildReply): void => {
-    if (closed || reply.key !== inflight) return;
+    if (closed) return;
+    if (reply.op === "ready") {
+      ready = true;
+      return;
+    }
+    if (reply.key !== inflight) return;
     inflight = null;
     if (reply.op === "failed") {
       console.warn("a room's arrays could not be made ahead; the page makes them:", reply.why);
@@ -216,6 +229,31 @@ export function createInsideParts(host: InsideHost): InsideParts {
     if (cache.has(reply.key)) return;
     cache.set(reply.key, { arrays: reply.arrays, ms: reply.ms });
     while (cache.size > PREBUILD_KEEP) cache.delete(cache.keys().next().value as string);
+    // A room the player is waiting for goes next (what was in flight has finished into the cache, and is kept while there is room for it).
+    if (wantedNow !== null) ask(wantedNow);
+  };
+  /** Makes the worker (once) and says hello to it, so that its script loads and its modules evaluate before the first room is asked for. False if there is none. */
+  const start = (): boolean => {
+    if (worker !== null) return true;
+    if (workerOff || closed) return false;
+    try {
+      worker = (host.worker ?? realWorker)();
+      worker.onmessage = heard;
+      worker.onerror = () => {
+        // The worker is lost: what it was making is the page's, and it is not asked again.
+        workerOff = true;
+        ready = false;
+        if (inflight !== null) failed.add(inflight);
+        inflight = null;
+      };
+      worker.post({ op: "hello" });
+    } catch (error) {
+      console.warn("the room worker could not be made; the page makes the rooms:", error);
+      worker = null;
+      workerOff = true;
+      return false;
+    }
+    return true;
   };
   /** Asks the worker to make a room's arrays, if it is not made, not being made, not failed, and nothing else is being made. Whether the room's key is now in flight. */
   const ask = (r: InsideRoom): boolean => {
@@ -232,17 +270,8 @@ export function createInsideParts(host: InsideHost): InsideParts {
       return false;
     }
     try {
-      if (worker === null) {
-        worker = (host.worker ?? realWorker)();
-        worker.onmessage = heard;
-        worker.onerror = () => {
-          // The worker is lost: what it was making is the page's, and it is not asked again.
-          workerOff = true;
-          if (inflight !== null) failed.add(inflight);
-          inflight = null;
-        };
-      }
-      worker.post({ op: "build", key, work });
+      if (!start()) return false;
+      (worker as BuildWorker).post({ op: "build", key, work });
     } catch (error) {
       console.warn("the room worker could not be used; the page makes the rooms:", error);
       workerOff = true;
@@ -448,7 +477,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
     room = r.id;
     const buildMs = performance.now() - t0;
     recordBuild({
-      id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs, parts: { geometryMs, bakeMs, stackedMs, retargetMs, packMs, uploadMs: Math.max(0, buildMs - geometryMs - retargetMs - packMs) }, own, outsideVertices, glassVertices,
+      id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs, parts: { geometryMs, bakeMs, stackedMs, retargetMs, packMs, uploadMs: Math.max(0, buildMs - geometryMs - retargetMs - packMs) }, own, outsideVertices, glassVertices, ready,
       source: ahead === null ? "sync" : "worker", waitMs, workerMs: ahead === null ? 0 : ahead.ms,
     });
   };
@@ -456,6 +485,11 @@ export function createInsideParts(host: InsideHost): InsideParts {
   return {
     frame(inside, keyed = false, x, z) {
       frames++;
+      // The worker is made and warmed on the first frame, so that its first room is not waited on its script's load.
+      if (!warmed) {
+        warmed = true;
+        start();
+      }
       const here = whereOf(inside);
       // A mine is not drawn here (the forest's own part draws it, and says whether it is drawn): this part holds nothing of it, builds nothing, and leaves `setRoomDrawn` to that part.
       if (isMinePlace(here) || isMinePlace(wantedOf(inside)) || (inside !== undefined && inside.phase === GOING_IN && isMinePlace(inside.place))) {
@@ -492,15 +526,22 @@ export function createInsideParts(host: InsideHost): InsideParts {
           }
           // Being made ahead: put off, as for the textures, and the screen stays dark; until the worker answers or `PREBUILD_WAIT_MS` has passed.
           const late = waitingSince >= 0 && clock() - waitingSince >= PREBUILD_WAIT_MS;
-          if (made === null && inflight === key && !late) {
+          // Not made yet: asked for now if the worker is free, else when what it is making is done (`wantedNow`, in `heard`); the page builds only where the worker cannot, or after `PREBUILD_WAIT_MS`.
+          if (made === null && !late) {
+            wantedNow = r;
+            ask(r);
+          }
+          // Asking can find the worker unusable (it could not be made, or the room's work could not): then the page builds.
+          if (made === null && !late && !workerOff && !failed.has(key)) {
             if (waitingSince < 0) waitingSince = clock();
           } else {
+            wantedNow = null;
             build(r, made, waitingSince < 0 ? 0 : clock() - waitingSince);
             makeLeaves(r, keyed);
             waitingRoom = 0;
             waitingSince = -1;
           }
-        }
+        } else wantedNow = null;
       } else if (room !== 0 && leafShutShown === keyed) {
         // The key came (or went): the other pose is shown.
         showLeaf(keyed);
