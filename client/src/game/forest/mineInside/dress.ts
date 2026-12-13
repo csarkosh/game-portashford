@@ -12,7 +12,7 @@
  */
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { CAP_R, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
-import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
+import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import { CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, type FittingCar, type FittingChute, type FittingHeap, type MineFittings } from "../../../sim/forest/mineFittings.js";
 import { MeshBuilder, hash01, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { Fx } from "../../town/townSurface.js";
@@ -41,7 +41,7 @@ export type Ctx = {
   readonly v: (s: number, y: number, d: number) => Vec3;
   /** The roof's height at `(s, d)`, metres. */
   readonly roofAt: (i: number, j: number) => number;
-  /** The highest the floor stands in the half-metre square round `(s, d)`, metres (a relief of 4 cm, 2 cm either side of the walking plane): what a flat thing on the floor lies over. */
+  /** The highest the floor stands in the lattice square round `(s, d)`, metres (a relief of 4 cm, 2 cm either side of the walking plane): what a flat thing on the floor lies over. */
   readonly floorAt: (s: number, d: number) => number;
   readonly lamps: Lamp[];
   /** Where the solid fittings stand: the picture and the walking (`sim/inside/designs/mine.ts`) both come from this. */
@@ -54,8 +54,13 @@ export type Ctx = {
   readonly glass: MeshBuilder | null;
 };
 
+/** Half the width of a passage (and of a cell), metres. */
+export const PASSAGE_HALF = MAZE_CELL / 2;
+/** The rock's lattice: the squares along a cell's edge, and a square's side, metres. */
+export const SQ = 4;
+export const Q = MAZE_CELL / SQ;
 /** The mouth: the door's centre along the room's front, and its opening. */
-export const MOUTH_S = MOUTH_COL * 2 + 1;
+export const MOUTH_S = MOUTH_COL * MAZE_CELL + PASSAGE_HALF;
 export const DOOR_HALF = 0.7;
 export const DOOR_HEAD = 1.9;
 /** The daylight's pane: how far beyond the door plane it stands, its glow (just under 1: a lens is 1 or more), and its colour (a cool white past 1). */
@@ -64,13 +69,13 @@ export const PANEL_GLOW = 0.95;
 const PANEL_COLOUR: Rgb = [1.5, 1.65, 1.8];
 /** The roof over the mouth's front row of lattice points: over the door's head. */
 export const MOUTH_ROOF = 2.3;
-/** The sleeve of rock that runs from the mouth cell's front (d = 0) out to the pane (`geometry.ts`): its length (the pane stands 5 cm beyond its end), how much wider (a share of the passage's metre half width) and higher (a share of `MOUTH_ROOF`) it opens, and how far the pane overlaps the sleeve's widest and highest. */
+/** The sleeve of rock that runs from the mouth cell's front (d = 0) out to the pane (`geometry.ts`): its length (the pane stands 5 cm beyond its end), how much wider (a share of the passage's half width) and higher (a share of `MOUTH_ROOF`) it opens, and how far the pane overlaps the sleeve's widest and highest. */
 export const SLEEVE_LEN = 4;
 export const SLEEVE_FLARE = 0.28;
 export const SLEEVE_RISE = 0.1;
 const PANE_MARGIN = 0.15;
 /** The pane: half its width about the door's centre, its top and its foot (the apron's level), room frame metres. */
-export const PANE_HALF = 1 + SLEEVE_FLARE + PANE_MARGIN;
+export const PANE_HALF = PASSAGE_HALF * (1 + SLEEVE_FLARE) + PANE_MARGIN;
 export const PANE_TOP = MOUTH_ROOF * (1 + SLEEVE_RISE) + PANE_MARGIN;
 export const PANE_BOTTOM = -0.015;
 /** The track runs out to the pane along the first leg (a hair short of it). */
@@ -184,7 +189,7 @@ function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number
 }
 
 /** The cell's centre in metres. */
-const cs = (c: number): number => c * 2 + 1;
+const cs = (c: number): number => c * MAZE_CELL + PASSAGE_HALF;
 
 const cellOf = (idx: number): { c: number; r: number } => ({ c: idx % MAZE_COLS, r: floor(idx / MAZE_COLS) });
 
@@ -215,8 +220,8 @@ function mouth(c: Ctx): void {
   const lean = (h01(c, 1, 61) - 0.5) * 0.06;
   const d = 0.2;
   const wood = woodAlbedo(c, 700);
-  for (const sg of [-1, 1]) pole(c, [MOUTH_S + sg * 0.86, 0.02, d], [MOUTH_S + sg * 0.77 + lean, 1.98, d + 0.02], POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, 701 + sg), { wear: 0.3, wearKind: "grime" });
-  pole(c, [MOUTH_S - 0.98, 2.04, d], [MOUTH_S + 0.98, 2.0 + lean, d + 0.02], CAP_R, 8, "planks_weathered", wood, { wear: 0.3, wearKind: "grime" });
+  for (const sg of [-1, 1]) pole(c, [MOUTH_S + sg * (PASSAGE_HALF - 0.14), 0.02, d], [MOUTH_S + sg * (PASSAGE_HALF - 0.23) + lean, 1.98, d + 0.02], POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, 701 + sg), { wear: 0.3, wearKind: "grime" });
+  pole(c, [MOUTH_S - (PASSAGE_HALF - 0.02), 2.04, d], [MOUTH_S + (PASSAGE_HALF - 0.02), 2.0 + lean, d + 0.02], CAP_R, 8, "planks_weathered", wood, { wear: 0.3, wearKind: "grime" });
 }
 
 // ---------------------------------------------------------------------------------------------------------------- timber
@@ -236,7 +241,7 @@ function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number): v
     const extra = sg === leanSide ? 0.22 : 0;
     const jit = (h01(c, id, 5 + sg) - 0.5) * 0.1;
     const topY = hc - 0.1 - (sg === leanSide ? 0.14 : 0);
-    pole(c, at(sg * 0.83, 0.025, (h01(c, id, 9 + sg) - 0.5) * 0.05), at(sg * (0.83 - BATTER - extra) + jit, topY, (h01(c, id, 7 + sg) - 0.5) * 0.12), POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, id + sg + 3), more);
+    pole(c, at(sg * (PASSAGE_HALF - 0.17), 0.025, (h01(c, id, 9 + sg) - 0.5) * 0.05), at(sg * (PASSAGE_HALF - 0.17 - BATTER - extra) + jit, topY, (h01(c, id, 7 + sg) - 0.5) * 0.12), POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, id + sg + 3), more);
   }
   const drop = leanSide === 0 ? 0 : 0.14;
   const yL = hc - (leanSide < 0 ? drop : 0);
@@ -246,16 +251,16 @@ function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number): v
     // A cracked cap: two pieces, the one end sagging, a gap and a skew between them.
     const cut = -0.25 + 0.5 * h01(c, id, 14);
     const yCut = hc - 0.04;
-    pole(c, at(-0.92, yL, 0), at(cut - 0.02, yCut, tilt * 0.4), CAP_R, 7, "planks_weathered", woodAlbedo(c, id + 20), more);
-    pole(c, at(cut + 0.02, yCut - 0.07, tilt * 0.4 + 0.03), at(0.92, yR - 0.05, tilt), CAP_R - 0.01, 7, "planks_weathered", woodAlbedo(c, id + 21), more);
+    pole(c, at(-(PASSAGE_HALF - 0.08), yL, 0), at(cut - 0.02, yCut, tilt * 0.4), CAP_R, 7, "planks_weathered", woodAlbedo(c, id + 20), more);
+    pole(c, at(cut + 0.02, yCut - 0.07, tilt * 0.4 + 0.03), at(PASSAGE_HALF - 0.08, yR - 0.05, tilt), CAP_R - 0.01, 7, "planks_weathered", woodAlbedo(c, id + 21), more);
   } else {
-    pole(c, at(-0.92, yL, 0), at(0.92, yR, tilt), CAP_R, 8, "planks_weathered", woodAlbedo(c, id + 22), more);
+    pole(c, at(-(PASSAGE_HALF - 0.08), yL, 0), at(PASSAGE_HALF - 0.08, yR, tilt), CAP_R, 8, "planks_weathered", woodAlbedo(c, id + 22), more);
   }
   // Lagging: short poles laid along the passage over the cap.
   const top = hc + CAP_R + 0.03;
   for (let k = 0; k < 4; k++) {
     if (h01(c, id, 30 + k) < 0.2) continue;
-    const q = -0.62 + 0.41 * k + (h01(c, id, 34 + k) - 0.5) * 0.1;
+    const q = (-0.62 + 0.41 * k) * PASSAGE_HALF + (h01(c, id, 34 + k) - 0.5) * 0.1;
     const l = 0.35 + 0.15 * h01(c, id, 38 + k);
     pole(c, at(q, top + (h01(c, id, 42 + k) - 0.5) * 0.04, -l), at(q, top, l), 0.035, 5, "planks_weathered", woodAlbedo(c, id + 50 + k), more);
   }
@@ -331,7 +336,7 @@ function track(c: Ctx): void {
     const pe = pts[leg.b] as { s: number; d: number };
     const turnStart = li > 0;
     const turnEnd = li < legs.length - 1;
-    const back = li === 0 ? 1 + TRACK_OUT : 0;
+    const back = li === 0 ? PASSAGE_HALF + TRACK_OUT : 0;
     const sStart = ps.s + us * (turnStart ? 0.45 : -back);
     const dStart = ps.d + ud * (turnStart ? 0.45 : -back);
     const sEnd = pe.s - us * (turnEnd ? 0.45 : 0);
@@ -415,7 +420,7 @@ function oreCar(c: Ctx, car: FittingCar): void {
   for (const sgU of [-1, 1]) {
     for (const sgV of [-1, 1]) {
       const wc = pt(sgU * hu * 0.55, sgV * (GAUGE / 2), 0.12);
-      pole(c, [wc[0] - px * sgV * 0.03, wc[1], wc[2] - pd * sgV * 0.03], [wc[0] + px * sgV * 0.04, wc[1], wc[2] + pd * sgV * 0.04], 0.12, 8, "metal_aged", DARK_IRON, { wear: 0.4, wearKind: "grime" });
+      pole(c, [wc[0] - px * sgV * 0.045, wc[1], wc[2] - pd * sgV * 0.045], [wc[0] + px * sgV * 0.04, wc[1], wc[2] + pd * sgV * 0.04], 0.12, 8, "metal_aged", DARK_IRON, { wear: 0.4, wearKind: "grime" });
     }
   }
   c.drawn.push({ kind: "car", i: 0, first, count: c.b.vertices - first });
@@ -512,8 +517,8 @@ function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }
  * larger blocks on it, a broken post or two sticking out, and loose stones run out on the floor. `(s, d)` the open cell's centre, `(ds, dd)` the direction of the caved cell.
  */
 function heap(c: Ctx, f: FittingHeap, n: number): void {
-  const s = f.c * 2 + 1;
-  const d = f.r * 2 + 1;
+  const s = cs(f.c);
+  const d = cs(f.r);
   const ds = f.ds;
   const dd = f.dd;
   const straight = f.straight;
@@ -530,7 +535,7 @@ function heap(c: Ctx, f: FittingHeap, n: number): void {
   const rowT = (row: number): number => (row <= bodyRows ? (row * body) / bodyRows : body + ((row - bodyRows) * (depth - body)) / toeRows);
   // The slope's height at a distance `t` from the end wall: from over the roof down to knee height (0.3) at the body's end, then to the floor.
   const top = (t: number): number => (t <= body ? 0.3 + (roof + 0.3 - 0.3) * Math.pow(max(0, 1 - t / body), 0.9) : 0.3 * (1 - (t - body) / (depth - body)) + 0.05);
-  const at = (t: number, q: number): { s: number; d: number } => ({ s: s + ds * (1 - t) + px * q, d: d + dd * (1 - t) + pd * q });
+  const at = (t: number, q: number): { s: number; d: number } => ({ s: s + ds * (PASSAGE_HALF - t) + px * q, d: d + dd * (PASSAGE_HALF - t) + pd * q });
   // The slope itself: one sheet of angular facets, from a little over the floor where the passage is open up to over the roof at the end wall, wide enough to run into the walls on both sides (the rock hides its edge).
   const cols = 10;
   const first = c.b.vertices;
@@ -543,7 +548,8 @@ function heap(c: Ctx, f: FittingHeap, n: number): void {
       const free = row !== 0 && row !== bodyRows && row !== rows;
       const t = row === 0 ? -0.15 : free ? rowT(row) + (h01(c, k, 98) - 0.5) * 0.14 : rowT(row);
       // The edge columns are wide enough to run into the walls and are not jittered: the drawn fall is the passage's width and a little.
-      const q = col === 0 ? -1.38 : col === cols ? 1.38 : -1.38 + (col * 2.76) / cols + (h01(c, k, 91) - 0.5) * 0.14;
+      const wide = PASSAGE_HALF + 0.38;
+      const q = col === 0 ? -wide : col === cols ? wide : -wide + (col * 2 * wide) / cols + (h01(c, k, 91) - 0.5) * 0.14;
       const hgt = row === rows ? 0.05 : row === 0 ? roof + 0.4 : row === bodyRows ? 0.3 : top(t) * (0.82 + 0.36 * h01(c, k, 92));
       const o = at(t, q);
       line.push([o.s, hgt, o.d]);
@@ -576,7 +582,7 @@ function heap(c: Ctx, f: FittingHeap, n: number): void {
   // A few larger blocks on the slope (within the body).
   for (let k = 0; k < 3; k++) {
     const t = body * (0.3 + 0.3 * h01(c, id + k, 99));
-    const q = (h01(c, id + k, 100) - 0.5) * 1.5;
+    const q = (h01(c, id + k, 100) - 0.5) * 1.5 * PASSAGE_HALF;
     const size = 0.36 + 0.14 * h01(c, id + k, 101);
     const o = at(t, q);
     const y = max(size * 0.8, top(t) - size * 0.45);
@@ -586,7 +592,7 @@ function heap(c: Ctx, f: FittingHeap, n: number): void {
   const posts = 1 + (h01(c, id, 102) < 0.6 ? 1 : 0);
   for (let k = 0; k < posts; k++) {
     const t = body * (0.2 + 0.3 * h01(c, id + k, 103));
-    const q = (h01(c, id + k, 104) - 0.5) * 1.3;
+    const q = (h01(c, id + k, 104) - 0.5) * 1.3 * PASSAGE_HALF;
     const o = at(t, q);
     const base = max(0.2, top(t) - 0.45);
     const lean = (h01(c, id + k, 105) - 0.5) * 0.8;
@@ -598,9 +604,9 @@ function heap(c: Ctx, f: FittingHeap, n: number): void {
   // Loose stones run out on the floor toward the passage.
   for (let k = 0; k < 6; k++) {
     const out = depth + 0.15 + (straight ? 0.9 : 0.05) * h01(c, id + k, 94);
-    const q = (h01(c, id + k, 95) - 0.5) * 1.5;
+    const q = (h01(c, id + k, 95) - 0.5) * 1.5 * PASSAGE_HALF;
     const size = 0.05 + 0.06 * h01(c, id + k, 96);
-    const o = at(min(out, straight ? 2.9 : 1.97), q);
+    const o = at(min(out, straight ? MAZE_CELL + 0.9 : MAZE_CELL - 0.03), q);
     stone(c, o.s, size * 0.8, o.d, size, size * 0.8, size, id + 40 + k);
   }
 }
@@ -611,7 +617,7 @@ function chute(c: Ctx, w: FittingChute): void {
   const d = cs(w.r);
   const px = -w.dd;
   const pd = w.ds;
-  const at = (out: number, q: number, y: number): Vec3 => [s + w.ds * (1 - out) + px * q, y, d + w.dd * (1 - out) + pd * q];
+  const at = (out: number, q: number, y: number): Vec3 => [s + w.ds * (PASSAGE_HALF - out) + px * q, y, d + w.dd * (PASSAGE_HALF - out) + pd * q];
   const wood = woodAlbedo(c, 4100);
   const more = { wear: 0.3, wearKind: "grime" } as const;
   const sf = (u: Vec3, v: Vec3): Surface => surf(c, "planks_weathered", wood, u, v, more);
@@ -643,9 +649,9 @@ function steels(c: Ctx, e: { c: number; r: number; ds: number; dd: number }, id:
   const pd = e.ds;
   const n = 3 + floor(2 * h01(c, id, 110));
   for (let k = 0; k < n; k++) {
-    const q = 0.5 + 0.1 * k + 0.05 * h01(c, id + k, 111);
-    const foot: Vec3 = [s + e.ds * 0.78 + px * q, 0.02, d + e.dd * 0.78 + pd * q];
-    const top: Vec3 = [s + e.ds * 0.97 + px * (q + 0.02), 1.15 + 0.35 * h01(c, id + k, 112), d + e.dd * 0.97 + pd * (q + 0.02)];
+    const q = PASSAGE_HALF - 0.5 + 0.1 * k + 0.05 * h01(c, id + k, 111);
+    const foot: Vec3 = [s + e.ds * (PASSAGE_HALF - 0.22) + px * q, 0.02, d + e.dd * (PASSAGE_HALF - 0.22) + pd * q];
+    const top: Vec3 = [s + e.ds * (PASSAGE_HALF - 0.03) + px * (q + 0.02), 1.15 + 0.35 * h01(c, id + k, 112), d + e.dd * (PASSAGE_HALF - 0.03) + pd * (q + 0.02)];
     pole(c, foot, top, 0.014, 5, "metal_aged", DARK_IRON, { wear: 0.5, wearKind: "grime" });
   }
 }
@@ -664,23 +670,23 @@ function boxes(c: Ctx, e: { c: number; r: number; ds: number; dd: number }, id: 
     const as = px * Math.cos(turn) + e.ds * Math.sin(turn);
     const ad = pd * Math.cos(turn) + e.dd * Math.sin(turn);
     // Across the wall, in a corner: the walking line down the passage's middle stays clear.
-    const q = (k % 2 === 0 ? -0.62 : 0.6) + (h01(c, id + k, 122) - 0.5) * 0.1;
+    const q = (k % 2 === 0 ? -(PASSAGE_HALF - 0.38) : PASSAGE_HALF - 0.4) + (h01(c, id + k, 122) - 0.5) * 0.1;
     // How far the box's corners reach out from the wall, and its centre's distance: its outer face is at most 0.42 m from the wall.
     const reach = hv * Math.cos(turn) + hu * abs(Math.sin(turn));
-    const out = 1 - reach - 0.02 - 0.05 * h01(c, id + k, 123);
+    const out = PASSAGE_HALF - reach - 0.02 - 0.05 * h01(c, id + k, 123);
     const y0 = k === 2 ? 0.27 : 0;
     obox(c, s + e.ds * out + px * q, d + e.dd * out + pd * q, as, ad, hu, hv, y0, y0 + 0.26, "planks_weathered", woodAlbedo(c, 4200 + id + k), { wear: 0.3, wearKind: "grime" });
   }
 }
 
-/** A raise in a chamber's roof (a dark shaft up from a square of it) and the rotten ladder leaning up into it. Returns the roof square (lattice indices) it took, or null. */
+/** A raise in a chamber's roof (a dark shaft up from one lattice square of it, at the middle cell's near corner) and the rotten ladder leaning up into it. Returns the roof square (lattice indices) it took, or null. */
 export function raiseSquare(c: Ctx): { i: number; j: number } | null {
   const ch = c.maze.chambers.find((q) => q.depth === max(...c.maze.chambers.map((z) => z.depth)));
   if (ch === undefined) return null;
   const cm = floor((ch.c0 + ch.c1) / 2);
   const rm = floor((ch.r0 + ch.r1) / 2);
   if (kindAt(c.maze, cm, rm) !== CHAMBER) return null;
-  return { i: 2 * cm, j: 2 * rm };
+  return { i: SQ * cm, j: SQ * rm };
 }
 
 /** The shaft's four walls and its dark cap over a roof square, and the ladder up into it. */
@@ -706,7 +712,7 @@ function raise(c: Ctx, sq: { i: number; j: number }, corner: (i: number, j: numb
   for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     const fs = cx + a * 1.5;
     const fd = cz + b * 1.5;
-    if (!isOpen(c.maze, floor(fs / 2), floor(fd / 2))) continue;
+    if (!isOpen(c.maze, floor(fs / MAZE_CELL), floor(fd / MAZE_CELL))) continue;
     const tipY = roofY + 0.7;
     const px = -b;
     const pd = a;
@@ -742,8 +748,8 @@ function puddles(c: Ctx): void {
       if (h01(c, i, 140) > 0.09) continue;
       count++;
       const rad = 0.3 + 0.3 * h01(c, i, 141);
-      const sc = cs(col) + (h01(c, i, 142) - 0.5) * 0.5;
-      const dc = cs(r) + (h01(c, i, 143) - 0.5) * 0.5;
+      const sc = cs(col) + (h01(c, i, 142) - 0.5) * 0.5 * PASSAGE_HALF;
+      const dc = cs(r) + (h01(c, i, 143) - 0.5) * 0.5 * PASSAGE_HALF;
       const pts: Vec3[] = [];
       for (let k = 0; k < 8; k++) {
         const t = (Math.PI * 2 * k) / 8;
@@ -771,7 +777,7 @@ function litter(c: Ctx): void {
       count++;
       for (let k = 0; k < 3; k++) {
         const size = 0.04 + 0.08 * h01(c, i * 3 + k, 151);
-        stone(c, cs(col) + (h01(c, i * 3 + k, 152) - 0.5) * 1.5, size * 0.7, cs(r) + (h01(c, i * 3 + k, 153) - 0.5) * 1.5, size, size * 0.7, size * 0.9, i * 3 + k + 7000);
+        stone(c, cs(col) + (h01(c, i * 3 + k, 152) - 0.5) * 1.5 * PASSAGE_HALF, size * 0.7, cs(r) + (h01(c, i * 3 + k, 153) - 0.5) * 1.5 * PASSAGE_HALF, size, size * 0.7, size * 0.9, i * 3 + k + 7000);
       }
     }
   }

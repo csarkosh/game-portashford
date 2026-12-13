@@ -4,7 +4,7 @@
  *
  * - **The id.** A mine's room id (what `Inside.place` holds, and the wire's uint32) is `MINE_PLACE + (mi + MINE_CELL_BIAS) * 32768 + (mj + MINE_CELL_BIAS)` of its mine cell (`sim/forest/mineSite.ts`: a cell holds at most one mine). `MINE_PLACE` is 2^30, far over every village's id.
  * - **The frame.** The room's front wall is the plane across the mine's portal (the closure's centre): `n` is the mine's facing, out of the hill, and `t` its right-hand turn (`(-nz, nx)`, the town's), so a place (s, d) of the room is `o + t * s - n * d`, and the box
- *   runs into the hill. The door is column 20 of the maze (`doorS` 41), over the portal.
+ *   runs into the hill. The door is column 20 of the maze (`doorS` 61.5), over the portal.
  * - **A gated mine, or none.** A cell with no mine, or a mine behind a steel gate (closure 1), has no room: `mineRoomOf` answers undefined and a caller that holds such an id puts the player in the street. A cell is asked at most once (the answer is kept, a missing room as null).
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max` only; the cache is only a lookup, and `mineDoorAt` allocates nothing once the cell's room is made.

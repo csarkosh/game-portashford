@@ -6,7 +6,7 @@ import { CLOSURE_F, minePlan, type MinePlan } from "../../src/sim/forest/mine.js
 import { MINE_CELL, mineSite, MINE_SITE_OK } from "../../src/sim/forest/mineSite.js";
 import { FOREST_ORIGIN_X } from "../../src/sim/forest/tunables.js";
 import { MAZE_CELL, MAZE_COLS, MOUTH_COL, isOpen, mineMaze } from "../../src/sim/forest/mineMaze.js";
-import { cellS } from "../../src/sim/inside/designs/mine.js";
+import { MINE_BOX, cellS } from "../../src/sim/inside/designs/mine.js";
 import { DOOR_HEIGHT, DOOR_OUT, fromRoom, inRoom, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { MINE_LIFT, MINE_PLACE, isMinePlace, isMinePlaceId, mineDoorAt, mineRoomCount, mineRoomOf, minePlaceOf, nearestOpenMine, dropMineRooms } from "../../src/sim/inside/mineRooms.js";
 import { isVillagePlaceId } from "../../src/sim/inside/villageRooms.js";
@@ -187,10 +187,10 @@ describe("walked through", () => {
 });
 
 describe("the box and the land", () => {
-  it("clears the land under its 80 by 80 footprint", () => {
+  it("clears the land under its footprint", () => {
     for (const o of MINES) {
-      for (let s = 0; s <= 80; s += 10) {
-        for (let d = 0; d <= 80; d += 10) {
+      for (let s = 0; s <= MINE_BOX; s += 10) {
+        for (let d = 0; d <= MINE_BOX; d += 10) {
           const p = fromRoom(o.room, s, d);
           const h = elevationSampleAt(o.seed, p.x, p.z).h;
           expect(h, `${o.seed} ${o.mi},${o.mj} at ${s}, ${d}`).toBeLessThan(o.room.floorY - 70);

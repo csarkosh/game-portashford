@@ -2,11 +2,11 @@
  * The mine's rock, drawn (`sim/inside/designs/mine.ts` is what the hull is held by, `dress.ts` what stands in it): the floor, walls and roof of every open cell of the maze, as one mesh in the world's coordinates, the layers of the town on the
  * town's texture arrays, smooth shaded. Pure: a function of the room, the maze and the plan.
  *
- * **The lattice.** The rock's corners are the points of a 0.5 m lattice `(i, j)` of the room's `(s, d)`: a cell of the maze is four squares by four, so a wall is four segments along each cell's edge, and every point has its own height of roof (a smooth noise: 1.95 to 2.4 m over a passage, 3.2 to
+ * **The lattice.** The rock's corners are the points of a 0.75 m lattice `(i, j)` of the room's `(s, d)`: a cell of the maze is four squares by four, so a wall is four segments along each cell's edge, and every point has its own height of roof (a smooth noise: 1.95 to 2.4 m over a passage, 3.2 to
  * 4.5 m where a chamber is, then up to 0.55 m more) and its own six bands of wall, from the foot to the roof's edge. The foot is the floor's own height (a relief of 4 cm, 2 cm either way of the walking plane, none at the door); the rows above lean into the rock.
- * **The roughness.** A point of a wall is pushed along the way the rock lies from it (the normal on a straight wall, each axis of it by its own wall's noise at a corner: never toward an open square) by a smooth value noise of its place at two scales (wavelengths 2.2 m and 0.7 m, the hashes of lattice points blended
+ * **The roughness.** A point of a wall is pushed along the way the rock lies from it (the normal on a straight wall, each axis of it by its own wall's noise at a corner: never toward an open square) by a smooth value noise of its place at two scales (wavelengths 3.3 m and 1.05 m, the hashes of lattice points blended
  * bilinearly), up to 0.55 m, less toward the floor line (none at the foot, which is on the cell's edge: the floor and the hull's blocks end there). A corner where a passage opens off another or a room ends is pushed back a further 0.2 to 0.4 m on each axis, and the points along its walls follow, less at each
- * half metre, so that no straight arris runs from floor to roof. The pushes are of the point alone, so the faces that share a point share its place and nothing cracks. **Nothing is ever pushed into the passage.** A face is seen from inside only, its normal turned to the open side, and
+ * step, so that no straight arris runs from floor to roof. The pushes are of the point alone, so the faces that share a point share its place and nothing cracks. **Nothing is ever pushed into the passage.** A face is seen from inside only, its normal turned to the open side, and
  * the rock's normals are smooth (`smoothRock`): the mean of the faces that meet at a point, so light falls off across a wall and over its corner into the roof.
  *
  * **What the rock looks like.** The surface of the rock is a layer of the town's (`ROCK_LAYER` for the walls and the roof, `FLOOR_LAYER` for the floor; `mineInsideMesh` takes another for the walls, for the lead to compare), tinted to the albedo of mid-dark
@@ -26,7 +26,7 @@ import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
-import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, SLEEVE_FLARE, SLEEVE_LEN, SLEEVE_RISE, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
+import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PASSAGE_HALF, Q, SLEEVE_FLARE, SLEEVE_LEN, SLEEVE_RISE, SQ, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
 import { mineOutside } from "./mineOutside.js";
 import { mineFittings } from "../../../sim/forest/mineFittings.js";
 
@@ -61,10 +61,8 @@ export type MineInsideOpts = {
 };
 
 /** The lattice's step, its squares along the room's side, its points, and the rows of a wall (the foot, five between, the roof's edge). */
-const Q = 0.5;
-const N = 160;
+const N = MAZE_COLS * SQ;
 const P = N + 1;
-const SQ = 4;
 const ROWS = 7;
 const TOP = ROWS - 1;
 /** Where each row stands between the foot and the roof's edge, as a share of the wall's height. */
@@ -74,7 +72,7 @@ const PUSH_MAX = 0.55;
 const FALL: readonly number[] = [1, 0.55, 0.2];
 /** The most a corner point is pushed on either axis. */
 const CORNER_CAP = 0.4;
-/** The most a point one step from a convex corner is pushed (it stays under the half metre of a step, or the two walls' surfaces cross and fold), and a concave corner's. */
+/** The most a point one step from a convex corner is pushed (it stays well under the lattice's step, or the two walls' surfaces cross and fold), and a concave corner's. */
 const NEAR_CAP = 0.42;
 const CONCAVE_CAP = 0.6;
 /** The floor's relief: 4 cm, from 2 cm under the walking plane to 2 cm over it. */
@@ -115,8 +113,8 @@ function vnoise(x: number, y: number, scale: number, salt: number): number {
   const d = lat(ix + 1, iy + 1);
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
-/** The two scales together (wavelengths 2.2 m and 0.7 m), 0 to 1. */
-const rough = (x: number, y: number, salt: number): number => 0.65 * vnoise(x, y, 2.2, salt) + 0.35 * vnoise(x, y, 0.7, salt + 101);
+/** The two scales together (wavelengths 3.3 m and 1.05 m), 0 to 1. */
+const rough = (x: number, y: number, salt: number): number => 0.65 * vnoise(x, y, 3.3, salt) + 0.35 * vnoise(x, y, 1.05, salt + 101);
 /** The same, with more spread: 0 to 1 over most of its range. */
 const spread = (x: number, y: number, salt: number): number => clamp01((rough(x, y, salt) - 0.15) / 0.7);
 
@@ -132,7 +130,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const openSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < N && isOpen(maze, i >> 2, j >> 2);
   const chamberSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < N && (maze.kind[(j >> 2) * MAZE_COLS + (i >> 2)] as number) === CHAMBER;
 
-  // The lattice points (every half metre): which are used, which way the rock lies from each, the roof's height, the floor's.
+  // The lattice points (every step of the lattice): which are used, which way the rock lies from each, the roof's height, the floor's.
   const used = new Uint8Array(P * P);
   const dirS = new Float32Array(P * P);
   const dirD = new Float32Array(P * P);
@@ -142,7 +140,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const bonus = new Float32Array(P * P);
   const roofH = new Float32Array(P * P);
   const floorH = new Float32Array(P * P);
-  const front = (i: number, j: number): boolean => j === 0 && i >= 2 * (MOUTH_S - 1) && i <= 2 * (MOUTH_S + 1);
+  const front = (i: number, j: number): boolean => j === 0 && i >= MOUTH_COL * SQ && i <= (MOUTH_COL + 1) * SQ;
   for (let j = 0; j < P; j++) {
     for (let i = 0; i < P; i++) {
       const n = j * P + i;
@@ -223,7 +221,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
         let pd = d0;
         if (moves) {
           const ramp = clamp01((y - fl) / 0.25);
-          // A convex corner's own push on each axis, and its neighbours', stay under the half metre the lattice's step is (it moves along its neighbours' walls by it), so that nothing folds.
+          // A convex corner's own push on each axis, and its neighbours', stay under the lattice's step (it moves along its neighbours' walls by it), so that nothing folds.
           const cap = capAt[n] as number;
           const gain = convex[n] === 1 ? 0.1 : PUSH_MAX;
           ps += (dirS[n] as number) * ramp * min(cap, gain * spread(s0 + d0, y, 5) + (bonus[n] as number));
@@ -236,7 +234,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
       }
     }
   }
-  /** The point `(i, j)` (half metres) of row `k`, in the room's frame. */
+  /** The point `(i, j)` (lattice steps) of row `k`, in the room's frame. */
   const at = (i: number, j: number, k: number): Vec3 => {
     const o = ((j * P + i) * ROWS + k) * 3;
     return [at3[o] as number, at3[o + 1] as number, at3[o + 2] as number];
@@ -254,7 +252,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   };
 
   const lamps: Lamp[] = [];
-  /** The highest the floor stands in the half-metre square round `(s, d)`: what a flat thing laid on the floor stands over. */
+  /** The highest the floor stands in the lattice square round `(s, d)`: what a flat thing laid on the floor stands over. */
   const floorAt = (s: number, d: number): number => {
     const i = min(N - 1, max(0, floor(s / Q)));
     const j = min(N - 1, max(0, floor(d / Q)));
@@ -301,8 +299,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
    * the cell's, sinking 1.25 cm to the apron, and 5 cm past the last row to the pane's plane. Nothing of it is beyond that plane.
    */
   function sleeve(): void {
-    const i0 = 2 * (MOUTH_S - 1);
-    const i1 = 2 * (MOUTH_S + 1);
+    const i0 = MOUTH_COL * SQ;
+    const i1 = (MOUTH_COL + 1) * SQ;
     // The ring at d = 0: the left wall's rows foot to edge, the roof's three points between, the right wall's rows edge to foot; and for each, which way is out (along s, and up).
     const base: Vec3[] = [];
     const out: [number, number][] = [];
@@ -368,7 +366,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
           const dy = LIP_MID - oy;
           const len = max(0.001, sqrt(ds * ds + dy * dy));
           const hsh = hash01(q * LIP_SUB + u, salt + 77);
-          const corner = max(0, (abs(ds) / (1 + SLEEVE_FLARE)) * (oy / (MOUTH_ROOF * (1 + SLEEVE_RISE))) - 0.5);
+          const corner = max(0, (abs(ds) / (PASSAGE_HALF * (1 + SLEEVE_FLARE))) * (oy / (MOUTH_ROOF * (1 + SLEEVE_RISE))) - 0.5);
           const depth = min(LIP_MAX, 0.05 + 0.08 * hsh + 0.3 * spread(os * 1.6 + 5, oy * 1.6, 43) + 0.5 * corner) * clamp01(oy / 0.3);
           rimO.push([os, oy, -SLEEVE_LEN]);
           rimI.push([os + (ds / len) * depth, oy + (dy / len) * depth, -SLEEVE_LEN - 0.02]);
@@ -403,8 +401,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   }
 
   const raiseAt = raiseSquare(ctx);
-  /** Whether the roof's half-metre square `(i, j)` is under the raise's shaft (the raise takes a square metre). */
-  const underRaise = (i: number, j: number): boolean => raiseAt !== null && (i >> 1) === raiseAt.i && (j >> 1) === raiseAt.j;
+  /** Whether the roof's lattice square `(i, j)` is under the raise's shaft (the raise takes one square). */
+  const underRaise = (i: number, j: number): boolean => raiseAt !== null && i === raiseAt.i && j === raiseAt.j;
 
   for (let r = 0; r < MAZE_ROWS; r++) {
     for (let c = 0; c < MAZE_COLS; c++) {
@@ -458,7 +456,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   sleeve();
   const rockVertices = b.vertices;
   const rockTriangles = b.triangles;
-  dress(ctx, raiseAt, (i, j) => at(2 * i, 2 * j, TOP));
+  dress(ctx, raiseAt, (i, j) => at(i, j, TOP));
   const arrays = b.take();
   smoothRock(arrays, rockTriangles, room.floorY);
   spillDaylight(arrays, room);

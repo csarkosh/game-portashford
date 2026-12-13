@@ -1,5 +1,5 @@
 /**
- * The mine as a design: a box 80 m by 80 m and 2.4 m high, flat floor, whose inside is the rock of a maze (`sim/forest/mineMaze.ts`) laid in blocks. The front wall is the plane across the mine's portal and the mouth is the cell
+ * The mine as a design: a box 120 m by 120 m and 2.4 m high, flat floor, whose inside is the rock of a maze (`sim/forest/mineMaze.ts`) laid in blocks. The front wall is the plane across the mine's portal and the mouth is the cell
  * (`MOUTH_COL`, 0). Every rock or caved cell that touches an open cell (by a side or a corner) is a block 3 m high, the cells of a row merged into one rectangle, so the hull is held to the passages by the cells' own faces.
  * Nothing in it is drawn by the rooms' drawer: its walls, slabs, stairs, rails, items, decor, lights and people are empty, and its `shell` and `mood` hold the cheapest valid values (they are never drawn).
  *

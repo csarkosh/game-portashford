@@ -2,7 +2,7 @@
  * Where the solid fittings of a mine's inside stand: the ore car on the rails, the fall of rock at each caved end and the ore chute's trough. One description from the maze and the mine's hash alone, read by the picture (`game/forest/mineInside/dress.ts`)
  * and by the walking (`sim/inside/designs/mine.ts`, which lays a block over each), so that a player is stopped by what is drawn and by nothing else.
  *
- * Everything is in the room's frame `(s, d)` in metres: the cell `(c, r)` covers `s` in `[2c, 2c + 2]` and `d` in `[2r, 2r + 2]`. A fitting is axis-aligned (a track, a passage and a wall all run along the cells).
+ * Everything is in the room's frame `(s, d)` in metres: the cell `(c, r)` covers `s` in `[3c, 3c + 3]` and `d` in `[3r, 3r + 3]`. A fitting is axis-aligned (a track, a passage and a wall all run along the cells).
  *
  * - **The car** stands on the track in the haulage's end chamber: first where the picture always had it (0.15 m back from the last cell's centre), else stepped back along the track by half a metre at a time while the chamber holds it. A place is taken only where
  *   its footprint is open floor, one side of it has `SIDE_CLEAR` (1.4 m: a hull's width, a little more and a step of the flood) of open floor along its whole length and half a metre behind it, no mark of the room (`marks`) is within `MARK_CLEAR` of it, and it does not
@@ -28,7 +28,7 @@ const STREAM = 0x4d464954;
 export const SIDE_CLEAR = 2 * PLAYER_HALF.x + 0.1 + 0.5;
 /** The least distance of a fitting from any mark of the room (the mouth, the deepest place, the chambers' middles). */
 export const MARK_CLEAR = 0.5;
-/** No fitting reaches into this much of the haulage from the mouth (metres: the first three cells). */
+/** No fitting reaches into this much of the haulage from the mouth (metres: the first two cells). */
 export const MOUTH_REACH = 6;
 /** The car's height, and its half length and half width. */
 export const CAR_H = CAR_TOP;
