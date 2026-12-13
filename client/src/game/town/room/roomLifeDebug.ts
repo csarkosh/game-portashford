@@ -15,7 +15,12 @@ export type QueueRow = { who: number[]; served: number | null; blocked: boolean 
  */
 export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; sliceMsMax: number; navMs: number; enterMs: number; steps: number };
 
+/** One line a room's person said (the last few are kept): the game time (s since midnight), the speaker's slot (0 to 3 a shopper, 4 the rounds-staff, -1 the keeper at the till) and the words. */
+export type SaidRow = { t: number; slot: number; text: string };
+
 export type RoomLifeDebug = {
+  /** The last few lines the room's people said (oldest first), with when and by whom; copies. */
+  said(): SaidRow[];
   people(): ActorRow[];
   queue(): QueueRow;
   timing(): Timing;
@@ -38,6 +43,19 @@ let enterMs = 0;
 let sliceMsMax = 0;
 let steps = 0;
 let sim: RoomSim | null = null;
+const SAID_KEEP = 8;
+const saidRows: SaidRow[] = [];
+
+/** Notes a line the room's people said (the read-out keeps the last `SAID_KEEP`). */
+export function noteSaid(t: number, slot: number, text: string): void {
+  saidRows.push({ t, slot, text });
+  while (saidRows.length > SAID_KEEP) saidRows.shift();
+}
+
+/** Forgets the lines said (a test's). */
+export function clearSaid(): void {
+  saidRows.length = 0;
+}
 
 /** Tells the read-out which room's sim is the player's (null: none). */
 export function bindRoomLife(s: RoomSim | null): void {
@@ -93,6 +111,7 @@ function rows(): ActorRow[] {
 }
 
 const DEBUG: RoomLifeDebug = {
+  said: () => saidRows.map((r) => ({ ...r })),
   people: rows,
   queue() {
     if (sim === null) return { who: [], served: null, blocked: false };

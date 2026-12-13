@@ -6,7 +6,8 @@ import { HOUR_S } from "../../src/game/dayClock.js";
 import { ONE_MOMENT } from "../../src/game/words.js";
 import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newReact, stepReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
-import { currentRoomLife, grocerySlots, stepRoomLife, SLOT_ACTIVITY } from "../../src/game/town/room/roomLife.js";
+import { currentRoomLife, forgetRoomLife, grocerySlots, stepRoomLife, SLOT_ACTIVITY } from "../../src/game/town/room/roomLife.js";
+import { clearSaid } from "../../src/game/town/room/roomLifeDebug.js";
 import { setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
 import { served } from "../../src/game/town/room/roomQueue.js";
 import { navOf } from "../../src/game/town/room/roomNav.js";
@@ -157,6 +158,7 @@ describe("the hook", () => {
     const said: number[] = [];
     let servedNear = 0;
     let saidWithNone = 0;
+    let prevServed = false;
     let last = "";
     run(set, people, room, 1500, (t) => {
       const life = currentRoomLife();
@@ -170,15 +172,73 @@ describe("the hook", () => {
       const text = now === undefined ? "" : `${now.text}@${now.age < 1e-9 ? t : ""}`;
       if (now !== undefined && now.text === ONE_MOMENT && now.age < 1e-9 && text !== last) {
         said.push(t);
-        if (!isServed && (life === null || served(life.sim.queue) === null)) saidWithNone++;
+        // (the keeper speaks from where the line stood a frame ago: a shopper served then and gone now is not "nobody served")
+        if (!isServed && !prevServed) saidWithNone++;
       }
       last = text;
+      prevServed = isServed;
     }, me, 0);
     expect(servedNear, "a shopper was served at some time").toBeGreaterThan(0);
     expect(said.length, "the keeper asked for a moment").toBeGreaterThan(1);
     expect(saidWithNone, "never with nobody served").toBe(0);
     for (let i = 1; i < said.length; i++) expect((said[i] as number) - (said[i - 1] as number), "at most once in twenty seconds").toBeGreaterThanOrEqual(20 - 1e-6);
   }, timeLimit(180_000));
+
+  it("has the keeper ask a player who walks up to the till for a moment while a shopper is served, before the shopper makes way, and lists the line in said()", () => {
+    const room = groceries().find((r) => r.design.width * r.design.depth > 90) as InsideRoom;
+    clearSaid();
+    forgetRoomLife();
+    const set = newReact();
+    const people = peopleOf(room, 700);
+    const nav = navOf(room);
+    const counter = nav.nodeAt("counter")!;
+    const door = nav.nodeAt("door")!;
+    const len = Math.hypot(door.x - counter.x, door.z - counter.z);
+    const ux = (door.x - counter.x) / len;
+    const uz = (door.z - counter.z) / len;
+    // Away at the door's end of the room until somebody is served, then walking up to the counter at a walking pace.
+    const me = { x: counter.x + ux * 6, z: counter.z + uz * 6, vx: 0, vz: 0, onFoot: true };
+    let walking = false;
+    let heard: { dist: number; state: string; t: number } | null = null;
+    let fEnd = 0;
+    for (let f = 0; f < 3000 * FPS && heard === null; f++) {
+      fEnd = f;
+      const t = f / FPS;
+      if (walking) {
+        const d = Math.hypot(me.x - counter.x, me.z - counter.z);
+        const step = Math.min(1.4 / FPS, Math.max(0, d - 0.35));
+        me.x -= ux * step;
+        me.z -= uz * step;
+        me.vx = -ux * 1.4;
+        me.vz = -uz * 1.4;
+      }
+      setFeedPlayer({ x: me.x, y: room.floorY, z: me.z, vx: me.vx, vz: me.vz, onFoot: true });
+      stepReact(set, people, [], { x: me.x, y: room.floorY, z: me.z, vx: me.vx, vz: me.vz, onFoot: true }, 1 / FPS, hour(t), () => false);
+      stepRoomLife(set, people, room, () => false);
+      const life = currentRoomLife();
+      if (life === null) continue;
+      const who = served(life.sim.queue);
+      if (!walking && !life.sim.warming && who !== null && who >= 0) {
+        // A shopper has just been served: the player starts from where they were a few metres off, and walks.
+        walking = true;
+        continue;
+      }
+      const said = (globalThis as { __portAshtonRoomLife?: { said(): { t: number; slot: number; text: string }[] } }).__portAshtonRoomLife!.said();
+      const line = said.find((r) => r.text === ONE_MOMENT);
+      if (line !== undefined) {
+        const w = who !== null && who >= 0 ? who : -1;
+        heard = { dist: Math.hypot(me.x - counter.x, me.z - counter.z), state: w >= 0 ? (life.sim.actors[w] as { state: string }).state : "nobody", t };
+        expect(line.slot, "the keeper").toBe(-1);
+        expect(Number.isFinite(line.t)).toBe(true);
+      }
+    }
+    expect(heard, `the keeper asked for a moment f ${fEnd} walking ${walking}  said ${JSON.stringify((globalThis as { __portAshtonRoomLife?: { said(): unknown } }).__portAshtonRoomLife!.said())} me ${me.x.toFixed(2)},${me.z.toFixed(2)} counter ${counter.x.toFixed(2)},${counter.z.toFixed(2)}`).not.toBeNull();
+    // At 0.8 m, with the shopper still served (not yet made way by the player's step up).
+    expect(heard!.dist).toBeGreaterThan(0.7);
+    expect(heard!.dist).toBeLessThanOrEqual(0.8 + 1e-6);
+    expect(heard!.state).toBe("served");
+    expect(set.said.some((q) => q.text === ONE_MOMENT)).toBe(true);
+  }, timeLimit(240_000));
 
   it("says nothing at the till when the player is not there", () => {
     const room = groceries().find((r) => r.design.width * r.design.depth > 90) as InsideRoom;

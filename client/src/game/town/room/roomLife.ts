@@ -23,7 +23,7 @@ import { advanceSliced, needsWarm, newRoomSim, place, SLOT_ACTIVITY, type LocalF
 import { clipOf } from "./roomClips.js";
 import { ROOM_FEED } from "./roomFeed.js";
 import { served } from "./roomQueue.js";
-import { bindRoomLife, installRoomLife, noteEnterFrame, noteFrame, noteNav, noteSlice, noteWarm } from "./roomLifeDebug.js";
+import { bindRoomLife, installRoomLife, noteEnterFrame, noteFrame, noteNav, noteSaid, noteSlice, noteWarm } from "./roomLifeDebug.js";
 import { navReady } from "./roomNav.js";
 import { keyOf } from "./visits.js";
 
@@ -276,6 +276,31 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
     }
     local = LOCAL;
   }
+  // The keeper asks the player who comes up to the counter for a moment while a shopper is being served. Read before the room's step, from where the line stood a step ago: the step that finds the player at the till
+  // makes the served shopper step aside (they are not served with the player at their side), and the keeper speaks first, at 0.8 m, however fast the player came.
+  if (me !== null && !sim.warming && set.clock - st.momentAt >= MOMENT_EVERY) {
+    const who = served(sim.queue);
+    const dx = sim.counter.x - me.x;
+    const dz = sim.counter.z - me.z;
+    if (who !== null && who >= 0 && dx * dx + dz * dz < MOMENT_RANGE * MOMENT_RANGE) {
+      let keeper: Seen | null = null;
+      let best = 9;
+      for (let i = 0; i < people.length; i++) {
+        const p = people[i] as Seen;
+        if (p.place !== -1 || p.fixed !== true) continue;
+        const d = (p.x - sim.counter.x) * (p.x - sim.counter.x) + (p.z - sim.counter.z) * (p.z - sim.counter.z);
+        if (d < best) {
+          best = d;
+          keeper = p;
+        }
+      }
+      if (keeper !== null) {
+        say(set, keeper, ONE_MOMENT, "greeting");
+        noteSaid(ROOM_FEED.hour * HOUR_S, -1, ONE_MOMENT);
+        st.momentAt = set.clock;
+      }
+    }
+  }
   const before = sim.abs;
   const warmsBefore = sim.warms;
   const wasWarming = sim.warming;
@@ -339,34 +364,13 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
       if (dx * dx + dz * dz < GREET_RANGE * GREET_RANGE) {
         s.greeted = a.serial;
         const table = greetingsAt(ROOM_FEED.hour);
-        say(set, p, lineOf(table, p.key, a.serial), "greeting");
+        const line = lineOf(table, p.key, a.serial);
+        say(set, p, line, "greeting");
+        noteSaid(ROOM_FEED.hour * HOUR_S, i, line);
       }
     }
   }
 
-  // The keeper asks the player at the counter for a moment while a shopper is being served.
-  if (me !== null && set.clock - st.momentAt >= MOMENT_EVERY) {
-    const who = served(sim.queue);
-    const dx = sim.counter.x - me.x;
-    const dz = sim.counter.z - me.z;
-    if (who !== null && who >= 0 && dx * dx + dz * dz < MOMENT_RANGE * MOMENT_RANGE) {
-      let keeper: Seen | null = null;
-      let best = 9;
-      for (let i = 0; i < people.length; i++) {
-        const p = people[i] as Seen;
-        if (p.place !== -1 || p.fixed !== true) continue;
-        const d = (p.x - sim.counter.x) * (p.x - sim.counter.x) + (p.z - sim.counter.z) * (p.z - sim.counter.z);
-        if (d < best) {
-          best = d;
-          keeper = p;
-        }
-      }
-      if (keeper !== null) {
-        say(set, keeper, ONE_MOMENT, "greeting");
-        st.momentAt = set.clock;
-      }
-    }
-  }
   const frameMs = now() - t0;
   noteFrame(frameMs, steps);
   if (entering) noteEnterFrame(frameMs);

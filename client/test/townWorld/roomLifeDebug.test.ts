@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { STEP, advanceTo, newRoomSim, type RoomSim } from "../../src/game/town/room/roomActors.js";
-import { bindRoomLife, installRoomLife, noteEnter, noteEnterFrame, noteFrame, noteSlice, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
+import { bindRoomLife, clearSaid, installRoomLife, noteEnter, noteEnterFrame, noteFrame, noteSaid, noteSlice, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
 
 function groceries(): InsideRoom[] {
@@ -79,6 +79,20 @@ describe("the room life read-out", () => {
     step(sim, t, 240);
     expect(dbg.people().some((r) => !r.parked), "somebody comes when it is lifted").toBe(true);
   }, 60_000);
+
+  it("lists the last few lines the room's people said, oldest first, with the game time and the speaker's slot, as copies", () => {
+    const { dbg } = ready();
+    clearSaid();
+    expect(dbg.said()).toEqual([]);
+    for (let i = 0; i < 11; i++) noteSaid(1000 + i, i === 10 ? -1 : i % 4, i === 10 ? "One moment." : `line ${i}`);
+    const rows = dbg.said();
+    expect(rows.length).toBe(8);
+    expect(rows[0]).toEqual({ t: 1003, slot: 3, text: "line 3" });
+    expect(rows[7]).toEqual({ t: 1010, slot: -1, text: "One moment." });
+    rows[7]!.text = "changed";
+    expect(dbg.said()[7]!.text).toBe("One moment.");
+    clearSaid();
+  });
 
   it("reads the cost of a frame and of entering as finite numbers", () => {
     const { dbg } = ready();
