@@ -2,11 +2,30 @@
  * The room's geometry made off the page's thread (`insideBuild.ts`): what is posted to the worker must clone whole, and the arrays made from the clone must be the arrays made directly.
  */
 import "../../src/terrain.js";
-import { describe, expect, it } from "vitest";
+
+const mocks = vi.hoisted(() => ({ made: [] as { name: string; positions: Float32Array; normals: ArrayLike<number>; uvs: Float32Array; colors: ArrayLike<number>; indices: ArrayLike<number>; pluginVertexData: Float32Array | null; material: unknown }[] }));
+
+vi.mock("@babylonjs/lite", async (original) => ({
+  ...(await original<object>()),
+  addToScene: vi.fn(),
+  removeFromScene: vi.fn(),
+  disposeMeshGpu: vi.fn(),
+  setMeshVisible: vi.fn(),
+  createMeshFromData: vi.fn((_e: unknown, name: string, positions: Float32Array, normals: ArrayLike<number>, indices: ArrayLike<number>, uvs: Float32Array, _a: unknown, _b: unknown, colors: ArrayLike<number>) => {
+    const mesh = { name, positions, normals, uvs, colors, indices, pluginVertexData: null, material: null, renderOrder: 0 };
+    mocks.made.push(mesh);
+    return mesh;
+  }),
+}));
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { insideArrays, insideGeometry, insideWork } from "../../src/game/town/insideGeometry.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { buildKey, serveBuild, transferOf, type BuildReply } from "../../src/game/town/insideBuild.js";
-import { insideRooms } from "../../src/sim/inside/rooms.js";
+import { createInsideParts, BUILD_AFTER, PREBUILD_KEEP, PREBUILD_WAIT_MS, type BuildWorker, type InsideHost } from "../../src/game/town/insideParts.js";
+import type { BuildRequest } from "../../src/game/town/insideBuild.js";
+import { roomDebug } from "../../src/game/town/roomDebug.js";
+import { roomDrawn } from "../../src/game/insideReady.js";
+import { DOOR_TICKS, GOING_IN, INSIDE, OUTSIDE, insideRooms, type Inside } from "../../src/sim/inside/rooms.js";
 import { groundOf } from "./roomMeshes.js";
 
 function fnv(h: number, a: ArrayBufferView): number {
@@ -64,5 +83,214 @@ describe("serveBuild", () => {
     serveBuild({ op: "build", key: "k", work: { kind: "legacy", roomIn: null as never } }, (r) => posted.push(r), () => 0);
     expect(posted).toHaveLength(1);
     expect(posted[0]!.op).toBe("failed");
+  });
+});
+
+
+// The rooms of seed 6: 1 bar, 2 cafe, 3 lodging.
+const SEED = 6;
+const BUILD_TICK = DOOR_TICKS - BUILD_AFTER;
+const at = (phase: Inside["phase"], place: number, ticks = 0): Inside => ({ place, phase, ticks, spot: 0 });
+const mainOf = (id: number) => mocks.made.filter((m) => m.name === `inside_${id}`);
+
+/** A worker that does what the test tells it: it holds what is posted and serves it, or says what it is told, when asked. */
+function fakeWorker() {
+  const w = {
+    posts: [] as BuildRequest[],
+    served: 0,
+    onmessage: null as BuildWorker["onmessage"],
+    onerror: null as BuildWorker["onerror"],
+    post(m: BuildRequest) {
+      w.posts.push(m);
+    },
+    /** Serves the oldest post not yet served, as the real worker would (the request cloned, the reply as posted). */
+    serve() {
+      const m = w.posts[w.served++] as BuildRequest;
+      serveBuild(structuredClone(m), (reply) => w.onmessage?.(reply));
+    },
+  };
+  return w;
+}
+
+let now = 0;
+function parts(worker: ReturnType<typeof fakeWorker> | null) {
+  const host: InsideHost = {
+    engine: {} as never, scene: {} as never, material: { name: "town" } as never, order: 1, textured: true, through: null, ground: groundOf(SEED), detail: "full",
+    uploads: { count: vi.fn(), made: vi.fn(), dropped: vi.fn() } as never, interior: null,
+    clock: () => now,
+    ...(worker === null ? {} : { worker: () => worker as unknown as BuildWorker }),
+  };
+  return createInsideParts(host);
+}
+
+/** A digest of what a mesh was made of: the arrays it was given and its surface as packed. */
+function meshDigest(m: (typeof mocks.made)[number]): string {
+  let h = 2166136261;
+  for (const a of [m.positions, m.normals, m.uvs, m.colors, m.indices, m.pluginVertexData]) h = fnv(h, a as unknown as ArrayBufferView);
+  return `${m.positions.length / 3}v ${h.toString(16)}`;
+}
+
+/** The room built as it is without a worker, for comparison. */
+function syncDigest(id: number): string {
+  mocks.made.length = 0;
+  const p = parts(null);
+  p.frame(at(GOING_IN, id, BUILD_TICK));
+  expect(p.built()).toBe(id);
+  const d = meshDigest(mainOf(id)[0]!);
+  p.dispose();
+  mocks.made.length = 0;
+  return d;
+}
+
+beforeEach(() => {
+  mocks.made.length = 0;
+  now = 0;
+});
+
+describe("a room made ahead by the worker", () => {
+  it("is built from the worker's arrays when they are there, with the same mesh as the page makes itself", () => {
+    const want = syncDigest(2);
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    expect(w.posts).toHaveLength(1);
+    w.serve();
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(meshDigest(mainOf(2)[0]!)).toBe(want);
+    expect(roomDebug().last()).toMatchObject({ id: 2, source: "worker", waitMs: 0 });
+    expect(roomDebug().last()!.workerMs).toBeGreaterThanOrEqual(0);
+    expect(roomDebug().last()!.workerMs).toBeLessThan(5000);
+  });
+
+  it("puts the build off while the worker is making it, with the room not drawn, and builds on the frame after the reply", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(0);
+    expect(mocks.made).toHaveLength(0);
+    // A player put straight into the room is kept in the dark while it is made.
+    now += 100;
+    p.frame(at(INSIDE, 2));
+    expect(p.built()).toBe(0);
+    expect(roomDrawn()).toBe(false);
+    w.serve();
+    now += 20;
+    p.frame(at(INSIDE, 2));
+    expect(p.built()).toBe(2);
+    expect(roomDrawn()).toBe(true);
+    expect(roomDebug().last()).toMatchObject({ source: "worker", waitMs: 120 });
+  });
+
+  it("is built by the page once 250 ms have passed with no reply", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    now += PREBUILD_WAIT_MS - 1;
+    p.frame(at(GOING_IN, 2, BUILD_TICK - 1));
+    expect(p.built()).toBe(0);
+    now += 1;
+    p.frame(at(GOING_IN, 2, BUILD_TICK - 2));
+    expect(p.built()).toBe(2);
+    expect(roomDebug().last()).toMatchObject({ source: "sync", workerMs: 0, waitMs: PREBUILD_WAIT_MS });
+    expect(w.posts).toHaveLength(1);
+  });
+
+  it("is built by the page on the frame after a failed reply", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(0);
+    w.onmessage?.({ op: "failed", key: w.posts[0]!.key, why: "no" });
+    p.frame(at(GOING_IN, 2, BUILD_TICK - 1));
+    expect(p.built()).toBe(2);
+    expect(roomDebug().last()).toMatchObject({ source: "sync" });
+    // And it is not asked again for that room.
+    p.frame(at(OUTSIDE, 0));
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    expect(w.posts).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it("drops a reply for a key nobody asked for", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    w.serve();
+    const reply = { op: "failed" as const, key: "nobody", why: "x" };
+    w.onmessage?.(reply);
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(roomDebug().last()).toMatchObject({ id: 2, source: "worker" });
+  });
+
+  it("is kept when the player leaves, so that walking back in is instant and gives the same mesh (the cache is pristine after the layers were laid)", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    w.serve();
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    p.frame(at(INSIDE, 2));
+    p.frame(at(OUTSIDE, 0));
+    expect(p.built()).toBe(0);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(w.posts).toHaveLength(1);
+    const made = mainOf(2);
+    expect(made).toHaveLength(2);
+    expect(meshDigest(made[1]!)).toBe(meshDigest(made[0]!));
+    expect(roomDebug().last()).toMatchObject({ source: "worker", waitMs: 0 });
+  });
+
+  it("keeps the last two rooms and lets the oldest go", () => {
+    expect(PREBUILD_KEEP).toBe(2);
+    const w = fakeWorker();
+    const p = parts(w);
+    const enter = (id: number): void => {
+      p.frame(at(OUTSIDE, 0));
+      p.frame(at(GOING_IN, id, DOOR_TICKS));
+      if (w.served < w.posts.length) w.serve();
+      p.frame(at(GOING_IN, id, BUILD_TICK));
+      expect(p.built()).toBe(id);
+    };
+    enter(1);
+    enter(2);
+    enter(3);
+    expect(w.posts.map((m) => m.key.split(":")[1])).toEqual(["1", "2", "3"]);
+    enter(2);
+    expect(w.posts).toHaveLength(3);
+    enter(1);
+    expect(w.posts).toHaveLength(4);
+    expect(roomDebug().last()).toMatchObject({ id: 1, source: "worker" });
+  });
+
+  it("is not tried where there is no worker: the page builds as it always did, and posts nothing", () => {
+    expect(typeof Worker).toBe("undefined");
+    const p = parts(null);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(roomDebug().last()).toMatchObject({ source: "sync", waitMs: 0, workerMs: 0 });
+  });
+
+  it("is built by the page when the worker cannot be made", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const host: InsideHost = {
+      engine: {} as never, scene: {} as never, material: {} as never, order: 1, textured: true, through: null, ground: groundOf(SEED), detail: "full",
+      uploads: { count: vi.fn(), made: vi.fn(), dropped: vi.fn() } as never, interior: null, clock: () => now,
+      worker: () => {
+        throw new Error("no workers here");
+      },
+    };
+    const p = createInsideParts(host);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(roomDebug().last()).toMatchObject({ source: "sync" });
+    warn.mockRestore();
   });
 });

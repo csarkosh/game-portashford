@@ -31,7 +31,8 @@ import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, isMinePlace, isVil
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
-import { insideGeometry } from "./insideGeometry.js";
+import { buildKey, copiedForUse, type BuildReply, type BuildRequest } from "./insideBuild.js";
+import { insideGeometry, insideWork, type InsideArrays } from "./insideGeometry.js";
 import { recordBuild, roomDebug, useSeed } from "./roomDebug.js";
 import { retargetLayers } from "./insideLayers.js";
 import { leafArrays } from "./roomLeaf.js";
@@ -53,6 +54,15 @@ import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 /** How many ticks into the hold at the street door the room is built: the screen is dark by then (the hold is `DOOR_TICKS` and the fade takes the first of it). */
 export const BUILD_AFTER = 12;
+
+/** How near a room's street door (metres) the local player must be on foot for its arrays to be made ahead in the worker (`insideBuild.ts`). */
+export const PREBUILD_NEAR = 8;
+/** How many frames between two looks for a room to make ahead. */
+export const PREBUILD_EVERY = 10;
+/** How many rooms' arrays are kept made, oldest let go first. */
+export const PREBUILD_KEEP = 2;
+/** The longest a room's build is put off for the worker (ms), counted from the first frame it could have been built: after it the page builds the room itself. */
+export const PREBUILD_WAIT_MS = 250;
 
 /** The id of the room the player is where: its id in INSIDE and GOING_OUT, else 0. */
 export function whereOf(inside: Inside | undefined): number {
@@ -106,11 +116,33 @@ export type InsideHost = {
     readonly signal: AbortSignal;
     make(textures: TownTextureSet): { readonly material: PbrMaterialProps; landed(filled: boolean): void };
   } | null;
+  /** Makes the worker that makes rooms' arrays ahead (`insideBuild.worker.ts`): called once, the first time a room is to be made ahead. Not given, the real worker where the page has `Worker`; a test hands a fake. May throw: the page then builds every room itself. */
+  readonly worker?: () => BuildWorker;
+  /** The page's clock in ms (`performance.now`); a test's own. */
+  readonly clock?: () => number;
 };
+
+/** As much of a worker as the part uses: a request posted, a reply or a failure heard. */
+export type BuildWorker = {
+  post(message: BuildRequest): void;
+  onmessage: ((reply: BuildReply) => void) | null;
+  onerror: (() => void) | null;
+  terminate?(): void;
+};
+
+/** The real worker: a module worker Vite bundles from this `new URL`, as the world's and the cold open's are. */
+function realWorker(): BuildWorker {
+  const w = new Worker(new URL("./insideBuild.worker.ts", import.meta.url), { type: "module", name: "inside-build" });
+  const out: BuildWorker = { post: (m) => w.postMessage(m), onmessage: null, onerror: null, terminate: () => w.terminate() };
+  w.onmessage = (e: MessageEvent<BuildReply>) => out.onmessage?.(e.data);
+  w.onerror = () => out.onerror?.();
+  w.onmessageerror = () => out.onerror?.();
+  return out;
+}
 
 export type InsideParts = {
   /** One frame: where the local player is by the rooms (undefined for a state with no record of it), and whether they have the room key. Builds the room or lets it go. */
-  frame(inside: Inside | undefined, keyed?: boolean): void;
+  frame(inside: Inside | undefined, keyed?: boolean, x?: number, z?: number): void;
   /**
    * The thing the local player was served and is eating or drinking, on their table (`game/needs/served.ts`), or null for none, and how far through it they are (`game/needs/sips.ts`):
    * made when it first shows, made again as its level goes down, and let go when it does not show.
@@ -124,6 +156,9 @@ export type InsideParts = {
   built(): number;
   dispose(): void;
 };
+
+/** A room's arrays made ahead, as they were made: kept pristine, with the worker's time. */
+type Made = { readonly arrays: InsideArrays; readonly ms: number };
 
 /** Where the rooms' own textures are: not asked for, being fetched, landed, or not loaded (the town's are used). */
 type Textures = "idle" | "loading" | "ready" | "failed";
@@ -155,6 +190,58 @@ export function createInsideParts(host: InsideHost): InsideParts {
   let textures: Textures = "idle";
   let rooms: { readonly material: PbrMaterialProps; landed(filled: boolean): void } | null = null;
   setRoomDrawn(false);
+
+  // The rooms' arrays made ahead by the worker (`insideBuild.ts`): by key, at most `PREBUILD_KEEP`, the oldest first; pristine (a build is given copies). The one request in flight, and the keys that failed (built by the page).
+  const clock = host.clock ?? ((): number => performance.now());
+  const cache = new Map<string, Made>();
+  const failed = new Set<string>();
+  let inflight: string | null = null;
+  let worker: BuildWorker | null = null;
+  let workerOff = host.worker === undefined && typeof Worker !== "function";
+  let closed = false;
+  // When the room being waited for was first put off for the worker, and the frame count for the throttled look.
+  let waitingSince = -1;
+  let waitingRoom = 0;
+  let frames = 0;
+
+  const keyOf = (r: InsideRoom): string => buildKey(host.ground.seed, r.id, host.detail, host.through !== null && host.textured);
+  const heard = (reply: BuildReply): void => {
+    if (closed || reply.key !== inflight) return;
+    inflight = null;
+    if (reply.op === "failed") {
+      console.warn("a room's arrays could not be made ahead; the page makes them:", reply.why);
+      failed.add(reply.key);
+      return;
+    }
+    if (cache.has(reply.key)) return;
+    cache.set(reply.key, { arrays: reply.arrays, ms: reply.ms });
+    while (cache.size > PREBUILD_KEEP) cache.delete(cache.keys().next().value as string);
+  };
+  /** Asks the worker to make a room's arrays, if it is not made, not being made, not failed, and nothing else is being made. Whether the room's key is now in flight. */
+  const ask = (r: InsideRoom): boolean => {
+    const key = keyOf(r);
+    if (inflight === key) return true;
+    if (workerOff || closed || inflight !== null || cache.has(key) || failed.has(key)) return false;
+    try {
+      if (worker === null) {
+        worker = (host.worker ?? realWorker)();
+        worker.onmessage = heard;
+        worker.onerror = () => {
+          // The worker is lost: what it was making is the page's, and it is not asked again.
+          workerOff = true;
+          if (inflight !== null) failed.add(inflight);
+          inflight = null;
+        };
+      }
+      worker.post({ op: "build", key, work: insideWork(host.ground, r, host.detail, host.through !== null && host.textured) });
+    } catch (error) {
+      console.warn("the room worker could not be used; the page makes the rooms:", error);
+      workerOff = true;
+      return false;
+    }
+    inflight = key;
+    return true;
+  };
 
   /** Fetches and makes the rooms' arrays, once: the first time it is called, and never if there is nowhere to put them. */
   const fetchTextures = (): void => {
@@ -266,11 +353,12 @@ export function createInsideParts(host: InsideHost): InsideParts {
     room = 0;
   };
 
-  const build = (r: InsideRoom): void => {
+  const build = (r: InsideRoom, ahead: Made | null, waitMs: number): void => {
     const t0 = performance.now();
     takeStackedMs();
     takeBakeMs();
-    const a = insideGeometry(host.ground, r, host.detail, undefined, host.through !== null && host.textured);
+    // Made ahead: the cache's arrays stay as they were made, and the build is given copies of what it changes or a mesh may keep (`copiedForUse`).
+    const a = ahead === null ? insideGeometry(host.ground, r, host.detail, undefined, host.through !== null && host.textured) : copiedForUse(ahead.arrays);
     const t1 = performance.now();
     const geometryMs = t1 - t0;
     const bakeMs = takeBakeMs();
@@ -332,11 +420,15 @@ export function createInsideParts(host: InsideHost): InsideParts {
     const buildMs = performance.now() - t0;
     recordBuild({
       id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs, parts: { geometryMs, bakeMs, stackedMs, retargetMs, packMs, uploadMs: Math.max(0, buildMs - geometryMs - retargetMs - packMs) }, own, outsideVertices, glassVertices,
+      source: ahead === null ? "sync" : "worker", waitMs, workerMs: ahead === null ? 0 : ahead.ms,
     });
   };
 
   return {
-    frame(inside, keyed = false) {
+    frame(inside, keyed = false, x, z) {
+      void x;
+      void z;
+      frames++;
       const here = whereOf(inside);
       // A mine is not drawn here (the forest's own part draws it, and says whether it is drawn): this part holds nothing of it, builds nothing, and leaves `setRoomDrawn` to that part.
       if (isMinePlace(here) || isMinePlace(wantedOf(inside)) || (inside !== undefined && inside.phase === GOING_IN && isMinePlace(inside.place))) {
@@ -349,14 +441,33 @@ export function createInsideParts(host: InsideHost): InsideParts {
         const target = roomOf(host.ground.seed, going);
         if (target !== undefined && !target.design.legacy) fetchTextures();
       }
+      // The click came: a room not made ahead is asked for now (the hold's first frames are lit and the build waits for the screen to go dark).
+      if (inside !== undefined && inside.phase === GOING_IN) {
+        const target = roomOf(host.ground.seed, inside.place);
+        if (target !== undefined) ask(target);
+      }
       const want = wantedOf(inside);
       if (want !== room) {
         drop();
         const r = want === 0 ? undefined : roomOf(host.ground.seed, want);
         // A designed room waits for its textures, and the screen with it (`insideReady.ts`); a failed fetch is no reason to wait.
         if (r !== undefined && (r.design.legacy || textures !== "loading")) {
-          build(r);
-          makeLeaves(r, keyed);
+          const key = keyOf(r);
+          const made = cache.get(key) ?? null;
+          if (waitingRoom !== r.id) {
+            waitingRoom = r.id;
+            waitingSince = -1;
+          }
+          // Being made ahead: put off, as for the textures, and the screen stays dark; until the worker answers or `PREBUILD_WAIT_MS` has passed.
+          const late = waitingSince >= 0 && clock() - waitingSince >= PREBUILD_WAIT_MS;
+          if (made === null && inflight === key && !late) {
+            if (waitingSince < 0) waitingSince = clock();
+          } else {
+            build(r, made, waitingSince < 0 ? 0 : clock() - waitingSince);
+            makeLeaves(r, keyed);
+            waitingRoom = 0;
+            waitingSince = -1;
+          }
         }
       } else if (room !== 0 && leafShutShown === keyed) {
         // The key came (or went): the other pose is shown.
@@ -436,6 +547,10 @@ export function createInsideParts(host: InsideHost): InsideParts {
     },
     built: () => room,
     dispose() {
+      closed = true;
+      worker?.terminate?.();
+      worker = null;
+      cache.clear();
       dropServed();
       drop();
       setRoomDrawn(true);
