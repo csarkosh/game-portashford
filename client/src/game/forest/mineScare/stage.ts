@@ -16,7 +16,7 @@ export const AHEAD = 0.8;
  * Picks the three lamps and writes their indices into `out` (`out[0]` the far one, `out[1]` the nearer, `out[2]` the hit's), returning whether there is such a run. The player stands at (`ex`, `ez`) facing the unit vector (`fx`, `fz`). Of the runs that
  * qualify the one whose hit lamp is nearest is taken.
  */
-export function scareStage(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], ex: number, ez: number, fx: number, fz: number, out: Int32Array): boolean {
+export function scareStage(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], ex: number, ez: number, fx: number, fz: number, out: Int32Array, nearest = HIT_NEAREST, farthest = HIT_FARTHEST): boolean {
   let bestD = 1e9;
   let found = false;
   const count = lamps.length;
@@ -25,7 +25,7 @@ export function scareStage(lamps: readonly { readonly x: number; readonly y: num
     const ax = la.x - ex;
     const az = la.z - ez;
     const da = Math.sqrt(ax * ax + az * az);
-    if (da < HIT_NEAREST || da > HIT_FARTHEST || da >= bestD) continue;
+    if (da < nearest || da > farthest || da >= bestD) continue;
     if (ax * fx + az * fz <= AHEAD * da) continue;
     // The run goes on from the hit lamp one way along the list or the other.
     for (let step = -4; step <= 4; step += 8) {

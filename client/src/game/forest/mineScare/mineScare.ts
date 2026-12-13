@@ -69,8 +69,11 @@ export type MineScare = {
   levelMilli(): number;
   /** Whether the mine's air must be silent now. */
   silent(): boolean;
-  /** Starts a run now if one can (a measuring tool's `scare()`); false where no stage lies ahead. */
-  force(): boolean;
+  /**
+   * Starts a run now for a measuring tool (`scare()`): where three lit lamps lie ahead as in play, or else at the nearest straight run in any direction with the hit's lamp 3 to 18 m off.
+   * Returns the far lamp's place (to aim the camera at) or null where there is none.
+   */
+  force(): { x: number; y: number; z: number } | null;
   /** What a measuring tool may read. A copy. */
   readout(): { phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
   /** The game's picture with the scare's layers drawn over it as the screen blends them, at 30 a second, for recording (the scare system's own: `Scare.picture`); null where there is no scare. */
@@ -246,8 +249,24 @@ export function createMineScare(host: MineScareHost): MineScare {
     levelMilli: () => seq.levelMilli(),
     silent: () => seq.silent(),
     force() {
-      if (seq.phase !== IDLE) return true;
-      return tryStart(lastEye[0] as number, lastEye[2] as number, lastEye[3] as number, lastEye[4] as number);
+      const ex = lastEye[0] as number;
+      const ez = lastEye[2] as number;
+      const lamps = host.lamps();
+      const far = (): { x: number; y: number; z: number } | null => {
+        const l = lamps[stage[0] as number];
+        return l === undefined ? null : { x: l.x, y: l.y, z: l.z };
+      };
+      if (seq.phase !== IDLE) return staged ? far() : null;
+      if (tryStart(ex, ez, lastEye[3] as number, lastEye[4] as number)) return far();
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        if (lamps.length > 0 && scareStage(lamps, ex, ez, Math.sin(a), Math.cos(a), stage, 3, 18)) {
+          staged = true;
+          seq.start();
+          return far();
+        }
+      }
+      return null;
     },
     readout: () => ({ phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,

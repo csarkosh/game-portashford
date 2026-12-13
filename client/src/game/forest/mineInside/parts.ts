@@ -226,7 +226,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     sound: () => ({ ctx: route.ctx(), out: route.out() }),
     /** The scare's state (null until it has loaded), and a run started now where a stage lies ahead. */
     scareState: () => scare?.readout() ?? null,
-    scare: () => scare?.force() ?? false,
+    scare: () => scare?.force() ?? null,
     picture: (on = true) => scare?.picture(on) ?? null,
   };
 
