@@ -192,6 +192,29 @@ export function warmNear(room: InsideRoom): void {
   }
 }
 
+/** What the talk reads of a grocery's slot: which slot a person is (by key order), what the actor does, where it is now (the room's life has it, not the slot's own place) and whether it is parked. */
+export type SlotInfo = { slot: number; job: string; state: string; kind: "solo" | "pair" | "regular"; parked: boolean; serial: number; x: number; z: number };
+
+/** The slot of the person with `key` in `room` as of the last frame of its hook, or null (one record, overwritten by the next call; no life for the room, or not one of its slots). */
+const INFO: SlotInfo = { slot: 0, job: "", state: "", kind: "solo", parked: false, serial: 0, x: 0, z: 0 };
+export function slotInfo(room: InsideRoom, key: number): SlotInfo | null {
+  const st = STATES.get(room);
+  if (st === undefined) return null;
+  const slot = SLOT_KEYS.indexOf(key);
+  const a = slot < 0 ? undefined : st.sim.actors[slot];
+  if (a === undefined) return null;
+  const at = place(st.sim, slot, st.sim.alpha);
+  INFO.slot = slot;
+  INFO.job = a.job;
+  INFO.state = a.state;
+  INFO.kind = a.spec?.kind ?? "solo";
+  INFO.parked = a.parked;
+  INFO.serial = a.serial;
+  INFO.x = at.x;
+  INFO.z = at.z;
+  return INFO;
+}
+
 /** The sim kept for a room, for a test (undefined where there is none). */
 export const warmedSim = (room: InsideRoom): RoomSim | undefined => STATES.get(room)?.sim;
 
