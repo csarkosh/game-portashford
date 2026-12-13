@@ -13,8 +13,10 @@ import { TALK } from "../../src/game/words.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
-import { INSIDE, OUTSIDE, type Inside } from "../../src/sim/inside/rooms.js";
+import { INSIDE, insideRooms, OUTSIDE, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
+import { clearSaid, installRoomLife } from "../../src/game/town/room/roomLifeDebug.js";
+import { GAME_SEEDS } from "../inside/seeds.js";
 import { freePlace, grocery } from "../inside/talkPlace.js";
 
 const { seed, room } = grocery();
@@ -291,5 +293,42 @@ describe("where a talk caption sits", () => {
     say(t, seated, "Long afternoon.", "talk");
     stepReact(t, [seated], [], null, 0.016, 12, () => false);
     expect(t.said[0]!.y).toBeCloseTo(1.5, 6);
+  });
+});
+
+describe("who the read-out says spoke", () => {
+  const cafe = ((): { seed: number; room: InsideRoom } => {
+    for (const sd of GAME_SEEDS) {
+      const r = insideRooms(sd).find((x) => x.name === "cafe");
+      if (r !== undefined) return { seed: sd, room: r };
+    }
+    throw new Error("no cafe");
+  })().room;
+  const inCafe = (): void => {
+    resetTalkFeed();
+    talkMemoryFor(1);
+    set = newReact();
+    setFeedClock(15, 0.016);
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: true });
+    TALK_FEED.me.onFoot = true;
+    TALK_FEED.me.inRoom = cafe.id;
+    clearSaid();
+  };
+  const here = (p: Seen): Seen => ({ ...p, place: cafe.building * 64 + cafe.unit });
+  it("keeps the keeper at -1 and shows a customer by their key", () => {
+    inCafe();
+    const barista = here(keeper(3, 1.5));
+    stepTalk(set, [barista], cafe);
+    TALK_FEED.request = 3;
+    stepTalk(set, [barista], cafe);
+    const customer = here({ ...keeper(41, 1.5), seated: true });
+    set = newReact();
+    stepTalk(set, [customer], cafe);
+    TALK_FEED.request = 41;
+    stepTalk(set, [customer], cafe);
+    const rows = installRoomLife().said();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.slot).toBe(-1);
+    expect(rows[1]!.slot).toBe(41);
   });
 });

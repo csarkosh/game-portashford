@@ -16,7 +16,7 @@ export type QueueRow = { who: number[]; served: number | null; blocked: boolean 
  */
 export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; sliceMsMax: number; navMs: number; enterMs: number; steps: number; /** The frames the last cold catch-up (a room warmed after the player was at its door) took. */ coldFrames: number };
 
-/** One line a room's person said (the last few are kept): the game time (s since midnight), the speaker's slot (0 to 3 a shopper, 4 the rounds-staff, -1 the keeper at the till) and the words. */
+/** One line a room's person said (the last few are kept): the game time (s since midnight), the speaker's slot (0 to 3 a shopper, 4 the rounds-staff, -1 the keeper at the till, and in a room that is not a grocery a customer by their key) and the words. */
 export type SaidRow = { t: number; slot: number; text: string };
 
 /** The talk's read-outs: who is aimed at, a press as the click makes it, a state forced in place of the real one, and the memory put back. */

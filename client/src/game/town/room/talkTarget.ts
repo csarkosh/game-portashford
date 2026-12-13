@@ -159,6 +159,10 @@ export function aimAt(people: readonly Seen[], p: { x: number; y: number; z: num
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- the frame's hook
 
+/** Who the debug read-out says spoke: a grocery's slot (0 to 3 a shopper, 4 the rounds-staff), -1 the keeper, and in any other room a customer by their key. */
+const speakerOf = (slot: SlotInfo | null, who: TalkWho, key: number): number => (slot !== null ? slot.slot : who === "keeper" ? -1 : key);
+const venueSpeaker = (p: Seen, venue: Venue4): number => (isKeeperOf(p, venue) ? -1 : p.key);
+
 const AIM: TalkAim = newTalkAim();
 let MEM: TalkMemory | null = null;
 /** The keys of the last three exchanges, newest last. */
@@ -229,7 +233,7 @@ export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoo
   const picked = pickLine(mem, ctx);
   say(set, who, picked.text, "talk");
   const slot = slotInfo(room, AIM.key);
-  noteSaid(ROOM_FEED.hour * HOUR_S, slot === null ? -1 : slot.slot, picked.text);
+  noteSaid(ROOM_FEED.hour * HOUR_S, speakerOf(slot, AIM.who, AIM.key), picked.text);
   TALK_FEED.reply = pickReply(mem, ctx);
   TALK_FEED.replyKey = AIM.key;
   TALK_FEED.replyX = AIM.x;
@@ -359,7 +363,7 @@ export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: In
   const text = pickRemark(talkMemoryFor(TALK_FEED.seed), out.kind);
   say(set, who, text, "talk");
   if (out.kind === "pestered") TALK_FEED.pestered = -1;
-  const slot = g === null || sim === null ? -1 : g.slots.indexOf(who);
+  const slot = g === null || sim === null ? venueSpeaker(who, venueOf(room) ?? "cafe") : g.slots.indexOf(who);
   noteSaid(ROOM_FEED.hour * HOUR_S, slot, text);
 }
 
