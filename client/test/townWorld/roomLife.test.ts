@@ -108,7 +108,7 @@ function spotsOf(sim: RoomSim): Parameters<typeof playerAt>[2] {
   };
 }
 
-const dump = (sim: RoomSim): string => sim.actors.map((a) => `[s${a.slot} v${a.visit} ${a.state} ${a.parked ? "P" : ""} leg ${a.leg} at ${a.at?.name} to ${a.to?.name} prog ${a.prog.toFixed(1)}/${a.route?.len.toFixed(1)} blk ${a.blockT.toFixed(1)} as ${a.aside} sT ${a.standT.toFixed(0)} np ${a.noProgT.toFixed(0)} bp ${a.bestProg.toFixed(1)} age ${a.age.toFixed(0)} @${a.x.toFixed(2)},${a.z.toFixed(2)}]`).join(" ");
+const dump = (sim: RoomSim): string => sim.actors.map((a) => `[s${a.slot} v${a.visit} ${a.state} ${a.parked ? "P" : ""} leg ${a.leg} at ${a.at?.name} to ${a.to?.name} prog ${a.prog.toFixed(1)}/${a.route?.len.toFixed(1)} blk ${a.blockT.toFixed(1)} as ${a.aside} sT ${a.standT.toFixed(0)} np ${a.noProgT.toFixed(0)} bp ${a.bestProg.toFixed(1)} age ${a.age.toFixed(0)} gu ${a.gaveUp} ft ${a.failT.toFixed(0)} @${a.x.toFixed(2)},${a.z.toFixed(2)} node ${a.at ? a.at.x.toFixed(2) + "," + a.at.z.toFixed(2) : "-"} rt ${a.at && sim.nav.route(a.at, sim.door) ? "ok" : "none"}]`).join(" ");
 
 type Visit = { serial: number; visit: number; slot: number; start: number; end: number; sig: string; trace: number[]; kind: string };
 
@@ -124,6 +124,11 @@ describe("every grocery over two game days", () => {
     let present = 0;
     let presentSteps = 0;
     let longestLine = 0;
+    // The busy hours (11:00 to 19:00): how many shoppers are in the room, how often three or more, how often none.
+    let busySum = 0;
+    let busySteps = 0;
+    let busy3 = 0;
+    let busy0 = 0;
     const report: string[] = [];
     let steps = 0;
     for (const room of rooms) {
@@ -200,7 +205,9 @@ describe("every grocery over two game days", () => {
             if (o.slot <= a.slot || o.parked) continue;
             const d = Math.hypot(a.x - o.x, a.z - o.z);
             expect(d, `${tag}: slots ${a.slot}/${o.slot} at ${t} (${a.state}/${o.state}) ${dump(sim)} off ${a.ox.toFixed(2)},${a.oz.toFixed(2)} / ${o.ox.toFixed(2)},${o.oz.toFixed(2)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)}`).toBeGreaterThanOrEqual(0.6);
-            if ((a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving) expect(d, `${tag}: line, slots ${a.slot}/${o.slot} at ${t}`).toBeGreaterThanOrEqual(0.8 - 1e-6);
+            // (a body the player stands on is pushed out of its place in the line, and nearer the next one than the line's 0.8 m, while the player stays there.)
+            const playerNear = me !== null && (Math.hypot(a.x - me.x, a.z - me.z) < 1.0 || Math.hypot(o.x - me.x, o.z - me.z) < 1.0);
+            if (!playerNear && (a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d, `${tag}: line, slots ${a.slot}/${o.slot} at ${t} ${dump(sim)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)} marks ${sim.marks.map((m) => m.x.toFixed(2) + "," + m.z.toFixed(2)).join(" ")} q ${sim.queue.members.map((m) => m.who).join(",")}`).toBeGreaterThanOrEqual(0.8 - 1e-6);
           }
           // A player who stands is kept out of nobody's hull (a body's width more, in the room where the plan asks it, is held by roomActors.test.ts: with three bodies pinned round the till there is no room for more); one who walks onto a body that has nowhere to go (pinned in the lane against the furniture) is not held off it, only kept off its middle.
           if (me !== null && settle === 0) expect(Math.hypot(a.x - me.x, a.z - me.z), `${tag}: slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)} settle ${settle} ${dump(sim)}`).toBeGreaterThanOrEqual(me.vx !== 0 || me.vz !== 0 ? HULL_RADIUS * 0.6 : HULL_RADIUS + 0.02);
@@ -231,15 +238,24 @@ describe("every grocery over two game days", () => {
           present += shoppers;
           presentSteps++;
         }
+        if (tod >= 11 * HOUR_S && tod < 19 * HOUR_S) {
+          busySum += shoppers;
+          busySteps++;
+          if (shoppers >= 3) busy3++;
+          if (shoppers === 0) busy0++;
+        }
         longestLine = Math.max(longestLine, lengthOf(sim.queue));
         // (c) the count.
         expect(shoppers, `${tag} at ${t}`).toBeLessThanOrEqual(4);
         // (a) at each close, nobody is left and the line is empty.
         if (Math.abs(tod - closeS) < STEP / 2 + 1e-6) {
-          expect(sim.actors.every((a) => a.parked), `${tag}: somebody in the room at close (${t})`).toBe(true);
+          // (a body the player is looking at, still on its way out, is not taken away in front of them: it goes on out of the door.)
+          expect(sim.actors.every((a) => a.parked || (me !== null && Math.hypot(a.x - me.x, a.z - me.z) < 9)), `${tag}: somebody in the room at close (${t})`).toBe(true);
           expect(lengthOf(sim.queue), `${tag}: the line at close`).toBe(0);
         }
       }
+      // No body is ever taken away within 9 m of the player and in front of them (the player here has a facing).
+      for (let k = 0; k + 1 < sim.vanishes.length; k += 2) expect(sim.vanishes[k]! < 9 && sim.vanishes[k + 1]! > 0, `${tag}: a body vanished ${sim.vanishes[k]!.toFixed(1)} m from the player, cosine ${sim.vanishes[k + 1]!.toFixed(2)}`).toBe(false);
       // (a) every visit that began ended (the last day's close has passed).
       for (const v of visits.values()) expect(v.end, `${tag}: visit ${v.visit} (serial ${v.serial}) began ${v.start} and never ended`).toBeGreaterThan(0);
       // (b) served in the order they joined the line.
@@ -273,6 +289,12 @@ describe("every grocery over two game days", () => {
     // A body is sent out by the clock only when something kept it: the player or a very long visit; it should be rare.
     report.push(`quiet jams ${quietJams} player jams ${playerJams} mean shoppers (9h-20h) ${(present / presentSteps).toFixed(2)} longest line ${longestLine}`);
     // The room is alive: shoppers are about at the day's busy hours, and a line forms.
+    const busyMean = busySum / busySteps;
+    report.push(`busy 11-19h: mean ${busyMean.toFixed(2)} three-or-more ${(busy3 / busySteps).toFixed(3)} empty ${(busy0 / busySteps).toFixed(3)}`);
+    expect(busyMean, report.join(' | ')).toBeGreaterThanOrEqual(1.8);
+    expect(busyMean, report.join(' | ')).toBeLessThanOrEqual(2.8);
+    expect(busy3 / busySteps, report.join(' | ')).toBeGreaterThanOrEqual(0.1);
+    expect(busy0 / busySteps, report.join(' | ')).toBeLessThanOrEqual(0.25);
     expect(present / presentSteps, report.join(' | ')).toBeGreaterThan(0.3);
     expect(longestLine, report.join(' | ')).toBeGreaterThanOrEqual(3);
     expect(quietJams, `of ${totalStarted} visits (${totalJams} jammed, ${totalForced} sent out) ${report.join(' | ')}`).toBeLessThanOrEqual(Math.ceil(totalStarted * 0.02));

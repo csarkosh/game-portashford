@@ -155,7 +155,7 @@ export function arrivalAt(room: InsideRoom, slot: number): VisitSpec | null {
   const t0 = slot * ARRIVAL_SLOT;
   const start = round1(t0 + h(1) * ARRIVAL_SLOT);
   if (start < shop.open * HOUR_S || start > shop.close * HOUR_S - NO_NEW_BEFORE_CLOSE) return null;
-  if (h(2) >= target(t0 / HOUR_S, shop.busy) / 8) return null;
+  if (h(2) >= target(t0 / HOUR_S, shop.busy) / 4) return null;
   const marks = room.design.marks ?? [];
   const kindR = h(3);
   const kind: VisitSpec["kind"] = kindR < 1 / 12 ? "regular" : kindR < 1 / 12 + 1 / 6 ? "pair" : "solo";

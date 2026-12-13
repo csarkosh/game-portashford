@@ -109,7 +109,8 @@ describe("a grocery's actors, headless", () => {
           expect(land, `room ${room.id} landing`).toBeGreaterThanOrEqual(1.4);
           expect(tr.landT).toBeLessThanOrEqual(3.1);
           if (tr.landT >= 1.4) {
-            expect(look, `room ${room.id} look`).toBeGreaterThanOrEqual(0.4);
+            // (a landing held up by a body in the door is cut short, and has no pause.)
+            if (look > 0) expect(look, `room ${room.id} look`).toBeGreaterThanOrEqual(0.4);
             expect(look).toBeLessThanOrEqual(1.7);
           }
           // Half speed: slower than the walk's own over the landing.

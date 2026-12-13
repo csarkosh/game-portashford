@@ -27,7 +27,7 @@ export const MEMORY_S = 350;
 /** The longest a visit lasts before it is sent out (s). */
 export const LIFE_S = 180;
 /** A slot's rest between two visits (s). */
-export const REST_S = 150;
+export const REST_S = 40;
 
 /** Each slot's one standing clip (the people's API plays one for a body that stands): slots 0 to 2 browse and look, 3 waits (reads the board, stands at the coffee table, leans at the counter), 4 is the staff member. */
 export const SLOT_ACTIVITY: readonly Activity[] = ["browse", "browse", "look", "wait", "till"];
@@ -102,6 +102,9 @@ export type Actor = {
   noProgT: number;
   legs: number;
   block: string;
+  /** The visit has been given up (nothing moved for the failsafe time): it goes for the door by any free way, and is taken away only if it cannot get there for a further `VANISH_S` while no one sees it. */
+  gaveUp: boolean;
+  failT: number;
 };
 
 type Pending = { spec: VisitSpec; at: number; born: number; mateOf: number };
@@ -141,6 +144,10 @@ export type RoomSim = {
   cap: number;
   player: boolean;
   playerAtCounter: boolean;
+  /** The player of the step being stepped, for `park` to say who saw a body taken away. */
+  seenBy: LocalFeed | null;
+  /** Each body taken away (not walked out of the door) while the player was there: its distance from them and the cosine of its angle from their facing (2 if their facing is not known). */
+  vanishes: number[];
   /** Debug and test: every visit's first start and last end, as (serial, step) pairs, when `log` is on. */
   log: { serial: number; visit: number; slot: number; kind: "start" | "end"; abs: number }[] | null;
 };
@@ -164,6 +171,20 @@ const SEEN_RANGE = 9;
 const GATE_MAX = 6;
 const CLOSE_DROP = 24;
 const CLOSE_FORCE = 16;
+/** How long a body that gave its visit up and cannot reach the door is kept before it may be taken away unseen (s), and how far and in what cone the player sees. */
+const VANISH_S = 20;
+const VIEW_COS = 0.3;
+
+/** Whether the player sees a place: within `SEEN_RANGE` and, if their facing is known, in front of them (a 72 degree cone either side). A place at the player's own feet is seen. */
+function seenBy(local: LocalFeed | null, x: number, z: number): boolean {
+  if (local === null) return false;
+  const dx = x - local.x;
+  const dz = z - local.z;
+  const d = Math.sqrt(dx * dx + dz * dz);
+  if (d > SEEN_RANGE) return false;
+  if (d < 1.5 || local.fx === undefined || local.fz === undefined) return true;
+  return (local.fx * dx + local.fz * dz) / d > VIEW_COS;
+}
 
 const PX = { x: 0, z: 0, dx: 0, dz: 1 };
 
@@ -201,7 +222,7 @@ function newActor(slot: number): Actor {
   return {
     slot, visit: 0, serial: 0, state: "parked", x: 0, z: 0, px: 0, pz: 0, yaw: 0, speed: 0, job: "wait", moving: false, parked: true, stateT: 0, standT: 0, blocked: false, age: 0, stopsLeft: 0,
     spec: null, stops: [], idx: 0, at: null, to: null, route: null, prog: 0, leg: "none", bx: 0, bz: 0, ox: 0, oz: 0, tox: 0, toz: 0, aside: 0, home: null, homeTo: null, homeLeg: "none", resume: "walk", asideT: 0, clearT: 0, blockT: 0, gateT: 0,
-    abandon: false, vmul: 1, hx: 0, hz: 1, sx: 0, sz: 0, paid: false, drop: false, rerouted: false, replanT: 0, replans: 0, retT: 0, noWayT: 0, noLatT: 0, bestProg: 0, noProgT: 0, legs: 0, block: "",
+    abandon: false, vmul: 1, hx: 0, hz: 1, sx: 0, sz: 0, paid: false, drop: false, rerouted: false, replanT: 0, replans: 0, retT: 0, noWayT: 0, noLatT: 0, bestProg: 0, noProgT: 0, legs: 0, block: "", gaveUp: false, failT: 0,
   };
 }
 
@@ -223,7 +244,7 @@ export function newRoomSim(room: InsideRoom): RoomSim {
   return {
     room, nav, shop, queue: newQueue(marks, counter), actors, door, counter, marks, blocks: roundsOf(shop, posts, keyed), keyed,
     step: 0, abs: 0, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
-    hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, log: null,
+    hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, seenBy: null, vanishes: [], log: null,
   };
 }
 
@@ -275,6 +296,7 @@ export function place(sim: RoomSim, slot: number, alpha: number): { x: number; z
 function stepOnce(sim: RoomSim, local: LocalFeed | null): void {
   sim.step = (sim.step + 1) % DAY_STEPS;
   sim.abs++;
+  sim.seenBy = local;
   const tod = sim.step * STEP;
   const openS = sim.shop.open * HOUR_S;
   const closeS = sim.shop.close * HOUR_S;
@@ -309,7 +331,13 @@ function stepOnce(sim: RoomSim, local: LocalFeed | null): void {
   sim.playerAtCounter = tillBlocked;
 
   if (!open) {
-    for (const a of sim.actors) if (!a.parked) park(sim, a, true);
+    // At the close a body that is still in the room and that the player sees goes on out of the door (never taken away in front of them); one unseen is taken away.
+    for (const a of sim.actors) {
+      if (a.parked) continue;
+      if (seenBy(local, a.x, a.z)) stepActor(sim, a, local, -1);
+      else park(sim, a, true);
+    }
+    if (local !== null) pushOut(sim, local);
     sim.pending.length = 0;
   } else {
     processPending(sim, local, untilClose, now);
@@ -442,7 +470,7 @@ function mateStops(sim: RoomSim, stops: readonly Stop[]): Stop[] {
     if (best === null) continue;
     taken.push(best.name);
     const job: Job = best.kind === "notice" ? "read" : best.kind === "coffee" ? "coffee" : "browse";
-    out.push({ node: best.name, job, dwell: Math.round((st.dwell * 0.8 + (job === "read" ? 14 : job === "coffee" ? 6 : 3)) * 10) / 10 });
+    out.push({ node: best.name, job, dwell: Math.round(Math.min(job === "browse" ? 11.5 : 99, st.dwell * 0.8 + (job === "read" ? 14 : job === "coffee" ? 6 : 3)) * 10) / 10 });
   }
   return out;
 }
@@ -583,6 +611,11 @@ function spawnStaff(sim: RoomSim, local: LocalFeed | null): void {
 
 function park(sim: RoomSim, a: Actor, forced: boolean): void {
   if (a.parked) return;
+  if (forced && sim.seenBy !== null) {
+    const l = sim.seenBy;
+    const d = dist(a.x, a.z, l.x, l.z);
+    sim.vanishes.push(d, l.fx === undefined || l.fz === undefined || d < 1e-6 ? 2 : (l.fx * (a.x - l.x) + l.fz * (a.z - l.z)) / d);
+  }
   leave(sim.queue, a.slot);
   if (a.stops.length > 0 && a.stops[a.idx] !== undefined && (sim.reserved[(a.stops[a.idx] as AStop).node.id] as number) === a.serial) sim.reserved[(a.stops[a.idx] as AStop).node.id] = 0;
   a.parked = true;
@@ -708,23 +741,39 @@ function stepActor(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
   // The day's end and a visit's life.
   if (untilClose < CLOSE_FORCE || (a.age > LIFE_S && a.slot !== STAFF_SLOT)) a.abandon = true;
   if (untilClose < CLOSE_DROP && a.slot !== STAFF_SLOT && a.stops.length > a.idx + 1) a.stops.length = a.idx + 1;
+  // A visit that has run its life, or that the close has called off, does not go on to its next stop or the line: it goes for the door from where it is.
+  if (a.abandon && !a.gaveUp && a.slot !== STAFF_SLOT && a.aside < 5 && a.state !== "leaving" && (a.leg === "stop" || a.leg === "queue" || a.state === "aside")) giveUp(sim, a);
   if (a.aside !== 0 && a.aside < 5) stepAside(sim, a, local);
   else if (a.state === "look") stepLook(sim, a, local);
   else if (a.route !== null) stepWalk(sim, a, local, untilClose);
   else stepStanding(sim, a, local, untilClose);
   // Whether anyone is near enough that a body steps away.
   if (a.aside === 0 && local !== null && !a.parked && a.state !== "landing") maybeYieldToPlayer(sim, a, local);
-  // A walker that has got nowhere for very long (two on one narrow way, each giving way and trying again): the visit is ended, out of the player's sight if there is a player, rather than hold the room for ever.
+  // A walker that has got nowhere for very long (two on one narrow way, each giving way and trying again) gives its visit up and goes for the door by any free way. It is taken away only if it cannot get there either,
+  // for a further `VANISH_S`, and no one is looking at it: a body is never seen to vanish.
   if (a.route !== null) {
     if (a.prog > a.bestProg + 0.3) {
       a.bestProg = a.prog;
       a.noProgT = 0;
     } else a.noProgT += STEP;
   } else a.noProgT = 0;
-  if (!a.parked && a.noProgT > 25 && (local === null || dist(a.x, a.z, local.x, local.z) > 5 || a.noProgT > 90)) {
-    sim.jams++;
-    park(sim, a, true);
-    return;
+  if (!a.parked && !a.gaveUp && a.noProgT > 25) giveUp(sim, a);
+  if (a.gaveUp && !a.parked) {
+    let waited = 0;
+    if (a.route !== null) {
+      a.failT = 0;
+      waited = a.noProgT;
+    } else if (!(a.state === "leaving" && a.at === sim.door)) {
+      a.failT += STEP;
+      waited = a.failT;
+      if (waited > 2 && Math.floor(waited / 5) !== Math.floor((waited - STEP) / 5)) giveUpRoute(sim, a);
+    }
+    if (waited > VANISH_S && !seenBy(local, a.x, a.z)) {
+      sim.jams++;
+      park(sim, a, true);
+      return;
+    }
+    if (waited > VANISH_S && a.route !== null && Math.floor(waited / 5) !== Math.floor((waited - STEP) / 5)) giveUpRoute(sim, a);
   }
   // Heading and bookkeeping.
   const want = desiredYaw(sim, a);
@@ -741,6 +790,99 @@ function stepActor(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
   a.noProgT = 0;
   } else a.standT += STEP;
   a.stopsLeft = Math.max(0, a.stops.length - a.idx);
+}
+
+/** Gives the visit up: no more stops, out of the line, and a way to the door round whatever stands in the way (the bodies are not in the way's reckoning: they are asked to give way as the walk meets them). */
+function giveUp(sim: RoomSim, a: Actor): void {
+  a.gaveUp = true;
+  a.abandon = true;
+  a.failT = 0;
+  releaseStop(sim, a);
+  leave(sim.queue, a.slot);
+  a.idx = a.stops.length;
+  a.job = "wait";
+  a.drop = false;
+  a.homeTo = null;
+  a.home = null;
+  a.aside = 0;
+  a.ox = a.oz = 0;
+  a.bx = a.x;
+  a.bz = a.z;
+  a.state = "leaving";
+  a.stateT = 0;
+  a.leg = "exit";
+  a.to = sim.door;
+  giveUpRoute(sim, a);
+  a.noProgT = 0;
+  a.bestProg = 0;
+  a.blockT = 0;
+}
+
+/** A way for a body that stands off its node (and whose grid search finds none): straight back to the node if that is clear, then the node's own route. */
+function viaNode(sim: RoomSim, a: Actor, from: NavNode, to: NavNode): Route | null {
+  const r0 = from === to ? { pts: new Float32Array([from.x, from.z, to.x, to.z]), len: 0 } : sim.nav.route(from, to);
+  if (r0 === null || !sim.nav.clearAlong(a.x, a.z, from.x, from.z)) return null;
+  const pts = new Float32Array(r0.pts.length + 2);
+  pts[0] = a.x;
+  pts[1] = a.z;
+  pts.set(r0.pts, 2);
+  return { pts, len: r0.len + dist(a.x, a.z, from.x, from.z) };
+}
+
+/** For a body in a pocket the grid does not reach from (pushed there, with margin nowhere near): a short straight step to a place the grid does reach from, then that way. */
+function escape(sim: RoomSim, a: Actor, to: NavNode): Route | null {
+  for (const rad of [0.3, 0.6, 0.9, 1.3, 1.8]) {
+    for (let k = 0; k < 16; k++) {
+      const ang = (k * Math.PI) / 8;
+      const px = a.x + Math.cos(ang) * rad;
+      const pz = a.z + Math.sin(ang) * rad;
+      if (!sim.nav.free(px, pz) || !sim.nav.clearAlong(a.x, a.z, px, pz)) continue;
+      const r = sim.nav.detour(px, pz, to, []);
+      if (r === null) continue;
+      const pts = new Float32Array(r.pts.length + 2);
+      pts[0] = a.x;
+      pts[1] = a.z;
+      pts.set(r.pts, 2);
+      return { pts, len: r.len + rad };
+    }
+  }
+  return null;
+}
+
+/** No way to the door from where the body is: it keeps its place, its visit is over, and `stepActor` takes it away only if it stays so for `VANISH_S` and is not seen. */
+function stuck(sim: RoomSim, a: Actor): void {
+  a.gaveUp = true;
+  a.abandon = true;
+  a.aside = 0;
+  a.route = null;
+  a.leg = "none";
+  a.state = "leaving";
+  void sim;
+}
+
+/** A way from where the body stands to the door, by the grid and round nothing but the furniture; if there is none the body keeps where it is (and is counted as unable to leave). */
+function giveUpRoute(sim: RoomSim, a: Actor): void {
+  if (dist(a.x, a.z, sim.door.x, sim.door.z) < 0.05) {
+    a.at = sim.door;
+    a.route = null;
+    return;
+  }
+  const r = sim.nav.detour(a.x, a.z, sim.door, []) ?? (a.at === null ? null : viaNode(sim, a, a.at, sim.door)) ?? escape(sim, a, sim.door);
+  if (r === null) {
+    a.route = null;
+    return;
+  }
+  a.route = r;
+  a.prog = 0;
+  a.bestProg = 0;
+  a.noProgT = 0;
+  a.bx = a.x;
+  a.bz = a.z;
+  a.ox = a.oz = 0;
+  a.rerouted = true;
+  a.to = sim.door;
+  a.leg = "exit";
+  a.state = "leaving";
 }
 
 function desiredYaw(sim: RoomSim, a: Actor): number {
@@ -764,7 +906,7 @@ function startLeg(sim: RoomSim, a: Actor, to: NavNode, leg: Leg): boolean {
   const from = a.at as NavNode;
   // A body that is not at its node (it stepped aside and stayed) starts from where it stands.
   const displaced = dist(a.x, a.z, from.x, from.z) > 0.05;
-  const r = displaced ? sim.nav.detour(a.x, a.z, to, []) : from === to ? { pts: new Float32Array([from.x, from.z, to.x, to.z]), len: 0 } : sim.nav.route(from, to);
+  const r = displaced ? sim.nav.detour(a.x, a.z, to, []) ?? viaNode(sim, a, from, to) ?? escape(sim, a, to) : from === to ? { pts: new Float32Array([from.x, from.z, to.x, to.z]), len: 0 } : sim.nav.route(from, to);
   if (r === null) return false;
   if (displaced) {
     a.bx = a.x;
@@ -945,7 +1087,7 @@ function toExit(sim: RoomSim, a: Actor): void {
     a.leg = "none";
     return;
   }
-  if (!startLeg(sim, a, sim.door, "exit")) park(sim, a, true);
+  if (!startLeg(sim, a, sim.door, "exit")) stuck(sim, a);
 }
 
 /** Moves on to the next stop that is free, or to the line. */
@@ -1001,7 +1143,7 @@ function stepStanding(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClos
     }
     case "leaving": {
       if (a.at !== sim.door) {
-        if (!startLeg(sim, a, sim.door, "exit")) park(sim, a, true);
+        if (!startLeg(sim, a, sim.door, "exit")) stuck(sim, a);
         break;
       }
       // At the door: out, once the player is not looking that way (up to GATE_MAX s), but never in the last moments.
@@ -1020,7 +1162,7 @@ function stepStaff(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
   if (a.abandon || untilClose < CLOSE_FORCE) {
     if (a.state !== "leaving") toExit(sim, a);
     else if (a.at !== sim.door) {
-      if (!startLeg(sim, a, sim.door, "exit")) park(sim, a, true);
+      if (!startLeg(sim, a, sim.door, "exit")) stuck(sim, a);
     } else {
       a.gateT += STEP;
       if (a.gateT >= GATE_MAX || untilClose <= 8 || !doorSeen(sim, local)) park(sim, a, false);
@@ -1085,9 +1227,8 @@ function startAside(sim: RoomSim, a: Actor, ux: number, uz: number, local: Local
 
 function onBlocked(sim: RoomSim, a: Actor, hit: Actor, local: LocalFeed | null): void {
   // Held for very long by bodies that will not give way (two on one narrow way with no room to pass): the visit is ended, out of the player's sight if there is a player, rather than hold the room for ever.
-  if (a.blockT > 25 && (local === null || dist(a.x, a.z, local.x, local.z) > 5 || a.blockT > 60)) {
-    sim.jams++;
-    park(sim, a, true);
+  if (a.blockT > 25 && !a.gaveUp) {
+    giveUp(sim, a);
     return;
   }
   if (a.blockT > 0.6 && a.replanT <= 0 && a.route !== null && a.state !== "landing" && a.replans < 8) {
@@ -1274,7 +1415,7 @@ function stepAside(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
       if (a.resume === "landing") a.stateT = 0;
       if (a.route !== null && a.to !== null && !replan(sim, a, local)) {
         const r = sim.nav.detour(a.x, a.z, a.to, []);
-        if (r === null) park(sim, a, true);
+        if (r === null) stuck(sim, a);
         else {
           a.route = r;
           a.prog = 0;
