@@ -47,7 +47,7 @@ const DAY_S = 24 * HOUR_S;
 export const slotsPerDay = (): number => DAY_S / ARRIVAL_SLOT;
 
 /** What stands for the world's seed in a room: its id and where it stands (a world seed makes another town, so another place). */
-function keyOf(room: InsideRoom): number {
+export function keyOf(room: InsideRoom): number {
   return Math.imul(room.id, 9973) ^ Math.imul(Math.round(room.ox * 100) | 0, 40503) ^ Math.imul(Math.round(room.oz * 100) | 0, 69069);
 }
 

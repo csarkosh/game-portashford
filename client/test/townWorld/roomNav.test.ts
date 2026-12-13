@@ -113,4 +113,36 @@ describe("the room's nav", () => {
       expect(nav.free(room.ox + 500, room.oz + 500)).toBe(false);
     }
   });
+
+  it("makes a detour from a place that is not a node, round bodies in the way, by free floor", () => {
+    let made = 0;
+    for (const room of groceries().slice(0, 6)) {
+      const nav = navOf(room);
+      const door = nav.nodeAt("door")!;
+      const counter = nav.nodeAt("counter")!;
+      const direct = nav.route(door, counter)!;
+      // A body half way along the direct way.
+      const mx = (door.x + counter.x) / 2;
+      const mz = (door.z + counter.z) / 2;
+      const r = nav.detour(door.x, door.z, counter, [mx, mz, 0.75]);
+      if (r === null) continue;
+      made++;
+      expect(r.len).toBeGreaterThanOrEqual(direct.len - 1e-3);
+      for (let i = 0; i < r.pts.length; i += 2) {
+        expect(nav.free(r.pts[i]!, r.pts[i + 1]!), `room ${room.id}`).toBe(true);
+        expect(Math.hypot(r.pts[i]! - mx, r.pts[i + 1]! - mz), `room ${room.id} keeps off the body`).toBeGreaterThanOrEqual(0.7);
+      }
+      for (let i = 0; i + 3 < r.pts.length; i += 2) expect(nav.clearAlong(r.pts[i]!, r.pts[i + 1]!, r.pts[i + 2]!, r.pts[i + 3]!)).toBe(true);
+      expect(Math.hypot(r.pts[0]! - door.x, r.pts[1]! - door.z)).toBeLessThan(1e-3);
+      expect(Math.hypot(r.pts[r.pts.length - 2]! - counter.x, r.pts[r.pts.length - 1]! - counter.z)).toBeLessThan(1e-3);
+    }
+    expect(made).toBeGreaterThan(0);
+    // With no body in the way it is a way of the same length as the cached route (the grid's own, pulled straight).
+    const room = groceries()[0]!;
+    const nav = navOf(room);
+    const a = nav.nodeAt("door")!;
+    const b = nav.nodeAt("counter")!;
+    const free = nav.detour(a.x, a.z, b, [])!;
+    expect(free.len).toBeLessThan(nav.route(a, b)!.len * 1.1 + 0.2);
+  }, timeLimit(120_000));
 });

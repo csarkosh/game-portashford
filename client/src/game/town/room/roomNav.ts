@@ -32,6 +32,11 @@ export type Nav = {
   route(a: NavNode, b: NavNode): Route | null;
   /** Whether a hull fits all along the segment (sampled every 10 cm). */
   clearAlong(x0: number, z0: number, x1: number, z1: number): boolean;
+  /**
+   * A way from a place that is not a node to a node, round some bodies standing in the way (`avoid`: x, z, radius triples, flat): the cells within a radius of a body are shut, except those no nearer the body
+   * than the start already is (so a body already close can leave). Searched on the grid, pulled straight where the margin and the bodies' circles allow; null if there is none. Not cached: for a rare, local detour.
+   */
+  detour(x0: number, z0: number, to: NavNode, avoid: readonly number[]): Route | null;
 };
 
 const NAVS = new WeakMap<InsideRoom, Nav>();
@@ -199,6 +204,89 @@ function build(room: InsideRoom): Nav {
     return { pts, len };
   };
 
+  const detour = (x0: number, z0: number, to: NavNode, avoid: readonly number[]): Route | null => {
+    const goal = anchors[to.id] as number;
+    if (goal < 0) return null;
+    const st = frame(x0, z0);
+    const av: number[] = [];
+    for (let k = 0; k < avoid.length; k += 3) {
+      const f = frame(avoid[k] as number, avoid[k + 1] as number);
+      av.push(f.s, f.d, avoid[k + 2] as number, Math.min(avoid[k + 2] as number, Math.hypot(f.s - st.s, f.d - st.d) - 0.02));
+    }
+    /** Whether a place is clear of the bodies: no nearer one than its radius, or than the start was. */
+    const clearOf = (s: number, d: number): boolean => {
+      for (let k = 0; k < av.length; k += 4) if (Math.hypot(s - (av[k] as number), d - (av[k + 1] as number)) < (av[k + 3] as number)) return false;
+      return true;
+    };
+    const ci = Math.min(nx - 1, Math.max(0, Math.floor(st.s / NAV_CELL)));
+    const cj = Math.min(nz - 1, Math.max(0, Math.floor((st.d - FRONT_WALL) / NAV_CELL)));
+    const root = cj * nx + ci;
+    const par = new Int32Array(nx * nz).fill(-2);
+    par[root] = -1;
+    const q = new Int32Array(nx * nz);
+    let head = 0;
+    let tail = 0;
+    q[tail++] = root;
+    while (head < tail && par[goal] === -2) {
+      const c = q[head++] as number;
+      const i0 = c % nx;
+      const j0 = (c - i0) / nx;
+      for (let k = 0; k < 8; k++) {
+        const ni = i0 + (DI[k] as number);
+        const nj = j0 + (DJ[k] as number);
+        if (ni < 0 || nj < 0 || ni >= nx || nj >= nz) continue;
+        const nc = nj * nx + ni;
+        if (ok[nc] !== 1 || par[nc] !== -2 || !clearOf(cs(ni), cd(nj))) continue;
+        if (k >= 4 && (ok[j0 * nx + ni] !== 1 || ok[nj * nx + i0] !== 1)) continue;
+        par[nc] = c;
+        q[tail++] = nc;
+      }
+    }
+    if (par[goal] === -2) return null;
+    const cells: number[] = [];
+    for (let c = goal; c >= 0; c = par[c] as number) cells.push(c);
+    cells.reverse();
+    const goalAt = at[to.id] as { s: number; d: number };
+    const ps: number[] = [st.s, st.d];
+    for (const c of cells) ps.push(cs(c % nx), cd(Math.floor(c / nx)));
+    ps.push(goalAt.s, goalAt.d);
+    const count = ps.length / 2;
+    const segClear = (i: number, j: number): boolean => {
+      const s0 = ps[2 * i] as number;
+      const d0 = ps[2 * i + 1] as number;
+      const s1 = ps[2 * j] as number;
+      const d1 = ps[2 * j + 1] as number;
+      const len = Math.hypot(s1 - s0, d1 - d0);
+      const n = Math.max(1, Math.ceil(len / SAMPLE));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const s = s0 + (s1 - s0) * t;
+        const d = d0 + (d1 - d0) * t;
+        const loose = (i === 0 && t * len <= END_LOOSE) || (j === count - 1 && (1 - t) * len <= END_LOOSE);
+        if (!(loose ? fit(s, d) : fitMargin(s, d)) || !clearOf(s, d)) return false;
+      }
+      return true;
+    };
+    const kept: number[] = [0];
+    let i = 0;
+    while (i < count - 1) {
+      let j = count - 1;
+      while (j > i + 1 && !segClear(i, j)) j--;
+      kept.push(j);
+      i = j;
+    }
+    const pts = new Float32Array(kept.length * 2);
+    let len = 0;
+    for (let k = 0; k < kept.length; k++) {
+      const p = kept[k] as number;
+      const w = k === 0 ? { x: x0, z: z0 } : k === kept.length - 1 ? { x: to.x, z: to.z } : toWorld(ps[2 * p] as number, ps[2 * p + 1] as number);
+      pts[2 * k] = w.x;
+      pts[2 * k + 1] = w.z;
+      if (k > 0) len += Math.hypot(w.x - (pts[2 * k - 2] as number), w.z - (pts[2 * k - 1] as number));
+    }
+    return { pts, len };
+  };
+
   const byName = new Map<string, NavNode>();
   for (const n of nodes) byName.set(n.name, n);
 
@@ -211,6 +299,7 @@ function build(room: InsideRoom): Nav {
     },
     nodeAt: (name) => byName.get(name),
     route,
+    detour,
     clearAlong: (x0, z0, x1, z1) => {
       const p = frame(x0, z0);
       const q = frame(x1, z1);
