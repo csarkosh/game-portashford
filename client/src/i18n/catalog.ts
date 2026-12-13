@@ -12,6 +12,7 @@
  */
 import * as WORDS from "../game/words.js";
 import * as PEOPLE from "../game/peopleWords.js";
+import { TABLES as TALK_TABLES } from "../game/town/talkWords.js";
 import { OPENING_WORDS } from "../game/opening/openingWords.js";
 import { ENGINE_WORDS } from "@csarkosh/engine/game/engineWords";
 import { GAME_WORDS_ON_ENGINE_SCREENS } from "./settingsWords.js";
@@ -288,6 +289,26 @@ function wordEntries(): Entry[] {
   return out;
 }
 
+/** Who says a talk line and when, for a translator, from the table's id (`keeper.cafe`, `hour.night`, `remark.cut`). */
+function talkContext(table: string): string {
+  const [group = "", sub = ""] = table.split(".");
+  const tone = "Dry, tired, small-town deadpan; a short spoken sentence; the detective is addressed as \"detective\". A caption over the speaker's head.";
+  const who: Record<string, string> = {
+    keeper: `A shopkeeper or server (${sub}) answering the detective who walks up and talks to them.`,
+    keeperHour: `A shopkeeper or server remarking on the time of day (${sub}) to the detective.`,
+    shopper: `A shopper in a small grocery, ${sub}, answering the detective who talks to them.`,
+    regular: "A regular, at home in the place, answering the detective.",
+    rounds: "The grocery's stock clerk, going about the shelves, answering the detective.",
+    customer: `A customer who is ${sub} in a cafe, bar or restaurant, answering the detective.`,
+    hour: `A shopper or customer remarking on the time of day (${sub}).`,
+    rain: "Someone remarking on the rain outside.",
+    state: `Someone remarking on the detective, who is ${sub === "torch" ? "carrying a lit torch indoors" : sub}.`,
+    detective: `The detective (a relaxed, plain-spoken man in his mid thirties) replying, first person, to a ${sub === "state" ? "remark on his state" : sub === "keeper" ? "shopkeeper or server" : "shopper"}. Masculine first-person forms are right here.`,
+    remark: `A person reacting aloud to the detective who ${sub === "cut" ? "cut in front of them" : sub === "close" ? "stands too close" : sub === "block" ? "blocks their way" : sub === "loiter" ? "has been loitering" : sub === "pestered" ? "keeps pestering them" : sub === "soaked" ? "has come in soaked" : sub === "drunk" ? "is drunk" : "is right behind them"}.`,
+  };
+  return `${who[group] ?? table} ${tone}`;
+}
+
 function peopleEntries(): Entry[] {
   const out: Entry[] = [];
   for (const [name, value] of Object.entries(PEOPLE)) {
@@ -302,6 +323,8 @@ function peopleEntries(): Entry[] {
   }
   for (const [venue, lines] of Object.entries(PEOPLE.CHATTER)) for (const line of lines) out.push({ text: line, kind: "caption", context: CHATTER_CONTEXT[venue] ?? venue });
   for (const line of Object.values(PEOPLE.LIFE_CAPTIONS)) out.push({ text: line, kind: "heard", context: "Closed caption for the murmur of people heard through a building's wall. Keep the square brackets." });
+  // What a person says when the player talks to them (`town/talkWords.ts`): one flat list of tables, each with its own speaker.
+  for (const [table, lines] of Object.entries(TALK_TABLES)) for (const line of lines) out.push({ text: line, kind: "caption", context: talkContext(table) });
   return out;
 }
 
