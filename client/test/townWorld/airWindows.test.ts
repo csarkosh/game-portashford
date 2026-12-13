@@ -20,8 +20,8 @@ function barSeed(): number {
 
 /** The title's window light with no room light: the lit and never-lit windows alone, before the storefronts (`rooms`) add theirs. */
 const TITLE_WINDOWS_ONLY = { ...TITLE_WINDOWS, rooms: 0 };
-const PIN_TITLE = 1935;
-const PIN_TITLE_WINDOWS_ONLY = 1867;
+const PIN_TITLE = 2387;
+const PIN_TITLE_WINDOWS_ONLY = 2319;
 const PIN_COLD = 643;
 
 describe("a scene's red windows as lights", () => {

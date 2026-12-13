@@ -8,4 +8,4 @@
 import type { WindowLight } from "../town/townMaterial.js";
 import { TITLE_WINDOWS } from "../../titleLook.js";
 
-export const COLD_WINDOWS: WindowLight = { ...TITLE_WINDOWS, others: 0, shops: 0, litSteps: 10, darkWindows: (TITLE_WINDOWS.darkWindows ?? 0) / 3 };
+export const COLD_WINDOWS: WindowLight = { ...TITLE_WINDOWS, others: 0, shops: 0, litSteps: 10, darkWindows: (TITLE_WINDOWS.darkWindows ?? 0) / 6 };
