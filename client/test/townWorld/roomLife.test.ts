@@ -45,11 +45,11 @@ function blockDistance(room: InsideRoom, x: number, z: number): number {
   return best;
 }
 
-/** The scripted player: by the game hour one of five ways to be there. */
-function playerAt(sim: RoomSim, t: number, spots: { aisle: { x: number; z: number }; path: (u: number) => { x: number; z: number; fx: number; fz: number } }): LocalFeed | null {
+/** The scripted player: by the game hour one of five ways to be there (modes 0 to 4), or, from the game's `first` mode on, the two that walk onto the till and out through its leavers (5 and 6). */
+function playerAt(sim: RoomSim, t: number, spots: { aisle: { x: number; z: number }; path: (u: number) => { x: number; z: number; fx: number; fz: number } }, first = 0, modes = 5): LocalFeed | null {
   const hourIdx = Math.floor(t / HOUR_S);
   const u = t - hourIdx * HOUR_S;
-  const mode = Math.floor(hashN(sim.keyed, hourIdx, 5, 5) * 5);
+  const mode = first + Math.floor(hashN(sim.keyed, hourIdx, 5, modes) * modes);
   const door = sim.door;
   const facing = (x: number, z: number): { fx: number; fz: number } => {
     const d = Math.hypot(door.x - x, door.z - z) || 1;
@@ -65,6 +65,25 @@ function playerAt(sim: RoomSim, t: number, spots: { aisle: { x: number; z: numbe
   if (mode === 4) {
     const p = spots.path(u);
     return { x: p.x, z: p.z, vx: p.fx, vz: p.fz, onFoot: true, fx: p.fx, fz: p.fz };
+  }
+  // The player steps up to the till along the line's own lane at a walking pace while a shopper is served, and stands there (the counter spot).
+  if (mode === 5 && u >= 10 && u < 70) {
+    const last = sim.marks[Math.min(2, sim.marks.length - 1)]!;
+    const len = Math.hypot(sim.counter.x - last.x, sim.counter.z - last.z) || 1;
+    const k = Math.min(1, (u - 10) * 1.4 / len);
+    const fx = (sim.counter.x - last.x) / len;
+    const fz = (sim.counter.z - last.z) / len;
+    const moving = k < 1;
+    return { x: last.x + (sim.counter.x - last.x) * k, z: last.z + (sim.counter.z - last.z) * k, vx: moving ? fx * 1.4 : 0, vz: moving ? fz * 1.4 : 0, onFoot: true, fx, fz };
+  }
+  // The player walks from the till out to the door through whoever is leaving it, and stands in the doorway's lane.
+  if (mode === 6 && u >= 10 && u < 70) {
+    const len = Math.hypot(sim.door.x - sim.counter.x, sim.door.z - sim.counter.z) || 1;
+    const k = Math.min(1, (u - 10) * 1.4 / len);
+    const fx = (sim.door.x - sim.counter.x) / len;
+    const fz = (sim.door.z - sim.counter.z) / len;
+    const moving = k < 1;
+    return { x: sim.counter.x + (sim.door.x - sim.counter.x) * k, z: sim.counter.z + (sim.door.z - sim.counter.z) * k, vx: moving ? fx * 1.4 : 0, vz: moving ? fz * 1.4 : 0, onFoot: true, fx, fz };
   }
   return null;
 }
@@ -145,6 +164,8 @@ describe("every grocery over two game days", () => {
       let prevPlayer: LocalFeed | null = null;
       let lastPlayerT = -1e9;
       let settle = 0;
+      let steady = 0;
+      let nearest = Infinity;
       const wasQueued = new Set<number>();
       advanceTo(sim, 0, null);
       const startedBefore = sim.started;
@@ -153,6 +174,8 @@ describe("every grocery over two game days", () => {
         const me = playerAt(sim, t, spots);
         // The player's own jumps (they appear, or are put somewhere): a moment to settle.
         if ((me === null) !== (prevPlayer === null) || (me !== null && prevPlayer !== null && Math.hypot(me.x - prevPlayer.x, me.z - prevPlayer.z) > 1.0)) settle = 40;
+        // How long the player has stood where they are (steps).
+        steady = me !== null && prevPlayer !== null && me.vx === 0 && me.vz === 0 && Math.hypot(me.x - prevPlayer.x, me.z - prevPlayer.z) < 1e-9 ? steady + 1 : 0;
         prevPlayer = me;
         if (me !== null) lastPlayerT = t;
         const before = sim.started;
@@ -213,12 +236,17 @@ describe("every grocery over two game days", () => {
           }
           // (To within 3 cm: a body that the player and the line have pinned in a corner is moved as far as the floor lets it be.)
           // A player who stands is kept out of nobody's hull (a body's width more, in the room where the plan asks it, is held by roomActors.test.ts: with three bodies pinned round the till there is no room for more); one who walks onto a body that has nowhere to go (pinned in the lane against the furniture) is not held off it, only kept off its middle.
-          if (me !== null && settle === 0) expect(Math.hypot(a.x - me.x, a.z - me.z), `${tag}: slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)} settle ${settle} ${dump(sim)}`).toBeGreaterThanOrEqual(me.vx !== 0 || me.vz !== 0 ? HULL_RADIUS * 0.6 : HULL_RADIUS - 0.03);
+          // Nobody comes within the player's hull and 0.3 m (to 8 cm: a body pinned between the furniture and the player has nowhere to go) once the player has stood still for a second and a half; and nobody within the hull itself while the player walks.
+          if (me !== null && settle === 0) {
+            const dp = Math.hypot(a.x - me.x, a.z - me.z);
+            nearest = Math.min(nearest, dp);
+            expect(dp, `${tag}: slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)} steady ${steady} settle ${settle} ${dump(sim)}`).toBeGreaterThanOrEqual(steady >= 15 ? HULL_RADIUS + 0.3 - 0.08 : HULL_RADIUS - 0.03);
+          }
           // (f) standing: not long at one spot but in the line, in talk, at the board and the coffee table, and the staff member at a post.
           const mayStand = a.state === "queue" || a.state === "served" || a.state === "chat" || a.job === "read" || a.job === "coffee" || a.job === "round" || a.job === "serve";
           // (a body that is trying to get on and cannot, in a crowd, may be held up longer: the room's last resort ends such a visit by 25 s without progress.)
           const held = a.route !== null || a.aside !== 0;
-          if (!mayStand && t - lastPlayerT > 70) expect(a.standT, `${tag}: slot ${a.slot} at ${t} stood still in ${a.state} (job ${a.job}) ${dump(sim)}`).toBeLessThanOrEqual(held ? 45 : 15.5);
+          if (!mayStand && t - lastPlayerT > 70) expect(a.standT, `${tag}: slot ${a.slot} at ${t} stood still in ${a.state} (job ${a.job}) ${dump(sim)}`).toBeLessThanOrEqual(held ? 45 + 1e-6 : 15.5);
           if (!mayStand && t - lastPlayerT <= 70 && !held) expect(a.standT, `${tag}: slot ${a.slot} at ${t} stood still in ${a.state} with the player there ${dump(sim)}`).toBeLessThanOrEqual(75);
           // (decision 3) a shopper's stop suits its slot's one clip.
           if (a.slot < 4 && (a.state === "dwell" || a.state === "chat")) expect(suitsSlot(a.slot, a.job), `${tag}: slot ${a.slot} at ${a.job}`).toBe(true);
@@ -287,7 +315,7 @@ describe("every grocery over two game days", () => {
       totalStarted += sim.started;
       totalForced += sim.forced;
       totalJams += sim.jams;
-      report.push(`${tag} visits ${sim.started - startedBefore} forced ${sim.forced} jammed ${sim.jams} skipped ${sim.skipped} why ${sim.skipWhy.join(',')}`);
+      report.push(`${tag} visits ${sim.started - startedBefore} forced ${sim.forced} jammed ${sim.jams} skipped ${sim.skipped} why ${sim.skipWhy.join(',')} nearest to the player ${nearest.toFixed(2)}`);
     }
     // A body is sent out by the clock only when something kept it: the player or a very long visit; it should be rare.
     report.push(`quiet jams ${quietJams} player jams ${playerJams} mean shoppers (9h-20h) ${(present / presentSteps).toFixed(2)} longest line ${longestLine}`);
@@ -348,6 +376,41 @@ describe("every grocery over two game days", () => {
       }
     }
   }, timeLimit(300_000));
+
+  it("keeps every body out of the player's hull and 0.3 m, while the player steps up to the till at a walking pace as a shopper is served and while they walk out through those leaving it", () => {
+    let served = 0;
+    let leaving = 0;
+    let nearest = Infinity;
+    for (const room of groceries().slice(0, 8)) {
+      const sim = newRoomSim(room);
+      const spots = spotsOf(sim);
+      let prev: LocalFeed | null = null;
+      let settle = 0;
+      let steady = 0;
+      advanceTo(sim, 0, null);
+      for (let t = STEP; t <= 2 * DAY + 1e-6; t += STEP) {
+        const me = playerAt(sim, t, spots, 5, 2);
+        if ((me === null) !== (prev === null) || (me !== null && prev !== null && Math.hypot(me.x - prev.x, me.z - prev.z) > 1.0)) settle = 40;
+        steady = me !== null && prev !== null && me.vx === 0 && me.vz === 0 && Math.hypot(me.x - prev.x, me.z - prev.z) < 1e-9 ? steady + 1 : 0;
+        prev = me;
+        advanceTo(sim, t, me);
+        if (settle > 0) settle--;
+        if (me === null || settle > 0) continue;
+        for (const a of sim.actors) {
+          if (a.parked) continue;
+          const d = Math.hypot(a.x - me.x, a.z - me.z);
+          nearest = Math.min(nearest, d);
+          if (a.state === "served" && Math.hypot(me.x - sim.counter.x, me.z - sim.counter.z) < 2) served++;
+          if (a.state === "leaving" && Math.hypot(me.x - sim.counter.x, me.z - sim.counter.z) < 3) leaving++;
+          expect(d, `room ${room.id} slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)},${me.vz.toFixed(1)} steady ${steady} ${dump(sim)}`).toBeGreaterThanOrEqual(steady >= 15 ? HULL_RADIUS + 0.3 - 0.08 : HULL_RADIUS - 0.03);
+        }
+      }
+    }
+    // The cases were met: a shopper was served with the player near the till, and one was leaving it as the player walked out.
+    expect(served, "a shopper was served with the player stepping up").toBeGreaterThan(20);
+    expect(leaving, "a shopper was leaving with the player at the till").toBeGreaterThan(5);
+    expect(nearest).toBeGreaterThan(HULL_RADIUS - 0.03);
+  }, 120_000);
 
   it("is the same room by two frame sequences to one time, within a centimetre, with no player", () => {
     for (const room of groceries().slice(0, 6)) {

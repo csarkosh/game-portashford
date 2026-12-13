@@ -777,6 +777,10 @@ function brakeSpeed(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
   return v;
 }
 
+/** The rings (m) and the number of directions a body that cannot be pushed straight out is looked for a free place in. */
+const PUSH_RINGS = [0.2, 0.35, 0.5, 0.7, 0.9];
+const PUSH_DIRS = 16;
+
 /** When the player is on top of a body (they came in, or ran): the body is moved out, quickly, to a free place no nearer another body. */
 function pushOut(sim: RoomSim, local: LocalFeed): void {
   for (const a of sim.actors) {
@@ -789,10 +793,14 @@ function pushOut(sim: RoomSim, local: LocalFeed): void {
     // Straight away from the player first, then slanting, then along: the direction that frees the most.
     const k = Math.SQRT1_2;
     const tries: [number, number][] = [[ux, uz], [k * (ux - uz), k * (uz + ux)], [k * (ux + uz), k * (uz - ux)], [-uz, ux], [uz, -ux], [k * (-ux - uz), k * (-uz + ux)], [k * (-ux + uz), k * (-uz - ux)]];
-    for (const [tx, tz] of tries) {
-      const nx = a.x + tx * need;
-      const nz = a.z + tz * need;
-      if (!sim.nav.free(nx, nz) || dist(nx, nz, local.x, local.z) < d) continue;
+    // Where none of those is free (a body against the furniture, with the player and another body on its other sides): the nearest free places all round it, a little further each ring.
+    const ring: [number, number, number][] = [];
+    for (const r of PUSH_RINGS) for (let i = 0; i < PUSH_DIRS; i++) ring.push([Math.cos((i * 2 * Math.PI) / PUSH_DIRS), Math.sin((i * 2 * Math.PI) / PUSH_DIRS), r]);
+    const all: [number, number, number][] = [...tries.map(([tx, tz]): [number, number, number] => [tx, tz, need]), ...ring];
+    for (const [tx, tz, len] of all) {
+      const nx = a.x + tx * len;
+      const nz = a.z + tz * len;
+      if (!sim.nav.free(nx, nz) || dist(nx, nz, local.x, local.z) < d + 0.02) continue;
       let ok = true;
       for (const o of sim.actors) if (o !== a && !o.parked && dist(nx, nz, o.x, o.z) < dist(a.x, a.z, o.x, o.z) && dist(nx, nz, o.x, o.z) < GAP) ok = false;
       if (!ok) continue;
