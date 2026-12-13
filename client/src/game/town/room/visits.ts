@@ -176,3 +176,22 @@ export function arrivalAt(room: InsideRoom, slot: number): VisitSpec | null {
   }
   return { id: slot + 1, start, kind, speed, landing, stops, budget, patience: 30, transaction, backtrack, mate: kind === "pair" ? slot + 1 + MATE_ID : null };
 }
+
+/**
+ * The doorway's events of a grocery over `[fromHour, toHour)` (game hours, each of a day's own): a shopper comes in at the visit's start and goes out its budget later (the line's wait is not counted), for the street's
+ * doors to be asked to open for them. Sorted by hour. A pair's mate and a regular come and go with the visit that brings them.
+ */
+export function doorEvents(room: InsideRoom, fromHour: number, toHour: number): { at: number; kind: "in" | "out" }[] {
+  const out: { at: number; kind: "in" | "out" }[] = [];
+  const n = slotsPerDay();
+  for (let k = 0; k < n; k++) {
+    const v = arrivalAt(room, k);
+    if (v === null) continue;
+    const inAt = v.start / HOUR_S;
+    const outAt = (v.start + v.budget) / HOUR_S;
+    if (inAt >= fromHour && inAt < toHour) out.push({ at: inAt, kind: "in" });
+    if (outAt >= fromHour && outAt < toHour) out.push({ at: outAt, kind: "out" });
+  }
+  out.sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === "in" ? -1 : 1));
+  return out;
+}

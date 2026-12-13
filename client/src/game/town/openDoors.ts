@@ -21,6 +21,8 @@
 import { HOUR_S } from "../dayClock.js";
 import { hashN } from "./groundNoise.js";
 import { wrapHour } from "./hours.js";
+import { doorEvents } from "./room/visits.js";
+import { insideRooms } from "../../sim/inside/rooms.js";
 import type { BuildingUse, Furnishing, TownPlan, Unit } from "../../sim/town/types.js";
 import type { Walker } from "./walkers.js";
 
@@ -167,9 +169,30 @@ export function angleAt(d: Door, hour: number): number {
 type Call = { readonly from: number; readonly to: number };
 
 /**
+ * Whether the street's doors open for a grocery's shoppers (`room/visits.ts`'s `doorEvents`). They ship shut: the shoppers are the room's own, drawn only to a player in the room, so a leaf that opened in the street for
+ * nobody who can be seen would be a ghost door. (It is a switch, not a parameter of the game: turning it on is for a street body at the doorway, which the walkers' machinery would have to draw.)
+ */
+export const STREET_DOOR_PULSES = false;
+
+/** How long the leaf is held for a shopper at the door, either side of the moment (hours). */
+const PULSE = 0.02;
+
+/** The calls a grocery's visits make on the street's doors, by unit: each arrival and departure holds the leaf for `PULSE` either side. Pure; the groceries are those of the world `worldSeed` (the plan's own seed is the site's, not the world's). */
+export function groceryCalls(worldSeed: number): Map<number, Call[]> {
+  const out = new Map<number, Call[]>();
+  for (const room of insideRooms(worldSeed)) {
+    if (room.name !== "grocery" || room.site !== undefined) continue;
+    const list: Call[] = [];
+    for (const e of doorEvents(room, 0, 24)) list.push({ from: e.at - PULSE, to: e.at + PULSE });
+    if (list.length > 0) out.set(unitKey(room.building, room.unit), list);
+  }
+  return out;
+}
+
+/**
  * The doors of a plan that its walkers go through, each with its day. `walkers` is the list `walkersFor` made; `anchor` moves the plan's frame into the world.
  */
-export function doorsFor(plan: TownPlan, anchor: { readonly x: number; readonly z: number }, walkers: readonly Walker[]): DoorBook {
+export function doorsFor(plan: TownPlan, anchor: { readonly x: number; readonly z: number }, walkers: readonly Walker[], pulses: boolean = STREET_DOOR_PULSES, worldSeed: number | null = null): DoorBook {
   const uses = new Map<number, BuildingUse>();
   for (const use of plan.uses) uses.set(use.building, use);
   const calls = new Map<number, Call[]>();
@@ -195,6 +218,8 @@ export function doorsFor(plan: TownPlan, anchor: { readonly x: number; readonly 
     const tIn = w.t0 + (w.length - (doorDepth(b.u) - doorSet(b.u))) / speed;
     note(unitKey(w.to.building, w.to.unit), { from: tIn - ARRIVE_LEAD / speed, to: tIn + HOLD_PAST / speed });
   }
+  // (The town's own call, `townParts.ts`, does not say the world's seed: with the pulses on it must, or no grocery's door is asked for.)
+  if (pulses && worldSeed !== null) for (const [key, list] of groceryCalls(worldSeed)) for (const c of list) note(key, c);
   const doors: Door[] = [];
   const byUnit = new Map<number, number>();
   for (const [key, list] of calls) {
