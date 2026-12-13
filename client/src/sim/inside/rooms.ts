@@ -20,7 +20,9 @@ import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
+import { aisleDesign } from "./designs/aisle.js";
 import { restaurantDesign } from "./designs/restaurant.js";
+import { TOWN_ROOM_LAST, townShopsOf } from "./townShops.js";
 import { MINE_PLACE, isMinePlaceId, mineDoorAt, mineRoomOf } from "./mineRooms.js";
 import { VILLAGE_PLACE, isVillagePlaceId, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
@@ -65,9 +67,9 @@ const FIT = 0.001;
 export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: number; readonly ad: number; readonly ha: number; readonly hb: number };
 
 export type InsideRoom = {
-  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
+  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house), 6 to 255 the downtown groceries (`townShops.ts`; the wire is at 14 for them): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
   readonly id: number;
-  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "store" | "mine";
+  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "grocery" | "store" | "mine";
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
@@ -109,12 +111,12 @@ export function insideRooms(seed: number): readonly InsideRoom[] {
   return rooms;
 }
 
-/** How many rooms the town has: its ids are 1 to this (`insideRooms`). */
+/** How many fixed rooms the town has: ids 1 to this (the bar, the cafe, the lodging, the office, the restaurant). The groceries' rooms take 6 upward (`townShops.ts`). */
 export const TOWN_ROOMS = 5;
 
-/** Whether a number can be a room id: 0 (the street), a town room's, or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
+/** Whether a number can be a room id: 0 (the street), a town room's (1 to 255), or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
 export function isPlaceId(place: number): boolean {
-  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place) || isMinePlaceId(place);
+  return place === 0 || (place >= 1 && place <= TOWN_ROOM_LAST && place === Math.floor(place)) || isVillagePlaceId(place) || isMinePlaceId(place);
 }
 
 /** The room of an id, or undefined. */
@@ -201,6 +203,27 @@ function make(seed: number): readonly InsideRoom[] {
     rooms.push({
       id: 5, name: "restaurant", building: eat.building, unit: unit.id, ox, oz, nx: ef.n.x, nz: ef.n.z, tx: ef.t.x, tz: ef.t.z,
       s0: unit.s0, s1: unit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: unit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, unit.s0), design,
+    });
+  }
+  // The groceries, rooms 6 upward: each in its own unit, a design of the aisle family.
+  const shops = townShopsOf(plan);
+  // The arrangement and character of the groceries made so far, so that two shops of a town differ in one of them.
+  const taken: string[] = [];
+  for (let i = 0; i < shops.length; i++) {
+    const shop = shops[i] as (typeof shops)[number];
+    const gu = plan.uses[shop.building];
+    const gf = gu?.frame;
+    const gunit = gu?.units.find((u) => u.id === shop.unit);
+    if (gf === undefined || gf === null || gunit === undefined) continue;
+    const ox = anchor.x + gf.origin.x;
+    const oz = anchor.z + gf.origin.z;
+    const doorS = gunit.door.s;
+    const streetY = ground.heightAt(ox + gf.t.x * doorS + gf.n.x * ARRIVE_OUT, oz + gf.t.z * doorS + gf.n.z * ARRIVE_OUT);
+    const design = aisleDesign({ id: shop.building * 31 + gunit.id, width: gunit.s1 - gunit.s0, maxDepth: gf.depth - 1, height: gunit.interior.ceiling, doorS: doorS - gunit.s0, doorWidth: gunit.door.width, name: gunit.tenant?.name ?? "GROCERY", taken });
+    taken.push(`${design.dressing?.arrangement}:${design.dressing?.character}`);
+    rooms.push({
+      id: shop.id, name: "grocery", building: shop.building, unit: gunit.id, ox, oz, nx: gf.n.x, nz: gf.n.z, tx: gf.t.x, tz: gf.t.z,
+      s0: gunit.s0, s1: gunit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: gunit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, gunit.s0), design,
     });
   }
   return rooms;

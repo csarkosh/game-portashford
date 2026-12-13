@@ -581,7 +581,9 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "かしこまりました。{n}号室は廊下の先です。こちらが鍵です。",
   "Enjoy your stay!": "ごゆっくりどうぞ！",
   "Alright. First thing, get checked in and drop my bag.": "よし。まずチェックインして、荷物を置こう。",
-  "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。"
+  "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。",
+  "Grocery": "食料品店",
+  "The grocery": "食料品店"
  },
  "signPatterns": [
   [

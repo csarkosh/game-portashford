@@ -110,8 +110,8 @@ describe("mines are a family of rooms", () => {
 });
 
 describe("a mine's place on the wire", () => {
-  it("round-trips in protocol 13, and an id with no cell is refused", () => {
-    expect(WALK_PROTOCOL).toBe(13);
+  it("round-trips in protocol 14, and an id with no cell is refused", () => {
+    expect(WALK_PROTOCOL).toBe(14);
     const a = OPEN[0] as { mi: number; mj: number };
     const place = minePlaceOf(a.mi, a.mj);
     const back = decodeWalkSnapshot(encodeWalkSnapshot(snap([mover({ place, phase: INSIDE, ticks: 0, spot: 0 })])));

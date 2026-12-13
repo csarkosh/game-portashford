@@ -97,16 +97,17 @@ const BEFORE: Record<string, { ops: number; segments: number }> = {
 const PIN: Record<string, { ops: number; segments: number }> = {
   // (Where pins stand on the border near each other they are one marker, which is 4 operations and the segments of a pin fewer for each pin merged away: the quay, the bridge, the gate and the watch's views have four or three off the view's edge.)
   // (Each of the first group is 2 segments fewer than before the coast layer: the town's land path no longer carries the shore straight on past the site's samples, so it has two points fewer; the coast layer draws what lies beyond.)
+  // (Restated for the grocery: its pin is on the map in the played town, 4 or 6 ops and 13 to 17 segments more in the five views that reach it; every view stays within 1.5 times the count before.)
   // (Restated at generator 42: a fifth place, the restaurant, has its pin on the map: 3 or 4 ops and 17 to 21 segments more in each view.)
-  "corner at the office": { ops: 113, segments: 3653 },
-  "corner at the quay": { ops: 81, segments: 3064 },
+  "corner at the office": { ops: 119, segments: 3670 },
+  "corner at the quay": { ops: 87, segments: 3081 },
   // (Restated at generator 39: the jetties at the river's mouth are made ground in the map's data and the Coast Guard's station a building: 5 ops and 20 segments more at the bridge's corner, 4 and 16 in the watch.)
   "corner at the bridge": { ops: 63, segments: 1414 },
   "corner at the terminal gate": { ops: 43, segments: 994 },
-  "watch at the office": { ops: 57, segments: 2176 },
-  "watch at the quay": { ops: 38, segments: 1796 },
+  "watch at the office": { ops: 61, segments: 2189 },
+  "watch at the quay": { ops: 42, segments: 1809 },
   "watch at the bridge": { ops: 49, segments: 948 },
-  "watch at the terminal gate": { ops: 47, segments: 1066 },
+  "watch at the terminal gate": { ops: 51, segments: 1079 },
 };
 
 describe("what the corner view draws for the played town", () => {

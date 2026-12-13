@@ -14,6 +14,14 @@ import { BaseSequencer, type TestSpecification } from "vitest/node";
  * under `client/`. Worth refreshing from a run's log when the shards' times drift apart.
  */
 export const FILE_SECONDS: Readonly<Record<string, number>> = {
+  "test/inside/townShops.test.ts": 40,
+  "test/inside/groceryHours.test.ts": 30,
+  "test/inside/groceryBuy.test.ts": 15,
+  "test/inside/groceryFamily.test.ts": 40,
+  "test/inside/groceryArrangements.test.ts": 45,
+  "test/townWorld/groceryMesh.test.ts": 40,
+  "test/townWorld/insideBuild.test.ts": 45,
+  "test/townWorld/insideBuildImports.test.ts": 1,
   "test/roadside/pullOffGround.test.ts": 757,
   "test/townWorld/openFaces.test.ts": 563,
   "test/townWorld/geometry.test.ts": 533,
@@ -55,6 +63,9 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/townWorld/flanks.test.ts": 72,
   "test/town/determinism.test.ts": 68,
   "test/car/driveRunSeeds.test.ts": 67,
+  "test/map/grocery.test.ts": 20,
+  "test/needs/grocerySound.test.ts": 10,
+  "test/game/roomDebug.test.ts": 8,
   "test/map/estuary.test.ts": 67,
   "test/coldOpen/coldQueue.test.ts": 66,
   "test/town/estuaryPort.test.ts": 64,

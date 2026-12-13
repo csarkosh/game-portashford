@@ -11,6 +11,12 @@ import { certificate, coastMap, coatStand, concreteJoints, deskSet, filingCabine
 import { brochureRack, coffeeStation, downlight, floorLamp, longTable, luggageCart, planter, sideTable, slatScreen, sprinkler, vent } from "./lobby.js";
 import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, smokeDetector, wasteBin, armchair, barrier, clock, extinguisher, plant, battenCeiling, bed, bedside, carpetInset, closetFront, desk, doorLeaf, dresser, dustSheet, footstool, forestPicture, heater, iceMachine, litLetters, litPane, ovalTable, paintCans, pendantLamp, pouffe, receptionDesk, shellChair, shelfWall, slatWall, sofa, stepLadder } from "./lodging.js";
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
+import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
+import { aisleSign, stripLight } from "./groceryCeiling.js";
+import { cigaretteCase } from "./groceryCounter.js";
+import { baitFridge, bootRow, butcherPaper, chestFreezer, coffeeTable, crabGear, enamelSign, firewoodStack, floorStock, hungThing, licenseBoard, pennant, iceChest, oldPhoto, rodBarrel, slickerRack, tackleBoard } from "./groceryLocal.js";
+import { bulbCord, ceilingTiles, floorChecker, floorWear } from "./groceryCharacter.js";
+import { bayMural, ghostSign, gumballMachine, tideChart, wallFitting, wallFrieze, wallLabel, wallPanelling, wallWear } from "./groceryWalls.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
@@ -110,6 +116,29 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   sprinkler,
   host_stand: hostStand,
   float_net: floatNet,
+  grocery_shelf: groceryShelf,
+  produce_bin: produceBin,
+  chiller_wall: chillerWall,
+  checkout_belt: checkoutBelt,
+  basket_stack: basketStack,
+  aisle_sign: aisleSign,
+  strip_light: stripLight,
+  floor_checker: floorChecker,
+  floor_wear: floorWear,
+  ceiling_tiles: ceilingTiles,
+  bulb_cord: bulbCord,
+  cigarette_case: cigaretteCase,
+  firewood_stack: firewoodStack,
+  ice_chest: iceChest,
+  coffee_table: coffeeTable,
+  bait_fridge: baitFridge,
+  rod_barrel: rodBarrel,
+  slicker_rack: slickerRack,
+  boot_row: bootRow,
+  chest_freezer: chestFreezer,
+  hung_thing: hungThing,
+  floor_stock: floorStock,
+  gumball_machine: gumballMachine,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -126,6 +155,13 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   slat_wall: slatWall,
   lit_letters: litLetters,
   frame_art: art,
+  old_photo: oldPhoto,
+  pennant,
+  license_board: licenseBoard,
+  tackle_board: tackleBoard,
+  crab_gear: crabGear,
+  enamel_sign: enamelSign,
+  butcher_paper: butcherPaper,
   art,
   glazing,
   curtain_pair: curtainPair,
@@ -150,4 +186,13 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   coat_hooks: coatHooks,
   bunting,
   mounted_fish: mountedFish,
+  notice_board: noticeBoard,
+  wall_panelling: wallPanelling,
+  wall_frieze: wallFrieze,
+  ghost_sign: ghostSign,
+  bay_mural: bayMural,
+  tide_chart: tideChart,
+  wall_fitting: wallFitting,
+  wall_label: wallLabel,
+  wall_wear: wallWear,
 };

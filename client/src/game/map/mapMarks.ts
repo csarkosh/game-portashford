@@ -14,7 +14,7 @@ export type PinKind = PlaceKind | "store";
 
 /** The pin's colour for a kind of place. */
 export function placeColour(p: Palette, kind: PinKind): string {
-  return kind === "store" ? p.store : kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : p.office;
+  return kind === "store" ? p.store : kind === "bar" ? p.bar : kind === "cafe" ? p.cafe : kind === "lodging" ? p.lodging : kind === "restaurant" ? p.restaurant : kind === "grocery" ? p.grocery : p.office;
 }
 
 /** The pin's outline: a circle with a point below it, its tip at (`x`, `y`). Its head's centre is returned. */
@@ -66,6 +66,16 @@ function glyphPath(path: PathLike, kind: PinKind, cx: number, cy: number, s: num
     r(-3.8, -0.6, 2.6, 3.4);
     r(0.4, -0.6, 3.4, 4.2);
     r(-4.8, 3.6, 9.6, 0.8);
+  } else if (kind === "grocery") {
+    // A shopping basket: a handle over a trapezoid body.
+    path.moveTo(...pt(-4.4, -0.6));
+    path.lineTo(...pt(4.4, -0.6));
+    path.lineTo(...pt(3.2, 3.8));
+    path.lineTo(...pt(-3.2, 3.8));
+    path.closePath();
+    r(-3.6, -3.4, 0.9, 2.8);
+    r(2.7, -3.4, 0.9, 2.8);
+    r(-3.6, -3.4, 7.2, 0.9);
   } else if (kind === "restaurant") {
     // A fork and a knife: the fork's three tines over its neck and handle, the knife's blade rounded at its back.
     r(-3.9, -4.2, 0.8, 3);

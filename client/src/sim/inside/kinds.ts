@@ -160,10 +160,43 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   float_net: () => null,
   /** A low square table against a wall seat, top at 0.74 m: p0 its half side. */
   square_table: (p) => ({ ha: p[0] ?? 0.4, hb: p[0] ?? 0.4, h: 0.74 }),
+  /** The grocery's (`designs/aisle.ts`): a gondola of shelves 1.7 m high, `p0` long (2.0), 0.6 m deep with goods on both faces, or 0.44 m deep against a wall with goods on one (`p1` 1); `p2` leans its stock (0 dry goods, 1 tins and jars, 2 mixed). */
+  grocery_shelf: (p) => ({ ha: p[1] === 1 ? 0.22 : 0.3, hb: (p[0] ?? 2) / 2, h: 1.7 }),
+  /** A bin of sloped crates of fruit and greens, 0.8 m deep and 0.85 m at its back, `p0` long (1.6), facing its customers. */
+  produce_bin: (p) => ({ ha: 0.4, hb: (p[0] ?? 1.6) / 2, h: 0.85 }),
+  /** A chiller wall of glass doors on lit shelves, 0.8 m deep and 2.1 m high, `p0` long (2.4), facing the room. */
+  chiller_wall: (p) => ({ ha: 0.4, hb: (p[0] ?? 2.4) / 2, h: 2.1 }),
+  /** A checkout: a belt on its customers' side, the keeper's desk with the till behind it, 0.8 m deep and 0.95 m high, `p0` long (2.2); its facing is its customers'. */
+  checkout_belt: (p) => ({ ha: 0.4, hb: (p[0] ?? 2.2) / 2, h: 0.95 }),
+  /** A stack of shopping baskets on a stand, 0.4 m across and 0.9 m high. */
+  basket_stack: () => ({ ha: 0.2, hb: 0.2, h: 0.9 }),
+  /** A grocery's hung aisle sign (p0 its number, p1 the palette) and a long strip light along the aisle (p0 its length): hung from the ceiling, never stood in. */
+  aisle_sign: () => null,
+  strip_light: () => null,
+  /** The grocery's characters: checkerboard vinyl, a worn path or band, acoustic ceiling tiles and a bare bulb on a cord. Lie on the floor or hang; never stood in. */
+  floor_checker: () => null,
+  floor_wear: () => null,
+  ceiling_tiles: () => null,
+  bulb_cord: () => null,
+  /** The grocery's local things: the cigarette case on the wall and the mercantile's hung tin signs, buoys and flags (hung); firewood, an ice chest, a coffee table, a bait fridge, rods in a barrel, a slicker rack, a row of boots and the market's chest freezer (stood on the floor). */
+  cigarette_case: () => null,
+  hung_thing: () => null,
+  firewood_stack: () => ({ ha: 0.25, hb: 0.4, h: 0.6 }),
+  ice_chest: () => ({ ha: 0.3, hb: 0.4, h: 0.5 }),
+  coffee_table: () => ({ ha: 0.3, hb: 0.3, h: 0.8 }),
+  bait_fridge: () => ({ ha: 0.3, hb: 0.3, h: 1.0 }),
+  rod_barrel: () => ({ ha: 0.25, hb: 0.25, h: 1.4 }),
+  slicker_rack: () => ({ ha: 0.25, hb: 0.6, h: 1.8 }),
+  boot_row: () => ({ ha: 0.15, hb: 0.6, h: 0.35 }),
+  chest_freezer: () => ({ ha: 0.4, hb: 0.6, h: 0.9 }),
+  /** Floor stock at a run's end: a crate of potatoes, sacks or a case of bottles, 0.6 m square. */
+  floor_stock: () => ({ ha: 0.3, hb: 0.3, h: 0.5 }),
+  /** The market's gumball and toy-capsule machine by the door: a steel stand with a glass globe, 0.4 m across and 1.25 m high. */
+  gumball_machine: () => ({ ha: 0.2, hb: 0.2, h: 1.25 }),
 };
 
 /** The kinds that hang on a wall (`Decor`). */
-export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish"];
+export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish", "notice_board", "old_photo", "enamel_sign", "butcher_paper", "tackle_board", "crab_gear", "pennant", "license_board", "wall_panelling", "wall_frieze", "ghost_sign", "bay_mural", "tide_chart", "wall_fitting", "wall_label", "wall_wear"];
 
 /** A kind's footprint as the builder of a design asks for it. A kind that is not named is a mistake, not a kind without one. */
 export function footOf(kind: string, p: readonly number[]): Foot | null {
