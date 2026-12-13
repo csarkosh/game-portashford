@@ -54,6 +54,6 @@ describe("the title look", () => {
   });
   it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of a fifth of the never-lit ones too", () => {
     expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 50);
-    expect(TITLE_WINDOWS).toMatchObject({ gain: 2.1, lightsHour: 21, rooms: 1, darkWindows: 0.4 });
+    expect(TITLE_WINDOWS).toMatchObject({ gain: 2.1, lightsHour: 21, rooms: 1, darkWindows: 0.7 });
   });
 });
