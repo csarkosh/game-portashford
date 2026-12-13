@@ -71,6 +71,7 @@ import { peopleFor, personWorld } from "./people.js";
 import { openDowntownUnits, outdoorPeopleFor, outdoorWorld } from "./outdoorPeople.js";
 import { createPeopleShade } from "./peopleShade.js";
 import { emptyPeopleLamps, writePeopleLamps } from "./peopleLight.js";
+import { ROOM_LAMP_GAIN, peopleLampsFor } from "./room/roomLamps.js";
 import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.js";
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
@@ -665,6 +666,7 @@ export const townPartsWith = (
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
   let lamps: readonly Lamp[] = [];
   const lampList = emptyLampList();
+  const peopleLampsNow = { last: 0 };
   let lampEye = { x: Infinity, y: 0, z: 0 };
   let lampHour = -1;
   let lampsLit = false;
@@ -697,8 +699,12 @@ export const townPartsWith = (
           people?.setHour(hour);
         }
         streaks?.frame(x, y, z, hour, litGainAt(hour, look) * otherGain, performance.now() / 1000);
+        // The people's lamps inside a room are the room's own, given once on entering and the street's again on leaving (`room/roomLamps.ts`).
+        const roomLit = peopleLampsFor(peopleLampsNow, whereNow, (id) => roomOf(worldSeed, id));
+        if (roomLit === "street") people?.setLamps(lampList, litGainAt(hour, look) * otherGain);
+        else if (roomLit !== null) people?.setLamps(roomLit, ROOM_LAMP_GAIN);
         // The lamps' light: the lamps that reach the eye most, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
-        if (ready !== null && lamps.length > 0) {
+        if (ready !== null && lamps.length > 0 && whereNow === 0) {
           const near = (x - lampEye.x) * (x - lampEye.x) + (z - lampEye.z) * (z - lampEye.z) + (y - lampEye.y) * (y - lampEye.y) < LAMP_EYE_STEP * LAMP_EYE_STEP;
           if (!near || Math.abs(hour - lampHour) > HOUR_STEP) {
             lampEye = { x, y, z };
