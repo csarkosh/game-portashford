@@ -590,8 +590,10 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   }
   if (kept.length === 0) return no(4);
   // The doorway must be clear of bodies and of the player, and out of the player's sight (for up to GATE_MAX s).
-  if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, local, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return "wait";
-  if (local !== null && now - p.born < GATE_MAX && doorSeen(sim, local)) return "wait";
+  // (A visit a rig operator made up comes whoever stands at the door, as the room's `goin` puts the player on its node: the body that lands on them is pushed out; the day's own wait for the player to step away.)
+  const watcher = p.forced === true ? null : local;
+  if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, watcher, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return "wait";
+  if (watcher !== null && now - p.born < GATE_MAX && doorSeen(sim, watcher)) return "wait";
   // The first stop that is free is where it lands toward.
   let first = -1;
   for (let k = 0; k < kept.length; k++) {

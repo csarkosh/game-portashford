@@ -2,7 +2,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { HOUR_S } from "../../src/game/dayClock.js";
-import { insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { STEP, advanceTo, newRoomSim, type RoomSim } from "../../src/game/town/room/roomActors.js";
 import { bindRoomLife, installRoomLife, noteEnter, noteEnterFrame, noteFrame, noteSlice, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
@@ -126,4 +126,26 @@ describe("the cap, lowered with people in the room and lifted again", () => {
     run(400);
     expect(dbg.people().some((r) => !r.parked), "and the day's own arrivals come again").toBe(true);
   }, 120_000);
+
+  it("lets a forced visit in while the player stands on the door node (where `goin` puts them), after cap(0) then cap(4), and keeps the body off the player", () => {
+    const { sim, dbg } = ready();
+    const at = arriveIn(sim.room);
+    const player = { x: at.x, z: at.z, vx: 0, vz: 0, onFoot: true };
+    let t = HOUR12;
+    const run = (secs: number): void => {
+      const n = Math.round(secs / STEP);
+      for (let i = 1; i <= n; i++) advanceTo(sim, t + i * STEP, player);
+      t += n * STEP;
+    };
+    dbg.cap(0);
+    run(30);
+    dbg.cap(4);
+    run(15);
+    const id = dbg.visit("solo");
+    run(8);
+    const here = dbg.people().filter((r) => !r.parked && r.slot < 4 && r.visit === id);
+    expect(here.length, "the forced visit came with the player at the door").toBe(1);
+    run(10);
+    for (const r of dbg.people()) if (!r.parked) expect(Math.hypot(r.x - player.x, r.z - player.z), `slot ${r.slot} (${r.state})`).toBeGreaterThanOrEqual(0.7 - 0.08);
+  }, 60_000);
 });
