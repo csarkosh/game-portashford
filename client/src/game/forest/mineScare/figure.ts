@@ -1,0 +1,59 @@
+/**
+ * The creature in a mine: the cold open's figure (`coldOpen/creature.ts`), scaled to stand 2.2 m under a lamp, one mesh on the mine's cave material so
+ * that the lamp over it lights its head and shoulders and the rest falls into the dark. Shown only while the lamps are out (`sequence.ts`), placed at a
+ * lamp's foot facing the player, and hidden again.
+ */
+import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
+import { creatureGeometry } from "../../coldOpen/creature.js";
+import { packSurface } from "../../town/surfacePack.js";
+import { createPackedMesh } from "../../town/vertexPack.js";
+
+/** Its height in a mine (m): the cold open's stands 10 m in the street. */
+export const FIGURE_HEIGHT = 2.2;
+/** How far a lamp hangs over the floor under it (m): the passage's roof is 1.95 to 2.4 m and a lamp hangs 0.17 m below it. */
+export const LAMP_OVER_FLOOR = 2.05;
+/** Its colour: a grey the lamp's green can find, where the cold open's is near black against fog. */
+const GREY = 0.14;
+
+export type Figure = { show(x: number, y: number, z: number, towardX: number, towardZ: number): void; hide(): void; dispose(): void };
+
+export function createFigure(engine: EngineContext, scene: SceneContext, material: PbrMaterialProps, order: number): Figure {
+  const g = creatureGeometry();
+  let top = 0;
+  for (let i = 1; i < g.positions.length; i += 3) top = Math.max(top, g.positions[i] as number);
+  const k = FIGURE_HEIGHT / top;
+  for (let i = 0; i < g.positions.length; i++) g.positions[i] = (g.positions[i] as number) * k;
+  for (let i = 0; i < g.colors.length; i += 4) {
+    g.colors[i] = GREY;
+    g.colors[i + 1] = GREY;
+    g.colors[i + 2] = GREY * 1.05;
+  }
+  const mesh: Mesh = createPackedMesh(engine, "mine_figure", g);
+  mesh.pluginVertexData = packSurface(g.surface);
+  mesh.material = material;
+  mesh.renderOrder = order;
+  addToScene(scene, mesh);
+  setMeshVisible(mesh, false);
+  let shown = false;
+  return {
+    show(x, y, z, towardX, towardZ) {
+      mesh.position.set(x, y, z);
+      // Turned about y so that its +z, its facing, points at the player.
+      const yaw = Math.atan2(towardX - x, towardZ - z);
+      mesh.rotationQuaternion.x = 0;
+      mesh.rotationQuaternion.y = Math.sin(yaw / 2);
+      mesh.rotationQuaternion.z = 0;
+      mesh.rotationQuaternion.w = Math.cos(yaw / 2);
+      if (!shown) setMeshVisible(mesh, true);
+      shown = true;
+    },
+    hide() {
+      if (shown) setMeshVisible(mesh, false);
+      shown = false;
+    },
+    dispose() {
+      removeFromScene(scene, mesh);
+      disposeMeshGpu(mesh);
+    },
+  };
+}
