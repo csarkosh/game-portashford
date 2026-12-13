@@ -1,12 +1,12 @@
 /**
  * The far windows in a world worker (`world.worker.ts`). The engine's `serveWorldWork` sets the worker's `self.onmessage` for its own requests; this wraps it:
  *
- * - **Before every request** the worker serves (the first scene, the terrain's rings, the clutter's cells, the rock faces' cells) the far windows that meet the span of z the request reads, with the reach its ground has, are held
+ * - **Before every request** the worker serves (the first scene, the terrain's rings, the sea's rings that move, the clutter's cells, the rock faces' cells) the far windows that meet the span of z the request reads, with the reach its ground has, are held
  *   (`ensureFarFor`: walked here, 0.1 to 0.2 s, where the page's relay has not brought them yet), so that no sample of the job falls in a window this worker does not hold. The span is remembered as what the job needs.
  * - **The far channel** (`farWire.ts`): the page's first message is the hello with the worker's end of a `MessageChannel`. Over it the page asks this worker to walk a window and send the table (`make`), relays a table another thread
  *   made (`adopt`: held without walking) and tells it to let one go (`drop`). A message that arrives before the worker has served its first request (the terrain's variant is not set until then) waits for it.
  * - **The villages** (`villages`: `farVillages.ts`): the rows of the villages of a window, for the map; the window is held for the walk and let go after it, unless it was held before. They are made in turns (the window's walk, the highway village, each valley's village), a macrotask between them, so that no turn is longer than one walk and the requests and the keeper's asks queued meanwhile run between; a worker with no home stops' table answers `later` (`home`) unless told to build it.
- * - **A drop** is held back while any request the worker is serving (the latest rings, patches and scene, and the last few clutter strips) reads the window: the page lets a window go only far from every player, but a request in flight is
+ * - **A drop** is held back while any request the worker is serving (the latest rings, patches, scene and sea's rings, and the last few clutter strips) reads the window: the page lets a window go only far from every player, but a request in flight is
  *   for a place a moment ago.
  *
  * `requestSpan` is the pure part: the span of z a request reads.
@@ -56,13 +56,20 @@ export function requestSpan(data: unknown, startZ: (seed: number) => number | nu
     }
     return lo <= hi ? { lo, hi } : null;
   }
+  // The sea's rings that move (`kind: "seaRings"`, the engine's `seaRingServe.ts`) are sampled round the camera's place, as the terrain's are: the outermost is as wide.
+  if (d.kind === "seaRings") {
+    if (d.stop === true || typeof d.camZ !== "number") return null;
+    return { lo: d.camZ - SPAN_RINGS, hi: d.camZ + SPAN_RINGS };
+  }
   // The first scene (`kind: "scene"`) and the world's own prepare (no kind) are centred on the start.
   const z = startZ(d.seed);
   return z === null ? null : { lo: z - SPAN_RINGS, hi: z + SPAN_RINGS };
 }
 
-/** What a request keeps a window for: the latest span of each sort of request (rings, patches, scene), and the last `CLUTTER_KEEP` spans of clutter (the engine queues them). */
-const KINDS = ["rings", "patches", "scene", "clutter"] as const;
+/** What a request keeps a window for: the latest span of each sort of request (rings, patches, scene, the sea's rings), and the last `CLUTTER_KEEP` spans of clutter (the engine queues them). */
+const KINDS = ["rings", "patches", "scene", "seaRings", "clutter"] as const;
+/** Where a request of a kind with no slot of its own is kept: the scene's, as it reads the start's span. */
+const SCENE_SLOT = 2;
 const CLUTTER_KEEP = 8;
 
 type Need = { lo: number; hi: number };
@@ -76,7 +83,7 @@ export function needsWindow(needs: readonly (Need | null)[], w: number): boolean
 
 /** The bookkeeping of what the requests in hand need and of the drops held back: apart from the worker's globals, so a test drives it. */
 export function createFarHolder(hold: (seed: number, lo: number, hi: number) => void, drop: (seed: number, w: number) => void) {
-  const latest: (Need | null)[] = [null, null, null];
+  const latest: (Need | null)[] = [null, null, null, null];
   const clutter: (Need | null)[] = new Array<Need | null>(CLUTTER_KEEP).fill(null);
   let next = 0;
   const pending: { seed: number; w: number }[] = [];
@@ -99,7 +106,7 @@ export function createFarHolder(hold: (seed: number, lo: number, hi: number) => 
         next = (next + 1) % CLUTTER_KEEP;
       } else {
         const i = KINDS.indexOf(kind as (typeof KINDS)[number]);
-        latest[i < 0 || i > 2 ? 2 : i] = span;
+        latest[i < 0 || i >= latest.length ? SCENE_SLOT : i] = span;
       }
       flush();
     },
