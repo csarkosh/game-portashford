@@ -27,7 +27,7 @@
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh, type PbrMaterialProps, type SceneContext, type EngineContext } from "@babylonjs/lite";
 import type { FrameUploads } from "@csarkosh/engine/game/lite/frameUploads";
-import { DOOR_TICKS, GOING_IN, GOING_OUT, fromRoom, isInRoom, isMinePlace, isVillagePlace, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
+import { DOOR_TICKS, GOING_IN, GOING_OUT, OUTSIDE, arriveOut, fromRoom, isInRoom, isMinePlace, isVillagePlace, insideRooms, roomOf, type Inside, type InsideRoom } from "../../sim/inside/rooms.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { heldBy, tradeAt } from "./handHeld.js";
 import { unitHours } from "./hours.js";
@@ -222,6 +222,15 @@ export function createInsideParts(host: InsideHost): InsideParts {
     const key = keyOf(r);
     if (inflight === key) return true;
     if (workerOff || closed || inflight !== null || cache.has(key) || failed.has(key)) return false;
+    let work: BuildRequest["work"];
+    try {
+      work = insideWork(host.ground, r, host.detail, host.through !== null && host.textured);
+    } catch (error) {
+      // A room the plan cannot make work of: the page's own build will say so as it always did.
+      console.warn("a room's work could not be made ahead:", error);
+      failed.add(key);
+      return false;
+    }
     try {
       if (worker === null) {
         worker = (host.worker ?? realWorker)();
@@ -233,7 +242,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
           inflight = null;
         };
       }
-      worker.post({ op: "build", key, work: insideWork(host.ground, r, host.detail, host.through !== null && host.textured) });
+      worker.post({ op: "build", key, work });
     } catch (error) {
       console.warn("the room worker could not be used; the page makes the rooms:", error);
       workerOff = true;
@@ -241,6 +250,26 @@ export function createInsideParts(host: InsideHost): InsideParts {
     }
     inflight = key;
     return true;
+  };
+
+  /**
+   * The town's room whose street door's point (where a player arrives out, `arriveOut`) is nearest and within `PREBUILD_NEAR` metres of (x, z). A village's room is not looked for here (the village's doors are found by
+   * `villageDoorAt`, only when a hull is at one): it is asked for on the first frame of its hold, as the town's rooms are when the click comes before this look.
+   */
+  const nearestDoor = (x: number, z: number): InsideRoom | undefined => {
+    let best: InsideRoom | undefined;
+    let bestD = PREBUILD_NEAR * PREBUILD_NEAR;
+    const all = insideRooms(host.ground.seed);
+    for (let i = 0; i < all.length; i++) {
+      const r = all[i] as InsideRoom;
+      const out = arriveOut(r);
+      const d = (out.x - x) * (out.x - x) + (out.z - z) * (out.z - z);
+      if (d <= bestD) {
+        best = r;
+        bestD = d;
+      }
+    }
+    return best;
   };
 
   /** Fetches and makes the rooms' arrays, once: the first time it is called, and never if there is nowhere to put them. */
@@ -426,8 +455,6 @@ export function createInsideParts(host: InsideHost): InsideParts {
 
   return {
     frame(inside, keyed = false, x, z) {
-      void x;
-      void z;
       frames++;
       const here = whereOf(inside);
       // A mine is not drawn here (the forest's own part draws it, and says whether it is drawn): this part holds nothing of it, builds nothing, and leaves `setRoomDrawn` to that part.
@@ -440,6 +467,11 @@ export function createInsideParts(host: InsideHost): InsideParts {
       if (going !== 0) {
         const target = roomOf(host.ground.seed, going);
         if (target !== undefined && !target.design.legacy) fetchTextures();
+      }
+      // On foot in the street, near a room's street door: its arrays are made ahead (a look every `PREBUILD_EVERY` frames).
+      if (x !== undefined && z !== undefined && (inside === undefined || inside.phase === OUTSIDE) && frames % PREBUILD_EVERY === 0) {
+        const near = nearestDoor(x, z);
+        if (near !== undefined) ask(near);
       }
       // The click came: a room not made ahead is asked for now (the hold's first frames are lit and the build waits for the screen to go dark).
       if (inside !== undefined && inside.phase === GOING_IN) {

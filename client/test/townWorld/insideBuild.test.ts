@@ -25,7 +25,7 @@ import { createInsideParts, BUILD_AFTER, PREBUILD_KEEP, PREBUILD_WAIT_MS, type B
 import type { BuildRequest } from "../../src/game/town/insideBuild.js";
 import { roomDebug } from "../../src/game/town/roomDebug.js";
 import { roomDrawn } from "../../src/game/insideReady.js";
-import { DOOR_TICKS, GOING_IN, INSIDE, OUTSIDE, insideRooms, type Inside } from "../../src/sim/inside/rooms.js";
+import { DOOR_TICKS, GOING_IN, INSIDE, OUTSIDE, arriveOut, insideRooms, type Inside } from "../../src/sim/inside/rooms.js";
 import { groundOf } from "./roomMeshes.js";
 
 function fnv(h: number, a: ArrayBufferView): number {
@@ -148,6 +148,47 @@ beforeEach(() => {
 });
 
 describe("a room made ahead by the worker", () => {
+  /** A point `metres` from the room's street door, along the street. */
+  const near = (id: number, metres: number): { x: number; z: number } => {
+    const r = insideRooms(SEED).find((q) => q.id === id)!;
+    const out = arriveOut(r);
+    return { x: out.x + r.nx * -metres, z: out.z + r.nz * -metres };
+  };
+
+  it("is asked for once when the player is within 8 m of its door, and not at all from 30 m", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    const far = near(2, 30);
+    for (let i = 0; i < 40; i++) p.frame(at(OUTSIDE, 0), false, far.x, far.z);
+    expect(w.posts).toHaveLength(0);
+    const close = near(2, 5);
+    for (let i = 0; i < 40; i++) p.frame(at(OUTSIDE, 0), false, close.x, close.z);
+    expect(w.posts).toHaveLength(1);
+    expect(w.posts[0]!.key.split(":")[1]).toBe("2");
+    // Made: not asked for again, and the click finds it ready.
+    w.serve();
+    for (let i = 0; i < 40; i++) p.frame(at(OUTSIDE, 0), false, close.x, close.z);
+    expect(w.posts).toHaveLength(1);
+    p.frame(at(GOING_IN, 2, DOOR_TICKS));
+    p.frame(at(GOING_IN, 2, BUILD_TICK));
+    expect(p.built()).toBe(2);
+    expect(roomDebug().last()).toMatchObject({ source: "worker", waitMs: 0 });
+    expect(w.posts).toHaveLength(1);
+  });
+
+  it("makes one at a time: a nearer room waits for the one in flight, and is asked for after its reply", () => {
+    const w = fakeWorker();
+    const p = parts(w);
+    const a = near(2, 5);
+    for (let i = 0; i < 20; i++) p.frame(at(OUTSIDE, 0), false, a.x, a.z);
+    const b = near(1, 5);
+    for (let i = 0; i < 20; i++) p.frame(at(OUTSIDE, 0), false, b.x, b.z);
+    expect(w.posts).toHaveLength(1);
+    w.serve();
+    for (let i = 0; i < 20; i++) p.frame(at(OUTSIDE, 0), false, b.x, b.z);
+    expect(w.posts.map((m) => m.key.split(":")[1])).toEqual(["2", "1"]);
+  });
+
   it("is built from the worker's arrays when they are there, with the same mesh as the page makes itself", () => {
     const want = syncDigest(2);
     const w = fakeWorker();
