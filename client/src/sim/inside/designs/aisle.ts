@@ -495,7 +495,12 @@ export function aisleDesign(site: AisleSite): Design {
   }
   if (merc) for (const d of [3.2, cm(D * 0.55)]) b.item("strip_light", cm(W * 0.5 + 0.9 * (d > 4 ? -1 : 1)), cm(d), TOWARD_RIGHT, [1.2], { anywhere: true });
   // The mercantile's tin signs, crab-pot buoys and a small flag hang on wires over its aisles, in place of numbered boards.
-  if (merc) signs.forEach((sg, i) => b.item("hung_thing", cm(X(sg.s)), cm(sg.along === "d" ? sg.d + 0.6 : sg.d), TOWARD_RIGHT, [i % 3, 0.5 + 0.3 * hash01(site.id + i, 28)], { anywhere: true }));
+  if (merc) {
+    for (let i = 0; i < signs.length; i++) {
+      const sg = signs[i]!;
+      b.item("hung_thing", cm(X(sg.s)), cm(sg.along === "d" ? sg.d + 0.6 : sg.d), TOWARD_RIGHT, [i % 3, 0.5 + 0.3 * hash01(site.id + i, 28)], { anywhere: true });
+    }
+  }
   // The aisle signs: one over each aisle, nudged clear of the strip lights (a sign along the depth hangs in the gap between two strips; one across it, off every strip's column), so that no strip passes within 0.15 m of its rods or board.
   let aisleNo = 0;
   for (const sg of merc ? [] : signs) {
