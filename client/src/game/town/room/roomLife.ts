@@ -19,11 +19,11 @@ import { unitHours } from "../hours.js";
 import { PERSON_MODELS, type PersonModel } from "../people.js";
 import type { PlacedPerson } from "../peopleParts.js";
 import { lineOf, mindOf, say, type ReactSet, type Seen } from "../peopleReact.js";
-import { advanceSliced, needsWarm, newRoomSim, place, SLOT_ACTIVITY, type LocalFeed, type RoomSim } from "./roomActors.js";
+import { advanceSliced, needsWarm, newRoomSim, place, planProgress, SLOT_ACTIVITY, type LocalFeed, type RoomSim } from "./roomActors.js";
 import { clipOf } from "./roomClips.js";
 import { ROOM_FEED } from "./roomFeed.js";
 import { served } from "./roomQueue.js";
-import { bindRoomLife, installRoomLife, noteEnterFrame, noteFrame, noteNav, noteSaid, noteSlice, noteWarm } from "./roomLifeDebug.js";
+import { bindRoomLife, installRoomLife, noteColdFrames, noteEnterFrame, noteFrame, noteNav, noteSaid, noteSlice, noteWarm } from "./roomLifeDebug.js";
 import { navReady } from "./roomNav.js";
 import { keyOf } from "./visits.js";
 
@@ -91,7 +91,7 @@ export function grocerySlots(g: TownGround, room: InsideRoom): PlacedPerson[] {
 }
 
 type SlotState = { frozen: boolean; rejoin: number; fromX: number; fromZ: number; greeted: number };
-type RoomState = { sim: RoomSim; seen: number; slots: SlotState[]; momentAt: number; /** The frame (the people's clock count) a slice of warming was last done in, and the real time the dark hold began waiting for it (-1 none). */ slicedAt: number; holdSince: number };
+type RoomState = { sim: RoomSim; seen: number; slots: SlotState[]; momentAt: number; /** The frame (the people's clock count) a slice of warming was last done in, and the real time the dark hold began waiting for it (-1 none). */ slicedAt: number; holdSince: number; /** The frames of the cold catch-up so far. */ coldFrames: number };
 
 /** The room's own state, by the room itself (ids repeat from one world to the next). */
 const STATES = new Map<InsideRoom, RoomState>();
@@ -134,7 +134,7 @@ function stateOf(room: InsideRoom): RoomState {
   const n0 = now();
   const sim = newRoomSim(room);
   noteNav(primed ? 0 : now() - n0);
-  st = { sim, seen: -1, slots: [], momentAt: -1e9, slicedAt: -1, holdSince: -1 };
+  st = { sim, seen: -1, slots: [], momentAt: -1e9, slicedAt: -1, holdSince: -1, coldFrames: 0 };
   for (let i = 0; i < 5; i++) st.slots.push({ frozen: false, rejoin: 1, fromX: 0, fromZ: 0, greeted: -1 });
   STATES.set(room, st);
   while (STATES.size > STATES_MAX) {
@@ -147,17 +147,25 @@ function stateOf(room: InsideRoom): RoomState {
 }
 
 /** Brings a state's sim toward the time asked, in slices of the budget while it is warming, timing the warm-up. True once the sim is at the time. */
-function advance(st: RoomState, T: number, local: LocalFeed | null, budgetMs: number, clock: () => number): boolean {
+function advance(st: RoomState, T: number, local: LocalFeed | null, budgetMs: number, clock: () => number, cold = false): boolean {
   const sim = st.sim;
   const warmsBefore = sim.warms;
   const was = sim.warming;
+  const planned = planProgress(sim.room);
   const t0 = clock();
   const done = advanceSliced(sim, T, local, budgetMs, clock);
   const ms = clock() - t0;
-  if (was || sim.warms !== warmsBefore) {
+  if (was || sim.warms !== warmsBefore || planProgress(sim.room) !== planned) {
     noteWarm(ms, !was);
     noteSlice(ms);
     st.slicedAt = ROOM_FEED.clocks;
+    if (cold) {
+      st.coldFrames++;
+      if (done) {
+        noteColdFrames(st.coldFrames);
+        st.coldFrames = 0;
+      }
+    }
   }
   return done;
 }
@@ -234,7 +242,7 @@ export function holdWarm(room: InsideRoom, clock: () => number = now): boolean {
   const t0 = clock();
   if (st.holdSince < 0) st.holdSince = t0;
   if (t0 - st.holdSince > HOLD_MAX_MS) return true;
-  advance(st, T, null, HOLD_SLICE_MS, clock);
+  advance(st, T, null, HOLD_SLICE_MS, clock, true);
   const done = !needsWarm(st.sim, T);
   if (done) st.holdSince = -1;
   return done;
@@ -316,7 +324,7 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
   const warmsBefore = sim.warms;
   const wasWarming = sim.warming;
   const w0 = now();
-  advance(st, ROOM_FEED.hour * HOUR_S, local, WARM_SLICE_MS, now);
+  advance(st, ROOM_FEED.hour * HOUR_S, local, WARM_SLICE_MS, now, true);
   const stepMs = now() - w0;
   const warmed = wasWarming || sim.warms !== warmsBefore;
   const steps = warmed ? 0 : sim.abs - before;

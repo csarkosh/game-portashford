@@ -4,9 +4,10 @@ import "../../src/terrain.js";
 import { describe, expect, it, beforeEach } from "vitest";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { arriveIn, arriveOut, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
-import { advanceSliced, advanceTo, newRoomSim, type RoomSim } from "../../src/game/town/room/roomActors.js";
+import { advanceSliced, advanceTo, newRoomSim, planProgress, type RoomSim } from "../../src/game/town/room/roomActors.js";
 import { warmedSim, WARM_DROP_M, WARM_KEEP, WARM_SLICE_MS, HOLD_SLICE_MS, forgetRoomLife, holdWarm, stepRoomLife, stepWarm, warmNear, warmRooms } from "../../src/game/town/room/roomLife.js";
 import { navDataOf, navOf, navReady, primeNav } from "../../src/game/town/room/roomNav.js";
+import { installRoomLife } from "../../src/game/town/room/roomLifeDebug.js";
 import { setFeedClock, setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
 import { newReact, stepReact, type Seen } from "../../src/game/town/peopleReact.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
@@ -23,9 +24,9 @@ function fake(each: number): () => number {
   return () => (c += each);
 }
 
-/** The sim's people, as a comparable digest: where, what state, which visit. */
+/** The sim's people, as a comparable digest: where, what state, which visit (a parked body's last visit and a turn's whole windings are not seen, and are not compared). */
 function digest(sim: RoomSim): string {
-  return sim.actors.map((a) => `${a.visit}:${a.state}:${a.x.toFixed(3)},${a.z.toFixed(3)}:${a.yaw.toFixed(3)}:${a.parked ? 1 : 0}`).join("|") + `|q${sim.queue.members.map((m) => `${m.who}@${m.place}`).join(",")}`;
+  return sim.actors.map((a) => `${a.parked ? 0 : a.visit}:${a.state}:${a.x.toFixed(3)},${a.z.toFixed(3)}:${(((a.yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)).toFixed(3)}:${a.parked ? 1 : 0}`).join("|") + `|q${sim.queue.members.map((m) => `${m.who}@${m.place}`).join(",")}`;
 }
 
 describe("the nav made ahead", () => {
@@ -70,12 +71,12 @@ describe("a sliced warm-up", () => {
       for (const hour of [9.3, 12.01, 17.77]) {
         const T0 = hour * HOUR_S;
         const sliced = newRoomSim(room);
-        const clock = fake(0.1);
+        const clock = fake(0.05);
         let T = T0;
         let frames = 0;
-        // The clock goes on between frames: a frame is a quarter of a second of the room's time.
+        // The clock goes on between frames: a frame is a twentieth of a second of the room's time.
         while (!advanceSliced(sliced, T, null, WARM_SLICE_MS, clock)) {
-          T += 0.25;
+          T += 0.05;
           frames++;
           expect(frames).toBeLessThan(400);
         }
@@ -86,6 +87,60 @@ describe("a sliced warm-up", () => {
       }
     }
   }, 120_000);
+});
+
+/** What a clock that counts work reads: a tenth of a ms for each fixed step the sim took and each arrival slot of the day's plan worked (so that a one-off that does a day's work in one call shows as a day of units). */
+const UNIT_MS = 0.1;
+const workClock = (sim: RoomSim): (() => number) => () => (sim.abs + planProgress(sim.room)) * UNIT_MS;
+
+describe("slices of the warm-up", () => {
+  beforeEach(() => forgetRoomLife());
+
+  it("never run over their budget by more than a look's work, the first included, in every grocery (a clock that counts work, not looks)", () => {
+    for (const room of groceries().slice(0, 6)) {
+      for (const budget of [WARM_SLICE_MS, HOLD_SLICE_MS]) {
+        const sim = newRoomSim(room);
+        const clock = workClock(sim);
+        let T = 12.3 * HOUR_S;
+        let slices = 0;
+        let worst = 0;
+        let first = -1;
+        for (;;) {
+          const c0 = clock();
+          const done = advanceSliced(sim, T, null, budget, clock);
+          const used = clock() - c0;
+          if (first < 0) first = used;
+          worst = Math.max(worst, used);
+          slices++;
+          if (done) break;
+          T += 0.25;
+          expect(slices).toBeLessThan(2000);
+        }
+        // A look is made every 4 plan slots or 4 steps: at most that much work past the budget.
+        const limit = budget + 4 * UNIT_MS + 1e-9;
+        expect(first, `${room.id}: the first slice (${first.toFixed(2)} ms)`).toBeLessThanOrEqual(limit);
+        expect(worst, `${room.id}: the worst slice (${worst.toFixed(2)} ms)`).toBeLessThanOrEqual(limit);
+        expect(slices, "in more than a few slices").toBeGreaterThan(3);
+        expect(sim.warms, "one warm-up, not restarted").toBe(1);
+      }
+    }
+  }, 120_000);
+
+  it("works the day's plan in pieces and ends with the same plan a whole one gives", () => {
+    const room = groceries()[2] as InsideRoom;
+    const sliced = newRoomSim(room);
+    const clock = workClock(sliced);
+    let T = 10.5 * HOUR_S;
+    let seen = 0;
+    while (!advanceSliced(sliced, T, null, WARM_SLICE_MS, clock)) {
+      T += 0.25;
+      if (planProgress(room) > 0 && planProgress(room) < seen) throw new Error("the plan went back");
+      seen = planProgress(room);
+    }
+    const whole = newRoomSim(room);
+    advanceTo(whole, T, null);
+    expect(digest(sliced)).toBe(digest(whole));
+  });
 });
 
 describe("near the door", () => {
@@ -100,7 +155,7 @@ describe("near the door", () => {
     warmNear(r);
     expect(warmRooms()).toContain(r);
     setFeedClock(12.2, 1 / 60);
-    const clock = fake(0.1);
+    const clock = fake(0.05);
     let frames = 0;
     let worst = 0;
     let hour = 12.2;
@@ -161,7 +216,7 @@ describe("near the door", () => {
   it("warms a room entered cold in slices during the dark hold, never in one frame, and the room is shown once it is done", () => {
     const r = room();
     setFeedClock(14.5, 1 / 60);
-    const clock = fake(0.1);
+    const clock = fake(0.05);
     let hour = 14.5;
     let calls = 0;
     let worst = 0;
@@ -177,6 +232,8 @@ describe("near the door", () => {
     }
     expect(calls, "more than one frame").toBeGreaterThan(3);
     expect(worst).toBeLessThan(HOLD_SLICE_MS + 1);
+    // The read-out says how many frames the cold catch-up took.
+    expect(installRoomLife().timing().coldFrames).toBe(calls);
   }, 60_000);
 
   it("gives the people the same places a whole warm-up does", () => {
@@ -184,7 +241,7 @@ describe("near the door", () => {
     primeNav(r, navDataOf(r));
     warmNear(r);
     const out = arriveOut(r);
-    const clock = fake(0.1);
+    const clock = fake(0.05);
     let hour = 11.4;
     setFeedClock(hour, 1 / 60);
     for (let i = 0; i < 80; i++) {

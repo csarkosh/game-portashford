@@ -104,7 +104,7 @@ describe("the room life read-out", () => {
     const t2 = dbg.timing();
     expect(t2.enterMs).toBe(1.25);
     expect(t2.sliceMsMax).toBeGreaterThanOrEqual(1.9);
-    for (const k of ["stepMsAvg", "frameMsAvg", "frameMsMax", "warmMs", "sliceMsMax", "navMs", "enterMs", "steps"] as const) expect(Number.isFinite(t[k]), k).toBe(true);
+    for (const k of ["stepMsAvg", "frameMsAvg", "frameMsMax", "warmMs", "sliceMsMax", "navMs", "enterMs", "steps", "coldFrames"] as const) expect(Number.isFinite(t[k]), k).toBe(true);
     expect(t.warmMs).toBe(18);
     expect(t.navMs).toBe(3.5);
     expect(t.frameMsMax).toBeGreaterThanOrEqual(0.19 - 1e-9);

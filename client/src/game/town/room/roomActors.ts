@@ -299,8 +299,10 @@ export function needsWarm(sim: RoomSim, T: number): boolean {
   return d < 0 || d > 200;
 }
 
+/** The arrival slots of a plan worked between two looks at the clock while slicing. */
+const PLAN_LOOK = 4;
 /** The steps taken between two looks at the clock while slicing (a look costs a little: it is made every this many steps). */
-const LOOK_EVERY = 16;
+const LOOK_EVERY = 4;
 
 /**
  * As `advanceTo`, but a warm-up is done in slices: it steps at most about `budgetMs` of `clock()` (a look every `LOOK_EVERY` steps) and returns false while the room is still being warmed (the warm-up goes on at
@@ -316,6 +318,12 @@ export function advanceSliced(sim: RoomSim, T: number, local: LocalFeed | null, 
     for (let i = 0; i < d; i++) stepOnce(sim, local);
     return true;
   }
+  // The day's plan of arrivals is a one-off the first warm-up needs: it is worked first, in slices of a few arrival slots between looks at the clock, and the warm-up itself starts (its time is the time asked then) once it is made.
+  const t0 = clock();
+  while (planProgress(sim.room) < PLAN_SLOTS) {
+    planWork(sim.room, sim.keyed, PLAN_LOOK);
+    if (clock() - t0 >= budgetMs) return false;
+  }
   if (!sim.warming || d < 0 || d > WARM_STEPS + 200) {
     reset(sim);
     sim.step = mod(target - WARM_STEPS, DAY_STEPS);
@@ -324,7 +332,6 @@ export function advanceSliced(sim: RoomSim, T: number, local: LocalFeed | null, 
     sim.warms++;
     d = WARM_STEPS;
   }
-  const t0 = clock();
   let n = 0;
   while (d > 0) {
     stepOnce(sim, null);
@@ -421,23 +428,38 @@ const PLANS = new WeakMap<InsideRoom, DayPlan>();
 
 const nominalLen = (v: VisitSpec): number => v.landing.secs + v.landing.pause + v.stops.reduce((x, st) => x + st.dwell + 7, 7) + v.transaction + 16;
 
-function planOf(room: InsideRoom, keyed: number): DayPlan {
-  let plan = PLANS.get(room);
-  if (plan !== undefined) return plan;
-  const n = Math.round((24 * HOUR_S) / ARRIVAL_SLOT);
-  plan = { slot: new Int8Array(n).fill(-1), mate: new Int8Array(n).fill(-1) };
-  const freeAt = [0, 0, 0, 0];
-  let last = -1;
-  for (let k = 0; k < n; k++) {
+/** A plan being made: a day's arrival slots are worked in order, a few at a time when the page makes one in slices (`planWork`). */
+type PlanBuild = { plan: DayPlan; k: number; freeAt: number[]; last: number };
+const BUILDS = new WeakMap<InsideRoom, PlanBuild>();
+const PLAN_SLOTS = Math.round((24 * HOUR_S) / ARRIVAL_SLOT);
+
+/** How many of the day's arrival slots the room's plan has worked (`PLAN_SLOTS` when it is made); a unit of the work, for a test. */
+export function planProgress(room: InsideRoom): number {
+  return PLANS.has(room) ? PLAN_SLOTS : (BUILDS.get(room)?.k ?? 0);
+}
+
+/** Works up to `count` more of the day's arrival slots of the room's plan; the plan once it is made, else null. */
+function planWork(room: InsideRoom, keyed: number, count: number): DayPlan | null {
+  const made = PLANS.get(room);
+  if (made !== undefined) return made;
+  let b = BUILDS.get(room);
+  if (b === undefined) {
+    b = { plan: { slot: new Int8Array(PLAN_SLOTS).fill(-1), mate: new Int8Array(PLAN_SLOTS).fill(-1) }, k: 0, freeAt: [0, 0, 0, 0], last: -1 };
+    BUILDS.set(room, b);
+  }
+  const plan = b.plan;
+  const freeAt = b.freeAt;
+  for (let end = Math.min(PLAN_SLOTS, b.k + count); b.k < end; b.k++) {
+    const k = b.k;
     const v = arrivalAt(room, k);
     if (v === null) continue;
     const hour = Math.floor(v.start / HOUR_S);
-    const order = [0, 1, 2, 3].sort((a, b) => hashN(keyed, hour, a, 77) - hashN(keyed, hour, b, 77));
+    const order = [0, 1, 2, 3].sort((a, c) => hashN(keyed, hour, a, 77) - hashN(keyed, hour, c, 77));
     let best = -1;
     let bestKept = 0;
     for (let pass = 0; pass < 2 && best < 0; pass++) {
       for (const s of order) {
-        if ((freeAt[s] as number) > v.start || (pass === 0 && s === last)) continue;
+        if ((freeAt[s] as number) > v.start || (pass === 0 && s === b.last)) continue;
         let kept = 0;
         for (const st of v.stops) if (v.kind === "regular" ? s === WAIT_SLOT && st.job === "chat" : suitsSlot(s, st.job)) kept++;
         if (kept > bestKept) {
@@ -449,7 +471,7 @@ function planOf(room: InsideRoom, keyed: number): DayPlan {
     if (best < 0) continue;
     plan.slot[k] = best;
     freeAt[best] = v.start + nominalLen(v) + REST_S;
-    last = best;
+    b.last = best;
     if (v.kind === "pair") {
       for (const s of order) {
         if (s === WAIT_SLOT || s === best || (freeAt[s] as number) > v.start + 2) continue;
@@ -459,9 +481,13 @@ function planOf(room: InsideRoom, keyed: number): DayPlan {
       }
     }
   }
+  if (b.k < PLAN_SLOTS) return null;
   PLANS.set(room, plan);
+  BUILDS.delete(room);
   return plan;
 }
+
+const planOf = (room: InsideRoom, keyed: number): DayPlan => planWork(room, keyed, PLAN_SLOTS) as DayPlan;
 
 /** Whether a stop of that job suits what a slot's one standing clip shows (the wait slot reads the board, stands at the coffee table and leans at the counter; the others browse). */
 export const suitsSlot = (slot: number, job: Job): boolean => (slot === WAIT_SLOT ? job === "read" || job === "coffee" || job === "chat" : job === "browse");

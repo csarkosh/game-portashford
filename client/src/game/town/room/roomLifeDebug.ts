@@ -13,7 +13,7 @@ export type QueueRow = { who: number[]; served: number | null; blocked: boolean 
  * What the room's life costs (ms): a fixed step, a frame's whole glue (the wall time of everything the room's people do in a frame, `performance.now` around it: mean and worst of the last 300 frames), the warm-up of the
  * last warm room (all its slices together), the longest slice of one, the build of the room's walkable grid on the page (0 where the worker made it), what the page did for the room's people in the frame of entering it, and the steps taken.
  */
-export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; sliceMsMax: number; navMs: number; enterMs: number; steps: number };
+export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number; warmMs: number; sliceMsMax: number; navMs: number; enterMs: number; steps: number; /** The frames the last cold catch-up (a room warmed after the player was at its door) took. */ coldFrames: number };
 
 /** One line a room's person said (the last few are kept): the game time (s since midnight), the speaker's slot (0 to 3 a shopper, 4 the rounds-staff, -1 the keeper at the till) and the words. */
 export type SaidRow = { t: number; slot: number; text: string };
@@ -41,6 +41,7 @@ let warmMs = 0;
 let navMs = 0;
 let enterMs = 0;
 let sliceMsMax = 0;
+let coldFrames = 0;
 let steps = 0;
 let sim: RoomSim | null = null;
 const SAID_KEEP = 8;
@@ -84,6 +85,11 @@ export function noteWarm(ms: number, begins: boolean): void {
 /** The longest slice of warm-up work seen (a slice of any room's). */
 export function noteSlice(ms: number): void {
   sliceMsMax = Math.max(sliceMsMax, ms);
+}
+
+/** How many frames the last cold catch-up of a room took (each a slice of the dark hold or of the hook's own warming). */
+export function noteColdFrames(n: number): void {
+  coldFrames = n;
 }
 
 /** What the page's room people cost in the frame of entering a room. */
@@ -130,7 +136,7 @@ const DEBUG: RoomLifeDebug = {
         stepN++;
       }
     }
-    return { stepMsAvg: stepN === 0 ? 0 : stepSum / stepN, frameMsAvg: count === 0 ? 0 : sum / count, frameMsMax: max, warmMs, sliceMsMax, navMs, enterMs, steps };
+    return { stepMsAvg: stepN === 0 ? 0 : stepSum / stepN, frameMsAvg: count === 0 ? 0 : sum / count, frameMsMax: max, warmMs, sliceMsMax, navMs, enterMs, steps, coldFrames };
   },
   visit: (kind = "solo") => (sim === null ? -1 : forceVisit(sim, kind)),
   hold(on) {
