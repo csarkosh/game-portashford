@@ -161,7 +161,7 @@ export type Nudge = {
 };
 
 /** A line being said: by whom, the words, where their head is, and how long it has been shown of how long. */
-export type Said = { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: "mean" | "bumped" | "angry" | "greeting" | "chatter" };
+export type Said = { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: "mean" | "bumped" | "angry" | "greeting" | "chatter" | "talk" };
 
 /** What is kept of a person who has had cause to react. */
 export type Mind = {

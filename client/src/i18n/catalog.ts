@@ -69,6 +69,7 @@ const WORD_CONTEXT: Record<string, string> = {
   HOST_RETURNS_CAR: "Brief message to a guest in a multiplayer game: only the host may bring the car back.",
   GO_IN: "Shown at the street door of a bar, cafe or hotel; clicking walks in.",
   GO_OUT: "Shown at a room's door; clicking goes back out to the street.",
+  TALK: "Shown when the player aims at a person in a shop, cafe or bar; clicking makes the person say something to the detective.",
   HOST_PUTS_IN: "Brief message to a guest: only the host can put a player in a room (a console command).",
   MAP_ZOOM_IN: "Map button (screen reader).",
   MAP_ZOOM_OUT: "Map button (screen reader).",

@@ -108,6 +108,8 @@ export const HOST_RETURNS_CAR = "Only the host can bring the car back.";
 /** The line at the door of a bar, a cafe or a lodging: to go in from the street, and to go out from the room. */
 export const GO_IN = "Click to go in";
 export const GO_OUT = "Click to go out";
+/** The line at a person of a room the player aims at: clicking makes them answer. */
+export const TALK = "Click to talk";
 
 /** What `goin` says when it is not the host's to do, and when the room is not one of the town's. */
 export const HOST_PUTS_IN = "Only the host can put you in a room.";
