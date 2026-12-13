@@ -4,21 +4,12 @@
  * `r` along it, the keeper's desk at `f` -0.4 to -0.02) and inside its footprint on the floor.
  */
 import type { Item } from "../../../sim/inside/design.js";
-import { GLYPH_H, textPixels, textRuns } from "../signFont.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
 import { CREAM, GREY, LID, WHITE } from "./groceryGoods.js";
 import type { Geo, Local } from "./kit.js";
 
 const BRASS: Rgb = [1.9, 1.3, 0.45];
 
-/** A line of the sign font on a plane `f` out, its middle at `r0`, its top at `top`, a pixel `px` square, drawn on both faces when `both`. */
-function lettering(L: Local, lines: readonly string[], r0: number, top: number, px: number, f: number, look: { tint: Rgb }): void {
-  lines.forEach((line, k) => {
-    const left = r0 - (textPixels(line) * px) / 2;
-    const y = top - k * (GLYPH_H * px + px * 2);
-    for (const run of textRuns(line)) L.poly([[f, left + run.c0 * px, y - run.r1 * px], [f, left + run.c1 * px, y - run.r1 * px], [f, left + run.c1 * px, y - run.r0 * px], [f, left + run.c0 * px, y - run.r0 * px]], [1, 0, 0], "painted", look);
-  });
-}
 
 /**
  * The mercantile's showcase, at the counter's end away from the door: a case of oak with jars of jerky inside and jars of candy on top, from `ra` to `rb` along the counter (`ra` the lesser), on the customers' side, so that it stands
