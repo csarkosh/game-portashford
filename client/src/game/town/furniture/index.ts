@@ -16,6 +16,7 @@ import { aisleSign, stripLight } from "./groceryCeiling.js";
 import { cigaretteCase } from "./groceryCounter.js";
 import { baitFridge, bootRow, butcherPaper, chestFreezer, coffeeTable, crabGear, enamelSign, firewoodStack, floorStock, hungThing, licenseBoard, pennant, iceChest, oldPhoto, rodBarrel, slickerRack, tackleBoard } from "./groceryLocal.js";
 import { bulbCord, ceilingTiles, floorChecker, floorWear } from "./groceryCharacter.js";
+import { bayMural, ghostSign, gumballMachine, tideChart, wallFitting, wallFrieze, wallLabel, wallPanelling, wallWear } from "./groceryWalls.js";
 import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
@@ -137,6 +138,7 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   chest_freezer: chestFreezer,
   hung_thing: hungThing,
   floor_stock: floorStock,
+  gumball_machine: gumballMachine,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -185,4 +187,12 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   bunting,
   mounted_fish: mountedFish,
   notice_board: noticeBoard,
+  wall_panelling: wallPanelling,
+  wall_frieze: wallFrieze,
+  ghost_sign: ghostSign,
+  bay_mural: bayMural,
+  tide_chart: tideChart,
+  wall_fitting: wallFitting,
+  wall_label: wallLabel,
+  wall_wear: wallWear,
 };

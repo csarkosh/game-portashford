@@ -1,10 +1,12 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
-import { aisleDesign, type AisleSite } from "../../src/sim/inside/designs/aisle.js";
+import { aisleDesign, wallBoxes, type AisleSite, type WallName } from "../../src/sim/inside/designs/aisle.js";
 import { insideRooms, spotOf } from "../../src/sim/inside/rooms.js";
 import { DECOR_KINDS, ITEM_FOOT } from "../../src/sim/inside/kinds.js";
 import { DECOR, ITEMS } from "../../src/game/town/furniture/index.js";
+import { reachOf } from "../../src/game/town/furniture/groceryWalls.js";
+import { planeOf, rectOf, samePlane } from "../../src/sim/inside/wallSpace.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { ACTIVITIES } from "../../src/game/town/people.js";
 import { CELL, centre, floodOf, roomOfDesign, standAt, walkTo } from "./designHelpers.js";
@@ -200,4 +202,124 @@ describe("the grocery's aisle family", () => {
     const f = floodOf(room.design);
     expect(f.deepest).toBeGreaterThan(d.depth - 2.5);
   });
+});
+
+/** The walls' own kinds (`groceryWalls.ts`). */
+const WALL_KINDS = ["wall_panelling", "wall_frieze", "ghost_sign", "bay_mural", "tide_chart", "wall_fitting", "wall_label", "wall_wear"];
+/** The paint and wear that lie on the wall and fill none of it. */
+const FLAT = ["wall_panelling", "wall_wear"];
+
+/** The largest empty rectangle in a stretch of a wall over a grid of `g` metres, cells that a box touches taken: its width and height. */
+function largestHole(boxes: readonly { t0: number; t1: number; y0: number; y1: number }[], lo: number, hi: number, y0: number, y1: number, g: number): { w: number; h: number; t: number; y: number } {
+  const nc = Math.floor((hi - lo) / g);
+  const nr = Math.floor((y1 - y0) / g);
+  const taken = new Uint8Array(nc * nr);
+  for (const r of boxes) {
+    const i0 = Math.max(0, Math.floor((r.t0 - lo) / g));
+    const i1 = Math.min(nc - 1, Math.ceil((r.t1 - lo) / g) - 1);
+    const j0 = Math.max(0, Math.floor((r.y0 - y0) / g));
+    const j1 = Math.min(nr - 1, Math.ceil((r.y1 - y0) / g) - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) taken[j * nc + i] = 1;
+  }
+  // The widest empty run at each height of a rectangle, over every height that can be asked for: the rectangle's height is found by the histogram's rows, its width by the run's.
+  let best = { w: 0, h: 0, t: 0, y: 0 };
+  const up = new Int32Array(nc);
+  const worst = (needH: number): number => {
+    let widest = 0;
+    for (let j = 0; j < nr; j++) {
+      let run = 0;
+      for (let i = 0; i < nc; i++) {
+        up[i] = taken[j * nc + i] === 1 ? 0 : up[i]! + 1;
+        run = up[i]! >= needH ? run + 1 : 0;
+        if (run > widest) widest = run;
+      }
+    }
+    up.fill(0);
+    return widest * g;
+  };
+  // The widest empty stretch that is 1.2 m tall (the rule's height) and the tallest that is 2.2 m wide are the two bounds the test holds.
+  best = { w: worst(Math.floor(1.2 / g) + 1), h: 0, t: 0, y: 0 };
+  return best;
+}
+
+describe("the grocery's walls", () => {
+  it("leaves no empty stretch over 2.2 m wide by 1.2 m tall above 1.1 m on a side wall or the back wall (the tall shelving, the chiller, the case, the door and the archway excluded)", () => {
+    const bad: string[] = [];
+    let rooms = 0;
+    for (const room of groceries()) {
+      const d = room.design;
+      const merc = d.dressing!.character === "mercantile";
+      rooms++;
+      for (const wall of ["left", "right", "back"] as const satisfies readonly WallName[]) {
+        const boxes = wallBoxes({ ...d, items: d.items }, wall, merc);
+        const lo = wall === "back" ? 0.1 : 0.25;
+        const hi = wall === "back" ? d.width - 0.1 : d.depth - 0.1;
+        const w = largestHole(boxes, lo, hi, 1.1, d.height, 0.02).w;
+        if (w > 2.2) bad.push(`room ${room.id} (${d.dressing!.character}) ${wall}: an empty stretch ${w.toFixed(2)} m wide and 1.2 m tall`);
+      }
+    }
+    expect(rooms).toBeGreaterThan(20);
+    expect(bad, bad.slice(0, 10).join("\n")).toEqual([]);
+  }, timeLimit(300_000));
+
+  it("hangs nothing lower than 2.0 m that reaches more than 0.12 m from the wall, and none of the walls' own pieces over another hung piece", () => {
+    const bad: string[] = [];
+    for (const room of groceries()) {
+      const d = room.design;
+      for (const dc of d.decor) {
+        if (!WALL_KINDS.includes(dc.kind)) continue;
+        if (dc.y - dc.h / 2 < 2.0 && reachOf(dc) > 0.12) bad.push(`room ${room.id}: ${dc.kind} ${dc.text} reaches ${reachOf(dc)} at ${dc.y - dc.h / 2} m`);
+        if (FLAT.includes(dc.kind)) continue;
+        const p = planeOf(dc)!;
+        const r = rectOf(dc);
+        for (const o of d.decor) {
+          if (o === dc || FLAT.includes(o.kind)) continue;
+          const op = planeOf(o);
+          if (op === null || !samePlane(op, p)) continue;
+          const q = rectOf(o);
+          if (r.t0 < q.t1 - 0.005 && q.t0 < r.t1 - 0.005 && r.y0 < q.y1 - 0.005 && q.y0 < r.y1 - 0.005) bad.push(`room ${room.id}: ${dc.kind} ${dc.text} overlaps ${o.kind} ${o.text ?? ""}`);
+        }
+        if (dc.y + dc.h / 2 > d.height + 1e-6) bad.push(`room ${room.id}: ${dc.kind} ${dc.text} through the ceiling`);
+      }
+    }
+    expect(bad, bad.slice(0, 10).join("\n")).toEqual([]);
+  }, timeLimit(300_000));
+
+  it("panels the lower walls in every grocery, paints the market's frieze with words from the list and the mercantile's ghost sign with its year between 1889 and 1931, and gives no two groceries the same wall pieces", () => {
+    const WORDS = ["GROCERIES", "MEATS", "PRODUCE", "DAIRY", "BAIT", "ICE", "COFFEE"];
+    const seen = new Set<string>();
+    const variants = new Set<string>();
+    const sigs = new Set<string>();
+    let murals = 0;
+    let rooms = 0;
+    for (const room of groceries()) {
+      const d = room.design;
+      const merc = d.dressing!.character === "mercantile";
+      rooms++;
+      const mine = d.decor.filter((x) => WALL_KINDS.includes(x.kind));
+      for (const k of mine) seen.add(k.kind);
+      expect(mine.filter((x) => x.kind === "wall_panelling").length, `room ${room.id}: panelling`).toBeGreaterThan(0);
+      for (const x of mine.filter((x) => x.kind === "wall_fitting")) variants.add(`${merc ? "m" : "k"}:${x.text!.split(":")[0]}`);
+      if (mine.some((x) => x.kind === "bay_mural" || x.kind === "tide_chart")) murals++;
+      if (merc) {
+        for (const g of mine.filter((x) => x.kind === "ghost_sign")) {
+          const year = Number(g.text!.split("EST ")[1]);
+          expect(year, `room ${room.id}: the sign's year`).toBeGreaterThanOrEqual(1889);
+          expect(year).toBeLessThanOrEqual(1931);
+        }
+        expect(mine.some((x) => x.kind === "wall_frieze"), `room ${room.id}: no frieze in the mercantile`).toBe(false);
+      } else {
+        for (const f of mine.filter((x) => x.kind === "wall_frieze")) for (const w of f.text!.split(":")[1]!.split("|")) expect(WORDS, `room ${room.id}: ${w}`).toContain(w);
+        expect(mine.some((x) => x.kind === "ghost_sign"), `room ${room.id}: no ghost sign in the market`).toBe(false);
+      }
+      sigs.add(JSON.stringify(mine.map((x) => [x.kind, x.text, x.s, x.d, x.y, x.w, x.h])));
+    }
+    expect(sigs.size, "every grocery's wall pieces differ").toBe(rooms);
+    expect(murals, "a mural or chart in most groceries").toBeGreaterThan(rooms * 0.6);
+    for (const k of ["wall_panelling", "wall_frieze", "ghost_sign", "bay_mural", "tide_chart", "wall_fitting", "wall_label", "wall_wear"]) expect(seen.has(k), k).toBe(true);
+    for (const v of ["mirror", "conduit", "extinguisher", "exit", "calendar", "dispenser", "hooks"]) {
+      expect(variants.has(`m:${v}`) && variants.has(`k:${v}`), `a ${v} in both characters`).toBe(true);
+    }
+    expect(variants.has("m:oars") && variants.has("m:phone") && variants.has("k:shelf"), "the mercantile's oars and phone, the market's high shelf").toBe(true);
+  }, timeLimit(300_000));
 });

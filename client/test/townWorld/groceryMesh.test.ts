@@ -5,6 +5,7 @@ import { DECOR_KINDS, ITEM_FOOT } from "../../src/sim/inside/kinds.js";
 import { MATERIAL_NAMES } from "../../src/game/town/interiorMaterials.js";
 import type { BakedLight } from "../../src/game/town/designLight.js";
 import { DECOR, ITEMS } from "../../src/game/town/furniture/index.js";
+import { reachOf } from "../../src/game/town/furniture/groceryWalls.js";
 import { Geo } from "../../src/game/town/furniture/kit.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
 import { insideRooms } from "../../src/sim/inside/rooms.js";
@@ -121,6 +122,56 @@ describe("the grocery's furniture", () => {
         expect(z).toBeGreaterThanOrEqual(-1e-6);
         expect(z).toBeLessThan(0.1);
       }
+    }
+  });
+
+  it("draws each of the walls' pieces inside its width and height, no further from the wall than `reachOf` says, in named materials, in a few hundred vertices (the high shelf and the frieze a thousand)", () => {
+    // [kind, text, w, h, y]: the sizes `aisle.ts` gives each piece.
+    const PIECES: readonly (readonly [string, string, number, number, number])[] = [
+      ["wall_panelling", "0:1", 3, 1, 0.5], ["wall_panelling", "1:2", 4, 1, 0.5], ["wall_frieze", "1:GROCERIES|MEATS|ICE|COFFEE", 8, 0.45, 3.6], ["ghost_sign", "2:BREAKWATER|PROVISIONS|EST 1907", 2.6, 1.0, 3.4],
+      ["bay_mural", "bay_mural", 2.4, 1.2, 2.9], ["tide_chart", "tide_chart", 2.0, 1.3, 2.9],
+      ["wall_fitting", "mirror", 0.6, 0.6, 2.8], ["wall_fitting", "fan", 0.5, 0.5, 2.6], ["wall_fitting", "conduit", 0.16, 3.0, 2.7], ["wall_fitting", "extinguisher", 0.34, 1.0, 1.55], ["wall_fitting", "exit:g", 0.46, 0.2, 2.35],
+      ["wall_fitting", "exit:r", 0.46, 0.2, 2.35], ["wall_fitting", "thermostat", 0.14, 0.14, 1.5], ["wall_fitting", "calendar", 0.34, 0.55, 1.6], ["wall_fitting", "dispenser", 0.3, 0.3, 1.4], ["wall_fitting", "clipboard", 0.24, 0.32, 1.5],
+      ["wall_fitting", "phone", 0.22, 0.5, 1.5], ["wall_fitting", "hooks", 0.9, 1.0, 1.7], ["wall_fitting", "oars", 1.5, 1.0, 3.4], ["wall_fitting", "shelf", 4, 0.55, 2.825],
+      ["wall_label", "RESTROOM>", 1.39, 0.22, 2.3], ["wall_label", "BAIT<", 0.91, 0.22, 2.3], ["wall_label", "CASH ONLY", 1.26, 0.22, 2.3],
+      ["wall_wear", "sun", 0.7, 0.4, 2.6], ["wall_wear", "stain", 0.5, 0.5, 3.7], ["wall_wear", "scuff", 1.4, 0.35, 0.75],
+    ];
+    for (const [kind, text, w, h, y] of PIECES) {
+      for (const id of [0, 3]) {
+        const { g, out, used } = context();
+        const dc: Decor = { kind, s: 4, d: 0.15, y, face: { s: 0, d: 1 }, w, h, id, text };
+        expect(DECOR_KINDS, kind).toContain(kind);
+        DECOR[kind]!(g, dc);
+        const a = out.finish();
+        const n = a.positions.length / 3;
+        const label = `${kind} ${text}`;
+        expect(n, label).toBeGreaterThan(8);
+        expect(n, label).toBeLessThan(kind === "wall_fitting" && text === "shelf" || kind === "wall_frieze" || kind === "wall_panelling" ? 1400 : 700);
+        const reach = reachOf(dc);
+        let bad = 0;
+        let first = "";
+        for (let i = 0; i < n; i++) {
+          const r = a.positions[i * 3]! - 4;
+          const f = a.positions[i * 3 + 2]! - 0.15;
+          const yy = a.positions[i * 3 + 1]!;
+          if (Math.abs(r) > w / 2 + 0.002 || f < -0.002 || f > reach + 0.002 || yy < (kind === "wall_panelling" ? 0 : y - h / 2) - 0.003 || yy > y + h / 2 + 0.003) {
+            bad++;
+            if (first === "") first = `r ${r.toFixed(3)} f ${f.toFixed(3)} y ${(yy - y).toFixed(3)}`;
+          }
+        }
+        expect(bad, `${label} (id ${id}): vertices outside its box or its reach, the first at ${first}`).toBe(0);
+        for (const m of used) expect(MATERIAL_NAMES, `${label}: ${m}`).toContain(m);
+      }
+    }
+    // The gumball machine inside its footprint.
+    const { g, out } = context();
+    ITEMS.gumball_machine!(g, item("gumball_machine", [], { s: 0, d: 1 }));
+    const a = out.finish();
+    const foot = ITEM_FOOT.gumball_machine!([])!;
+    for (let i = 0; i < a.positions.length / 3; i++) {
+      expect(Math.abs(a.positions[i * 3]! - 8)).toBeLessThanOrEqual(foot.hb + 0.05);
+      expect(Math.abs(a.positions[i * 3 + 2]! - 9)).toBeLessThanOrEqual(foot.ha + 0.05);
+      expect(a.positions[i * 3 + 1]!).toBeLessThanOrEqual(foot.h + 0.05);
     }
   });
 

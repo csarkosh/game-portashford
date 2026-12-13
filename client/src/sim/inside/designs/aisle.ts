@@ -17,7 +17,8 @@
  *
  * Simulation code: the arithmetic of AGENTS.md applies.
  */
-import { DesignBuilder, FRONT_WALL, cm, hash01, onWall, type Design, type Spot } from "../design.js";
+import { DesignBuilder, FRONT_WALL, cm, hash01, onWall, type Design, type Item, type Spot } from "../design.js";
+import { occupancy, planeOf, rectOf, samePlane, settleHangings, type Plane, type Rect, type Space } from "../wallSpace.js";
 import { arrivalOf } from "../convert.js";
 import { footOf } from "../kinds.js";
 import { groceryFits } from "../townShops.js";
@@ -139,6 +140,336 @@ const GONDOLA = 2.4;
 /** A free gondola is 0.6 m deep: half of it, and how far in front of its face a browsing customer stands (0.55 to 0.7 m). */
 const GONDOLA_HALF = 0.3;
 const STAND_FROM = 0.62;
+
+
+// ---- the walls' dressing: panelling, the painted frieze or the ghost sign, a mural or a chart, the working clutter of a store's walls and its wear (hash salts 30 to 39).
+
+export type WallName = "left" | "right" | "back" | "front";
+/** What the placing reads of a design: the parts a wall's face is measured against, and the items (tall shelving and the counters' wall fittings are items with no hanging of their own). */
+export type WallSpace = Space & { readonly items: readonly Item[] };
+/** The top of the mercantile's tall wall shelving with its lamps and pans, over the floor. */
+export const TALL_TOP = 2.75;
+/** The hung things that are paint and wear (they lie on the wall and fill none of it). */
+const FLAT: readonly string[] = ["wall_panelling", "wall_wear"];
+/** The largest empty stretch of a wall above 1.1 m that the placing leaves: no more than this wide by this tall (the test holds the rule at 2.2 by 1.2 m). */
+const HOLE_W = 2.0;
+const HOLE_H = 1.05;
+const WORDS: readonly string[] = ["GROCERIES", "MEATS", "PRODUCE", "DAIRY", "BAIT", "ICE", "COFFEE"];
+
+function planeOfWall(wall: WallName, width: number, depth: number): Plane {
+  return wall === "left" ? { axis: "s", sign: 1, c: 0 } : wall === "right" ? { axis: "s", sign: -1, c: width } : wall === "back" ? { axis: "d", sign: -1, c: depth } : { axis: "d", sign: 1, c: FRONT_WALL };
+}
+
+/** The wall an item that stands against one faces from (the way it looks is the wall's own). */
+function wallOfItem(it: Item): WallName {
+  return it.face.s > 0.5 ? "left" : it.face.s < -0.5 ? "right" : it.face.d < -0.5 ? "back" : "front";
+}
+
+/**
+ * Everything on a wall's face as a rectangle along it and up it: what meets it (`occupancy`), every hung thing but the paint and wear (`ignore`), the mercantile's tall shelving to its lamps and pans, the cigarette case and the chiller wall.
+ * The placing and the density test both read it.
+ */
+export function wallBoxes(sp: WallSpace, wall: WallName, merc: boolean, ignore: readonly string[] = FLAT): Rect[] {
+  const p = planeOfWall(wall, sp.width, sp.depth);
+  const out: Rect[] = occupancy(sp, p).filter((r) => r.what !== "floor slab" && r.what !== "ceiling slab").map((r) => ({ t0: r.t0, t1: r.t1, y0: r.y0, y1: r.y1 }));
+  for (const dc of sp.decor) {
+    if (ignore.includes(dc.kind)) continue;
+    const dp = planeOf(dc);
+    if (dp !== null && samePlane(dp, p)) out.push(rectOf(dc));
+  }
+  for (const it of sp.items) {
+    if (wallOfItem(it) !== wall) continue;
+    const t = wall === "left" || wall === "right" ? it.d : it.s;
+    if (it.kind === "cigarette_case") out.push({ t0: t - 0.6, t1: t + 0.6, y0: 1.25, y1: 2.0 });
+    else if (it.kind === "chiller_wall") out.push({ t0: t - (it.p[0] ?? 2.4) / 2, t1: t + (it.p[0] ?? 2.4) / 2, y0: 0, y1: 2.1 });
+    else if (merc && it.kind === "grocery_shelf" && it.p[1] === 1 && it.face.d === 0) out.push({ t0: t - (it.p[0] ?? 2) / 2, t1: t + (it.p[0] ?? 2) / 2, y0: 0, y1: TALL_TOP });
+  }
+  return out;
+}
+
+/** The largest empty rectangle of `rects` in a stretch of a wall (`lo` to `hi` along it, `y0` to `y1` up) that is at least `needW` by `needH`, found on a grid of 5 cm with every cell a rectangle touches taken; or null. */
+function emptyHole(rects: readonly Rect[], lo: number, hi: number, y0: number, y1: number, needW: number, needH: number): Rect | null {
+  const g = 0.05;
+  const nc = floor((hi - lo) / g);
+  const nr = floor((y1 - y0) / g);
+  if (nc < 1 || nr < 1) return null;
+  const taken: boolean[] = new Array<boolean>(nc * nr).fill(false);
+  for (const r of rects) {
+    const i0 = max(0, floor((r.t0 - lo) / g));
+    const i1 = min(nc - 1, -floor(-(r.t1 - lo) / g) - 1);
+    const j0 = max(0, floor((r.y0 - y0) / g));
+    const j1 = min(nr - 1, -floor(-(r.y1 - y0) / g) - 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) taken[j * nc + i] = true;
+  }
+  const wc = -floor(-needW / g);
+  const hc = -floor(-needH / g);
+  const up: number[] = new Array<number>(nc).fill(0);
+  let best: Rect | null = null;
+  let bestArea = 0;
+  for (let j = 0; j < nr; j++) {
+    for (let i = 0; i < nc; i++) up[i] = taken[j * nc + i] === true ? 0 : (up[i] as number) + 1;
+    let i = 0;
+    while (i < nc) {
+      if ((up[i] as number) < hc) {
+        i++;
+        continue;
+      }
+      let e = i;
+      let m = up[i] as number;
+      while (e < nc && (up[e] as number) >= hc) {
+        m = min(m, up[e] as number);
+        e++;
+      }
+      if (e - i >= wc && (e - i) * m > bestArea) {
+        bestArea = (e - i) * m;
+        best = { t0: lo + i * g, t1: lo + e * g, y0: y0 + (j + 1 - m) * g, y1: y0 + (j + 1) * g };
+      }
+      i = e;
+    }
+  }
+  return best;
+}
+
+/** What `dressWalls` is told of the room the shop made. */
+type WallCtx = {
+  readonly id: number; readonly W: number; readonly D: number; readonly H: number; readonly merc: boolean; readonly palette: number; readonly name: string;
+  readonly doorS: number; readonly doorWidth: number; readonly doorHead: number; readonly archS: number;
+  /** The wall behind the keeper, and where along it the keeper stands (an island's front wall has none: its keeper's wall is taken as the side wall nearest). */
+  readonly keeperWall: WallName; readonly keeperAt: number;
+  /** The coastal corner's wall and where its stretch starts along it. */
+  readonly cornerWall: WallName; readonly cornerAt: number;
+};
+
+/**
+ * The dressing of the walls of a grocery, in the order of what matters: the paint (panelling to a metre, the market's frieze or the mercantile's ghost sign), the mural or chart, the clutter by the hash (none of the stretches is chosen twice), the wear, and
+ * last a filler in every empty stretch left over 2.0 by 1.05 m above 1.1 m (the density rule). Every piece goes where `wallBoxes` says the wall is free.
+ */
+function dressWalls(b: DesignBuilder, c: WallCtx): void {
+  const { W, D, H, merc } = c;
+  // The hangings the room already has are settled (the builder's own pass would move them over what is put here): from here on they stand where they will be drawn.
+  if (DesignBuilder.settling) {
+    const settled = settleHangings({ width: W, depth: D, height: H, doorS: c.doorS, doorWidth: c.doorWidth, doorHead: c.doorHead, surfaces: b.surfaces, blocks: b.blocks, walls: b.walls, slabs: b.slabs, stairs: b.stairs, windows: b.windows, decor: b.decor });
+    b.decor.splice(0, b.decor.length, ...settled.decor);
+  }
+  const lo = (wall: WallName): number => (wall === "left" || wall === "right" ? FRONT_WALL + 0.1 : 0.1);
+  const hi = (wall: WallName): number => (wall === "left" || wall === "right" ? D - 0.1 : W - 0.1);
+  const space = (): WallSpace => ({ width: W, depth: D, height: H, doorS: c.doorS, doorWidth: c.doorWidth, doorHead: c.doorHead, surfaces: b.surfaces, blocks: b.blocks, walls: b.walls, slabs: b.slabs, stairs: b.stairs, windows: b.windows, decor: b.decor, items: b.items });
+  const hv = (n: number): number => hash01(c.id * 17 + n * 131, 30 + (n % 10));
+  const rotate = <T>(xs: readonly T[], k: number): T[] => xs.map((_, i) => xs[(i + k) % xs.length] as T);
+  const sides: WallName[] = rotate<WallName>(["left", "right"], hv(1) < 0.5 ? 0 : 1);
+  /** The stretches of a wall, along it, that nothing is within `m` of over the heights `y0` to `y1`. */
+  const spans = (wall: WallName, y0: number, y1: number, m: number, ignore: readonly string[] = FLAT): [number, number][] => {
+    const cut = wallBoxes(space(), wall, merc, ignore).filter((r) => r.y0 < y1 + m && r.y1 > y0 - m).sort((p, q) => p.t0 - q.t0);
+    const out: [number, number][] = [];
+    let at = lo(wall);
+    for (const r of cut) {
+      if (min(r.t0 - m, hi(wall)) > at) out.push([at, min(r.t0 - m, hi(wall))]);
+      at = max(at, r.t1 + m);
+    }
+    if (hi(wall) > at) out.push([at, hi(wall)]);
+    return out;
+  };
+  const hang = (wall: WallName, kind: string, text: string, w: number, h: number, y: number, t: number): void => {
+    const at = onWall(wall, cm(t), W, D);
+    b.decorate({ kind, s: at.s, d: at.d, y: cm(y), face: at.face, w: cm(w), h: cm(h), text });
+  };
+  /** A place for a piece `w` by `h` at the first of the heights `ys` that has one on the walls (in the order given): in a stretch the fraction `u` picks, or nearest `pref` along the wall. */
+  const fit = (walls: readonly WallName[], w: number, h: number, ys: readonly number[], u: number, o: { readonly pref?: number; readonly m?: number; readonly ignore?: readonly string[] } = {}): { wall: WallName; t: number; y: number } | null => {
+    const m = o.m ?? 0.1;
+    for (const y of ys) {
+      if (y + h / 2 > H - 0.05 || y - h / 2 < 0) continue;
+      let best: { wall: WallName; t: number; y: number } | null = null;
+      let bestDist = 1e9;
+      for (const wall of walls) {
+        const ok = spans(wall, y - h / 2, y + h / 2, m, o.ignore).filter(([a, z]) => z - a >= w);
+        if (ok.length === 0) continue;
+        if (o.pref === undefined) {
+          const k = min(ok.length - 1, floor(u * ok.length));
+          const [a, z] = ok[k] as [number, number];
+          return { wall, t: cm(a + w / 2 + (u * ok.length - k) * (z - a - w)), y };
+        }
+        for (const [a, z] of ok) {
+          const t = max(a + w / 2, min(z - w / 2, o.pref));
+          if (abs(t - o.pref) < bestDist) {
+            bestDist = abs(t - o.pref);
+            best = { wall, t: cm(t), y };
+          }
+        }
+      }
+      if (best !== null) return best;
+    }
+    return null;
+  };
+  const place = (walls: readonly WallName[], kind: string, text: string, w: number, h: number, ys: readonly number[], u: number, o: { readonly pref?: number; readonly m?: number; readonly ignore?: readonly string[]; readonly span?: number } = {}): { wall: WallName; t: number; y: number } | null => {
+    const r = fit(walls, o.span ?? w, h, ys, u, o);
+    if (r !== null) hang(r.wall, kind, text, w, h, r.y, r.t);
+    return r;
+  };
+  const range = (from: number, to: number, step: number): number[] => {
+    const out: number[] = [];
+    for (let y = from; y <= to + 1e-9; y += step) out.push(cm(y));
+    return out;
+  };
+  /** Whether pointing the way `s` (the back wall) or `d` (a side wall) increases is along a decoration's own right-hand axis (+1: the left wall's runs toward the back, the right wall's toward the front, the back wall's toward the right). */
+  const along = (wall: WallName, increasing: boolean): 1 | -1 => ((wall === "left" || wall === "back") === increasing ? 1 : -1);
+
+  // ---- the panelling to a metre, along every stretch of the side walls and the back wall that nothing stands against.
+  for (const wall of ["left", "right", "back"] as const) {
+    for (const [a, z] of spans(wall, 0.15, 0.9, 0.02)) if (z - a >= 0.6) hang(wall, "wall_panelling", `${merc ? 0 : 1}:${c.palette}`, z - a, 1.0, 0.5, (a + z) / 2);
+  }
+
+  // ---- the mural or the chart of the bay: the wall with 2.6 m free over its shelving, if any.
+  const muralKind = hv(3) < 0.5 ? "bay_mural" : "tide_chart";
+  const mw = muralKind === "bay_mural" ? 2.4 : 2.0;
+  const mh = muralKind === "bay_mural" ? 1.2 : 1.3;
+  const clearTop = merc ? H - 0.15 : H - 0.55;
+  for (const wall of rotate<WallName>(["back", "left", "right"], floor(hv(2) * 3))) {
+    const base = wall === "back" || !merc ? 1.95 : TALL_TOP + 0.1;
+    const mid = max(2.9, base + mh / 2);
+    const ys = range(base + mh / 2, clearTop - mh / 2, 0.1).sort((p, q) => abs(p - mid) - abs(q - mid));
+    if (ys.length === 0) continue;
+    if (place([wall], muralKind, muralKind, mw, mh, ys, hv(4), { span: 2.4 }) !== null) break;
+  }
+
+  // ---- the market's frieze under the ceiling along each side wall, and the mercantile's ghost sign on the biggest free stretch.
+  if (!merc) {
+    let wi = 0;
+    for (const wall of sides) {
+      for (const [a, z] of spans(wall, H - 0.5, H - 0.05, 0.05)) {
+        const len = z - a;
+        const picks: string[] = [];
+        let sum = 0;
+        const start = floor(hv(5 + wi) * WORDS.length);
+        for (let k = 0; k < WORDS.length; k++) {
+          const word = WORDS[(start + k) % WORDS.length] as string;
+          const wide = (word.length * 6 - 1) * 0.04;
+          if (picks.length >= 3 || sum + wide + (picks.length + 2) * 0.8 > len) break;
+          picks.push(word);
+          sum += wide;
+        }
+        if (picks.length > 0) hang(wall, "wall_frieze", `${c.palette}:${picks.join("|")}`, len, 0.45, H - 0.275, (a + z) / 2);
+        wi++;
+      }
+    }
+  } else {
+    let pick: { wall: WallName; a: number; z: number; y: number } | null = null;
+    for (const wall of rotate<WallName>(["back", "left", "right"], floor(hv(6) * 3))) {
+      const base = wall === "back" ? 1.95 : TALL_TOP + 0.1;
+      for (const y of range(base + 0.5, H - 0.15 - 0.5, 0.1)) {
+        for (const [a, z] of spans(wall, y - 0.5, y + 0.5, 0.1)) if (z - a >= 1.8 && (pick === null || z - a > pick.z - pick.a + 0.2)) pick = { wall, a, z, y };
+      }
+    }
+    if (pick !== null) {
+      const nm = c.name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim();
+      const words = nm.split(" ").filter((x) => x.length > 0);
+      let first = words.length > 0 ? words.join(" ") : "GENERAL";
+      if (first.length > 12) first = words.length > 1 && (words[0] as string).length <= 12 ? (words[0] as string) : first.slice(0, 12);
+      const year = 1889 + floor(hv(7) * 43);
+      const len = min(3.0, pick.z - pick.a - 0.2);
+      hang(pick.wall, "ghost_sign", `${c.palette}:${first}|EST ${year}`, len, 1.0, pick.y, (pick.a + pick.z) / 2);
+    }
+  }
+
+  // ---- the high shelf of slow stock along a side wall (the market) or the crossed oars and life ring (the mercantile).
+  if (!merc) {
+    let best: { wall: WallName; a: number; z: number } | null = null;
+    for (const wall of sides) for (const [a, z] of spans(wall, 2.55, 3.1, 0.05)) if (z - a >= 2.0 && (best === null || z - a > best.z - best.a)) best = { wall, a, z };
+    if (best !== null) {
+      const len = min(4.2, best.z - best.a - 0.1);
+      hang(best.wall, "wall_fitting", "shelf", len, 0.55, 2.825, (best.a + best.z) / 2);
+    }
+  } else {
+    place(sides, "wall_fitting", "oars", 1.5, 1.0, range(TALL_TOP + 0.65, H - 0.65, 0.1), hv(8));
+  }
+
+  // ---- the mirror high in a back corner, the fan, the conduit with its junction box and switch by the door, the extinguisher with its sign.
+  const corner = hv(9) < 0.5 ? 0.9 : W - 0.9;
+  const mirrorYs = [min(H - 1.0, 3.0), 2.7, 2.4, 2.2];
+  if (place(["back"], "wall_fitting", "mirror", 0.6, 0.6, mirrorYs, 0, { pref: corner }) === null) place(sides, "wall_fitting", "mirror", 0.6, 0.6, mirrorYs, hv(10), { pref: D - 1.0 });
+  if (hv(11) < 0.75) place(sides, "wall_fitting", "fan", 0.5, 0.5, [2.6, 2.4, 2.3], hv(12));
+  {
+    const near: WallName = c.doorS < W / 2 ? "left" : "right";
+    const top = H - 0.1;
+    const h = top - 1.22;
+    for (const wall of [near, near === "left" ? "right" : "left"] as const) {
+      if (h > 0.8 && place([wall], "wall_fitting", "conduit", 0.16, h, [(top + 1.22) / 2], 0, { pref: FRONT_WALL + 0.5, m: 0.06 }) !== null) break;
+    }
+  }
+  place(sides, "wall_fitting", "extinguisher", 0.34, 1.0, [1.55, 1.65, 1.45], hv(13), { pref: 3.0 });
+  {
+    // The exit sign over the street door, if nothing else is hung there.
+    const y = c.doorHead + 0.3;
+    const clear = !wallBoxes(space(), "front", merc).some((r) => r.t0 < c.doorS + 0.3 && r.t1 > c.doorS - 0.3 && r.y0 < y + 0.15 && r.y1 > y - 0.15);
+    if (clear && y + 0.15 <= H - 0.1) hang("front", "wall_fitting", `exit:${c.palette % 2 === 0 ? "g" : "r"}`, 0.46, 0.2, y, c.doorS);
+  }
+  place(sides, "wall_fitting", "thermostat", 0.14, 0.14, [1.5, 1.6], hv(14));
+
+  // ---- by the counter: the calendar, the dispenser and the hanging clipboard; the wall phone (mercantile) or the gumball machine by the door (market, on the floor).
+  {
+    const walls: WallName[] = c.keeperWall === "front" ? sides : [c.keeperWall];
+    const at = c.keeperWall === "front" ? 2.0 : c.keeperAt;
+    place(walls, "wall_fitting", "calendar", 0.34, 0.55, [1.6, 1.7, 1.5], hv(15), { pref: at - 1.1 });
+    place(walls, "wall_fitting", "dispenser", 0.3, 0.3, [1.4, 1.5, 1.3], hv(16), { pref: at + 1.1 });
+    place(walls, "wall_fitting", "clipboard", 0.24, 0.32, [1.5, 1.4, 1.6], hv(17), { pref: at + 1.6 });
+  }
+  if (merc) place(sides, "wall_fitting", "phone", 0.22, 0.5, [1.5, 1.6, 1.4], hv(18));
+  else {
+    const dir = hv(18) < 0.5 ? -1 : 1;
+    for (let k = 0; k < 24; k++) {
+      const side = k % 2 === 0 ? dir : -dir;
+      const s = c.doorS + side * (c.doorWidth / 2 + 0.55 + 0.3 + floor(k / 2) * 0.3);
+      if (s > 0.4 && s < W - 0.4 && b.item("gumball_machine", cm(s), cm(FRONT_WALL + 0.2 + 0.03), TOWARD_BACK, [], { gap: 0.2 })) break;
+    }
+  }
+  // The coat hooks (a slicker and a hat) near the back room's door.
+  if (place(["back"], "wall_fitting", "hooks", 0.9, 1.0, [1.7, 1.85, 2.05], hv(19), { pref: c.archS + (hv(20) < 0.5 ? -1.9 : 1.9) }) === null) place(sides, "wall_fitting", "hooks", 0.9, 1.0, [1.7, 1.85, 2.05], hv(21));
+
+  // ---- the hand-painted arrows: RESTROOM on the back wall toward the back room's door, BAIT on the coastal corner's wall toward the corner.
+  {
+    const w = 47 * 0.02 + 0.45;
+    const r = fit(["back"], w, 0.22, [2.35, 2.2, 2.05, 2.6], 0, { pref: c.archS + (hv(22) < 0.5 ? -1.9 : 1.9) });
+    if (r !== null) hang("back", "wall_label", `RESTROOM${r.t < c.archS ? ">" : "<"}`, w, 0.22, r.y, r.t);
+    const wb = 23 * 0.02 + 0.45;
+    const rb = fit([c.cornerWall], wb, 0.22, [2.3, 2.15, 2.5, 2.0], 0, { pref: c.cornerAt - 1.4 });
+    if (rb !== null) hang(c.cornerWall, "wall_label", `BAIT${along(c.cornerWall, rb.t < c.cornerAt + 1.0) === 1 ? ">" : "<"}`, wb, 0.22, rb.y, rb.t);
+  }
+
+  // ---- wear: faded rectangles where old signs hung, water stains under the ceiling near a corner, scuffs at trolley height.
+  const SUNS: readonly (readonly [number, number])[] = [[0.7, 0.4], [0.5, 0.3], [0.8, 0.25]];
+  for (let k = 0; k < SUNS.length; k++) {
+    if (hv(23 + k) < 0.25) continue;
+    const [w, h] = SUNS[k] as readonly [number, number];
+    place(sides, "wall_wear", "sun", w, h, [2.1 + 0.5 * k, 2.8 - 0.2 * k, 3.2], hv(26 + k), { m: 0.05 });
+  }
+  for (let k = 0; k < 2; k++) {
+    const wall = (k === 0 ? sides[0] : hv(29) < 0.5 ? "back" : sides[1]) as WallName;
+    place([wall], "wall_wear", "stain", 0.5, 0.6, [H - 0.35], 0, { pref: k === 0 ? hi(wall) - 0.5 : lo(wall) + 0.5, m: 0.05, ignore: [...FLAT, "wall_frieze"] });
+  }
+  for (let k = 0; k < 3; k++) place(sides, "wall_wear", "scuff", 1.4 + 0.3 * k, 0.35, [0.75], hv(31 + k), { m: 0.05 });
+
+  // ---- a filler in every stretch of a wall left empty over 2.0 by 1.05 m above 1.1 m: a photograph, an enamel sign, a pennant, a hand-lettered notice or a calendar.
+  const LABELS: readonly string[] = ["CASH ONLY", "ICE", "BAIT", "WORMS", "OPEN", "SALE"];
+  type Filler = { readonly kind: string; readonly text: string; readonly w: number; readonly h: number };
+  const pool: Filler[] = merc
+    ? [{ kind: "old_photo", text: "", w: 0.6, h: 0.4 }, { kind: "enamel_sign", text: "", w: 0.6, h: 0.4 }, { kind: "wall_fitting", text: "calendar", w: 0.34, h: 0.55 }, { kind: "old_photo", text: "", w: 0.5, h: 0.4 }]
+    : [{ kind: "old_photo", text: "", w: 0.5, h: 0.4 }, { kind: "enamel_sign", text: "", w: 0.7, h: 0.45 }, { kind: "pennant", text: "", w: 0.7, h: 0.4 }, { kind: "wall_fitting", text: "calendar", w: 0.34, h: 0.55 }, { kind: "old_photo", text: "", w: 0.45, h: 0.55 }];
+  let n = 0;
+  for (const wall of ["left", "right", "back"] as const) {
+    for (let it = 0; it < 16; it++) {
+      const hole = emptyHole(wallBoxes(space(), wall, merc), lo(wall), hi(wall), 1.1, H, HOLE_W, HOLE_H);
+      if (hole === null) break;
+      n++;
+      let f = pool[floor(hv(40 + n) * pool.length) % pool.length] as Filler;
+      if (n % 4 === 0) {
+        const label = LABELS[floor(hv(60 + n) * LABELS.length) % LABELS.length] as string;
+        f = { kind: "wall_label", text: label, w: (label.length * 6 - 1) * 0.02 + 0.2, h: 0.22 };
+      }
+      const t = max(hole.t0 + f.w / 2 + 0.1, min(hole.t1 - f.w / 2 - 0.1, (hole.t0 + hole.t1) / 2 + (hv(80 + n) - 0.5) * 0.5));
+      const y = max(hole.y0 + f.h / 2 + 0.2, min(hole.y1 - f.h / 2 - 0.2, (hole.y0 + hole.y1) / 2 + (hv(100 + n) - 0.5) * 0.3));
+      hang(wall, f.kind, f.kind === "old_photo" || f.kind === "enamel_sign" || f.kind === "pennant" ? "" : f.text, f.w, f.h, y, t);
+    }
+  }
+}
 
 /** The design; throws for a site under the straight minimum (callers asked `groceryFits` first). */
 export function aisleDesign(site: AisleSite): Design {
@@ -559,6 +890,13 @@ export function aisleDesign(site: AisleSite): Design {
     }
   }
 
+  // ---- the walls' own dressing (panelling, frieze or ghost sign, mural, clutter, wear, fillers), from the free wall that is left.
+  dressWalls(b, {
+    id: site.id, W, D, H, merc, palette, name: site.name, doorS: site.doorS, doorWidth: site.doorWidth, doorHead: min(2.05, H - 0.2), archS,
+    keeperWall: keeperWall as WallName, keeperAt: cm(arrangement === "island" ? X(kp.s) : kp.d),
+    cornerWall: (corner.wall === "back" ? "back" : (corner.wall === "left") === left ? "left" : "right") as WallName, cornerAt: corner.u0,
+  });
+
   // ---- the people: the clerk at the till, and up to two who browse (a third of the groceries have none, two in five one, the rest two).
   b.person({ s: X(layout.keeper.s), d: layout.keeper.d, face: F(layout.keeper.face), activity: "till", role: "staff", sits: null, family: "chair" });
   const heard = roll(15);
@@ -573,6 +911,9 @@ export function aisleDesign(site: AisleSite): Design {
     b.person({ s: X(at.s), d: at.d, face: F(at.face), activity: "browse", role: "customer", sits: null, family: "chair" });
   }
 
+  // The panelling's own board under the decor's joints and rail (`wall_panelling`): old stained boards (mercantile), the palette's paint (market); the walls over it a little different from one to the next: the front a shade lighter, the back a shade darker.
+  const wainscot = { h: min(1.0, H - 1.2), mat: merc ? "dark_wood" : "painted", tint: merc ? ([1.5, 1.2, 1.0] as Rgb) : look.wainscot };
+  const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
   return b.build({
     name: "grocery",
     dressing: { arrangement, character, palette, goods },
@@ -582,10 +923,10 @@ export function aisleDesign(site: AisleSite): Design {
     doorHead: min(2.05, H - 0.2),
     arrive: arrivalOf(W, site.doorS),
     shell: {
-      front: { mat: "painted", tint: look.wall, skirt: "oak" },
-      left: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
-      right: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
-      back: { mat: "painted", tint: look.wall, skirt: "oak" },
+      front: { mat: "painted", tint: shade(look.wall, 1.06), skirt: "oak" },
+      left: { mat: "painted", tint: shade(look.wall, 1 + (hash01(site.id, 36) - 0.5) * 0.05), wainscot, skirt: "oak" },
+      right: { mat: "painted", tint: shade(look.wall, 1 + (hash01(site.id, 37) - 0.5) * 0.05), wainscot, skirt: "oak" },
+      back: { mat: "painted", tint: shade(look.wall, 0.92), wainscot, skirt: "oak" },
       floor: merc ? "dark_wood" : "painted",
       ceiling: merc ? "ceiling_dark" : "painted",
     },
