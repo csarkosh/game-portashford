@@ -54,8 +54,8 @@ function make(room: InsideRoom): readonly Spot[] {
       out.push({ kind: "seat", id: it.id * 2 + 2, s: it.s - rs * BOOTH_SIDE, d: it.d - rd * BOOTH_SIDE, y, ...b, ha: 0, hb: 0 });
     } else if (SEAT_KINDS.includes(it.kind)) {
       out.push({ kind: "seat", id: it.id * 2 + 1, s: it.s, d: it.d, y, ...world(it.face.s, it.face.d), ha: 0, hb: 0 });
-    } else if (room.name === "store" && it.kind === "cafe_counter") {
-      // A village store's counter: pressed from anywhere along its customers' side, never from behind. The spot is the place in front of its middle, facing it (`ha` along the way it faces: none; `hb` across it: the counter's own length, less an end each).
+    } else if (isStoreRoom(room) && COUNTER_KINDS.includes(it.kind)) {
+      // A village store's or a grocery's counter: pressed from anywhere along its customers' side, never from behind. The spot is the place in front of its middle, facing it (`ha` along the way it faces: none; `hb` across it: the counter's own length, less an end each).
       const foot = footOf(it.kind, it.p);
       const reach = (foot?.ha ?? 0.325) + COUNTER_STAND;
       out.push({ kind: "counter", id: it.id * 2 + 1, s: it.s + it.face.s * reach, d: it.d + it.face.d * reach, y, ...world(-it.face.s, -it.face.d), ha: 0, hb: Math.max(0, (foot?.hb ?? 1) - COUNTER_END) });
@@ -97,12 +97,20 @@ export function spotAt(room: InsideRoom, x: number, z: number, y: number): Spot 
   return best;
 }
 
+/** The kinds of item that are a store's counter: the village store's and the grocery's. */
+export const COUNTER_KINDS: readonly string[] = ["cafe_counter", "checkout_belt"];
+
+/** Whether a room is a store that sells from a counter: a village's general store or a town's grocery. */
+export function isStoreRoom(room: { readonly name: string }): boolean {
+  return room.name === "store" || room.name === "grocery";
+}
+
 /** What a room serves from its counter. */
 export type Serves = "bar" | "cafe" | "restaurant" | "store" | null;
 
 export function servesOf(room: InsideRoom): Serves {
   const name: string = room.name;
-  return name === "bar" ? "bar" : name === "cafe" ? "cafe" : name === "restaurant" ? "restaurant" : name === "store" ? "store" : null;
+  return name === "bar" ? "bar" : name === "cafe" ? "cafe" : name === "restaurant" ? "restaurant" : name === "store" || name === "grocery" ? "store" : null;
 }
 
 /** What each kind of room serves, in the order it is listed to a player. */

@@ -581,7 +581,9 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "Хорошо. Номер {n}, по коридору. Вот ваш ключ.",
   "Enjoy your stay!": "Приятного отдыха!",
   "Alright. First thing, get checked in and drop my bag.": "Ладно. Сначала заселиться и оставить сумку.",
-  "Eh, the check-in can wait till later.": "Эх, заселение подождёт."
+  "Eh, the check-in can wait till later.": "Эх, заселение подождёт.",
+  "Grocery": "Продукты",
+  "The grocery": "Продуктовый магазин"
  },
  "signPatterns": [
   [

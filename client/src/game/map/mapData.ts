@@ -15,7 +15,8 @@ import { siteFor } from "../../sim/town/siteFor.js";
 import { swingFor } from "../town/swingGeometry.js";
 import { ARRIVE_OUT } from "../../sim/inside/rooms.js";
 import type { Building, StreetKind } from "../../sim/town/types.js";
-import { MAP_BAR_NAME, MAP_CAFE_NAME, MAP_LODGING_NAME, MAP_OFFICE_NAME, MAP_RESTAURANT_NAME } from "../words.js";
+import { townShopsOf } from "../../sim/inside/townShops.js";
+import { MAP_BAR_NAME, MAP_CAFE_NAME, MAP_GROCERY_NAME, MAP_LODGING_NAME, MAP_OFFICE_NAME, MAP_RESTAURANT_NAME } from "../words.js";
 
 /** The side of a grid cell, metres. */
 export const CELL = 64;
@@ -75,7 +76,7 @@ export type Label = {
  */
 export type NameLine = { readonly text: string; readonly cls: number; readonly long: boolean; readonly segs: readonly number[] };
 
-export type PlaceKind = "bar" | "cafe" | "lodging" | "office" | "restaurant";
+export type PlaceKind = "bar" | "cafe" | "lodging" | "office" | "restaurant" | "grocery";
 
 /** One of the four places a player can walk into: its id (the room's), its name, the point in the street at its door, and its building. */
 export type MapPlace = { readonly id: number; readonly kind: PlaceKind; readonly name: string; readonly x: number; readonly z: number; readonly building: number };
@@ -568,6 +569,14 @@ function buildMapData(seed: number): MapData {
     }
     // The point `arriveOut` of the room gives: 0.9 m out from the street door, along the front's outward normal.
     places.push({ id: i + 1, kind, name: name.length > 0 ? name : fallback, x: ax + fr.origin.x + fr.t.x * doorS + fr.n.x * ARRIVE_OUT, z: az + fr.origin.z + fr.t.z * doorS + fr.n.z * ARRIVE_OUT, building: place.building });
+  }
+  // Then every grocery with a room (ids 6 up, from the plan alone), at the point its room's `arriveOut` gives.
+  for (const shop of townShopsOf(plan)) {
+    const fr = plan.uses[shop.building]?.frame;
+    const unit = plan.uses[shop.building]?.units.find((u) => u.id === shop.unit);
+    if (fr === undefined || fr === null || unit === undefined) continue;
+    const name = unit.tenant?.name ?? "";
+    places.push({ id: shop.id, kind: "grocery", name: name.length > 0 ? name : MAP_GROCERY_NAME, x: ax + fr.origin.x + fr.t.x * unit.door.s + fr.n.x * ARRIVE_OUT, z: az + fr.origin.z + fr.t.z * unit.door.s + fr.n.z * ARRIVE_OUT, building: shop.building });
   }
   const enterable = new Set<number>(places.map((p) => p.building));
   let nEnterable = 0;

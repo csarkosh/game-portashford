@@ -22,8 +22,10 @@
  * in it lays a strip by `contactStrip` or a ring by `contactRing`, which lay nothing when there is no sheet. The low tier has none (as it has no
  * dark at the walls' feet).
  */
-import type { MeshBuilder, Vec3 } from "./meshBuilder.js";
-import { FOOT_COLOUR } from "./footShade.js";
+import type { MeshBuilder, Rgb, Vec3 } from "./meshBuilder.js";
+
+/** The dark's colour: the cold near-black of an unlit crevice out of doors. Held here, with no import, so that the room builder (which lays contact sheets) does not load the town's solids through `footShade.ts`, which re-exports it. */
+export const FOOT_COLOUR: Rgb = [0.012, 0.013, 0.017];
 
 /** What marks a contact's sheet in the float a pane keeps its seed in: a foot's (3) whose cover is the two-part fall-off. */
 export const CONTACT_SEED = 3.25;

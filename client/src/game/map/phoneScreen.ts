@@ -6,7 +6,7 @@
  * look from `PHONE_CSS`. No maker's name, logo or wordmark appears anywhere on it: it is "the phone".
  */
 import { tr } from "../../i18n/tr.js";
-import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT, MAP_VILLAGE } from "../words.js";
+import { MAP_CENTRE, MAP_PLACES, MAP_SEARCH, MAP_ZOOM_IN, MAP_ZOOM_OUT, MAP_BAR, MAP_CAFE, MAP_GROCERY, MAP_LODGING, MAP_OFFICE, MAP_RESTAURANT, MAP_VILLAGE } from "../words.js";
 import type { PlaceKind } from "./mapData.js";
 import { SEARCH_GAP, sheetAfter, sheetHeight, type PhoneLayout, type Sheet } from "./phoneShape.js";
 
@@ -104,7 +104,7 @@ export const SHEET_SHARE = 0.7;
 
 export type PhonePlace = { readonly id: number; readonly name: string; readonly kind: PlaceKind };
 
-const KIND_WORD: Record<PlaceKind, string> = { bar: MAP_BAR, cafe: MAP_CAFE, lodging: MAP_LODGING, office: MAP_OFFICE, restaurant: MAP_RESTAURANT };
+const KIND_WORD: Record<PlaceKind, string> = { bar: MAP_BAR, cafe: MAP_CAFE, lodging: MAP_LODGING, office: MAP_OFFICE, restaurant: MAP_RESTAURANT, grocery: MAP_GROCERY };
 const NS = "http://www.w3.org/2000/svg";
 
 function svg(doc: Document, view: string, parts: readonly { d: string; fill?: boolean; width?: number }[]): SVGSVGElement {

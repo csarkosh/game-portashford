@@ -16,12 +16,13 @@ import { municipalFrame } from "../../sim/inside/designs/municipal.js";
 import type { Opening } from "../../sim/town/types.js";
 import { buildingLevels } from "./buildingGeometry.js";
 import { pickOf } from "./buildingKit.js";
-import { designMesh, type DrawIn, type RoomArrays } from "./designGeometry.js";
+import type { DrawIn } from "./designGeometry.js";
+import { insideArrays, type InsideArrays, type InsideWork } from "./insideArrays.js";
+
+export { insideArrays, type InsideArrays, type InsideWork };
 import { unitHours } from "./hours.js";
 import { villageOfRoom } from "../../sim/inside/villageRooms.js";
-import { MeshBuilder, type MeshArrays } from "./meshBuilder.js";
 import { villageGround, villageRecords } from "./villageBuildings.js";
-import { roomGeometry } from "./roomGeometry.js";
 import { glassOffOf, isMasonry } from "./windowGeometry.js";
 import type { Detail, TownGround } from "./townTypes.js";
 
@@ -33,51 +34,50 @@ export function doorHeadOf(era: number, fascia: number): number {
   return era < 1940 && fascia > 3.1 ? 2.65 : 2.2;
 }
 
-/**
- * The hidden room as arrays: one set for the solid layer (a whole room has no haze, and its panes are sheets in it). A room whose design is not the converter's is drawn from its
- * design (`designGeometry.ts`); the rest by the street's room builder, as they always were.
- */
-export function insideGeometry(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): MeshArrays & { readonly through?: MeshArrays | null; readonly outside?: MeshArrays | null } {
-  if (!room.design.legacy) return designedGeometry(g, room, detail, report, glass);
+/** The hidden room's work: the cheap half of `insideGeometry`. Throws for a room the plan has no unit for. */
+export function insideWork(g: TownGround, room: InsideRoom, detail: Detail, glass = false): InsideWork {
+  if (!room.design.legacy) return { kind: "designed", drawIn: room.unit === -1 ? municipalDrawIn(g, room, detail, glass) : unitDrawIn(g, room, detail, undefined, glass) };
   const b = g.plan.buildings[room.building];
   const use = g.plan.uses[room.building];
   const u = use?.units.find((x) => x.id === room.unit);
   if (b === undefined || b.id !== room.building || use === undefined || u === undefined) throw new Error(`the town has no unit ${room.unit} of building ${room.building} for the room ${room.id}`);
   const xf = buildingLevels(g, b).xf;
   if (xf === null) throw new Error(`building ${room.building} has no front wall frame`);
-  const out = new MeshBuilder(true);
-  const lit = u.state === "open";
-  roomGeometry(out, {
-    whole: true,
-    xf,
-    // The room is drawn with its floor at `FLOOR_LIFT` over the height it is given, and the simulation's floor is the surface itself.
-    floorY: room.floorY - FLOOR_LIFT,
-    // As the street side: 4 cm in from the party walls, which is where the room's own walls are drawn.
-    s0: u.s0 + 0.04,
-    s1: u.s1 - 0.04,
-    interior: u.interior,
-    state: u.state,
-    lit,
-    hours: unitHours(b, u),
-    trade: u.tenant?.trade ?? null,
-    id: b.id * 31 + u.id,
-    era: b.era,
-    opened: u.tenant?.opened ?? 0,
-    detail,
-    openings: u.openings,
-    remodel: u.remodel,
-    past: u.past,
-    vacantSince: u.vacantSince,
-    door: { s: u.door.s, width: u.door.width, head: doorHeadOf(b.era, u.fascia) },
-    glassIn: -glassOffOf(detail === "full", isMasonry(b.material)) - 0.07,
-  });
-  return out.take();
+  return {
+    kind: "legacy",
+    roomIn: {
+      whole: true,
+      xf,
+      // The room is drawn with its floor at `FLOOR_LIFT` over the height it is given, and the simulation's floor is the surface itself.
+      floorY: room.floorY - FLOOR_LIFT,
+      // As the street side: 4 cm in from the party walls, which is where the room's own walls are drawn.
+      s0: u.s0 + 0.04,
+      s1: u.s1 - 0.04,
+      interior: u.interior,
+      state: u.state,
+      lit: u.state === "open",
+      hours: unitHours(b, u),
+      trade: u.tenant?.trade ?? null,
+      id: b.id * 31 + u.id,
+      era: b.era,
+      opened: u.tenant?.opened ?? 0,
+      detail,
+      openings: u.openings,
+      remodel: u.remodel,
+      past: u.past,
+      vacantSince: u.vacantSince,
+      door: { s: u.door.s, width: u.door.width, head: doorHeadOf(b.era, u.fascia) },
+      glassIn: -glassOffOf(detail === "full", isMasonry(b.material)) - 0.07,
+    },
+  };
 }
 
-/** A room drawn from its design: the unit's own front (its windows, its hours) with the design's walls, floors and furniture behind it, in the design's own frame (`s` from the unit's left end). */
-function designedGeometry(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): RoomArrays {
-  if (room.unit === -1) return municipalDesigned(g, room, detail, report, glass);
-  return designMesh(unitDrawIn(g, room, detail, report, glass));
+/**
+ * The hidden room as arrays: one set for the solid layer (a whole room has no haze, and its panes are sheets in it). A room whose design is not the converter's is drawn from its
+ * design (`designGeometry.ts`); the rest by the street's room builder, as they always were. It is `insideWork` and then `insideArrays`.
+ */
+export function insideGeometry(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): InsideArrays {
+  return insideArrays(insideWork(g, room, detail, glass), report);
 }
 
 /**
@@ -117,7 +117,7 @@ export function unitDrawIn(g: TownGround, room: InsideRoom, detail: Detail, repo
  * The municipal building's hall, drawn from its design (`sim/inside/designs/hall.ts`) behind the building's own front frame (the plan holds no unit for it). Its front windows are at the stations
  * the street side lays out (`plainFront`, `openingsGeometry.ts`), but tall, a row to each storey, in the look the street side rolls for each (blinds, or a bright pane).
  */
-function municipalDesigned(g: TownGround, room: InsideRoom, detail: Detail, report?: (part: string, vertices: number) => void, glass = false): RoomArrays {
+function municipalDrawIn(g: TownGround, room: InsideRoom, detail: Detail, glass = false): DrawIn {
   const b = g.plan.buildings[room.building];
   if (b === undefined || b.id !== room.building) throw new Error(`the town has no building ${room.building} for the room ${room.id}`);
   const levels = buildingLevels(g, b);
@@ -141,7 +141,7 @@ function municipalDesigned(g: TownGround, room: InsideRoom, detail: Detail, repo
     for (let f = 0; f < (m.storeys >= 3 ? 3 : 2); f++) openings.push({ s0: frameS - 0.7, s1: frameS + 0.7, sill: storey * f + 0.7, head: storey * (f + 1) - 0.6, cover: state === "blinds" ? "blinds" : "none", widened: false });
   }
   const xf = { ...frame, width: room.design.width, depth: room.design.depth };
-  return designMesh({
+  return {
     design: room.design,
     xf,
     floorY: room.floorY,
@@ -150,6 +150,5 @@ function municipalDesigned(g: TownGround, room: InsideRoom, detail: Detail, repo
     detail,
     glass,
     front: { openings, era: b.era, doorHead: 2.9 },
-    ...(report === undefined ? {} : { report }),
-  });
+  };
 }

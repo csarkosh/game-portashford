@@ -25,16 +25,16 @@ function arrivedOut(seed: number, room: InsideRoom): { x: number; y: number; z: 
 }
 
 describe("the rooms of a world", () => {
-  it("are five, with ids 1 to 5 (the bar, the cafe, the lodging, the municipal building, the restaurant)", () => {
+  it("start with the five fixed rooms, ids 1 to 5 (the bar, the cafe, the lodging, the municipal building, the restaurant)", () => {
     for (const seed of ALL) {
       const rooms = insideRooms(seed);
-      expect(rooms.map((r) => r.id), `seed ${seed}`).toEqual([1, 2, 3, 4, 5]);
-      expect(rooms.map((r) => r.name), `seed ${seed}`).toEqual(["bar", "cafe", "lodging", "office", "restaurant"]);
+      expect(rooms.slice(0, 5).map((r) => r.id), `seed ${seed}`).toEqual([1, 2, 3, 4, 5]);
+      expect(rooms.slice(0, 5).map((r) => r.name), `seed ${seed}`).toEqual(["bar", "cafe", "lodging", "office", "restaurant"]);
       expect(roomOf(seed, 2)).toBe(rooms[1]);
       expect(roomOf(seed, 0)).toBeUndefined();
       expect(roomOf(seed, 4)?.name).toBe("office");
       expect(roomOf(seed, 5)?.name).toBe("restaurant");
-      expect(roomOf(seed, 6)).toBeUndefined();
+      expect(roomOf(seed, 6)).toBe(rooms[5]);
     }
   }, timeLimit(300_000));
 

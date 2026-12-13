@@ -112,9 +112,19 @@ function panesOf(r: DrawIn): DayPane[] {
   return (r.front?.openings ?? []).map((o) => ({ s0: Math.min(o.s0, o.s1), s1: Math.max(o.s0, o.s1), through: THROUGH[o.cover] ?? 1 }));
 }
 
+/** Milliseconds the light bake prepared in `designGeometry` since the last `takeBakeMs` (a measuring read-out). */
+let bakeMs = 0;
+/** Returns the bake's prepare time since the last call and starts again from nothing. */
+export function takeBakeMs(): number {
+  const v = bakeMs;
+  bakeMs = 0;
+  return v;
+}
+
 export function designGeometry(out: MeshBuilder, r: DrawIn): void {
   const d = r.design;
   const light = bakeLight(d, panesOf(r));
+  bakeMs += light.prepared;
   const g = new Geo(out, r.xf, r.floorY, light, r.seed, d.height);
   const part = (name: string, fn: () => void): void => {
     const from = out.vertices;

@@ -581,7 +581,9 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "알겠습니다. {n}호는 복도를 따라가시면 됩니다. 열쇠 여기 있습니다.",
   "Enjoy your stay!": "편안히 머무세요!",
   "Alright. First thing, get checked in and drop my bag.": "좋아. 일단 체크인하고 가방부터 내려놓자.",
-  "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지."
+  "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지.",
+  "Grocery": "식료품점",
+  "The grocery": "식료품점"
  },
  "signPatterns": [
   [
