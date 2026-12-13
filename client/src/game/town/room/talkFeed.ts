@@ -51,6 +51,22 @@ export const TALK_FEED: TalkFeed = {
 /** The line the door's line may fall back on. */
 export const talkLineNow = (): string | null => TALK_FEED.line;
 
+const EFFECTIVE: TalkMe = { soaked: false, drunk: 0, torch: false, rain: false, bought: false, inRoom: 0, onFoot: false };
+
+/** The player's state as the picker and the remarks read it: the real one, with what a rig forced (`talk.force`) laid over it. One record, rewritten at each call. */
+export function effectiveMe(): TalkMe {
+  const m = TALK_FEED.me;
+  const f = TALK_FEED.force;
+  EFFECTIVE.soaked = f !== null && f.soaked !== undefined ? f.soaked : m.soaked;
+  EFFECTIVE.drunk = f !== null && f.drunk !== undefined ? f.drunk : m.drunk;
+  EFFECTIVE.torch = f !== null && f.torch !== undefined ? f.torch : m.torch;
+  EFFECTIVE.rain = f !== null && f.rain !== undefined ? f.rain : m.rain;
+  EFFECTIVE.bought = m.bought;
+  EFFECTIVE.inRoom = m.inRoom;
+  EFFECTIVE.onFoot = m.onFoot;
+  return EFFECTIVE;
+}
+
 /** What to call to forget the line memory (`talkTarget.ts` sets it; the feed does not import the picker's state). */
 let resetTalkMemory: () => void = () => undefined;
 export const onTalkReset = (f: () => void): void => {

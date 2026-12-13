@@ -4,6 +4,7 @@
 import type { RoomSim } from "./roomActors.js";
 import { forceVisit, setCap } from "./roomActors.js";
 import { lengthOf, placeOf, served } from "./roomQueue.js";
+import { TALK_FEED, type TalkForce } from "./talkFeed.js";
 
 /** One actor of the room: its slot (0 to 3 shoppers, 4 the staff member), its visit's id, its state and job, where it is (world metres), its heading, speed and whether it moves or is parked (not in the room), the seconds it has stood where it is, its place in the line (-1 if not in it; 0 the counter) and the stops it has left. */
 export type ActorRow = { slot: number; visit: number; state: string; job: string; x: number; z: number; yaw: number; speed: number; moving: boolean; parked: boolean; standT: number; queueIndex: number; stopsLeft: number };
@@ -18,7 +19,19 @@ export type Timing = { stepMsAvg: number; frameMsAvg: number; frameMsMax: number
 /** One line a room's person said (the last few are kept): the game time (s since midnight), the speaker's slot (0 to 3 a shopper, 4 the rounds-staff, -1 the keeper at the till) and the words. */
 export type SaidRow = { t: number; slot: number; text: string };
 
+/** The talk's read-outs: who is aimed at, a press as the click makes it, a state forced in place of the real one, and the memory put back. */
+export type TalkDebug = {
+  target(): { key: number; who: string; venue: string; doing: string; distance: number } | null;
+  /** Makes the request the click would; true if a line is offered (the person answers at the next frame of the room's people). */
+  press(): boolean;
+  /** Replaces the state the line tables and the remarks read (each member left out stays the real one); null puts the real state back. */
+  force(o: TalkForce | null): void;
+  /** Forgets the lines said, the remarks' gates and the pestered mark: the first line sequence comes again. */
+  reset(): void;
+};
+
 export type RoomLifeDebug = {
+  talk: TalkDebug;
   /** The last few lines the room's people said (oldest first), with when and by whom; copies. */
   said(): SaidRow[];
   people(): ActorRow[];
@@ -116,7 +129,27 @@ function rows(): ActorRow[] {
   return out;
 }
 
+/** What the talk's own module answers, handed in when it loads (this file may not import it: it imports this one). */
+let talkImpl: { target(): ReturnType<TalkDebug["target"]>; reset(): void } = { target: () => null, reset: () => undefined };
+export function bindTalkDebug(impl: typeof talkImpl): void {
+  talkImpl = impl;
+}
+
+const TALK_DEBUG: TalkDebug = {
+  target: () => talkImpl.target(),
+  press() {
+    if (TALK_FEED.line === null || TALK_FEED.target < 0) return false;
+    TALK_FEED.request = TALK_FEED.target;
+    return true;
+  },
+  force(o) {
+    TALK_FEED.force = o === null ? null : { ...o };
+  },
+  reset: () => talkImpl.reset(),
+};
+
 const DEBUG: RoomLifeDebug = {
+  talk: TALK_DEBUG,
   said: () => saidRows.map((r) => ({ ...r })),
   people: rows,
   queue() {

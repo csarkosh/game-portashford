@@ -89,13 +89,6 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
       me.drunk = drinks >= 6 ? 2 : drinks >= 4 ? 1 : 0;
       me.torch = HAND_SWITCH.on;
       me.bought = bought;
-      const f = TALK_FEED.force;
-      if (f !== null) {
-        if (f.soaked !== undefined) me.soaked = f.soaked;
-        if (f.drunk !== undefined) me.drunk = f.drunk;
-        if (f.rain !== undefined) me.rain = f.rain;
-        if (f.torch !== undefined) me.torch = f.torch;
-      }
       TALK_FEED.aimYaw = self.yaw;
       TALK_FEED.aimPitch = self.pitch;
       TALK_FEED.seed = world.forest.seed;

@@ -6,6 +6,11 @@ import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/roo
 import { STEP, advanceTo, newRoomSim, type RoomSim } from "../../src/game/town/room/roomActors.js";
 import { bindRoomLife, clearSaid, installRoomLife, noteEnter, noteEnterFrame, noteFrame, noteSaid, noteSlice, type ActorRow, type RoomLifeDebug } from "../../src/game/town/room/roomLifeDebug.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
+import { newReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
+import { setFeedClock, setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
+import { resetTalkFeed, TALK_FEED } from "../../src/game/town/room/talkFeed.js";
+import { stepTalk } from "../../src/game/town/room/talkTarget.js";
+import { KEEPER, KEEPER_HOUR, STATE } from "../../src/game/town/talkWords.js";
 
 function groceries(): InsideRoom[] {
   const out: InsideRoom[] = [];
@@ -167,4 +172,57 @@ describe("the cap, lowered with people in the room and lifted again", () => {
     expect(here.length, "the forced visit came once the doorway was clear").toBe(1);
     for (const r of dbg.people()) if (!r.parked) expect(Math.hypot(r.x - player.x, r.z - player.z), `slot ${r.slot} (${r.state})`).toBeGreaterThanOrEqual(0.7 - 0.08);
   }, 60_000);
+});
+
+describe("the talk read-outs", () => {
+  const room = groceries()[0] as InsideRoom;
+  const keeper: Seen = { key: 3, x: 0, y: 0, z: 1.5, yaw: 0, scale: 1, walking: false, seated: false, sheltered: true, fixed: true, partner: -1, venue: "shop", place: -1 };
+  let set: ReactSet;
+  const exchange = (): string => {
+    stepTalk(set, [keeper], room);
+    expect(installRoomLife().talk.press()).toBe(true);
+    stepTalk(set, [keeper], room);
+    const text = set.said[0]!.text;
+    set.said.length = 0;
+    return text;
+  };
+  const prime = (): void => {
+    resetTalkFeed();
+    set = newReact();
+    setFeedClock(12, 0.016);
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: true });
+    TALK_FEED.seed = 9;
+    TALK_FEED.me.onFoot = true;
+    TALK_FEED.me.inRoom = room.id;
+    installRoomLife().talk.reset();
+  };
+
+  it("press is false with no target, and target describes who is aimed at", () => {
+    prime();
+    const dbg = installRoomLife();
+    stepTalk(set, [], room);
+    expect(dbg.talk.press()).toBe(false);
+    expect(dbg.talk.target()).toBeNull();
+    stepTalk(set, [keeper], room);
+    expect(dbg.talk.target()).toMatchObject({ key: 3, who: "keeper", venue: "grocery" });
+    expect(dbg.talk.target()!.distance).toBeCloseTo(1.5, 5);
+  });
+  it("force makes the first (even) exchange draw from the forced state, and null puts the real state back", () => {
+    prime();
+    const dbg = installRoomLife();
+    dbg.talk.force({ soaked: true });
+    expect(STATE.soaked).toContain(exchange());
+    dbg.talk.force(null);
+    expect([...KEEPER.grocery, ...KEEPER_HOUR.afternoon, ...STATE.soaked]).toContain(exchange());
+    dbg.talk.force({ drunk: 1 });
+    dbg.talk.reset();
+    expect(STATE.drunk).toContain(exchange());
+  });
+  it("reset brings the first line sequence again", () => {
+    prime();
+    const dbg = installRoomLife();
+    const first = [exchange(), exchange(), exchange()];
+    dbg.talk.reset();
+    expect([exchange(), exchange(), exchange()]).toEqual(first);
+  });
 });

@@ -7,11 +7,11 @@ import { hashN } from "../groundNoise.js";
 import { say, type ReactSet, type Said, type Seen } from "../peopleReact.js";
 import { ROOM_FEED } from "./roomFeed.js";
 import { slotInfo, type SlotInfo } from "./roomLife.js";
-import { installRoomLife, noteSaid } from "./roomLifeDebug.js";
+import { bindTalkDebug, installRoomLife, noteSaid } from "./roomLifeDebug.js";
 import { behindPlayer, PLAYER, placeOf as queuePlaceOf, waitOf } from "./roomQueue.js";
 import type { RoomSim } from "./roomActors.js";
 import { newGate, newRemarkState, stepRemarks, type RemarkActor, type RemarkGate, type RemarkIn, type RemarkState } from "./remarks.js";
-import { onTalkReset, TALK_FEED } from "./talkFeed.js";
+import { effectiveMe, onTalkReset, TALK_FEED } from "./talkFeed.js";
 import { newTalkMemory, pickLine, pickRemark, pickReply, type Doing, type TalkCtx, type TalkMemory, type TalkWho, type Venue4 } from "./talkPick.js";
 
 /** How far a person may be to be talked to (m), the cone either side of the view's centre horizontally (rad) and vertically around the head (rad), and the height of a person's head over their feet at scale 1 and of the eye. */
@@ -131,15 +131,22 @@ onTalkReset(() => {
   LAST[0] = LAST[1] = LAST[2] = -1;
 });
 
-/** Forgets the memory and the last three (the debug read-out's reset). */
+/** Forgets the memory and the last three, the remarks' gates and detectors, and the pestered mark (the debug read-out's `talk.reset`). */
 export function resetTalkMemory(): void {
   MEM = null;
   LAST[0] = LAST[1] = LAST[2] = -1;
+  TALK_FEED.pestered = -1;
+  REMARKS.clear();
 }
+
+bindTalkDebug({
+  target: () => (TALK_FEED.target < 0 ? null : { key: AIM.key, who: AIM.who, venue: AIM.venue, doing: AIM.doing, distance: AIM.distance }),
+  reset: resetTalkMemory,
+});
 
 /** Writes the context an exchange with `AIM` is picked from. */
 function ctxOf(): TalkCtx {
-  const me = TALK_FEED.me;
+  const me = effectiveMe();
   return { who: AIM.who, venue: AIM.venue, doing: AIM.doing, seated: AIM.seated, hour: ROOM_FEED.hour, rain: me.rain, soaked: me.soaked, drunk: me.drunk, torch: me.torch, key: AIM.key };
 }
 
@@ -148,6 +155,7 @@ function ctxOf(): TalkCtx {
  * been shoved, have left or are no longer in reach, nothing is said and the line goes with them.
  */
 export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, leave?: (key: number) => boolean): void {
+  if (room !== undefined) installRoomLife();
   // The remarks of a room that is not a grocery (the grocery's own are said by its hook, which has the room's life).
   if (room !== undefined && room.name !== "grocery") stepRemarkFrame(set, people, room, leave, null);
   const me = ROOM_FEED.player;
@@ -158,7 +166,6 @@ export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoo
     TALK_FEED.request = -1;
     return;
   }
-  installRoomLife();
   TALK_FEED.line = TALK;
   TALK_FEED.target = AIM.key;
   if (TALK_FEED.request < 0) return;
@@ -238,7 +245,7 @@ export const GROCERY_REMARKS: GroceryRemarks = { sim: null, slots: [] };
  */
 export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: InsideRoom, leave: ((key: number) => boolean) | undefined, g: GroceryRemarks | null): void {
   const me = ROOM_FEED.player;
-  const fm = TALK_FEED.me;
+  const fm = effectiveMe();
   if (me === null || !me.onFoot || !fm.onFoot || fm.inRoom !== room.id || venueOf(room) === null) return;
   const r = remarksOf(room, set.clock);
   IN.dt = ROOM_FEED.dt;
