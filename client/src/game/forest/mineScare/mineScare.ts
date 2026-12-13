@@ -27,7 +27,7 @@ import { tearWork } from "../../coldOpen/sound/tear.js";
 import { zipWork } from "../../coldOpen/sound/zip.js";
 import { flashChoice } from "../../flashing.js";
 import { createScare, splitsHere, type Scare } from "../../scare/scare.js";
-import { createFigure, LAMP_OVER_FLOOR, type Figure } from "./figure.js";
+import { createFigure, EYE_OVER_FLOOR, type Figure } from "./figure.js";
 import { mineScore, MINE_STING } from "./mineScore.js";
 import { CUE_CREAK, CUE_STING, CUE_ZIP, FIGURE_NONE, GONE, HIT_SECONDS, IDLE, createSequence, type Sequence } from "./sequence.js";
 import { scareStage } from "./stage.js";
@@ -75,7 +75,7 @@ export type MineScare = {
    */
   force(): { x: number; y: number; z: number } | null;
   /** What a measuring tool may read. A copy. */
-  readout(): { phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
+  readout(): { eye: number[]; phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
   /** The game's picture with the scare's layers drawn over it as the screen blends them, at 30 a second, for recording (the scare system's own: `Scare.picture`); null where there is no scare. */
   picture(on: boolean): MediaStream | null;
   /** Ends a run and lets everything go: on leaving the mine and with the part. */
@@ -193,7 +193,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       figure.hide();
       return;
     }
-    figure.show(l.x, l.y - LAMP_OVER_FLOOR, l.z, ex, ez);
+    figure.show(l.x, (lastEye[1] as number) - EYE_OVER_FLOOR, l.z, ex, ez);
   };
 
   const tryStart = (ex: number, ez: number, fx: number, fz: number): boolean => {
@@ -268,7 +268,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       }
       return null;
     },
-    readout: () => ({ phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
+    readout: () => ({ eye: Array.from(lastEye), phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,
     dispose() {
       seq.reset();

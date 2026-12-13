@@ -10,8 +10,8 @@ import { createPackedMesh } from "../../town/vertexPack.js";
 
 /** Its height in a mine (m): the cold open's stands 10 m in the street. */
 export const FIGURE_HEIGHT = 2.2;
-/** How far a lamp hangs over the floor under it (m): the passage's roof is 1.95 to 2.4 m and a lamp hangs 0.17 m below it. */
-export const LAMP_OVER_FLOOR = 2.05;
+/** How high the camera stands over the floor it walks on (m). A mine's floor is flat (`sim/inside/designs/mine.ts`), so the creature's soles are the camera's height less this, wherever it stands. */
+export const EYE_OVER_FLOOR = 1.6;
 /** Its colour: a grey the lamp's green can find, where the cold open's is near black against fog. */
 const GREY = 0.14;
 
