@@ -9,8 +9,16 @@ import { peopleFor, roomPeople, type Person } from "../../src/game/town/people.j
 import type { PlacedPerson } from "../../src/game/town/peopleParts.js";
 import { doorEvents } from "../../src/game/town/room/visits.js";
 import { HOUR_S } from "../../src/game/dayClock.js";
-import { insideRooms } from "../../src/sim/inside/rooms.js";
+import { insideRooms, roomOf, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { GAME_SEEDS } from "../inside/seeds.js";
+import { isOpen, unitHours } from "../../src/game/town/hours.js";
+import { createVillageSpares, villageHoursOf, villageVisit } from "../../src/game/town/villagePeople.js";
+import { newReact, type Seen } from "../../src/game/town/peopleReact.js";
+import { stepRoomLife } from "../../src/game/town/room/roomLife.js";
+import { roomLampsOf } from "../../src/game/town/room/roomLamps.js";
+import { setFeedClock, setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
+import { clearSaid } from "../../src/game/town/room/roomLifeDebug.js";
+import { shops, stores } from "../inside/villageRoomsHelp.js";
 import { groundOf } from "./roomMeshes.js";
 
 /** A 32-bit FNV over a string. */
@@ -106,3 +114,86 @@ describe("the street's doors for a grocery's arrivals", () => {
     expect(HOUR_S).toBe(120);
   });
 });
+
+/** The hours the rig's report is about, and the rest of the day's busy ones. */
+const HOURS = [9, 12, 15, 18, 21];
+
+describe("the other rooms' people at 9, 12, 15, 18 and 21", () => {
+  it("are those their units' hours show, as `people.ts` and the design have them: the cafe, bar, restaurant, lodging, office and every room that is not a grocery", () => {
+    let checked = 0;
+    for (const seed of GAME_SEEDS) {
+      const g = groundOf(seed);
+      const placed = insidePeople(g);
+      for (const room of insideRooms(seed)) {
+        if (room.name === "grocery" || room.site !== undefined) continue;
+        const b = g.plan.buildings[room.building];
+        const unit = g.plan.uses[room.building]?.units.find((u) => u.id === room.unit);
+        // (The municipal building's room has no unit: its people are there always.)
+        const hoursOfUnit = b === undefined || unit === undefined ? null : unitHours(b, unit);
+        if (room.design.people.length === 0 && (b === undefined || unit === undefined)) continue;
+        // Independently of `insidePeople`: the design's own people (each with its hours, or its unit's), or the unit's `roomPeople` (each with its own).
+        const want = room.design.people.length > 0
+          ? room.design.people.map((p) => `${p.activity}|${JSON.stringify(p.hours ?? hoursOfUnit)}`)
+          : roomPeople(b!, unit!).map((p) => `${p.activity}|${JSON.stringify(p.hours)}`);
+        const have = placed.filter((p) => p.room === room.id).map((p) => `${p.person.activity}|${JSON.stringify(p.hours)}`);
+        expect(have.slice().sort(), `${room.name} ${room.id} of ${seed}`).toEqual(want.slice().sort());
+        // And those shown at each hour (the rule of `peopleParts.ts`: no hours, always; else open at the hour) are those of the unit's windows.
+        for (const hour of HOURS) {
+          const shown = placed.filter((p) => p.room === room.id && (p.hours === null || isOpen(p.hours, hour))).length;
+          const expected = (room.design.people.length > 0 ? room.design.people.map((p) => p.hours ?? hoursOfUnit) : roomPeople(b!, unit!).map((p) => p.hours)).filter((h) => h === null || isOpen(h, hour)).length;
+          expect(shown, `${room.name} ${room.id} of ${seed} at ${hour}`).toBe(expected);
+          checked++;
+        }
+      }
+    }
+    expect(checked, "rooms of every kind were checked at every hour").toBeGreaterThanOrEqual(100);
+  }, timeLimit(300_000));
+
+  it("are untouched by the grocery's glue and the room lamps: the hook moves nobody and says nothing in any other room (a village store's included), and the lamps read and change nothing", () => {
+    const SEED = GAME_SEEDS[0] as number;
+    const g = groundOf(SEED);
+    const before = insidePeople(g).map(placedKey).join("|");
+    const village: InsideRoom[] = [...shops([SEED]).slice(0, 6), ...stores([SEED]).slice(0, 6)].flatMap((s) => {
+      const r = roomOf(SEED, s.place);
+      return r === undefined ? [] : [r];
+    });
+    expect(village.some((r) => r.name === "store"), "a village store").toBe(true);
+    const rooms = [...insideRooms(SEED).filter((r) => r.name !== "grocery" && r.site === undefined), ...village];
+    for (const room of rooms) {
+      const lamps = roomLampsOf(room);
+      expect(lamps.count, `${room.name} has lamps`).toBeGreaterThan(0);
+      const people: Seen[] = room.design.people.map((p, i) => ({ key: 10 + i, x: room.ox, y: room.floorY, z: room.oz, yaw: 0, scale: 1, walking: false, seated: p.sits !== null, sheltered: true, fixed: true, partner: -1, venue: "bar", staff: p.role === "staff", place: -1 }));
+      for (const hour of HOURS) {
+        const set = newReact();
+        clearSaid();
+        setFeedClock(hour, 1 / 60);
+        setFeedPlayer({ x: room.ox, y: room.floorY, z: room.oz, vx: 0, vz: 0, onFoot: true });
+        for (let f = 0; f < 120; f++) stepRoomLife(set, people, room, () => false);
+        expect(set.minds.size, `${room.name} ${room.id} at ${hour}: nobody moved`).toBe(0);
+        expect(set.said.length, `${room.name} ${room.id} at ${hour}: nothing said`).toBe(0);
+      }
+    }
+    expect(insidePeople(g).map(placedKey).join("|"), "the placed people did not change").toBe(before);
+  }, timeLimit(300_000));
+
+  it("are a village's own: the bar's, cafe's and store's server and patrons at each hour are what `villageVisit` gives, posed by the page's spares", () => {
+    const SEED = GAME_SEEDS[0] as number;
+    const list = [...shops([SEED]).slice(0, 8), ...stores([SEED]).slice(0, 8)];
+    let posedAny = 0;
+    for (const s of list) {
+      const room = roomOf(SEED, s.place);
+      if (room === undefined) continue;
+      for (const hour of HOURS) {
+        const spares = createVillageSpares();
+        spares.enter(SEED, s.place, hour);
+        const posed = spares.list.filter((p) => p.room === room.id);
+        const v = villageVisit(s.place, hour, room.design.people, villageHoursOf(SEED, room), room.name === "store");
+        expect(posed.filter((p) => p.person.role === "staff").length, `${s.label} at ${hour}: staff`).toBe(v.server >= 0 ? 1 : 0);
+        expect(posed.filter((p) => p.person.role === "customer").length, `${s.label} at ${hour}: patrons`).toBe(v.patrons.length);
+        posedAny += posed.length;
+      }
+    }
+    expect(posedAny, "somebody was in a village room").toBeGreaterThan(10);
+  }, timeLimit(300_000));
+});
+
