@@ -37,7 +37,8 @@ import { retargetLayers } from "./insideLayers.js";
 import { leafArrays } from "./roomLeaf.js";
 import { createInteriorTextures } from "./interiorTextures.js";
 import { setRoomDrawn } from "../insideReady.js";
-import type { MeshArrays } from "./meshBuilder.js";
+import { takeStackedMs, type MeshArrays } from "./meshBuilder.js";
+import { takeBakeMs } from "./designGeometry.js";
 import { biteArrays, rimOf, servedArrays, type Served } from "../needs/served.js";
 import { isDrink, liftPlace, type Lifted, type Sip } from "../needs/sips.js";
 import { HEAD_AHEAD, HEAD_HEIGHT, waterArrays, waterDrop } from "../needs/showerWater.js";
@@ -267,12 +268,24 @@ export function createInsideParts(host: InsideHost): InsideParts {
 
   const build = (r: InsideRoom): void => {
     const t0 = performance.now();
+    takeStackedMs();
+    takeBakeMs();
     const a = insideGeometry(host.ground, r, host.detail, undefined, host.through !== null && host.textured);
+    const t1 = performance.now();
+    const geometryMs = t1 - t0;
+    const bakeMs = takeBakeMs();
+    const stackedMs = takeStackedMs();
+    let retargetMs = 0;
+    let packMs = 0;
     // A designed room is drawn on the rooms' own arrays if they landed, else on the town's (`insideLayers.ts`).
     const own = !r.design.legacy && textures === "ready" && rooms !== null;
+    const t2 = performance.now();
     if (host.textured && !r.design.legacy) retargetLayers(a, own ? "interior" : "town");
+    const t3 = performance.now();
+    retargetMs += t3 - t2;
     const made = createPackedMesh(host.engine, `inside_${r.id}`, a);
     if (host.textured) made.pluginVertexData = packSurface(a.surface);
+    packMs += performance.now() - t3;
     made.material = own && rooms !== null ? rooms.material : host.material;
     made.renderOrder = host.order;
     addToScene(host.scene, made);
@@ -284,9 +297,13 @@ export function createInsideParts(host: InsideHost): InsideParts {
     // The street and the yard outside its windows: a mesh of its own on the same material, lit by the scene (`roomOutside.ts`).
     const o = a.outside;
     if (o !== undefined && o !== null) {
+      const s2 = performance.now();
       if (host.textured && !r.design.legacy) retargetLayers(o, own ? "interior" : "town");
+      const s3 = performance.now();
+      retargetMs += s3 - s2;
       const scenery = createPackedMesh(host.engine, `inside_${r.id}_outside`, o);
       if (host.textured) scenery.pluginVertexData = packSurface(o.surface);
+      packMs += performance.now() - s3;
       scenery.material = own && rooms !== null ? rooms.material : host.material;
       scenery.renderOrder = host.order;
       addToScene(host.scene, scenery);
@@ -298,8 +315,10 @@ export function createInsideParts(host: InsideHost): InsideParts {
     // The panes: their own mesh, an opaque draw after the break that reads the sky and the far land out of focus (`roomGlass.ts`).
     const g = a.through;
     if (g !== undefined && g !== null && host.through !== null) {
+      const g2 = performance.now();
       const sheet = createPackedMesh(host.engine, `inside_${r.id}_glass`, g);
       sheet.pluginVertexData = packSurface(g.surface);
+      packMs += performance.now() - g2;
       sheet.material = host.through.material;
       sheet.renderOrder = host.through.order;
       sheet.afterBreak = true;
@@ -310,8 +329,9 @@ export function createInsideParts(host: InsideHost): InsideParts {
       glassVertices = g.positions.length / 3;
     }
     room = r.id;
+    const buildMs = performance.now() - t0;
     recordBuild({
-      id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs: performance.now() - t0, own, outsideVertices, glassVertices,
+      id: r.id, name: r.name, vertices: a.positions.length / 3, triangles: a.indices.length / 3, bytes: packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), buildMs, parts: { geometryMs, bakeMs, stackedMs, retargetMs, packMs, uploadMs: Math.max(0, buildMs - geometryMs - retargetMs - packMs) }, own, outsideVertices, glassVertices,
     });
   };
 

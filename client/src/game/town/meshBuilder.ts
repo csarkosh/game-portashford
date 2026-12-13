@@ -250,6 +250,15 @@ class Ints extends Run<Uint32Array> {
 }
 
 /** How near two faces of a room that look the same way may lie before the later is stood off, and how far off: 3 mm is four steps of the depth buffer at 25 m. */
+/** Milliseconds spent in `stacked` since the last `takeStackedMs` (a measuring read-out: the rooms' build reads and resets it). */
+let stackedMs = 0;
+/** Returns the time `stacked` has taken since the last call and starts again from nothing. */
+export function takeStackedMs(): number {
+  const v = stackedMs;
+  stackedMs = 0;
+  return v;
+}
+
 const DECAL_GAP = 0.0032;
 const DECAL_STEP = 0.0035;
 
@@ -334,6 +343,15 @@ export class MeshBuilder {
    * own two axes (the same for every face of a key), so two faces that only share an edge are not stood apart.
    */
   private stacked(points: readonly Vec3[], nx: number, ny: number, nz: number, move: boolean, look = "", solid = false): number {
+    const t0 = performance.now();
+    try {
+      return this.stackedInner(points, nx, ny, nz, move, look, solid);
+    } finally {
+      stackedMs += performance.now() - t0;
+    }
+  }
+
+  private stackedInner(points: readonly Vec3[], nx: number, ny: number, nz: number, move: boolean, look = "", solid = false): number {
     const kx = Math.round(nx * 50);
     const ky = Math.round(ny * 50);
     const kz = Math.round(nz * 50);

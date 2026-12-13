@@ -6,8 +6,11 @@
 import { arriveOut, insideRooms } from "../../sim/inside/rooms.js";
 import { planFor } from "../../sim/town/planFor.js";
 
+/** Where a build's time went (ms): the geometry as a whole (`geometryMs`, which holds the other two), the light bake's preparing (`bakeMs`), the decal stacking in the mesh builder (`stackedMs`), the layer retargeting, the packing of the arrays into meshes, and the rest of the GPU mesh work (scene and counters). */
+export type BuildParts = { geometryMs: number; bakeMs: number; stackedMs: number; retargetMs: number; packMs: number; uploadMs: number };
+
 /** One room's build as the screen made it: the main mesh's vertices and triangles, the outside's and the panes' vertices, the bytes the three took on the GPU, and how long the whole build took (ms, the whole of `build`: geometry, meshes and uploads). */
-export type RoomBuilt = { id: number; name: string; vertices: number; triangles: number; bytes: number; buildMs: number; own: boolean; outsideVertices?: number; glassVertices?: number };
+export type RoomBuilt = { id: number; name: string; vertices: number; triangles: number; bytes: number; buildMs: number; parts: BuildParts; own: boolean; outsideVertices?: number; glassVertices?: number };
 
 /** One of the town's rooms: its id and name, the unit's tenant, the building, the point in the street a player arrives out at, its size in metres, and (a grocery's) its arrangement, character (`mercantile` or `market`), palette (0 to 3) and stock (0 to 2). */
 export type RoomRow = { id: number; name: string; tenant: string; building: number; doorX: number; doorZ: number; width: number; depth: number; arrangement: string; character: string; palette: number; goods: number };
