@@ -30,6 +30,7 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/townWorld/roomStaff.test.ts": 1,
   "test/townWorld/roomActors.test.ts": 10,
   "test/townWorld/roomLife.test.ts": 30,
+  "test/townWorld/roomLifeGlue.test.ts": 20,
   "test/roadside/pullOffGround.test.ts": 757,
   "test/townWorld/openFaces.test.ts": 563,
   "test/townWorld/geometry.test.ts": 533,

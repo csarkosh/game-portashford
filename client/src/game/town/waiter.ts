@@ -10,6 +10,7 @@
 import { findRoute } from "../needs/roomPath.js";
 import { SERVICE } from "../needs/service.js";
 import type { InsideRoom } from "../../sim/inside/rooms.js";
+import { stepRoomLife } from "./room/roomLife.js";
 import { HOME_SECONDS, HOME_SPEED, WAITER_PACE, mindOf, move, type Mind, type ReactSet, type Seen } from "./peopleReact.js";
 
 /** How far from the seat the server stands (m), how near counts as beside it (m), how fast they walk over (m/s), and the least time one leg takes (s). */
@@ -78,6 +79,8 @@ function toLeg(w: Waiter, m: Mind, p: Seen): number {
  * thing that stands. Reads `SERVICE` (`active`, `go`, the seat) and writes `SERVICE.staff` and `SERVICE.near`.
  */
 export function stepWaiter(w: Waiter, set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, blocked: (x: number, z: number) => boolean, leave?: (key: number) => boolean): void {
+  // A grocery's walking shoppers and second staff are moved here too, whatever the service does (`room/roomLife.ts`; nothing in any other room).
+  stepRoomLife(set, people, room, blocked, leave);
   const sx = SERVICE.x;
   const sz = SERVICE.z;
   let server: Seen | undefined;

@@ -19,7 +19,7 @@ import type { Job } from "./roomClips.js";
 import { navOf, type Nav, type NavNode, type Route } from "./roomNav.js";
 import { PLAYER, join, leave, lengthOf, newQueue, outcomeOf, placeOf, playerIn, served, step as stepQueue, type Queue } from "./roomQueue.js";
 import { RELEASE_AT, roundsOf, staffMustReturn, staffNext, type Block } from "./roomStaff.js";
-import { ARRIVAL_SLOT, MAX_SHOPPERS, WARM_S, arrivalAt, keyOf, shopOf, type Shop, type Stop, type VisitSpec } from "./visits.js";
+import { ARRIVAL_SLOT, MATE_ID, MAX_SHOPPERS, WARM_S, arrivalAt, keyOf, scriptOf, shopOf, type Shop, type Stop, type VisitSpec } from "./visits.js";
 
 export const STEP = 0.1;
 /** How far beyond the door's plane (the room's front, `d` = 0) a body is first seen coming in, and last seen going out, when the door is open (m). */
@@ -109,7 +109,7 @@ export type Actor = {
   failT: number;
 };
 
-type Pending = { spec: VisitSpec; at: number; born: number; mateOf: number };
+type Pending = { spec: VisitSpec; at: number; born: number; mateOf: number; /** A debug visit: not stopped by `hold`. */ forced?: boolean };
 
 export type RoomSim = {
   readonly room: InsideRoom;
@@ -127,6 +127,8 @@ export type RoomSim = {
   /** The step of the day (wraps), and steps taken since the last reset (monotone). */
   step: number;
   abs: number;
+  /** How many times the room has been warmed (reset and stepped from before the time asked): on entering, and after a jump of the hour. */
+  warms: number;
   ready: boolean;
   /** The fraction of a step the last `advanceTo` time was past its step, for interpolation. */
   alpha: number;
@@ -249,7 +251,7 @@ export function newRoomSim(room: InsideRoom): RoomSim {
   const out = room.design.doorPropped === true ? { x: door.x - door.fx * dOut, z: door.z - door.fz * dOut } : null;
   return {
     room, nav, shop, queue: newQueue(marks, counter), actors, door, out, counter, marks, blocks: roundsOf(shop, posts, keyed), keyed,
-    step: 0, abs: 0, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
+    step: 0, abs: 0, warms: 0, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
     hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, seenBy: null, vanishes: [], log: null,
   };
 }
@@ -283,6 +285,7 @@ export function advanceTo(sim: RoomSim, T: number, local: LocalFeed | null): voi
     reset(sim);
     sim.step = mod(target - WARM_STEPS, DAY_STEPS);
     sim.ready = true;
+    sim.warms++;
     for (let i = 0; i < WARM_STEPS; i++) stepOnce(sim, null);
     return;
   }
@@ -434,7 +437,7 @@ function bodyNear(sim: RoomSim, x: number, z: number, r: number, local: LocalFee
   return local !== null && dist(x, z, local.x, local.z) < r + 0.4;
 }
 
-function pickSlot(sim: RoomSim, stops: readonly Stop[], regular: boolean, avoid: number): { slot: number; kept: number } | null {
+function pickSlot(sim: RoomSim, stops: readonly Stop[], regular: boolean, avoid: number, rested = true): { slot: number; kept: number } | null {
   const hour = Math.floor((sim.step * STEP) / HOUR_S);
   const order = [0, 1, 2, 3].sort((a, b) => hashN(sim.keyed, hour, a, 77) - hashN(sim.keyed, hour, b, 77));
   let best = -1;
@@ -443,7 +446,7 @@ function pickSlot(sim: RoomSim, stops: readonly Stop[], regular: boolean, avoid:
     for (const s of order) {
       const a = sim.actors[s] as Actor;
       if (!a.parked || s === avoid) continue;
-      if (sim.abs - (sim.lastEnd[s] as number) < REST_STEPS) continue;
+      if (rested && sim.abs - (sim.lastEnd[s] as number) < REST_STEPS) continue;
       if (pass === 0 && s === sim.lastSlot) continue;
       let kept = 0;
       for (const st of stops) if (suitsSlot(s, st.job)) kept++;
@@ -504,7 +507,7 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
     sim.skipWhy[why] = (sim.skipWhy[why] as number) + 1;
     return "skip";
   };
-  if (untilClose < 60 || sim.hold) return no(0);
+  if (untilClose < 60 || (sim.hold && p.forced !== true)) return no(0);
   if (now - p.born > 12) return no(1);
   let present = 0;
   for (let s = 0; s < 4; s++) if (!(sim.actors[s] as Actor).parked) present++;
@@ -521,7 +524,7 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
     picked = slot < 0 ? null : { slot, kept: 1 };
     const a0 = picked === null ? null : (sim.actors[picked.slot] as Actor);
     if (a0 === null || !a0.parked || sim.abs - (sim.lastEnd[a0.slot] as number) < REST_STEPS) return no(3);
-  } else picked = pickSlot(sim, stops, spec.kind === "regular", -1);
+  } else picked = pickSlot(sim, stops, spec.kind === "regular", -1, p.forced !== true);
   if (picked === null) return no(3);
   // Never the slot of the visit before when another that suits is free (the plan decides by the nominal day; the bodies may have run early).
   if (picked.slot === sim.lastSlot) {
@@ -587,7 +590,7 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   if (spec.kind === "pair" && p.mateOf === 0 && spec.mate !== null) {
     const delay = 12 + Math.round(10 * hashN(sim.keyed, a.visit, 2, 90));
     const mate: VisitSpec = { ...spec, id: spec.mate, kind: "solo", speed: Math.round((spec.speed * (0.93 + 0.14 * hashN(sim.keyed, a.visit, 3, 90))) * 10) / 10, mate: null, landing: { ...spec.landing, pause: spec.landing.pause + 0.3 } };
-    sim.pending.push({ spec: mate, at: sim.abs + delay, born: now, mateOf: serial });
+    sim.pending.push({ spec: mate, at: sim.abs + delay, born: now, mateOf: serial, ...(p.forced === true ? { forced: true } : {}) });
   }
   return "done";
 }
@@ -635,7 +638,7 @@ function goOut(sim: RoomSim, a: Actor): void {
 
 function spawnStaff(sim: RoomSim, local: LocalFeed | null): void {
   const a = sim.actors[STAFF_SLOT] as Actor;
-  if (!a.parked || sim.blocks.length === 0) return;
+  if (!a.parked || sim.blocks.length === 0 || sim.cap === 0) return;
   if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, local, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return;
   if (local !== null && doorSeen(sim, local)) {
     a.gateT += STEP;
@@ -1520,5 +1523,52 @@ function stepAside(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
         }
       }
     }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------- for a rig operator
+
+let FORCED = 0;
+
+/**
+ * A visit made up now and put in the room's arrivals (debug only, local, nothing on the wire): its id is over 1,000,000, so it takes the first slot that fits; `hold` does not stop it. Returns its id.
+ * A visit has the shape of the day's own (`arrivalAt`): its stops by `scriptOf` from the room's marks, a regular's by the counter.
+ */
+export function forceVisit(sim: RoomSim, kind: "solo" | "pair" | "regular"): number {
+  const n = ++FORCED;
+  const id = 1_000_000 + n * 2 * MATE_ID;
+  const h = (k: number): number => hashN(sim.keyed, id, k, 3);
+  const speed = Math.round(10 + 5 * h(4)) / 10;
+  const landing = { secs: Math.round((1.5 + 1.5 * h(5)) * 10) / 10, metres: Math.round((1 + h(6)) * 10) / 10, pause: Math.round((0.5 + h(7)) * 10) / 10 };
+  const budget = Math.round(40 + 80 * h(8));
+  const transaction = Math.round(12 + 13 * h(9));
+  const marks = sim.room.design.marks ?? [];
+  let stops: Stop[];
+  let backtrack = false;
+  if (kind === "regular") stops = [{ node: "counter", job: "chat", dwell: 20 + Math.round(20 * h(10)) }];
+  else {
+    const s = scriptOf(sim.shop, marks, sim.room.design.doorS, (k) => h(100 + k), speed, landing.secs, transaction, budget);
+    stops = s.stops;
+    backtrack = s.backtrack;
+  }
+  const spec: VisitSpec = { id, start: sim.step * STEP, kind, speed, landing, stops, budget, patience: 30, transaction, backtrack, mate: kind === "pair" ? id + MATE_ID : null };
+  sim.pending.push({ spec, at: sim.abs, born: sim.abs * STEP, mateOf: 0, forced: true });
+  return id;
+}
+
+/** Lowers (or raises) the most shoppers the room takes, and sends away at once, with no walk out (a measuring tool's, so a room can be compared empty and full), the shoppers over it, the last slot first; 0 sends the staff away too and keeps them off. */
+export function setCap(sim: RoomSim, n: number): void {
+  sim.cap = Math.max(0, Math.min(MAX_SHOPPERS, Math.round(n)));
+  let present = 0;
+  for (let s = 0; s < 4; s++) if (!(sim.actors[s] as Actor).parked) present++;
+  for (let s = 3; s >= 0 && present > sim.cap; s--) {
+    const a = sim.actors[s] as Actor;
+    if (a.parked) continue;
+    park(sim, a, false);
+    present--;
+  }
+  if (sim.cap === 0 && sim.actors.length > STAFF_SLOT) {
+    const a = sim.actors[STAFF_SLOT] as Actor;
+    if (!a.parked) park(sim, a, false);
   }
 }

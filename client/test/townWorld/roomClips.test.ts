@@ -26,6 +26,18 @@ describe("clipOf", () => {
 });
 
 describe("the feed", () => {
+  it("keeps the last direction the player moved in as the way they face (the people's hook is given no camera)", () => {
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 0, vz: -2, onFoot: true });
+    expect(ROOM_FEED.fx).toBeCloseTo(0, 9);
+    expect(ROOM_FEED.fz).toBeCloseTo(-1, 9);
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 0, vz: 0, onFoot: true });
+    expect(ROOM_FEED.fz).toBeCloseTo(-1, 9);
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 0.1, vz: 0.1, onFoot: true });
+    expect(ROOM_FEED.fz).toBeCloseTo(-1, 9);
+    setFeedPlayer({ x: 0, y: 0, z: 0, vx: 3, vz: 4, onFoot: true });
+    expect(ROOM_FEED.fx).toBeCloseTo(0.6, 9);
+    expect(ROOM_FEED.fz).toBeCloseTo(0.8, 9);
+  });
   it("holds the player and the clock in one object", () => {
     setFeedClock(13.5, 0.016);
     expect(ROOM_FEED.hour).toBe(13.5);

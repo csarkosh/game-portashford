@@ -47,6 +47,7 @@ import { spotOfRoom } from "../needs/seatedView.js";
 import { PERSON_MODELS, roomPeople, type Activity, type PersonModel } from "./people.js";
 import type { PlacedPerson } from "./peopleParts.js";
 import { xd, xp } from "./roomKit.js";
+import { grocerySlots } from "./room/roomLife.js";
 import { packSurface } from "./surfacePack.js";
 import type { TownTextureSet } from "./townMaterial.js";
 import type { Detail, TownGround } from "./townTypes.js";
@@ -669,6 +670,8 @@ export function insidePeople(g: TownGround): PlacedPerson[] {
     if (room.site !== undefined) continue;
     if (room.design.people.length > 0) {
       out.push(...designPeople(g, room));
+      // A grocery's shoppers and second staff member are slots that the room's life moves (`room/roomLife.ts`).
+      if (room.name === "grocery") out.push(...grocerySlots(g, room));
       continue;
     }
     const b = g.plan.buildings[room.building];
