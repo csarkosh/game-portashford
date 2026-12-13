@@ -265,8 +265,9 @@ describe("the game's own pages and the film", () => {
     // Before it loads, play's start, the title page and the drive-in reach nothing of the creature, the clip, the scare system or the mine's scare.
     const driveIn = files.filter((f) => f.includes("/game/driveIn/")).map((f) => f.slice(src.length + 1));
     for (const entry of ["main.ts", "game.ts", "game/town/townParts.ts", "game/landing.ts", "game/landingModel.ts", "game/titleAssets.ts", ...driveIn]) {
-      const before = reachBefore(join(src, entry)).filter((f) => !f.includes("/game/coldOpen/") || entry === "main.ts");
-      const bad = before.filter((f) => f.includes("/game/forest/mineScare/") || ((entry !== "main.ts") && (f.includes("/game/scare/") || f.endsWith("catchClipFile.ts") || CREATURE_FILES.some((c) => f.endsWith(c)))));
+      // The page itself reaches the cold open's own scare, clip and creature through the cold open's game; nothing else may.
+      const before = reachBefore(join(src, entry));
+      const bad = before.filter((f) => f.includes("/game/forest/mineScare/") || (entry !== "main.ts" && (f.includes("/game/scare/") || f.endsWith("game/coldOpen/catchClipFile.ts") || CREATURE_FILES.some((c) => f.endsWith(c)))));
       expect(bad.map((f) => f.slice(src.length + 1)), entry).toEqual([]);
     }
     // And the mine's scare is what reaches them, once loaded.
