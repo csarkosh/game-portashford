@@ -34,6 +34,7 @@ import { BUMPED, CHATTER, MEAN, greetingsAt, type Venue } from "../peopleWords.j
 import type { ReasonId } from "./outdoorPeople.js";
 import type { WalkReasonId } from "./walkers.js";
 import type { Trade } from "../../sim/town/types.js";
+import { setFeedClock } from "./room/roomFeed.js";
 
 /** What two who walk together talk of, by why they walk. */
 export const WALK_VENUE: { readonly [R in WalkReasonId]: Venue } = {
@@ -300,6 +301,7 @@ export function lineOf(table: readonly string[], key: number, n: number): string
  */
 export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly ReactCar[], player: ReactPlayer | null, dt: number, hour: number, blocked: (x: number, z: number) => boolean): void {
   const step = dt > 0 && dt < 0.25 ? dt : dt >= 0.25 ? 0.25 : 0;
+  setFeedClock(hour, step);
   set.clock += step;
   set.stamp++;
   const now = set.clock;
