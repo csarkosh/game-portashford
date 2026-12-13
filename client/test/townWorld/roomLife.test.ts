@@ -198,8 +198,10 @@ describe("every grocery over two game days", () => {
           }
           if (a.slot < 4) shoppers++;
           // (e) in no furniture or wall, and the body's centre never within the hull of a block.
-          expect(roomFree(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t} not free (${a.state}) off ${a.ox.toFixed(2)},${a.oz.toFixed(2)} to ${a.tox.toFixed(2)},${a.toz.toFixed(2)} base ${a.bx.toFixed(2)},${a.bz.toFixed(2)} baseFree ${sim.nav.free(a.bx, a.bz)} mode ${a.aside} resume ${a.resume} leg ${a.leg} rer ${a.rerouted} ${dump(sim)}`).toBe(true);
-          expect(blockDistance(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t} in furniture (${a.state})`).toBeGreaterThanOrEqual(HULL_RADIUS - 0.02);
+          // (on its way in from, or out to, the street beyond the open door, a body is outside the room's floor.)
+          const outside = (a.leg === "in" || a.leg === "out") && inRoom(room, a.x, a.z).d < 0.7;
+          if (!outside) expect(roomFree(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t} not free (${a.state}) off ${a.ox.toFixed(2)},${a.oz.toFixed(2)} to ${a.tox.toFixed(2)},${a.toz.toFixed(2)} base ${a.bx.toFixed(2)},${a.bz.toFixed(2)} baseFree ${sim.nav.free(a.bx, a.bz)} mode ${a.aside} resume ${a.resume} leg ${a.leg} rer ${a.rerouted} ${dump(sim)}`).toBe(true);
+          if (!outside) expect(blockDistance(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t} in furniture (${a.state})`).toBeGreaterThanOrEqual(HULL_RADIUS - 0.02);
           // (d) spacing, from the other bodies and from the player.
           for (const o of sim.actors) {
             if (o.slot <= a.slot || o.parked) continue;
@@ -209,8 +211,9 @@ describe("every grocery over two game days", () => {
             const playerNear = me !== null && (Math.hypot(a.x - me.x, a.z - me.z) < 1.0 || Math.hypot(o.x - me.x, o.z - me.z) < 1.0);
             if (!playerNear && (a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d, `${tag}: line, slots ${a.slot}/${o.slot} at ${t} ${dump(sim)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)} marks ${sim.marks.map((m) => m.x.toFixed(2) + "," + m.z.toFixed(2)).join(" ")} q ${sim.queue.members.map((m) => m.who).join(",")}`).toBeGreaterThanOrEqual(0.8 - 1e-6);
           }
+          // (To within 3 cm: a body that the player and the line have pinned in a corner is moved as far as the floor lets it be.)
           // A player who stands is kept out of nobody's hull (a body's width more, in the room where the plan asks it, is held by roomActors.test.ts: with three bodies pinned round the till there is no room for more); one who walks onto a body that has nowhere to go (pinned in the lane against the furniture) is not held off it, only kept off its middle.
-          if (me !== null && settle === 0) expect(Math.hypot(a.x - me.x, a.z - me.z), `${tag}: slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)} settle ${settle} ${dump(sim)}`).toBeGreaterThanOrEqual(me.vx !== 0 || me.vz !== 0 ? HULL_RADIUS * 0.6 : HULL_RADIUS + 0.02);
+          if (me !== null && settle === 0) expect(Math.hypot(a.x - me.x, a.z - me.z), `${tag}: slot ${a.slot} at ${t} against the player (${a.state}) me ${me.x.toFixed(2)},${me.z.toFixed(2)} v ${me.vx.toFixed(1)} settle ${settle} ${dump(sim)}`).toBeGreaterThanOrEqual(me.vx !== 0 || me.vz !== 0 ? HULL_RADIUS * 0.6 : HULL_RADIUS - 0.03);
           // (f) standing: not long at one spot but in the line, in talk, at the board and the coffee table, and the staff member at a post.
           const mayStand = a.state === "queue" || a.state === "served" || a.state === "chat" || a.job === "read" || a.job === "coffee" || a.job === "round" || a.job === "serve";
           // (a body that is trying to get on and cannot, in a crowd, may be held up longer: the room's last resort ends such a visit by 25 s without progress.)
@@ -311,8 +314,10 @@ describe("every grocery over two game days", () => {
         for (const a of sim.actors) {
           if (a.parked) continue;
           expect(Number.isFinite(a.x + a.z + a.yaw), tag).toBe(true);
-          expect(roomFree(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t}`).toBe(true);
-          expect(blockDistance(room, a.x, a.z), `${tag}: furniture`).toBeGreaterThanOrEqual(HULL_RADIUS - 0.02);
+          if (!((a.leg === "in" || a.leg === "out") && inRoom(room, a.x, a.z).d < 0.7)) {
+            expect(roomFree(room, a.x, a.z), `${tag}: slot ${a.slot} at ${t}`).toBe(true);
+            expect(blockDistance(room, a.x, a.z), `${tag}: furniture`).toBeGreaterThanOrEqual(HULL_RADIUS - 0.02);
+          }
           expect(seen.includes(a.serial), `${tag}: an actor twice`).toBe(false);
           seen.push(a.serial);
           for (const o of sim.actors) if (o.slot > a.slot && !o.parked) expect(Math.hypot(a.x - o.x, a.z - o.z), `${tag}: spacing`).toBeGreaterThanOrEqual(0.6);

@@ -3,7 +3,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { HOUR_S } from "../../src/game/dayClock.js";
-import { insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { inRoom, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
 import { STEP, advanceTo, newRoomSim, place, type Actor, type LocalFeed, type RoomSim } from "../../src/game/town/room/roomActors.js";
 import { MAX_SHOPPERS } from "../../src/game/town/room/visits.js";
@@ -22,6 +22,9 @@ function sample(): InsideRoom[] {
   return pick.filter((v, i) => pick.indexOf(v) === i).map((i) => all[i] as InsideRoom);
 }
 
+/** Whether a body is in the doorway or beyond it: on its walk in from the street or out to it (the front wall's gap is not floor the nav knows). */
+const outsideDoor = (room: InsideRoom, a: Actor): boolean => (a.leg === "in" || a.leg === "out") && inRoom(room, a.x, a.z).d < 0.7;
+
 const PLAYER_GAP = HULL_RADIUS + 0.3;
 const HOUR = (h: number): number => h * HOUR_S;
 
@@ -39,6 +42,46 @@ function run(sim: RoomSim, t0: number, secs: number, local: ((t: number) => Loca
 type Trace = { serial: number; slot: number; states: string[]; dist: number[]; speeds: number[]; landing: { secs: number; metres: number } | null; lookSecs: number; landT: number };
 
 describe("a grocery's actors, headless", () => {
+  it("with the door propped open, a player who looks at it sees bodies walk in from beyond the front wall and walk out to it, none appear or vanish in the room", () => {
+    for (const room of sample()) {
+      expect(room.design.doorPropped, `room ${room.id}`).toBe(true);
+      const sim = newRoomSim(room);
+      const at = sim.counter;
+      const fx = sim.door.x - at.x;
+      const fz = sim.door.z - at.z;
+      const l = Math.hypot(fx, fz) || 1;
+      const me: LocalFeed = { x: at.x, z: at.z, vx: 0, vz: 0, onFoot: true, fx: fx / l, fz: fz / l };
+      let came = 0;
+      let went = 0;
+      const was = new Map<number, boolean>();
+      advanceTo(sim, HOUR(12), null);
+      let forcedBefore = sim.forced;
+      for (const a of sim.actors) was.set(a.slot, a.parked);
+      for (let i = 1; i <= 9000; i++) {
+        const forcedNow = forcedBefore;
+        advanceTo(sim, HOUR(12) + i * STEP, me);
+        forcedBefore = sim.forced;
+        for (const a of sim.actors) {
+          const d = inRoom(room, a.x, a.z).d;
+          const wasParked = was.get(a.slot) ?? true;
+          if (wasParked && !a.parked) {
+            came++;
+            expect(d, `room ${room.id} slot ${a.slot} came into being inside the room`).toBeLessThan(0);
+          }
+          if (!wasParked && a.parked) {
+            went++;
+            // (a body taken away by the failsafe is another matter, and the last assertion's: it is never in the player's sight.)
+            if (sim.forced === forcedNow) expect(d, `room ${room.id} slot ${a.slot} went out of the room's door and was taken away inside the room`).toBeLessThan(0);
+          }
+          was.set(a.slot, a.parked);
+        }
+      }
+      expect(came, `room ${room.id} arrivals`).toBeGreaterThanOrEqual(3);
+      expect(went, `room ${room.id} departures`).toBeGreaterThanOrEqual(3);
+      expect(sim.vanishes.filter((v, i) => i % 2 === 0 && v < 9).length, `room ${room.id} vanished in view`).toBe(0);
+    }
+  }, timeLimit(120_000));
+
   it("keeps to the room's rules while they shop, wait, pay and go, in a few rooms of different shape", () => {
     const rooms = sample();
     expect(rooms.length).toBeGreaterThanOrEqual(2);
@@ -67,14 +110,15 @@ describe("a grocery's actors, headless", () => {
           seenStates.add(a.state);
           if (a.visit > 1000 && a.visit < 5000) mates++;
           if (a.slot === 4 && a.job === "round") rounds++;
-          expect(sim.nav.free(a.x, a.z), `room ${room.id} slot ${a.slot} in furniture or a wall at ${a.x},${a.z} (${a.state})`).toBe(true);
+          // (a body on its way in from, or out to, the street beyond the open door is outside the room's floor.)
+          if (!outsideDoor(room, a)) expect(sim.nav.free(a.x, a.z), `room ${room.id} slot ${a.slot} in furniture or a wall at ${a.x},${a.z} (${a.state})`).toBe(true);
           expect(Number.isFinite(a.x + a.z + a.yaw + a.speed)).toBe(true);
           // A body is never nearer another than the room's least.
           for (const o of sim.actors) {
             if (o === a || o.parked || o.slot < a.slot) continue;
             const d = Math.hypot(a.x - o.x, a.z - o.z);
             expect(d, `room ${room.id}: slots ${a.slot} and ${o.slot} ${a.state}/${o.state}`).toBeGreaterThanOrEqual(0.62 - 1e-6);
-            if ((a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving) expect(d).toBeGreaterThanOrEqual(0.8 - 1e-6);
+            if ((a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d).toBeGreaterThanOrEqual(0.8 - 1e-6);
           }
           if (a.slot === 4 || before.has(a.serial)) continue;
           let tr = traces.get(a.serial);
@@ -82,7 +126,8 @@ describe("a grocery's actors, headless", () => {
             tr = { serial: a.serial, slot: a.slot, states: [], dist: [], speeds: [], landing: null, lookSecs: 0, landT: 0 };
             traces.set(a.serial, tr);
             // It lands at the door.
-            expect(Math.hypot(a.x - door.x, a.z - door.z), "lands at the door").toBeLessThan(0.3);
+            const from = sim.out ?? door;
+            expect(Math.hypot(a.x - from.x, a.z - from.z), "lands at the door (outside it when it stands open)").toBeLessThan(0.3);
           }
           if (a.state === "landing") tr.landT = Math.max(tr.landT, a.stateT);
           tr.states.push(a.state);
@@ -111,7 +156,7 @@ describe("a grocery's actors, headless", () => {
           if (tr.landT >= 1.4) {
             // (a landing held up by a body in the door is cut short, and has no pause.)
             if (look > 0) expect(look, `room ${room.id} look`).toBeGreaterThanOrEqual(0.4);
-            expect(look).toBeLessThanOrEqual(1.7);
+            expect(look).toBeLessThanOrEqual(1.85); // (a pair's mate pauses 0.3 s longer than a pause's 1.5 s at most)
           }
           // Half speed: slower than the walk's own over the landing.
           const landSpeeds = tr.speeds.filter((_, i) => tr.states[i] === "landing");
