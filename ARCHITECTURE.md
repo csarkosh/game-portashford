@@ -1431,6 +1431,18 @@ height fog and its water line would be wrong for a player below the sea. The roo
 (`client/src/sim/inside/rooms.ts`), a pure function of the world's seed: ids 1 the bar, 2 the cafe, 3 the lodging, each with
 its door, its design and the blocks of its design as rectangles (below).
 
+### Made ahead
+
+A room's arrays cost 90 to 200 ms of the page's thread (nine tenths of it the geometry and its light bake), which a transition must not take, so they are made before the door is clicked, off
+the thread. `insideGeometry.ts` is two halves: `insideWork` (cheap, on the page, reading the plan and the terrain: a designed room's `DrawIn`, or the converter's `RoomIn`, plain data a test holds to
+`structuredClone`) and `insideArrays` (pure: the faces and the light). `insideBuild.ts` makes the key (`buildKey`: world, room, detail and whether the panes are a layer of their own) and serves a request
+(`serveBuild`, run by the worker shell `insideBuild.worker.ts`: a `built` reply with every typed array handed over, or `failed` with the reason). `insideParts.ts` looks every ten frames, while the
+local player is on foot in the street, for the town's room whose street door is within 8 m, and if its arrays are neither kept nor being made posts the work: one at a time, a nearer room waits for the one
+in flight. The click's first frame posts as well if nothing was made (a village's room is found only so, since its door is known only when a hull is at it). The part keeps the last two rooms' arrays
+pristine (leaving keeps them; walking back in is instant). At entry (`BUILD_AFTER`, as before) the build takes them if they are there and does only the layers, the packing and the upload, on copies of what
+the layers change and a mesh may keep (`copiedForUse`); if the worker is still making that room the build is put off, as for the textures, with the screen dark, for at most 250 ms; with no worker, a
+worker that failed or could not be made, or a room not asked for, the page builds the room as it always did. The rig's read-out (`roomDebug.ts`) says which: `source`, `waitMs` and `workerMs`.
+
 ### The phases
 
 A player's place by the rooms is `Inside`: the room's id (0 in the street), a phase and the ticks left of a hold. The phases
