@@ -26,6 +26,7 @@ import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
+import { rubble } from "./rubble.js";
 import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PASSAGE_HALF, Q, SLEEVE_FLARE, SLEEVE_LEN, SLEEVE_RISE, SQ, dress, lampSites, raiseSquare, surf, type Ctx, type DrawnFitting, type Lamp } from "./dress.js";
 import { mineOutside } from "./mineOutside.js";
 import { mineFittings } from "../../../sim/forest/mineFittings.js";
@@ -44,6 +45,8 @@ export type MineInsideMesh = {
   /** The rock's own vertices and triangles come first in the arrays (`rockVertices`, `rockTriangles`); the dressing follows. */
   readonly rockVertices: number;
   readonly rockTriangles: number;
+  /** The broken rock banked at the walls' feet (`rubble.ts`): the last vertices of the arrays, from `first` for `count`. */
+  readonly rubble: { readonly first: number; readonly count: number };
   /** The dead lamps' bulbs, in the world. */
   readonly lamps: readonly Lamp[];
   /** The runs of vertices that draw the solid fittings (the car, each fall's body, the chute's trough), for the tests that hold them to the walking's blocks. */
@@ -456,11 +459,14 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   sleeve();
   const rockVertices = b.vertices;
   const rockTriangles = b.triangles;
-  dress(ctx, raiseAt, (i, j) => at(i, j, TOP));
+  const kept = dress(ctx, raiseAt, (i, j) => at(i, j, TOP));
+  const rubbleFrom = b.vertices;
+  rubble(ctx, kept, raiseAt);
+  const rubbleCount = b.vertices - rubbleFrom;
   const arrays = b.take();
   smoothRock(arrays, rockTriangles, room.floorY);
   spillDaylight(arrays, room);
-  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
+  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, rubble: { first: rubbleFrom, count: rubbleCount }, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
 }
 
 /**

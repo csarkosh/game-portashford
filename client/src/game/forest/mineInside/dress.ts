@@ -83,7 +83,8 @@ const TRACK_OUT = MOUTH_BEHIND - 0.03;
 
 const { abs, floor, min, max, sqrt } = Math;
 
-const h01 = (c: Ctx, n: number, k: number): number => hash01(n + c.salt, k);
+/** A hash of `n` and `k` in 0 to 1, salted by this mine's own. */
+export const h01 = (c: Ctx, n: number, k: number): number => hash01(n + c.salt, k);
 
 /** The tint that makes a layer of mean colour `meanOf(layer)` come out as `albedo`. */
 function tintFor(layer: LayerName, albedo: Rgb): Rgb {
@@ -119,7 +120,7 @@ export function woodAlbedo(c: Ctx, id: number): Rgb {
 const IRON: Rgb = [0.2, 0.115, 0.07];
 const DARK_IRON: Rgb = [0.13, 0.09, 0.07];
 /** Rock for stones and heaps: as the walls. */
-const STONE_ALBEDO: Rgb = [0.27, 0.26, 0.24];
+export const STONE_ALBEDO: Rgb = [0.27, 0.26, 0.24];
 
 /** A round pole of `n` sides and radius `r` from `a` to `b` (room points), its ends capped. */
 export function pole(c: Ctx, a: Vec3, b: Vec3, r: number, n: number, layer: LayerName, albedo: Rgb, more?: Partial<Pick<Surface, "wear" | "wearKind" | "wear2" | "wearKind2">>): void {
@@ -189,7 +190,7 @@ function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number
 }
 
 /** The cell's centre in metres. */
-const cs = (c: number): number => c * MAZE_CELL + PASSAGE_HALF;
+export const cs = (c: number): number => c * MAZE_CELL + PASSAGE_HALF;
 
 const cellOf = (idx: number): { c: number; r: number } => ({ c: idx % MAZE_COLS, r: floor(idx / MAZE_COLS) });
 
@@ -227,7 +228,7 @@ function mouth(c: Ctx): void {
 // ---------------------------------------------------------------------------------------------------------------- timber
 
 /** One set across a passage: two battered posts and a cap, a little out of true; now and then one leans on with its cap dropped, or the cap is cracked. Lagging poles over the cap. */
-function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number): void {
+function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number, feet: Foot[]): void {
   const as = alongS ? 1 : 0;
   const ad = alongS ? 0 : 1;
   const xs = alongS ? 0 : 1;
@@ -241,7 +242,9 @@ function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number): v
     const extra = sg === leanSide ? 0.22 : 0;
     const jit = (h01(c, id, 5 + sg) - 0.5) * 0.1;
     const topY = hc - 0.1 - (sg === leanSide ? 0.14 : 0);
-    pole(c, at(sg * (PASSAGE_HALF - 0.17), 0.025, (h01(c, id, 9 + sg) - 0.5) * 0.05), at(sg * (PASSAGE_HALF - 0.17 - BATTER - extra) + jit, topY, (h01(c, id, 7 + sg) - 0.5) * 0.12), POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, id + sg + 3), more);
+    const foot = at(sg * (PASSAGE_HALF - 0.17), 0.025, (h01(c, id, 9 + sg) - 0.5) * 0.05);
+    feet.push({ s: foot[0], d: foot[2] });
+    pole(c, foot, at(sg * (PASSAGE_HALF - 0.17 - BATTER - extra) + jit, topY, (h01(c, id, 7 + sg) - 0.5) * 0.12), POST_R - 0.01, 6, "planks_weathered", woodAlbedo(c, id + sg + 3), more);
   }
   const drop = leanSide === 0 ? 0 : 0.14;
   const yL = hc - (leanSide < 0 ? drop : 0);
@@ -266,8 +269,16 @@ function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number): v
   }
 }
 
+/** Where a timber post stands, on the floor (room frame). */
+export type Foot = { readonly s: number; readonly d: number };
+/** A puddle's floor: its middle and the radius that holds all of it. */
+export type Pool = { readonly s: number; readonly d: number; readonly r: number };
+/** What the dressing stands on the floor that loose rock must keep off (the fittings are read from `Ctx.fittings`). */
+export type Kept = { readonly posts: readonly Foot[]; readonly pools: readonly Pool[] };
+
 /** The sets of the haulage and some of the drifts: across a straight stretch with rock on both sides, every second or third cell by a count of the mine's own, and about a third of a drift's cells. */
-function sets(c: Ctx): void {
+function sets(c: Ctx): Foot[] {
+  const feet: Foot[] = [];
   const m = c.maze;
   const hl = m.haulage;
   let next = 1 + floor(2 * h01(c, 1, 70));
@@ -282,7 +293,7 @@ function sets(c: Ctx): void {
     if (!alongS && !alongD) continue;
     const sideOpen = alongS ? isOpen(m, b.c, b.r - 1) || isOpen(m, b.c, b.r + 1) : isOpen(m, b.c - 1, b.r) || isOpen(m, b.c + 1, b.r);
     if (sideOpen) continue;
-    timberSet(c, cs(b.c), cs(b.r), alongS, 1000 + k);
+    timberSet(c, cs(b.c), cs(b.r), alongS, 1000 + k, feet);
     next = k + 2 + floor(2 * h01(c, k, 71));
   }
   for (let r = 0; r < MAZE_ROWS; r++) {
@@ -296,9 +307,10 @@ function sets(c: Ctx): void {
       const alongD = n && s && !w && !e;
       if (!alongS && !alongD) continue;
       if (h01(c, r * 64 + col, 72) < 0.68) continue;
-      timberSet(c, cs(col), cs(r), alongS, 2000 + r * 64 + col);
+      timberSet(c, cs(col), cs(r), alongS, 2000 + r * 64 + col, feet);
     }
   }
+  return feet;
 }
 
 // ---------------------------------------------------------------------------------------------------------------- track
@@ -490,7 +502,7 @@ function lamp(c: Ctx, s: number, y: number, d: number, id: number): void {
 // ---------------------------------------------------------------------------------------------------------------- clutter
 
 /** Every open cell that has one open neighbour (a dead end): its neighbour's direction. */
-function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }[] {
+export function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }[] {
   const out: { c: number; r: number; ds: number; dd: number }[] = [];
   for (let r = 0; r < MAZE_ROWS; r++) {
     for (let col = 0; col < MAZE_COLS; col++) {
@@ -736,7 +748,8 @@ function raise(c: Ctx, sq: { i: number; j: number }, corner: (i: number, j: numb
 }
 
 /** Flat dark patches of water on the floor of cells the track does not run through. */
-function puddles(c: Ctx): void {
+function puddles(c: Ctx): Pool[] {
+  const pools: Pool[] = [];
   const m = c.maze;
   const track = new Uint8Array(MAZE_COLS * MAZE_ROWS);
   for (const i of m.haulage) track[i] = 1;
@@ -759,8 +772,10 @@ function puddles(c: Ctx): void {
         pts.push([ps, c.floorAt(ps, pd) + 0.015, pd]);
       }
       face(c, pts, [0, 1, 0], surf(c, "asphalt_dark", [0.045, 0.05, 0.055], [1, 0, 0], [0, 0, 1]));
+      pools.push({ s: sc, d: dc, r: rad * 1.1 });
     }
   }
+  return pools;
 }
 
 /** A few small stones on the floor of drifts and chambers, off the track. */
@@ -783,10 +798,10 @@ function litter(c: Ctx): void {
   }
 }
 
-/** Everything the mine holds beside its rock. `corner` is a roof lattice point as laid (displaced), for the raise. */
-export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: (i: number, j: number) => Vec3): void {
+/** Everything the mine holds beside its rock, and where its posts and puddles are. `corner` is a roof lattice point as laid (displaced), for the raise. */
+export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: (i: number, j: number) => Vec3): Kept {
   mouth(c);
-  sets(c);
+  const posts = sets(c);
   track(c);
   cable(c);
   const m = c.maze;
@@ -805,6 +820,7 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
   }
   if (c.fittings.chute !== null) chute(c, c.fittings.chute);
   if (raiseAt !== null) raise(c, raiseAt, corner);
-  puddles(c);
+  const pools = puddles(c);
   litter(c);
+  return { posts, pools };
 }
