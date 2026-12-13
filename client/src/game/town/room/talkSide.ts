@@ -3,7 +3,7 @@
  * people's hook's (`talkTarget.ts` `stepTalk`, called with the room's people): this half only says who was clicked and what state the detective is in.
  *
  * It is the inner half (handed in) with this added after each frame's sync. A click is the interact button's rising edge while the door's line says "Click to talk" (`doorLine`: it says it only where the host's press does
- * nothing); a second click within a second is the same exchange. The detective's answer shows 1.4 s after the person's line for 2.4 s, only while the player is still in the room and near where the person was.
+ * nothing); a second click within a second is the same exchange. The detective's answer shows 2 s after the person's line for 2.4 s, only while the player is still in the room and near where the person was.
  */
 import type { WalkSessionHost, WALK_SIDE } from "../../../game.js";
 import { INTERACT_BIT } from "../../../sim/car/tuning.js";
@@ -20,7 +20,7 @@ import { TALK_RANGE } from "./talkTarget.js";
 
 /** The rain the weather must have for it to count as raining, the seconds after the person's line the answer shows and how long it shows, the lockout between exchanges, and the longest a frame's step counts (s). */
 const RAIN_AT = 0.35;
-const REPLY_AFTER = 1.4;
+export const REPLY_AFTER = 2.0;
 const REPLY_FOR = 2.4;
 const LOCKOUT = 1.0;
 const DT_MAX = 0.25;
@@ -112,7 +112,7 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
         lockedUntil = t + LOCKOUT;
       }
 
-      // The answer the people's hook left, begun 1.4 s after the person's line.
+      // The answer the people's hook left, begun 2 s after the person's line.
       if (TALK_FEED.reply !== null) {
         reply = { text: TALK_FEED.reply, from: t + REPLY_AFTER, to: t + REPLY_AFTER + REPLY_FOR, room: self.inside.place, x: TALK_FEED.replyX, z: TALK_FEED.replyZ, drunk: me.drunk > 0 };
         TALK_FEED.reply = null;

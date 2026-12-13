@@ -75,6 +75,11 @@ export const GREET_NEAR = 3.4, GREET_AGAIN = 90, GREET_GAP = 2.5, GREET_WALKERS 
 export const CHAT_NEAR = 8, CHAT_GAP: readonly [number, number] = [4.5, 9];
 /** How long a line is shown (s): its least, and more for each letter; and the most lines shown at once. */
 export const SAY_LEAST = 2.2, SAY_PER_LETTER = 0.045, SAID_MOST = 4;
+/** How long a talk or remark line shows (s): this and more for each letter, at least and at most. Other lines keep `SAY_LEAST` and `SAY_PER_LETTER`. */
+export const TALK_BASE = 1.4, TALK_PER_LETTER = 0.065, TALK_LEAST = 3.0, TALK_MOST = 6.5;
+
+/** The seconds a talk or remark line of `letters` letters shows. */
+export const talkSeconds = (text: string): number => Math.min(TALK_MOST, Math.max(TALK_LEAST, TALK_BASE + TALK_PER_LETTER * text.length));
 /** How long a turn toward someone takes to come and to go (s), and how long a greeter stays turned (s). */
 const TURN_EASE = 0.3, GREET_TURN = 1.6;
 /** A dive: the thirtieths of a second its distances are given at, how long the body takes to turn the way it dives (s, the clip's crouch), and how long one who has got up takes to turn on the driver (s). */
@@ -270,7 +275,7 @@ export const behindWall = (p: Seen): boolean => p.sheltered && p.fixed !== true;
  */
 export function say(set: ReactSet, p: Seen, text: string, kind: Said["kind"]): void {
   if (behindWall(p)) return;
-  const life = SAY_LEAST + SAY_PER_LETTER * text.length;
+  const life = kind === "talk" ? talkSeconds(text) : SAY_LEAST + SAY_PER_LETTER * text.length;
   const at = { key: p.key, text, x: p.x, y: p.y + 1.95 * p.scale, z: p.z, age: 0, life, kind };
   const own = set.said.findIndex((q) => q.key === p.key);
   if (own >= 0) {

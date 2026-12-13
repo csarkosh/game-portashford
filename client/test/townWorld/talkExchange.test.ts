@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { WALK_SIDE } from "../../src/game.js";
-import { createTalkSide } from "../../src/game/town/room/talkSide.js";
-import { newReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
+import { createTalkSide, REPLY_AFTER } from "../../src/game/town/room/talkSide.js";
+import { newReact, say, talkSeconds, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
 import { setFeedClock, setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
 import { resetTalkFeed, TALK_FEED } from "../../src/game/town/room/talkFeed.js";
 import { stepTalk, talkMemoryFor } from "../../src/game/town/room/talkTarget.js";
@@ -170,7 +170,7 @@ describe("the session's side", () => {
     frame(s, 100.7, me, true);
     expect(TALK_FEED.request).toBe(-1);
     frame(s, 101.5, me, false);
-    frame(s, 101.6, me, true);
+    frame(s, 102.2, me, true);
     expect(TALK_FEED.request).toBe(7);
   }, timeLimit(60_000));
 
@@ -192,7 +192,7 @@ describe("the session's side", () => {
     expect(TALK_FEED.me.inRoom).toBe(0);
   }, timeLimit(60_000));
 
-  it("shows the detective's reply 1.4 s after the person's line for 2.4 s, and not after the player walks off", () => {
+  it("shows the detective's reply 2 s after the person's line for 2.4 s, and not after the player walks off", () => {
     const s = setup();
     const me = walker(freePlace(room));
     frame(s, 100, me, false);
@@ -202,14 +202,14 @@ describe("the session's side", () => {
     TALK_FEED.replyZ = me.pos.z;
     frame(s, 100.1, me, false);
     expect(TALK_FEED.reply).toBeNull();
-    frame(s, 101.0, me, false);
+    frame(s, 101.8, me, false);
     expect(s.heard.filter((h) => h.text === "Thanks.")).toHaveLength(0);
-    frame(s, 101.6, me, false);
+    frame(s, 102.3, me, false);
     expect(s.heard.at(-1)?.text).toBe("Thanks.");
-    frame(s, 103.0, me, false);
+    frame(s, 104.2, me, false);
     expect(s.heard.at(-1)?.text).toBe("Thanks.");
     const n = s.heard.length;
-    frame(s, 104.2, me, false);
+    frame(s, 105.5, me, false);
     expect(s.heard).toHaveLength(n);
     // Walked off: nothing.
     TALK_FEED.reply = "Later.";
@@ -217,7 +217,7 @@ describe("the session's side", () => {
     TALK_FEED.replyX = me.pos.x + 20;
     TALK_FEED.replyZ = me.pos.z;
     frame(s, 110, me, false);
-    frame(s, 111.6, me, false);
+    frame(s, 112.2, me, false);
     expect(s.heard.some((h) => h.text === "Later.")).toBe(false);
   }, timeLimit(60_000));
 
@@ -249,4 +249,26 @@ describe("the session's side", () => {
     side.afterSync(undefined as never, st, 1, undefined, null);
     expect(calls.at(-1)).toEqual(["afterSync", undefined, st, 1, undefined, null]);
   }, timeLimit(60_000));
+});
+
+describe("how long a talk caption shows", () => {
+  const person = keeper();
+  it("is 1.4 s and 0.065 s a letter, at least 3 s and at most 6.5 s", () => {
+    expect(talkSeconds("x".repeat(10))).toBeCloseTo(3.0, 6);
+    expect(talkSeconds("x".repeat(40))).toBeCloseTo(1.4 + 0.065 * 40, 6);
+    expect(talkSeconds("x".repeat(70))).toBeCloseTo(5.95, 6);
+    expect(talkSeconds("x".repeat(200))).toBeCloseTo(6.5, 6);
+  });
+  it("applies to talk and remark lines only: other kinds keep 2.2 s and 0.045 s a letter", () => {
+    const s = newReact();
+    const text = "y".repeat(60);
+    say(s, person, text, "talk");
+    expect(s.said[0]!.life).toBeCloseTo(1.4 + 0.065 * 60, 6);
+    const t = newReact();
+    say(t, person, text, "greeting");
+    expect(t.said[0]!.life).toBeCloseTo(2.2 + 0.045 * 60, 6);
+  });
+  it("shows the detective's reply no sooner than 2 s after the person's line", () => {
+    expect(REPLY_AFTER).toBeGreaterThanOrEqual(2);
+  });
 });
