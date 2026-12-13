@@ -7,7 +7,7 @@ import { HOUR_S } from "../../src/game/dayClock.js";
 import { ONE_MOMENT } from "../../src/game/words.js";
 import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newReact, stepReact, type Seen } from "../../src/game/town/peopleReact.js";
-import { forgetRoomLife, stepRoomLife, inTillZone, TILL_ZONE } from "../../src/game/town/room/roomLife.js";
+import { forgetRoomLife, mayGreet, stepRoomLife, inTillZone, TILL_ZONE } from "../../src/game/town/room/roomLife.js";
 import { clearSaid, installRoomLife } from "../../src/game/town/room/roomLifeDebug.js";
 import { setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
 import { served } from "../../src/game/town/room/roomQueue.js";
@@ -103,3 +103,16 @@ describe("the keeper's zone", () => {
     }
   }, timeLimit(300_000));
 });
+
+describe("who greets the player", () => {
+  it("is a shopper who stands in the room, never one who is leaving (who waits at the door for the player to let them by and says nothing), arriving or walking", () => {
+    const a = { parked: false, moving: false, state: "dwell" };
+    expect(mayGreet(a)).toBe(true);
+    expect(mayGreet({ ...a, state: "leaving" })).toBe(false);
+    expect(mayGreet({ ...a, state: "aside" })).toBe(true);
+    expect(mayGreet({ ...a, state: "aside", resume: "leaving" })).toBe(false);
+    expect(mayGreet({ ...a, moving: true })).toBe(false);
+    expect(mayGreet({ ...a, parked: true })).toBe(false);
+  });
+});
+

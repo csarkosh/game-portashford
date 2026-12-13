@@ -193,11 +193,13 @@ describe("the hook", () => {
     const nav = navOf(room);
     const counter = nav.nodeAt("counter")!;
     const door = nav.nodeAt("door")!;
-    const len = Math.hypot(door.x - counter.x, door.z - counter.z);
-    const ux = (door.x - counter.x) / len;
-    const uz = (door.z - counter.z) / len;
-    // Away at the door's end of the room until somebody is served, then walking up to the counter at a walking pace.
-    const me = { x: counter.x + ux * 6, z: counter.z + uz * 6, vx: 0, vz: 0, onFoot: true };
+    // Away from the till and out of the doorway (where arrivals wait outside) until somebody is served, then walking up to the counter at a walking pace.
+    let wait = nav.nodes.filter((n) => n.name.startsWith("stop:") && Math.hypot(n.x - door.x, n.z - door.z) > 3)[0]!;
+    for (const n of nav.nodes) if (n.name.startsWith("stop:") && Math.hypot(n.x - door.x, n.z - door.z) > 3 && Math.hypot(n.x - counter.x, n.z - counter.z) > Math.hypot(wait.x - counter.x, wait.z - counter.z)) wait = n;
+    const len = Math.hypot(wait.x - counter.x, wait.z - counter.z);
+    const ux = (wait.x - counter.x) / len;
+    const uz = (wait.z - counter.z) / len;
+    const me = { x: wait.x, z: wait.z, vx: 0, vz: 0, onFoot: true };
     let walking = false;
     let heard: { dist: number; state: string; t: number } | null = null;
     let fEnd = 0;

@@ -126,6 +126,21 @@ describe("slices of the warm-up", () => {
     }
   }, 120_000);
 
+  it("leaves the player who comes in after a warm-up with nobody within 1.5 m, however the room was warmed", () => {
+    for (const room of groceries().slice(0, 3)) {
+      const sim = newRoomSim(room);
+      const clock = workClock(sim);
+      let T = 12.2 * HOUR_S;
+      while (!advanceSliced(sim, T, null, WARM_SLICE_MS, clock)) T += 0.05;
+      expect(sim.guard, "the people were placed without the player").toBe(true);
+      const at = arriveIn(room);
+      const me = { x: at.x, z: at.z, vx: 0, vz: 0, onFoot: true };
+      advanceSliced(sim, T + 0.1, me, WARM_SLICE_MS, clock);
+      expect(sim.guard, "cleared at the first step with the player").toBe(false);
+      for (const a of sim.actors) if (!a.parked) expect(Math.hypot(a.x - me.x, a.z - me.z), `slot ${a.slot}`).toBeGreaterThanOrEqual(1.5);
+    }
+  }, 60_000);
+
   it("works the day's plan in pieces and ends with the same plan a whole one gives", () => {
     const room = groceries()[2] as InsideRoom;
     const sliced = newRoomSim(room);

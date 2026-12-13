@@ -154,6 +154,8 @@ export type RoomSim = {
   playerAtCounter: boolean;
   /** The player of the step being stepped, for `park` to say who saw a body taken away. */
   seenBy: LocalFeed | null;
+  /** The room's people were placed without the player (a warm-up is done with none, and a room kept warm is stepped with none): the next step with the player in it clears the bodies from round them (`clearAround`). */
+  guard: boolean;
   /** Each body taken away (not walked out of the door) while the player was there: its distance from them and the cosine of its angle from their facing (2 if their facing is not known). */
   vanishes: number[];
   /** Debug and test: every visit's first start and last end, as (serial, step) pairs, when `log` is on. */
@@ -176,6 +178,11 @@ const TURN = 6;
 const ASIDE_SPEED = 1.0;
 const ASIDE_DIST = 0.55;
 const SEEN_RANGE = 9;
+/** How near the door node, or the lane from the street to it, the player must be for the doorway to be blocked (m); how near a body may be placed to the player when the room's people are put (m); how far short of the door's plane (m) an arrival waits in the street. */
+const DOORWAY_R = 1.5;
+const LANE_R = 1.0;
+const PLACE_CLEAR = 1.5;
+const IN_HOLD = OUTSIDE_M - 0.3;
 const GATE_MAX = 6;
 const CLOSE_DROP = 24;
 const CLOSE_FORCE = 16;
@@ -254,7 +261,7 @@ export function newRoomSim(room: InsideRoom): RoomSim {
   return {
     room, nav, shop, queue: newQueue(marks, counter), actors, door, out, counter, marks, blocks: roundsOf(shop, posts, keyed), keyed,
     step: 0, abs: 0, warms: 0, warming: false, ready: false, alpha: 0, pending: [], reserved: new Int32Array(nav.nodes.length), lastEnd: [-1e9, -1e9, -1e9, -1e9, -1e9], lastSlot: -1, serial: 0, started: 0, ended: 0, forced: 0, jams: 0, skipped: 0, skipWhy: [0, 0, 0, 0, 0, 0],
-    hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, seenBy: null, vanishes: [], log: null,
+    hold: false, cap: MAX_SHOPPERS, player: false, playerAtCounter: false, seenBy: null, guard: false, vanishes: [], log: null,
   };
 }
 
@@ -341,6 +348,7 @@ export function advanceSliced(sim: RoomSim, T: number, local: LocalFeed | null, 
   if (d > 0) return false;
   sim.warming = false;
   sim.ready = true;
+  sim.guard = true;
   return true;
 }
 
@@ -368,6 +376,10 @@ function stepOnce(sim: RoomSim, local: LocalFeed | null): void {
   if (sim.step % SLOT_STEPS === 0 && !sim.hold) {
     const spec = arrivalAt(sim.room, sim.step / SLOT_STEPS);
     if (spec !== null) sim.pending.push({ spec, at: sim.abs + Math.round((spec.start - tod) / STEP), born: now, mateOf: 0 });
+  }
+  if (sim.guard && local !== null) {
+    sim.guard = false;
+    clearAround(sim, local);
   }
   // The player in the line.
   let tillBlocked = false;
@@ -617,7 +629,8 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   if (kept.length === 0) return no(4);
   // The doorway must be clear of bodies and of the player, and out of the player's sight (for up to GATE_MAX s).
   // (A visit a rig operator made up comes whoever stands at the door, as the room's `goin` puts the player on its node: the body that lands on them is pushed out; the day's own wait for the player to step away.)
-  const watcher = p.forced === true ? null : local;
+  // (A body comes in from the street whoever stands in the doorway: it waits out there, `stepWalk`.)
+  const watcher = p.forced === true || sim.out !== null ? null : local;
   if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, watcher, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return "wait";
   if (watcher !== null && now - p.born < GATE_MAX && doorSeen(sim, watcher)) return "wait";
   // The first stop that is free is where it lands toward.
@@ -668,6 +681,72 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   return "done";
 }
 
+/** Whether the player stands in the doorway: within `DOORWAY_R` of the door node or `LANE_R` of the lane from the street to it. Only a room whose door is drawn propped open has a lane. */
+function doorwayBlocked(sim: RoomSim, local: LocalFeed | null): boolean {
+  if (local === null || sim.out === null) return false;
+  if (dist(local.x, local.z, sim.door.x, sim.door.z) < DOORWAY_R) return true;
+  return nearLane(sim, local.x, local.z, LANE_R);
+}
+
+/** Whether a place is within `r` of the lane from `out` to the door node. */
+function nearLane(sim: RoomSim, x: number, z: number, r: number): boolean {
+  const o = sim.out as { x: number; z: number };
+  const lx = sim.door.x - o.x;
+  const lz = sim.door.z - o.z;
+  const l2 = lx * lx + lz * lz || 1;
+  const t = Math.min(1, Math.max(0, ((x - o.x) * lx + (z - o.z) * lz) / l2));
+  return dist(x, z, o.x + lx * t, o.z + lz * t) < r;
+}
+
+/**
+ * The room's people were placed with no player in it (the warm-up, or a room kept warm): on the first step with the player there, nobody is left within `PLACE_CLEAR` of them, nor in the doorway lane while they stand
+ * in the doorway. A body that is leaving is taken away; one on a visit is held outside the door (where the street side's blur hides it) and walks in, to the stops it has left, once the way is clear. In a room whose
+ * door is drawn shut there is no outside to hold it in: it is taken away.
+ */
+function clearAround(sim: RoomSim, local: LocalFeed): void {
+  const blocked = doorwayBlocked(sim, local);
+  for (const a of sim.actors) {
+    if (a.parked) continue;
+    if (dist(a.x, a.z, local.x, local.z) >= PLACE_CLEAR && !(blocked && (dist(a.x, a.z, sim.door.x, sim.door.z) < DOORWAY_R || nearLane(sim, a.x, a.z, LANE_R)))) continue;
+    const left = a.stops.length - a.idx;
+    const first = a.stops[a.idx];
+    if (sim.out === null || a.state === "leaving" || a.leg === "exit" || a.leg === "out" || (a.slot !== STAFF_SLOT && (left <= 0 || first === undefined))) {
+      park(sim, a, false);
+      continue;
+    }
+    if (a.slot !== STAFF_SLOT && first !== undefined) {
+      releaseStop(sim, a);
+      if ((sim.reserved[first.node.id] as number) !== 0 && (sim.reserved[first.node.id] as number) !== a.serial) {
+        park(sim, a, false);
+        continue;
+      }
+      sim.reserved[first.node.id] = a.serial;
+    }
+    leave(sim.queue, a.slot);
+    a.stops = a.stops.slice(a.idx);
+    a.idx = 0;
+    a.aside = 0;
+    a.home = null;
+    a.homeTo = null;
+    a.gaveUp = false;
+    a.abandon = false;
+    a.blockT = 0;
+    a.noProgT = 0;
+    a.bestProg = 0;
+    a.speed = 0;
+    a.moving = false;
+    a.drop = false;
+    a.at = sim.door;
+    const out = sim.out;
+    a.x = a.px = a.bx = out.x;
+    a.z = a.pz = a.bz = out.z;
+    a.ox = a.oz = 0;
+    a.sx = a.x;
+    a.sz = a.z;
+    comeIn(sim, a);
+  }
+}
+
 /** Whether a body is on its way in or out along the lane beyond the door, or is about to be (a new arrival waits, so two do not meet head on in it, or crowd the doorway). */
 function laneInUse(sim: RoomSim): boolean {
   for (const o of sim.actors) if (!o.parked && (o.leg === "in" || o.leg === "out" || ((o.state === "leaving" || o.leg === "exit") && dist(o.x, o.z, sim.door.x, sim.door.z) < 3.5))) return true;
@@ -712,7 +791,7 @@ function goOut(sim: RoomSim, a: Actor): void {
 function spawnStaff(sim: RoomSim, local: LocalFeed | null): void {
   const a = sim.actors[STAFF_SLOT] as Actor;
   if (!a.parked || sim.blocks.length === 0 || sim.cap === 0) return;
-  if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, local, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return;
+  if (bodyNear(sim, sim.door.x, sim.door.z, 1.0, sim.out !== null ? null : local, null) || (sim.out !== null && (bodyNear(sim, sim.out.x, sim.out.z, 0.9, null, null) || laneInUse(sim)))) return;
   if (local !== null && doorSeen(sim, local)) {
     a.gateT += STEP;
     if (a.gateT < GATE_MAX) return;
@@ -887,7 +966,8 @@ function stepActor(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
   // A walker that has got nowhere for very long (two on one narrow way, each giving way and trying again) gives its visit up and goes for the door by any free way. It is taken away only if it cannot get there either,
   // for a further `VANISH_S`, and no one is looking at it: a body is never seen to vanish.
   if (a.route !== null) {
-    if (a.prog > a.bestProg + 0.3) {
+    if (a.leg === "in" && a.prog <= IN_HOLD + 1e-6 && doorwayBlocked(sim, local)) a.noProgT = 0;
+    else if (a.prog > a.bestProg + 0.3) {
       a.bestProg = a.prog;
       a.noProgT = 0;
     } else a.noProgT += STEP;
@@ -1029,6 +1109,9 @@ function giveUpRoute(sim: RoomSim, a: Actor): void {
 
 function desiredYaw(sim: RoomSim, a: Actor): number {
   if (a.moving && a.aside === 0 && a.route !== null) return Math.atan2(a.hx, a.hz);
+  // One leaving who waits (for the player in the doorway, or stepped aside for them) faces the door.
+  const waitsToLeave = !a.moving && (a.state === "leaving" || (a.state === "aside" && a.resume === "leaving"));
+  if (waitsToLeave && dist(a.x, a.z, sim.door.x, sim.door.z) > 0.3) return Math.atan2(sim.door.x - a.x, sim.door.z - a.z);
   if (a.aside !== 0) return a.yaw;
   switch (a.state) {
     case "look": return a.stateT < (a.spec === null ? 0.5 : a.spec.landing.pause / 2) ? Math.atan2(-sim.door.fx, -sim.door.fz) : Math.atan2(sim.counter.x - a.x, sim.counter.z - a.z);
@@ -1107,6 +1190,12 @@ function stepWalk(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: n
     }
     a.speed = a.speed < vt ? Math.min(vt, a.speed + ACC * STEP) : Math.max(vt, a.speed - DEC * STEP);
     newProg = Math.min(total, a.prog + a.speed * STEP);
+    // A body coming in from the street waits short of the door's plane (out where the street side's blur hides it) while the player stands in the doorway, and walks in once the way is clear.
+    if (a.leg === "in" && a.prog <= IN_HOLD + 1e-6 && doorwayBlocked(sim, local)) {
+      newProg = Math.min(newProg, IN_HOLD);
+      a.speed = Math.max(0, Math.min(a.speed, (newProg - a.prog) / STEP));
+      a.blocked = true;
+    }
   }
   posAt(r, newProg);
   const nx = PX.x;
@@ -1319,7 +1408,7 @@ function stepStanding(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClos
       }
       // At the door: with it propped open, out to beyond its plane in view; else out once the player is not looking that way (up to GATE_MAX s), but never in the last moments.
       if (sim.out !== null) {
-        if (!inbound(sim)) goOut(sim, a);
+        if (!inbound(sim) && !doorwayBlocked(sim, local)) goOut(sim, a);
         break;
       }
       a.gateT += STEP;
@@ -1339,7 +1428,7 @@ function stepStaff(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
     else if (a.at !== sim.door) {
       if (!startLeg(sim, a, sim.door, "exit")) stuck(sim, a);
     } else if (sim.out !== null) {
-      if (!inbound(sim)) goOut(sim, a);
+      if (!inbound(sim) && !doorwayBlocked(sim, local)) goOut(sim, a);
     }
     else {
       a.gateT += STEP;
@@ -1415,6 +1504,8 @@ function onBlocked(sim: RoomSim, a: Actor, hit: Actor, local: LocalFeed | null):
     if (replan(sim, a, local)) return;
   }
   if (a.aside >= 5) return;
+  // A body that is leaving and is held up by the player waits where it is, facing the door: it does not step aside or look for another way (the player is in the way of the door, not of its stops).
+  if (hit === PLAYER_BODY && a.state === "leaving") return;
   if (hit !== PLAYER_BODY && (hit.route === null || hit.prog < 0.05) && hit.aside === 0 && hit.speed < 0.1 && hit.state !== "landing" && hit.state !== "queue" && hit.state !== "served" && a.blockT > 0.6 && (hit.visit > a.visit || a.blockT > 4)) {
     // Someone standing in the way who has less right to the place: they make way.
     makeWay(sim, hit, a, local);

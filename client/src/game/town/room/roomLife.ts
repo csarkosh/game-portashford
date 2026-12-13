@@ -57,6 +57,11 @@ const FOREVER = 1e9;
 /** The longest the player may be away from a room (s of the people's clock) for its next frame not to be "entering". */
 const ENTER_GAP_S = 1;
 
+/** Whether a shopper may say a greeting to a player near them: one who stands in the room (stepping aside for the player counts), not one who is leaving, who waits at the door for the way to clear and says nothing. */
+export function mayGreet(a: { readonly parked: boolean; readonly moving: boolean; readonly state: string; readonly resume?: string }): boolean {
+  return !a.parked && !a.moving && a.state !== "leaving" && !(a.state === "aside" && a.resume === "leaving");
+}
+
 /** The unit's number a slot's `Seen.place` carries (`peopleParts.ts`: building * 64 + unit). */
 const placeOf = (room: InsideRoom): number => room.building * 64 + room.unit;
 
@@ -273,6 +278,8 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
   const st = stateOf(room);
   // Entering: the first frame of this room's life, or the first after the player was away from it.
   const entering = st.seen < 0 || set.clock - st.seen > ENTER_GAP_S;
+  // (Whoever the room's catch-up put near the player who has just come in is moved from round them, `roomActors.ts`.)
+  if (entering) st.sim.guard = true;
   st.seen = set.clock;
   CURRENT = st;
   bindRoomLife(st.sim);
@@ -377,7 +384,7 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
     m.blend = 1;
     m.wy = a.parked ? room.floorY - PARKED_DROP : NaN;
     // A shopper who stands near the player says one of the greetings the town has, once in a visit.
-    if (i < 4 && !a.parked && !a.moving && me !== null && s.greeted !== a.serial) {
+    if (i < 4 && me !== null && s.greeted !== a.serial && mayGreet(a)) {
       const dx = at.x - me.x;
       const dz = at.z - me.z;
       if (dx * dx + dz * dz < GREET_RANGE * GREET_RANGE) {
