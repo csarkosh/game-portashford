@@ -27,6 +27,8 @@ export type MineAir = {
   quiet(share: number): void;
   /** Stops everything at once and lets the buffers go. */
   dispose(): void;
+  /** What a measuring tool may read: for the hum, the drips and the air in turn, whether its file is there, how far its loading has come (0 not asked for, 1 loading, 2 decoded, 3 failed), whether it sounds, and the level last written. A copy. */
+  seen(): { file: boolean; state: number; sounding: boolean; level: number }[];
 };
 
 /** How long after leaving the loops are stopped and let go (s). */
@@ -233,6 +235,7 @@ export function createMineAir(deps: MineAirDeps): MineAir {
 
   return {
     frame,
+    seen: () => beds.map((bed) => ({ file: bed.url !== undefined, state: bed.state, sounding: bed.sources.length > 0, level: bed.written })),
     quiet(value) {
       share = value;
       apply(QUIET_S);

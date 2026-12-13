@@ -190,6 +190,14 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     else light(0);
   };
 
+  // What a measuring tool may read of the mine while this part lives (`globalThis.__portAshfordMine`): the place built, the lamps written last, the air's loops, and the way to the sound, for recording what is heard.
+  (globalThis as { __portAshfordMine?: unknown }).__portAshfordMine = {
+    built: () => built,
+    lamps: () => Array.from(nearest),
+    air: () => air.seen(),
+    sound: () => ({ ctx: route.ctx(), out: route.out() }),
+  };
+
   return {
     frame(inside) {
       const want = wantedOf(inside);
@@ -212,6 +220,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         light(0);
       }
       barTorch(false);
+      delete (globalThis as { __portAshfordMine?: unknown }).__portAshfordMine;
       tried = 0;
     },
   };

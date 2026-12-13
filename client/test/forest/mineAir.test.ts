@@ -280,3 +280,13 @@ describe("the mine's air, in source", () => {
     }
   });
 });
+
+describe("what a measuring tool reads of the mine's air", () => {
+  it("says nothing was asked for before a mine is entered, as a copy", () => {
+    const air = createMineAir({ ctx: () => null, out: () => null, urls: { hum: "h.mp3" } });
+    const seen = air.seen();
+    expect(seen).toEqual([{ file: true, state: 0, sounding: false, level: 0 }, { file: false, state: 0, sounding: false, level: 0 }, { file: false, state: 0, sounding: false, level: 0 }]);
+    expect(air.seen()).not.toBe(seen);
+    air.dispose();
+  });
+});
