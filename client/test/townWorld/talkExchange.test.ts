@@ -4,7 +4,7 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import type { InputCommand } from "@csarkosh/engine/sim/core";
 import { WALK_SIDE } from "../../src/game.js";
 import { createTalkSide, REPLY_AFTER } from "../../src/game/town/room/talkSide.js";
-import { newReact, say, talkSeconds, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
+import { newReact, say, stepReact, talkSeconds, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
 import { setFeedClock, setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
 import { resetTalkFeed, TALK_FEED } from "../../src/game/town/room/talkFeed.js";
 import { stepTalk, talkMemoryFor } from "../../src/game/town/room/talkTarget.js";
@@ -270,5 +270,26 @@ describe("how long a talk caption shows", () => {
   });
   it("shows the detective's reply no sooner than 2 s after the person's line", () => {
     expect(REPLY_AFTER).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("where a talk caption sits", () => {
+  const seated: Seen = { ...keeper(), seated: true };
+  it("is just over a seated speaker's own head, not at a standing person's height", () => {
+    const s = newReact();
+    say(s, seated, "Long afternoon.", "talk");
+    expect(s.said[0]!.y).toBeCloseTo(seated.y + 1.5 * seated.scale, 6);
+    const t = newReact();
+    say(t, keeper(), "Long afternoon.", "talk");
+    expect(t.said[0]!.y).toBeCloseTo(1.95, 6);
+  });
+  it("keeps the other kinds where they were, seated or not, and follows a seated head as the frame goes on", () => {
+    const s = newReact();
+    say(s, seated, "Afternoon.", "greeting");
+    expect(s.said[0]!.y).toBeCloseTo(1.95, 6);
+    const t = newReact();
+    say(t, seated, "Long afternoon.", "talk");
+    stepReact(t, [seated], [], null, 0.016, 12, () => false);
+    expect(t.said[0]!.y).toBeCloseTo(1.5, 6);
   });
 });

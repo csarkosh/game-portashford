@@ -75,6 +75,12 @@ export const GREET_NEAR = 3.4, GREET_AGAIN = 90, GREET_GAP = 2.5, GREET_WALKERS 
 export const CHAT_NEAR = 8, CHAT_GAP: readonly [number, number] = [4.5, 9];
 /** How long a line is shown (s): its least, and more for each letter; and the most lines shown at once. */
 export const SAY_LEAST = 2.2, SAY_PER_LETTER = 0.045, SAID_MOST = 4;
+/** The height over a speaker's feet at scale 1 a caption sits at (m): over a standing head; and, for talk and remark lines only, over a seated one (`Seen.y` is the floor under the seat, a sitter's head is about a metre and a third up). */
+export const CAPTION_STAND = 1.95, CAPTION_SEATED = 1.5;
+
+/** The height of the caption of a line of `kind` over the feet of `p`. */
+export const captionHeight = (p: Seen, kind: Said["kind"]): number => (kind === "talk" && p.seated ? CAPTION_SEATED : CAPTION_STAND) * p.scale;
+
 /** How long a talk or remark line shows (s): this and more for each letter, at least and at most. Other lines keep `SAY_LEAST` and `SAY_PER_LETTER`. */
 export const TALK_BASE = 1.4, TALK_PER_LETTER = 0.065, TALK_LEAST = 3.0, TALK_MOST = 6.5;
 
@@ -276,7 +282,7 @@ export const behindWall = (p: Seen): boolean => p.sheltered && p.fixed !== true;
 export function say(set: ReactSet, p: Seen, text: string, kind: Said["kind"]): void {
   if (behindWall(p)) return;
   const life = kind === "talk" ? talkSeconds(text) : SAY_LEAST + SAY_PER_LETTER * text.length;
-  const at = { key: p.key, text, x: p.x, y: p.y + 1.95 * p.scale, z: p.z, age: 0, life, kind };
+  const at = { key: p.key, text, x: p.x, y: p.y + captionHeight(p, kind), z: p.z, age: 0, life, kind };
   const own = set.said.findIndex((q) => q.key === p.key);
   if (own >= 0) {
     set.said[own] = at;
@@ -585,7 +591,7 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
     // (One outside who has been moved a way is on the ground where they now are.)
     const far = m !== undefined && set.ground !== null && !p.sheltered && Math.abs(m.ox) + Math.abs(m.oz) > 0.5;
     // (One in the water is lying in it: their words are just over it.)
-    s.y = m !== undefined && Number.isFinite(m.wy) ? Math.max(m.wy, 0) + 0.6 : (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + 1.95 * p.scale;
+    s.y = m !== undefined && Number.isFinite(m.wy) ? Math.max(m.wy, 0) + 0.6 : (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + captionHeight(p, s.kind);
   }
 
   // A person who has been out of sight a while, at rest where their schedule has them, is forgotten (their cooldowns with them).
