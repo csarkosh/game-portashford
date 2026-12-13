@@ -25,7 +25,7 @@ import { ROOM_FEED } from "./roomFeed.js";
 import { served } from "./roomQueue.js";
 import { bindRoomLife, installRoomLife, noteColdFrames, noteEnterFrame, noteFrame, noteNav, noteSaid, noteSlice, noteWarm } from "./roomLifeDebug.js";
 import { navReady } from "./roomNav.js";
-import { stepTalk } from "./talkTarget.js";
+import { GROCERY_REMARKS, stepRemarkFrame, stepTalk } from "./talkTarget.js";
 import { keyOf } from "./visits.js";
 
 export { SLOT_ACTIVITY } from "./roomActors.js";
@@ -421,6 +421,11 @@ export function stepRoomLife(set: ReactSet, people: readonly Seen[], room: Insid
       }
     }
   }
+
+  // What the room's people notice the detective doing: the line, the browsers' elbows, the till, the time spent.
+  GROCERY_REMARKS.sim = sim;
+  GROCERY_REMARKS.slots = SLOT_SEEN;
+  stepRemarkFrame(set, people, room, leave, GROCERY_REMARKS);
 
   const frameMs = now() - t0;
   noteFrame(frameMs, steps);

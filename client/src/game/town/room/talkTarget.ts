@@ -4,12 +4,15 @@ import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { HOUR_S } from "../../dayClock.js";
 import { TALK } from "../../words.js";
 import { hashN } from "../groundNoise.js";
-import { say, type ReactSet, type Seen } from "../peopleReact.js";
+import { say, type ReactSet, type Said, type Seen } from "../peopleReact.js";
 import { ROOM_FEED } from "./roomFeed.js";
 import { slotInfo, type SlotInfo } from "./roomLife.js";
 import { installRoomLife, noteSaid } from "./roomLifeDebug.js";
+import { behindPlayer, PLAYER, placeOf as queuePlaceOf, waitOf } from "./roomQueue.js";
+import type { RoomSim } from "./roomActors.js";
+import { newGate, newRemarkState, stepRemarks, type RemarkActor, type RemarkGate, type RemarkIn, type RemarkState } from "./remarks.js";
 import { onTalkReset, TALK_FEED } from "./talkFeed.js";
-import { newTalkMemory, pickLine, pickReply, type Doing, type TalkCtx, type TalkMemory, type TalkWho, type Venue4 } from "./talkPick.js";
+import { newTalkMemory, pickLine, pickRemark, pickReply, type Doing, type TalkCtx, type TalkMemory, type TalkWho, type Venue4 } from "./talkPick.js";
 
 /** How far a person may be to be talked to (m), the cone either side of the view's centre horizontally (rad) and vertically around the head (rad), and the height of a person's head over their feet at scale 1 and of the eye. */
 export const TALK_RANGE = 2.2;
@@ -145,6 +148,8 @@ function ctxOf(): TalkCtx {
  * been shoved, have left or are no longer in reach, nothing is said and the line goes with them.
  */
 export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoom | undefined, leave?: (key: number) => boolean): void {
+  // The remarks of a room that is not a grocery (the grocery's own are said by its hook, which has the room's life).
+  if (room !== undefined && room.name !== "grocery") stepRemarkFrame(set, people, room, leave, null);
   const me = ROOM_FEED.player;
   const fm = TALK_FEED.me;
   if (room === undefined || me === null || !me.onFoot || !fm.onFoot || fm.inRoom !== room.id || !aimAt(people, me, TALK_FEED.aimYaw, TALK_FEED.aimPitch, leave, room, AIM)) {
@@ -178,4 +183,164 @@ export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoo
   LAST[1] = LAST[2] as number;
   LAST[2] = AIM.key;
   TALK_FEED.pestered = LAST[0] === LAST[1] && LAST[1] === LAST[2] ? AIM.key : -1;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------- the remarks
+
+/** A room's remark state: its gate (kept across visits), this visit's detectors and when the visit began, and the people's clock at its last frame. */
+type RoomRemarks = { gate: RemarkGate; state: RemarkState; entered: number; seen: number };
+const REMARKS = new Map<InsideRoom, RoomRemarks>();
+const REMARKS_MAX = 4;
+/** A gap in the player's frames in a room over which it is a new visit (s of the people's clock). */
+const VISIT_GAP_S = 1;
+/** Where the keeper's side of a grocery's counter is: this far (m) behind the player's till mark along the counter's facing, across the counter's length. */
+const BEHIND_FROM = 0.7;
+const BEHIND_TO = 2.0;
+const BEHIND_HALF = 1.1;
+
+const IN: RemarkIn = { dt: 0, now: 0, entered: 0, me: { x: 0, z: 0, soaked: false, drunk: 0, bought: false }, inLine: false, behindPlayer: [], behindWaited: [], actors: [], pestered: false, behindCounter: false };
+const BEHIND: number[] = [];
+const WAITED: number[] = [];
+const ACTORS: RemarkActor[] = [];
+const VIEW: RemarkActor[] = [];
+for (let k = 0; k < 5; k++) ACTORS.push({ slot: k, x: 0, z: 0, job: "", state: "", blocked: false, parked: false });
+
+function remarksOf(room: InsideRoom, now: number): RoomRemarks {
+  let r = REMARKS.get(room);
+  if (r === undefined) {
+    r = { gate: newGate(), state: newRemarkState(5), entered: now, seen: now };
+    REMARKS.set(room, r);
+    while (REMARKS.size > REMARKS_MAX) {
+      const first = REMARKS.keys().next().value as InsideRoom;
+      REMARKS.delete(first);
+    }
+  } else if (now - r.seen > VISIT_GAP_S) {
+    r.state = newRemarkState(5);
+    r.entered = now;
+  }
+  r.seen = now;
+  return r;
+}
+
+/** Forgets every room's remark state (a test's, and the debug read-out's reset). */
+export function resetRemarks(): void {
+  REMARKS.clear();
+}
+
+/** The grocery's own part of a remark frame: its slots' bodies (`SLOT_SEEN` order), its sim and the keeper's seen body. */
+export type GroceryRemarks = { sim: RoomSim | null; slots: readonly Seen[] };
+/** The record the grocery's hook fills each frame (one, so a frame allocates nothing). */
+export const GROCERY_REMARKS: GroceryRemarks = { sim: null, slots: [] };
+
+/**
+ * One frame of remarks in a room the player is in on foot. The grocery gives its sim (the line, the bodies, the till); any other talkable room gives `null` and has only the soaked, drunk and pestered remarks. Says at most one
+ * line through `say` as a `"talk"` kind, from the table of the remark's kind, over the one who noticed; never over a body a reaction holds or a parked slot, and never while a talk line is on the screen.
+ */
+export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: InsideRoom, leave: ((key: number) => boolean) | undefined, g: GroceryRemarks | null): void {
+  const me = ROOM_FEED.player;
+  const fm = TALK_FEED.me;
+  if (me === null || !me.onFoot || !fm.onFoot || fm.inRoom !== room.id || venueOf(room) === null) return;
+  const r = remarksOf(room, set.clock);
+  IN.dt = ROOM_FEED.dt;
+  IN.now = set.clock;
+  IN.entered = r.entered;
+  IN.me.x = me.x;
+  IN.me.z = me.z;
+  IN.me.soaked = fm.soaked;
+  IN.me.drunk = fm.drunk;
+  // Loitering is a store's remark: a cafe, bar or restaurant has none.
+  IN.me.bought = g === null ? true : fm.bought;
+  IN.pestered = TALK_FEED.pestered >= 0;
+  IN.inLine = false;
+  IN.behindCounter = false;
+  VIEW.length = 0;
+  IN.actors = VIEW;
+  IN.behindPlayer = BEHIND;
+  IN.behindWaited = WAITED;
+  BEHIND.length = 0;
+  WAITED.length = 0;
+  const sim = g === null ? null : g.sim;
+  if (g !== null && sim !== null) {
+    const q = sim.queue;
+    IN.inLine = queuePlaceOf(q, PLAYER) !== null;
+    behindPlayer(q, BEHIND);
+    for (let k = 0; k < BEHIND.length; k++) WAITED.push(waitOf(q, BEHIND[k] as number));
+    const n = Math.min(sim.actors.length, 5);
+    for (let k = 0; k < n; k++) {
+      const a = sim.actors[k] as (typeof sim.actors)[number];
+      const o = ACTORS[k] as RemarkActor;
+      o.x = a.x;
+      o.z = a.z;
+      o.job = a.job;
+      o.state = a.state;
+      o.blocked = a.blocked;
+      o.parked = a.parked;
+      VIEW.push(o);
+    }
+    const c = sim.counter;
+    const dx = me.x - c.x;
+    const dz = me.z - c.z;
+    const back = -(dx * c.fx + dz * c.fz);
+    const lat = dx * -c.fz + dz * c.fx;
+    IN.behindCounter = back >= BEHIND_FROM && back <= BEHIND_TO && Math.abs(lat) <= BEHIND_HALF;
+  }
+  const out = stepRemarks(r.state, r.gate, IN);
+  if (out === null) return;
+  // A talk line already up is not stood on.
+  for (let i = 0; i < set.said.length; i++) if ((set.said[i] as Said).kind === "talk") return;
+  let who: Seen | null = null;
+  if (out.kind === "pestered") {
+    for (let i = 0; i < people.length; i++) if ((people[i] as Seen).key === TALK_FEED.pestered) who = people[i] as Seen;
+  } else if (out.slot >= 0) {
+    who = g !== null && sim !== null && sim.actors[out.slot]?.parked === false ? ((g.slots[out.slot] as Seen | undefined) ?? null) : null;
+  } else if (sim !== null) {
+    who = nearestKeeper(people, sim.counter);
+  } else {
+    who = nearestStaffOrCustomer(people, room, me);
+  }
+  if (who === null || (leave !== undefined && leave(who.key))) return;
+  const text = pickRemark(talkMemoryFor(TALK_FEED.seed), out.kind);
+  say(set, who, text, "talk");
+  if (out.kind === "pestered") TALK_FEED.pestered = -1;
+  const slot = g === null || sim === null ? -1 : g.slots.indexOf(who);
+  noteSaid(ROOM_FEED.hour * HOUR_S, slot, text);
+}
+
+const placeIdOf = (room: InsideRoom): number => room.building * 64 + room.unit;
+
+/** The grocery's keeper: the fixed person with no place nearest the counter. */
+function nearestKeeper(people: readonly Seen[], c: { x: number; z: number }): Seen | null {
+  let best = 16;
+  let keeper: Seen | null = null;
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i] as Seen;
+    if (p.place !== -1 || p.fixed !== true) continue;
+    const d = (p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z);
+    if (d < best) {
+      best = d;
+      keeper = p;
+    }
+  }
+  return keeper;
+}
+
+/** In a cafe, bar or restaurant: the nearest of the room's staff to the player, or, with none drawn, the nearest of its other fixed people. */
+function nearestStaffOrCustomer(people: readonly Seen[], room: InsideRoom, me: { x: number; z: number }): Seen | null {
+  const here = placeIdOf(room);
+  let best: Seen | null = null;
+  let bestD = Infinity;
+  let bestStaff = false;
+  for (let i = 0; i < people.length; i++) {
+    const p = people[i] as Seen;
+    if (p.fixed !== true || (p.place !== here && p.place !== -1)) continue;
+    const staff = p.staff === true;
+    if (bestStaff && !staff) continue;
+    const d = (p.x - me.x) * (p.x - me.x) + (p.z - me.z) * (p.z - me.z);
+    if ((staff && !bestStaff) || d < bestD) {
+      best = p;
+      bestD = d;
+      bestStaff = staff;
+    }
+  }
+  return best;
 }

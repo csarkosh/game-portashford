@@ -28,10 +28,10 @@ describe("the gate", () => {
 });
 
 describe("the detectors", () => {
-  it("close: a browser within 0.5 m for 3 s", () => {
+  it("close: a browser within 1.2 m for 3 s", () => {
     const s = newRemarkState(5);
     const g = newGate();
-    const near = { actors: [actor(2, 0.4, 0)] };
+    const near = { actors: [actor(2, 1.0, 0)] };
     expect(run(s, g, 5, 0.5, () => near)).toBeNull();
     const r = run(s, g, 1, 0.5, () => near, 1002.5);
     expect(r).toMatchObject({ kind: "close", slot: 2 });
@@ -40,13 +40,13 @@ describe("the detectors", () => {
     expect(stepRemarks(s2, newGate(), base({ dt: 2.9, actors: near.actors }))).toBeNull();
     expect(stepRemarks(s2, newGate(), base({ dt: 0.1, actors: near.actors }))?.kind).toBe("close");
   });
-  it("close: breaks if the distance goes to 0.6 m, and needs a browser who is not parked or in line", () => {
+  it("close: breaks if the distance goes to 1.4 m, and needs a browser who is not parked or in line", () => {
     const s = newRemarkState(5);
     const g = newGate();
-    stepRemarks(s, g, base({ dt: 2.5, actors: [actor(2, 0.4, 0)] }));
-    expect(stepRemarks(s, g, base({ dt: 1, actors: [actor(2, 0.6, 0)] }))).toBeNull();
-    expect(stepRemarks(s, g, base({ dt: 1, actors: [actor(2, 0.4, 0)] }))).toBeNull();
-    for (const a of [actor(2, 0.4, 0, { parked: true }), actor(2, 0.4, 0, { state: "queue" }), actor(2, 0.4, 0, { job: "read" })]) expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 5, actors: [a] }))).toBeNull();
+    stepRemarks(s, g, base({ dt: 2.5, actors: [actor(2, 1.0, 0)] }));
+    expect(stepRemarks(s, g, base({ dt: 1, actors: [actor(2, 1.4, 0)] }))).toBeNull();
+    expect(stepRemarks(s, g, base({ dt: 1, actors: [actor(2, 1.0, 0)] }))).toBeNull();
+    for (const a of [actor(2, 0.8, 0, { parked: true }), actor(2, 0.8, 0, { state: "queue" }), actor(2, 0.8, 0, { job: "read" })]) expect(stepRemarks(newRemarkState(5), newGate(), base({ dt: 5, actors: [a] }))).toBeNull();
   });
   it("block: a blocked body with the player within 1.5 m for over 4 s", () => {
     const s = newRemarkState(5);
@@ -113,7 +113,7 @@ describe("holding and the reset", () => {
     const g = newGate();
     note(g, "cut", 1000);
     const s = newRemarkState(5);
-    const near = { actors: [actor(2, 0.4, 0)] };
+    const near = { actors: [actor(2, 1.0, 0)] };
     // The gate is shut until 1008: the close remark is ready at 1003 and said at 1008.
     const r = run(s, g, 30, 0.5, () => near, 1000);
     expect(r).toMatchObject({ kind: "close" });
@@ -128,11 +128,11 @@ describe("holding and the reset", () => {
   });
   it("a new state starts with nothing kept", () => {
     const s = newRemarkState(5);
-    stepRemarks(s, newGate(), base({ dt: 2, actors: [actor(2, 0.3, 0)], behindCounter: true }));
+    stepRemarks(s, newGate(), base({ dt: 2, actors: [actor(2, 1.0, 0)], behindCounter: true }));
     const n = newRemarkState(5);
     expect(Array.from(n.closeT)).toEqual([0, 0, 0, 0, 0]);
     expect(n.behindT).toBe(0);
     expect(n.cutSlot).toBe(-1);
-    expect(stepRemarks(n, newGate(), base({ dt: 1, actors: [actor(2, 0.3, 0)] }))).toBeNull();
+    expect(stepRemarks(n, newGate(), base({ dt: 1, actors: [actor(2, 1.0, 0)] }))).toBeNull();
   });
 });

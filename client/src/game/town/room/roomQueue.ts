@@ -9,7 +9,7 @@ import type { NavNode } from "./roomNav.js";
 /** The player's id in the line. */
 export const PLAYER = -1;
 
-type Member = { who: number; place: number; wait: number; stuck: number; svc: number; patience: number };
+type Member = { who: number; place: number; wait: number; stuck: number; svc: number; patience: number; /** The queue's time when it joined. */ since: number };
 type Outcome = { who: number; paid: boolean };
 
 export type Queue = {
@@ -44,7 +44,7 @@ export function join(q: Queue, who: number, now: number, patience: number): numb
   const last = q.members[q.members.length - 1];
   const place = last === undefined ? 0 : last.place + 1;
   if (place > q.marks.length) return -1;
-  q.members.push({ who, place, wait: 0, stuck: 0, svc: 0, patience });
+  q.members.push({ who, place, wait: 0, stuck: 0, svc: 0, patience, since: q.now });
   return place;
 }
 
@@ -72,6 +72,24 @@ export const served = (q: Queue): number | null => q.servedWho;
 
 export const lengthOf = (q: Queue): number => q.members.length;
 
+/** How long (s of the queue's clock) a member has been in the line, or 0 for one who is not in it. Read only. */
+export function waitOf(q: Queue, who: number): number {
+  const at = find(q, who);
+  return at < 0 ? 0 : q.now - (q.members[at] as Member).since;
+}
+
+/** Puts into `out` (emptied first) the actors (slots, not the player) whose place is behind the player's, in the order of the line, and answers it; empty when the player is not in the line. */
+export function behindPlayer(q: Queue, out: number[]): number[] {
+  out.length = 0;
+  const at = find(q, PLAYER);
+  if (at < 0) return out;
+  for (let i = at + 1; i < q.members.length; i++) {
+    const m = q.members[i] as Member;
+    if (m.who >= 0) out.push(m.who);
+  }
+  return out;
+}
+
 /** What became of someone who was in the line since they last asked: paid at the counter, or gave up; null if neither. */
 export function outcomeOf(q: Queue, who: number): "paid" | "gaveUp" | null {
   for (let i = 0; i < q.outcomes.length; i++) {
@@ -95,7 +113,7 @@ export function playerIn(q: Queue, at: "counter" | number): void {
   let k = 0;
   while (k < q.members.length && (q.members[k] as Member).place < place) k++;
   // Whoever stood at or behind that place is behind the player now.
-  q.members.splice(k, 0, { who: PLAYER, place, wait: 0, stuck: 0, svc: 0, patience: Infinity });
+  q.members.splice(k, 0, { who: PLAYER, place, wait: 0, stuck: 0, svc: 0, patience: Infinity, since: q.now });
   for (let j = k + 1; j < q.members.length; j++) {
     const m = q.members[j] as Member;
     if (m.place <= (q.members[j - 1] as Member).place) m.place = (q.members[j - 1] as Member).place + 1;

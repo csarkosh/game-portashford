@@ -1,7 +1,7 @@
 // Which line a person says when the detective talks to them: pure, from who they are, what they are doing, the hour, the weather and the detective's state. Selection is deterministic (a session counter and hashes of the world's
 // seed), never `Math.random`, and never repeats a line of a table until the table is used up (a per-session shuffle of its lines).
 import { hashN } from "../groundNoise.js";
-import { DETECTIVE, TABLES } from "../talkWords.js";
+import { DETECTIVE, TABLES, type RemarkKind } from "../talkWords.js";
 
 export type Venue4 = "grocery" | "cafe" | "bar" | "restaurant";
 export type Doing = "browsing" | "queueing" | "served" | "reading" | "coffee" | "waiting" | "chatting";
@@ -104,4 +104,10 @@ export function pickReply(m: TalkMemory, c: TalkCtx): string | null {
   const st = stateName(c);
   const id = st !== null && hashN(m.seed, n, c.key, 78) < 0.5 ? "detective.state" : c.who === "keeper" ? "detective.keeper" : "detective.shopper";
   return draw(m, id, DETECTIVE[id.slice(10) as "keeper" | "shopper" | "state"]);
+}
+
+/** The next remark of a kind, from its table, without repeating until the table is used up (the same memory as the talk's). */
+export function pickRemark(m: TalkMemory, kind: RemarkKind): string {
+  const id = `remark.${kind}`;
+  return draw(m, id, TABLES[id] as readonly string[]);
 }

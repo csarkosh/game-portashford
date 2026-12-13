@@ -10,8 +10,8 @@ export const ANY_GAP = 8;
 export const KIND_GAP = 60;
 export const HELD_MAX = 20;
 
-/** The thresholds: waited in the line before being cut in front of (s); a browser this near (m) for this long (s); a blocked body this near (m) for over this long (s); in a store this long without buying (s); in the room this long before a soaked or drunk entry is remarked (s); behind the counter this long (s). */
-export const T = { waited: 1, closeM: 0.5, closeS: 3, blockM: 1.5, blockS: 4, loiterS: 180, entryS: 1.2, behindS: 2 } as const;
+/** The thresholds: waited in the line before being cut in front of (s); a browser this near (m; the room's life moves a browser aside from 0.9 m and keeps bodies 0.7 m off, so the plan's 0.5 m could never be met) for this long (s); a blocked body this near (m) for over this long (s); in a store this long without buying (s); in the room this long before a soaked or drunk entry is remarked (s); behind the counter this long (s). */
+export const T = { waited: 1, closeM: 1.2, closeS: 3, blockM: 1.5, blockS: 4, loiterS: 180, entryS: 1.2, behindS: 2 } as const;
 
 export type RemarkGate = { lastAny: number; last: Record<RemarkKind, number> };
 
@@ -108,7 +108,7 @@ export function stepRemarks(s: RemarkState, g: RemarkGate, i: RemarkIn): { kind:
     const dx = a.x - me.x;
     const dz = a.z - me.z;
     const d2 = dx * dx + dz * dz;
-    const near = !a.parked && (a.job === "browse" && (a.state === "dwell" || a.state === "look")) && d2 < T.closeM * T.closeM;
+    const near = !a.parked && (a.job === "browse" && (a.state === "dwell" || a.state === "look" || a.state === "aside")) && d2 < T.closeM * T.closeM;
     s.closeT[a.slot] = near ? (s.closeT[a.slot] as number) + dt : 0;
     const stuck = !a.parked && a.blocked && d2 < T.blockM * T.blockM;
     s.blockT[a.slot] = stuck ? (s.blockT[a.slot] as number) + dt : 0;
