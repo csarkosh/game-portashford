@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FLASH_CODE, emptyTownReady, townSurfaceCode } from "../../src/game/town/townMaterial.js";
-import { HAND_SWITCH, handWanted, pressLamp, resetHand, torchLit } from "../../src/game/hand/handSwitch.js";
+import { HAND_SWITCH, barTorch, handWanted, pressLamp, resetHand, toggleTorch, torchLit } from "../../src/game/hand/handSwitch.js";
 import { LAMP_BIT } from "../../src/sim/car/tuning.js";
 
 describe("the flashlight in the rooms' materials", () => {
@@ -47,5 +47,59 @@ describe("the torch's switch on foot", () => {
     HAND_SWITCH.forced = true;
     expect(handWanted(false)).toBe(true);
     resetHand();
+  });
+});
+
+describe("the torch barred inside a mine", () => {
+  it("is not lit while barred, though the switch is on, and is lit again when the bar goes", () => {
+    resetHand();
+    HAND_SWITCH.on = true;
+    barTorch(true);
+    expect(torchLit(true)).toBe(false);
+    expect(HAND_SWITCH.on).toBe(true);
+    barTorch(false);
+    expect(torchLit(true)).toBe(true);
+    resetHand();
+  });
+
+  it("does not toggle while barred, and toggles again after", () => {
+    resetHand();
+    barTorch(true);
+    toggleTorch();
+    expect(HAND_SWITCH.on).toBe(false);
+    barTorch(false);
+    toggleTorch();
+    expect(HAND_SWITCH.on).toBe(true);
+    resetHand();
+  });
+
+  it("does not flip on a press while barred, keeps the button's state, and makes no phantom flip when the bar goes", () => {
+    resetHand();
+    HAND_SWITCH.on = true;
+    barTorch(true);
+    expect(pressLamp(LAMP_BIT, LAMP_BIT, true)).toBe(false);
+    expect(HAND_SWITCH.on).toBe(true);
+    expect(HAND_SWITCH.down).toBe(true);
+    barTorch(false);
+    // The key is still held: no new press.
+    expect(pressLamp(LAMP_BIT, LAMP_BIT, true)).toBe(false);
+    expect(HAND_SWITCH.on).toBe(true);
+    pressLamp(0, LAMP_BIT, true);
+    expect(pressLamp(LAMP_BIT, LAMP_BIT, true)).toBe(true);
+    expect(HAND_SWITCH.on).toBe(false);
+    resetHand();
+  });
+
+  it("never changes the saved switch by barring, and resetHand clears the bar", () => {
+    resetHand();
+    expect(HAND_SWITCH.barred).toBe(false);
+    HAND_SWITCH.on = true;
+    barTorch(true);
+    expect(HAND_SWITCH.on).toBe(true);
+    barTorch(false);
+    expect(HAND_SWITCH.on).toBe(true);
+    barTorch(true);
+    resetHand();
+    expect(HAND_SWITCH.barred).toBe(false);
   });
 });

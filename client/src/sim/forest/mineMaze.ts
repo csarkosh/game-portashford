@@ -3,7 +3,7 @@
  * from the mouth with a few turns, drifts leaving it at right angles (some ending under fallen rock), and 3 to 5
  * chambers. Pure simulation code: one stream (constant 0x4d5a4531), exact arithmetic, a cache looked up by key.
  *
- * Row 0 is at the room's front (the mouth's wall); a cell's column runs along the front. A cell is 2 m square.
+ * Row 0 is at the room's front (the mouth's wall); a cell's column runs along the front. A cell is 3 m square, the width of a passage.
  * A cell is opened only where its four sides touch no open cell but the one it grows from, and its corners touch
  * none but the ones that also touch that cell, so parallel passages keep a cell of rock between them and no 2x2
  * block of cells is open outside a chamber.
@@ -12,7 +12,7 @@ import { hashSeed, int, next, type Rng } from "../town/rng";
 
 export const MAZE_COLS = 40;
 export const MAZE_ROWS = 40;
-export const MAZE_CELL = 2; // metres
+export const MAZE_CELL = 3; // metres
 export const MOUTH_COL = 20;
 export const ROCK = 0;
 export const DRIFT = 1;

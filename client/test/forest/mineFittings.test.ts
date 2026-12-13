@@ -8,7 +8,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { describe, expect, it } from "vitest";
 import { minePlan, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
-import { CAVED, MAZE_COLS, MAZE_ROWS, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { CAVED, MAZE_CELL, MAZE_COLS, MAZE_ROWS, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import { MARK_CLEAR, MOUTH_REACH, carRect, chuteRect, heapRect, mineFittings, type Rect } from "../../src/sim/forest/mineFittings.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
@@ -93,11 +93,11 @@ describe("a mine's fittings", () => {
 
   it("reaches no block into the first 6 m of the haulage", () => {
     for (const m of MINES) {
-      for (let k = 0; k < MOUTH_REACH / 2; k++) {
+      for (let k = 0; k < MOUTH_REACH / MAZE_CELL; k++) {
         const idx = m.maze.haulage[k] as number;
         const c = idx % MAZE_COLS;
         const r = Math.floor(idx / MAZE_COLS);
-        for (const b of rectsOf(m)) expect(b.s1 <= c * 2 + 1e-6 || b.s0 >= c * 2 + 2 - 1e-6 || b.d1 <= r * 2 + 1e-6 || b.d0 >= r * 2 + 2 - 1e-6, `${m.seed} haulage cell ${k}`).toBe(true);
+        for (const b of rectsOf(m)) expect(b.s1 <= c * MAZE_CELL + 1e-6 || b.s0 >= (c + 1) * MAZE_CELL - 1e-6 || b.d1 <= r * MAZE_CELL + 1e-6 || b.d0 >= (r + 1) * MAZE_CELL - 1e-6, `${m.seed} haulage cell ${k}`).toBe(true);
       }
     }
   });

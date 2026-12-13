@@ -10,12 +10,13 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { minePlan, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
-import { MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { MAZE_CELL, MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { MINE_BOX } from "../../src/sim/inside/designs/mine.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
 import { mineRoomOf, minePlaceOf } from "../../src/sim/inside/mineRooms.js";
 import { GLOW_FAR, GLOW_NEAR } from "../../src/game/forest/mineInside/mineOutside.js";
 import { FLOOR_LAYER, ROCK_LAYER, SPILL_AT, SPILL_PEAK, SPILL_REACH, mineInsideMesh, type MineInsideMesh } from "../../src/game/forest/mineInside/geometry.js";
-import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PANE_BOTTOM, PANE_HALF, PANE_TOP, SLEEVE_LEN } from "../../src/game/forest/mineInside/dress.js";
+import { MOUTH_BEHIND, MOUTH_ROOF, MOUTH_S, PANE_BOTTOM, PANE_HALF, PANE_TOP, PASSAGE_HALF, SLEEVE_LEN } from "../../src/game/forest/mineInside/dress.js";
 import { meanOf } from "../../src/game/town/materials.js";
 import { TOWN_LAYERS } from "../../src/game/town/townLayers.js";
 import type { MeshArrays } from "../../src/game/town/meshBuilder.js";
@@ -59,7 +60,7 @@ const toRoom = (r: InsideRoom, x: number, y: number, z: number): { s: number; y:
   y: y - r.floorY,
   d: -((x - r.ox) * r.nx + (z - r.oz) * r.nz),
 });
-const openAt = (m: MineMaze, s: number, d: number): boolean => isOpen(m, Math.floor(s / 2), Math.floor(d / 2));
+const openAt = (m: MineMaze, s: number, d: number): boolean => isOpen(m, Math.floor(s / MAZE_CELL), Math.floor(d / MAZE_CELL));
 
 describe("the mine's inside", () => {
   it("has twelve mines to draw", () => {
@@ -102,8 +103,8 @@ describe("the mine's inside", () => {
         for (let c = 0; c < MAZE_COLS; c++) {
           if (!isOpen(maze, c, r)) continue;
           cells++;
-          const ps = c * 2 + 1;
-          const pd = r * 2 + 1;
+          const ps = c * MAZE_CELL + MAZE_CELL / 2;
+          const pd = r * MAZE_CELL + MAZE_CELL / 2;
           const hit = tris.some((t) => {
             const [ax, ay, bx, by, cx, cy] = t as [number, number, number, number, number, number];
             const d0 = (bx - ax) * (pd - ay) - (by - ay) * (ps - ax);
@@ -125,9 +126,9 @@ describe("the mine's inside", () => {
       for (let i = 0; i < b.rockVertices; i++) {
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
         if (p.y <= RELIEF + TOL || p.y >= 1.95 - TOL) continue;
-        const inS = p.s - 2 * Math.floor(p.s / 2);
-        const inD = p.d - 2 * Math.floor(p.d / 2);
-        if (inS <= TOL || inS >= 2 - TOL || inD <= TOL || inD >= 2 - TOL) continue;
+        const inS = p.s - MAZE_CELL * Math.floor(p.s / MAZE_CELL);
+        const inD = p.d - MAZE_CELL * Math.floor(p.d / MAZE_CELL);
+        if (inS <= TOL || inS >= MAZE_CELL - TOL || inD <= TOL || inD >= MAZE_CELL - TOL) continue;
         expect(openAt(maze, p.s, p.d), `mine ${k} vertex ${i} at ${p.s.toFixed(3)}, ${p.y.toFixed(3)}, ${p.d.toFixed(3)}`).toBe(false);
       }
     });
@@ -147,13 +148,13 @@ describe("the mine's inside", () => {
         const c = toRoom(room, cx, cy, cz);
         // The nearest open cell's box (floor to a roof out of reach).
         let best = Infinity;
-        const c0 = Math.floor(c.s / 2);
-        const r0 = Math.max(0, Math.floor(c.d / 2));
+        const c0 = Math.floor(c.s / MAZE_CELL);
+        const r0 = Math.max(0, Math.floor(c.d / MAZE_CELL));
         for (let dr = -1; dr <= 1; dr++) {
           for (let dc = -1; dc <= 1; dc++) {
             if (!isOpen(maze, c0 + dc, r0 + dr)) continue;
-            const ps = Math.min(Math.max(c.s, (c0 + dc) * 2), (c0 + dc) * 2 + 2);
-            const pd = Math.min(Math.max(c.d, (r0 + dr) * 2), (r0 + dr) * 2 + 2);
+            const ps = Math.min(Math.max(c.s, (c0 + dc) * MAZE_CELL), (c0 + dc + 1) * MAZE_CELL);
+            const pd = Math.min(Math.max(c.d, (r0 + dr) * MAZE_CELL), (r0 + dr + 1) * MAZE_CELL);
             const py = Math.min(Math.max(c.y, 0), 9);
             const dist = Math.hypot(ps - c.s, py - c.y, pd - c.d);
             if (dist < best) {
@@ -193,10 +194,10 @@ describe("the mine's inside", () => {
           let m = Infinity;
           for (let dr = -2; dr <= 2; dr++) {
             for (let dc = -2; dc <= 2; dc++) {
-              const cc = Math.floor(px / 2) + dc;
-              const rr = Math.max(0, Math.floor(pd / 2)) + dr;
+              const cc = Math.floor(px / MAZE_CELL) + dc;
+              const rr = Math.max(0, Math.floor(pd / MAZE_CELL)) + dr;
               if (!isOpen(maze, cc, rr)) continue;
-              m = Math.min(m, Math.hypot(Math.min(Math.max(px, cc * 2), cc * 2 + 2) - px, Math.min(Math.max(py, 0), 9) - py, Math.min(Math.max(pd, rr * 2), rr * 2 + 2) - pd));
+              m = Math.min(m, Math.hypot(Math.min(Math.max(px, cc * MAZE_CELL), (cc + 1) * MAZE_CELL) - px, Math.min(Math.max(py, 0), 9) - py, Math.min(Math.max(pd, rr * MAZE_CELL), (rr + 1) * MAZE_CELL) - pd));
             }
           }
           return m;
@@ -275,12 +276,12 @@ describe("the mine's inside", () => {
         const p0 = toRoom(room, a.positions[e.a * 3] as number, a.positions[e.a * 3 + 1] as number, a.positions[e.a * 3 + 2] as number);
         const p1 = toRoom(room, a.positions[e.b * 3] as number, a.positions[e.b * 3 + 1] as number, a.positions[e.b * 3 + 2] as number);
         // The mouth's frame: along the front plane between the jambs' outer sides, or the end of a wall on it.
-        const onFront = [p0, p1].every((p) => Math.abs(p.d) < TOL && p.s > MOUTH_S - 1 - TOL && p.s < MOUTH_S + 1 + TOL);
+        const onFront = [p0, p1].every((p) => Math.abs(p.d) < TOL && p.s > MOUTH_S - PASSAGE_HALF - TOL && p.s < MOUTH_S + PASSAGE_HALF + TOL);
         // The sleeve's far end and the floor's last strip (beyond the last row of rock, up to the pane's plane).
         const onSleeveEnd = [p0, p1].every((p) => p.d <= -SLEEVE_LEN + TOL);
         if (!onFront && !onSleeveEnd) loose.push(p0);
       }
-      // The raise's hole in the roof: a square metre, eight half-metre edges round it at most, all within a metre or so of each other.
+      // The raise's hole in the roof: one lattice square, four edges round it, with room for the points the shaft shares, all within a metre or so of each other.
       expect(loose.length, `mine ${k}: loose edges at ${loose.slice(0, 4).map((p) => `${p.s.toFixed(2)},${p.y.toFixed(2)},${p.d.toFixed(2)}`).join(" ")}`).toBeLessThanOrEqual(8);
       for (const p of loose) expect(Math.hypot(p.s - (loose[0] as { s: number }).s, p.d - (loose[0] as { d: number }).d)).toBeLessThan(2.5);
     });
@@ -316,9 +317,9 @@ describe("the mine's inside", () => {
       for (let i = 0; i < n; i++) {
         const p = toRoom(room, a.positions[i * 3] as number, a.positions[i * 3 + 1] as number, a.positions[i * 3 + 2] as number);
         expect(p.s).toBeGreaterThan(-1);
-        expect(p.s).toBeLessThan(81);
+        expect(p.s).toBeLessThan(MINE_BOX + 1);
         expect(p.d).toBeGreaterThan(-MOUTH_BEHIND - 0.2);
-        expect(p.d).toBeLessThan(81);
+        expect(p.d).toBeLessThan(MINE_BOX + 1);
         expect(p.y).toBeGreaterThan(-RELIEF - TOL);
         expect(p.y).toBeLessThan(8);
       }
@@ -414,8 +415,8 @@ describe("the mine's inside", () => {
         expect(n.d).toBeCloseTo(1, 3);
       }
       expect(right - left).toBeGreaterThanOrEqual(2);
-      expect(left).toBeLessThanOrEqual(MOUTH_S - 1 + TOL);
-      expect(right).toBeGreaterThanOrEqual(MOUTH_S + 1 - TOL);
+      expect(left).toBeLessThanOrEqual(MOUTH_S - PASSAGE_HALF + TOL);
+      expect(right).toBeGreaterThanOrEqual(MOUTH_S + PASSAGE_HALF - TOL);
       expect(lo).toBeLessThanOrEqual(0);
       expect(hi).toBeGreaterThanOrEqual(MOUTH_ROOF);
       expect(lo).toBeCloseTo(PANE_BOTTOM, 3);
