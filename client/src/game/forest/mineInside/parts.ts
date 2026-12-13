@@ -9,6 +9,7 @@
  *   renderer keeps no frame for the glass (`through` null) the mouth is a plain white panel in the mine's own mesh.
  * - **Its lamps' light.** Each frame a mine is drawn, the six lamps nearest the eye (the scene's camera) are written to the cave's material with their levels (`lampLight.ts`, `caveMaterial.ts`); the frame the mine is let go they are put out. Where the scene has no camera the lamps are left as they were.
  * - **The torch is barred** (`barTorch`) while a mine is wanted: a mine's dark is its own, and the switch's setting is kept for the street.
+ * - **Its air.** The hum of the lamps, the drips and the tunnel's air play while a mine is drawn (`mineAir.ts`), the hum following the lamps' mean level and the nearest lamp's being overhead. Until audio is unlocked, and where a file is not there, nothing plays and nothing is loaded.
  * - **Its material** is the cave's (`caveMaterial.ts`, made in `townParts.ts`): the town's textured material that keeps only the torch's beam. It is made only where the town's textures are, so on a screen without them there is no mine part, and the door and
  *   `goin mine` do nothing there.
  */
@@ -25,7 +26,10 @@ import { packSurface } from "../../town/surfacePack.js";
 import { createPackedMesh, packedBytes } from "../../town/vertexPack.js";
 import { mineInsideMesh } from "./geometry.js";
 import type { Lamp } from "./dress.js";
+import { mineAirRoute } from "./mineAirRoute.js";
 import { EYE_FLOATS, LAMP_FLOATS, nearestLamps } from "./lampLight.js";
+import { createMineAir, type MineAir } from "./mineAir.js";
+import { MINE_AIR_URLS } from "./mineAirFiles.js";
 import { CAVE_LAMPS_MOST, caveLampsOf, writeCaveLamps, type CaveLamps } from "../caveMaterial.js";
 import type { TownLayerName } from "../../town/townLayers.js";
 
@@ -40,6 +44,8 @@ export type MineInsideHost = {
   through: { material: PbrMaterialProps; order: number } | null;
   /** The town's solid material, lit by the scene and read by no torch, which draws what stands beyond the pane (`mineOutside.ts`); null with `through`. */
   outside: { material: PbrMaterialProps; order: number } | null;
+  /** The route to the game's sound: its context and the bus the mine's air joins, each null while audio is not unlocked; absent in play, where the forest's side of the sound bus gives it (`mineAirRoute.ts`); a test hands its own. */
+  audio?: { ctx(): AudioContext | null; out(): AudioNode | null };
 };
 export type MineInsideParts = { frame(inside: Inside | undefined): void; built(): number; dispose(): void };
 
@@ -63,6 +69,12 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   const nearest = new Float32Array(CAVE_LAMPS_MOST * LAMP_FLOATS);
   /** The eye and the time, as `nearestLamps` takes them. */
   const at = new Float64Array(EYE_FLOATS);
+  /** The mine's air, through the host's route to the sound or, in play, the forest's own (`mineAirRoute.ts`). */
+  const route = host.audio ?? mineAirRoute;
+  const air: MineAir = createMineAir({ ctx: route.ctx, out: route.out, urls: MINE_AIR_URLS });
+  /** The mean level of the lamps written last, and how far overhead the nearest is (1 within a metre of the eye's place, 0 from four metres), for the air. */
+  let litMean = 1;
+  let underLamp = 0;
 
   const drop = (): void => {
     if (outsideMesh !== null) {
@@ -103,7 +115,20 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     at[1] = eye[13] as number;
     at[2] = eye[14] as number;
     at[3] = performance.now() / 1000;
-    light(nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST));
+    const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST);
+    light(count);
+    if (count === 0) {
+      litMean = 1;
+      underLamp = 0;
+      return;
+    }
+    let sum = 0;
+    for (let i = 0; i < count; i++) sum += nearest[i * LAMP_FLOATS + 3] as number;
+    litMean = sum / count;
+    const dx = (nearest[0] as number) - (at[0] as number);
+    const dz = (nearest[2] as number) - (at[2] as number);
+    const near = Math.sqrt(dx * dx + dz * dz);
+    underLamp = near <= 1 ? 1 : near >= 4 ? 0 : (4 - near) / 3;
   };
 
   const build = (place: number): void => {
@@ -174,11 +199,13 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         setRoomDrawn(built === mine || missing);
         lamp();
       }
+      air.frame(mine !== 0 && built === mine, litMean, underLamp);
     },
     built() {
       return built;
     },
     dispose() {
+      air.dispose();
       drop();
       if (tried !== 0) {
         setRoomDrawn(true);
