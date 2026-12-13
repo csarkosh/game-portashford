@@ -36,6 +36,8 @@ export type Entry = {
   kind: Kind;
   /** What the string is, where it is seen and who says it, for a translator. */
   context: string;
+  /** A line of the talk tables (`town/talkWords.ts`): its translation is in the language's talk table (`tables/talk/<id>.json`), fetched once the game is running, not in the main table. */
+  talk?: true;
 };
 
 /** The words of `words.ts` that are not translated: the title stays as it is in every language. */
@@ -324,7 +326,7 @@ function peopleEntries(): Entry[] {
   for (const [venue, lines] of Object.entries(PEOPLE.CHATTER)) for (const line of lines) out.push({ text: line, kind: "caption", context: CHATTER_CONTEXT[venue] ?? venue });
   for (const line of Object.values(PEOPLE.LIFE_CAPTIONS)) out.push({ text: line, kind: "heard", context: "Closed caption for the murmur of people heard through a building's wall. Keep the square brackets." });
   // What a person says when the player talks to them (`town/talkWords.ts`): one flat list of tables, each with its own speaker.
-  for (const [table, lines] of Object.entries(TALK_TABLES)) for (const line of lines) out.push({ text: line, kind: "caption", context: talkContext(table) });
+  for (const [table, lines] of Object.entries(TALK_TABLES)) for (const line of lines) out.push({ text: line, kind: "caption", context: talkContext(table), talk: true });
   return out;
 }
 

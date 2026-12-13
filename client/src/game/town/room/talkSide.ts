@@ -10,6 +10,7 @@ import { INTERACT_BIT } from "../../../sim/car/tuning.js";
 import { FOOT } from "../../../sim/car/types.js";
 import { BUYING, INSIDE, isInRoom } from "../../../sim/inside/rooms.js";
 import { drinksNow } from "../../../sim/needs/needs.js";
+import { loadTalkTable } from "../../../i18n/talkTable.js";
 import { doorLine } from "../../doors.js";
 import { HAND_SWITCH } from "../../hand/handSwitch.js";
 import { TALK } from "../../words.js";
@@ -23,6 +24,8 @@ const REPLY_AFTER = 1.4;
 const REPLY_FOR = 2.4;
 const LOCKOUT = 1.0;
 const DT_MAX = 0.25;
+/** The seconds of play on foot after which the talk table of the player's language is fetched in the background (the cold open and the drive-in are done by then). */
+const TALK_TABLE_AFTER = 5;
 /** How far the player may be from where the person stood for the answer to show (m). */
 const REPLY_NEAR = TALK_RANGE + 1;
 
@@ -31,6 +34,8 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
   const soak: Soak = { wet: 0 };
   let wasDown = false;
   let lastT = -1;
+  let playedFor = 0;
+  let tableAsked = false;
   let lockedUntil = -Infinity;
   // The room the player was last in (0 none) and whether a bought order has been had since entering it.
   let roomId = 0;
@@ -72,6 +77,11 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
       const dt = lastT < 0 ? 0 : Math.min(DT_MAX, Math.max(0, t - lastT));
       lastT = t;
       const onFoot = self.ride.phase === FOOT;
+      // A few seconds into play on foot the session is running and the opening has handed over: the talk table's fetch begins (once, in an idle moment).
+      if (!tableAsked && onFoot && (playedFor += dt) >= TALK_TABLE_AFTER) {
+        tableAsked = true;
+        loadTalkTable();
+      }
       const inRoomNow = isInRoom(self.inside) ? self.inside.place : 0;
       if (inRoomNow !== roomId) {
         roomId = inRoomNow;

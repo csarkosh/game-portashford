@@ -2,6 +2,7 @@
 // (`leave`), that is parked under the floor or that is not the room's is never chosen, so no line is offered at a hidden body.
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { HOUR_S } from "../../dayClock.js";
+import { talkReady } from "../../../i18n/talkTable.js";
 import { TALK } from "../../words.js";
 import { hashN } from "../groundNoise.js";
 import { say, type ReactSet, type Said, type Seen } from "../peopleReact.js";
@@ -175,6 +176,8 @@ export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoo
   let who: Seen | null = null;
   for (let i = 0; i < people.length; i++) if ((people[i] as Seen).key === AIM.key) who = people[i] as Seen;
   if (who === null) return;
+  // A language whose talk table has not landed yet: nothing is said (never a stall, never the English line).
+  if (!talkReady()) return;
   const mem = talkMemoryFor(TALK_FEED.seed);
   const ctx = ctxOf();
   const picked = pickLine(mem, ctx);
@@ -306,6 +309,7 @@ export function stepRemarkFrame(set: ReactSet, people: readonly Seen[], room: In
     who = nearestStaffOrCustomer(people, room, me);
   }
   if (who === null || (leave !== undefined && leave(who.key))) return;
+  if (!talkReady()) return;
   const text = pickRemark(talkMemoryFor(TALK_FEED.seed), out.kind);
   say(set, who, text, "talk");
   if (out.kind === "pestered") TALK_FEED.pestered = -1;
