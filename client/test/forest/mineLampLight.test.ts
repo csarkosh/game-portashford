@@ -22,7 +22,10 @@ function bodyOf(source: string, name: string): string {
   return strip(source.slice(open, close + 2));
 }
 
-const lampsAt = (xs: readonly number[]): { x: number; y: number; z: number }[] => xs.map((x) => ({ x, y: 3, z: 0 }));
+/** Lit lamps at these places along x, each followed by a dead one far off, as every second lamp of a mine is dead. */
+const DEAD = { x: 1000, y: 3, z: 0 };
+const lit = <T,>(lamps: readonly T[]): (T | typeof DEAD)[] => lamps.flatMap((l) => [l, DEAD]);
+const lampsAt = (xs: readonly number[]): { x: number; y: number; z: number }[] => lit(xs.map((x) => ({ x, y: 3, z: 0 })));
 
 describe("the nearest lamps", () => {
   it("lists the six nearest of ten, nearest first, with their levels", () => {
@@ -33,9 +36,13 @@ describe("the nearest lamps", () => {
     const xs: number[] = [];
     for (let i = 0; i < n; i++) xs.push(out[i * LAMP_FLOATS] as number);
     expect(xs).toEqual([1, 2, 3, 4, 5, 6]);
-    // The lamp at x = 1 is the fourth in the list (index 3): a failing one; x = 2 is index 1: steady.
+    // The lamp at x = 7 is the third lit one (index 4): a failing one; x = 1 is index 6 and x = 2 index 2: steady.
+    expect(out[3]).toBe(1);
     expect(out[LAMP_FLOATS + 3]).toBe(1);
-    expect(out[3]).toBe(failingLevel(3, 1.25));
+    const seventh = nearestLamps(list, eyeAt(7, 3, 0, 1.25), out, 1);
+    expect(seventh).toBe(1);
+    expect(out[3]).toBeCloseTo(failingLevel(4, 1.25), 6);
+    nearestLamps(list, eyeAt(0, 3, 0, 1.25), out, 6);
     expect(out[2]).toBe(0);
     expect(out[1]).toBe(3);
   });
@@ -51,7 +58,7 @@ describe("the nearest lamps", () => {
 
   it("counts height and depth in the distance", () => {
     const out = new Float32Array(24);
-    const list = [{ x: 0, y: 10, z: 0 }, { x: 0, y: 3, z: 4 }, { x: 5, y: 3, z: 0 }];
+    const list = lit([{ x: 0, y: 10, z: 0 }, { x: 0, y: 3, z: 4 }, { x: 5, y: 3, z: 0 }]);
     nearestLamps(list, eyeAt(0, 3, 0, 0), out, 6);
     expect([out[2], out[6], out[10]]).toEqual([4, 0, 0]);
     expect([out[1], out[5], out[9]]).toEqual([3, 3, 10]);
@@ -62,12 +69,12 @@ describe("a lamp's level", () => {
   it("is exactly 1 for every lamp but the failing ones", () => {
     for (let i = 0; i < 2000; i++) {
       const t = i * 0.0371;
-      for (let index = 0; index < 20; index++) if (index % 5 !== 3) expect(failingLevel(index, t)).toBe(1);
+      for (let index = 0; index < 20; index++) if (index % 10 !== 4) expect(failingLevel(index, t)).toBe(index % 2 === 1 ? 0 : 1);
     }
   });
 
   it("is a failing lamp's blinking: some below half, mostly 0.9 or more, and three drops a second at the most", () => {
-    for (const index of [3, 8, 13, 48]) {
+    for (const index of [4, 14, 24, 54]) {
       const v: number[] = [];
       for (let i = 0; i < 120 * 60; i++) v.push(failingLevel(index, i / 60));
       expect(Math.min(...v), `lamp ${index}`).toBeLessThan(0.5);

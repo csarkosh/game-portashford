@@ -1,7 +1,7 @@
 /**
  * Which of a mine's lamps light the rock about the player, and how brightly. The cave's material takes six (`CAVE_LAMPS_MOST`, `caveMaterial.ts`) as x, y, z and a level each; this file picks the nearest six to the player and gives each its level for the moment.
  *
- * Every fifth lamp (the fourth of each five) is failing: its level is 1 most of the time, with irregular sags and blinks, a few a second at the most. The others are steady.
+ * Every second lamp is dead, so the lit ones hang two lamps apart and the rock between them is nearly dark. Of the lit ones one in five is failing: its level is 1 most of the time, with irregular sags and blinks, a few a second at the most. The others are steady.
  * Nothing here allocates: the running best is kept in the array the caller hands in.
  */
 
@@ -17,7 +17,7 @@ function hash2(a: number, b: number): number {
 }
 
 /**
- * A lamp's level at a time: exactly 1 for a steady lamp. A failing one (`index % 5 === 3`) mostly burns at 1. Each second holds 15 ticks and two slots for a blink, one in ticks 0 to 7 and one in ticks 8 to 14, each used or not by a hash of the lamp and the second; a used slot's tick
+ * A lamp's level at a time: 0 for a dead lamp (every second one), exactly 1 for a steady one. A failing one (`index % 10 === 4`) mostly burns at 1. Each second holds 15 ticks and two slots for a blink, one in ticks 0 to 7 and one in ticks 8 to 14, each used or not by a hash of the lamp and the second; a used slot's tick
  * drops the lamp to between 0 and 0.4. So any one second of time, which can reach into two of the seconds, holds three blinks at the most (one slot can fall twice in it only if the other falls once at most). On a slower hash (2.3 a second) a lamp sags to between 0.8 and 1, never below half.
  */
 export function failingLevel(index: number, seconds: number): number {
@@ -29,7 +29,8 @@ export function failingLevel(index: number, seconds: number): number {
  * the heap, and whole numbers this small are not.
  */
 export function failingCent(index: number, whole: number, tick: number, slowTick: number): number {
-  if (index % 5 !== 3) return 100;
+  if (index % 2 === 1) return 0;
+  if (index % 10 !== 4) return 100;
   const inSecond = tick - whole * 15;
   const h = hash2(index * 7919 + 13, whole);
   const first = (h & 1) !== 0 && inSecond === (h >>> 1) % 8;
@@ -49,7 +50,7 @@ const BEST = new Float64Array(6);
 export const EYE_FLOATS = 4;
 
 /**
- * Writes the `most` (at most 6) lamps nearest the eye into `out` as x, y, z, level (the level at the eye's time, by the lamp's place in `lamps`), nearest first, and returns how many were written. The eye is an array (x, y, z, seconds) and
+ * Writes the `most` (at most 6) lit lamps nearest the eye into `out` as x, y, z, level (the level at the eye's time, by the lamp's place in `lamps`), nearest first, and returns how many were written. The eye is an array (x, y, z, seconds) and
  * not four numbers, for the reason `failingCent` gives.
  */
 export function nearestLamps(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], eye: Float64Array, out: Float32Array, most: number): number {
@@ -63,7 +64,8 @@ export function nearestLamps(lamps: readonly { readonly x: number; readonly y: n
   const slowTick = Math.floor(seconds * 2.3) | 0;
   const limit = most < 6 ? most : 6;
   let n = 0;
-  for (let i = 0; i < lamps.length; i++) {
+  // The lit lamps alone: a dead one (every second) lights nothing and takes no place among the six.
+  for (let i = 0; i < lamps.length; i += 2) {
     const l = lamps[i] as { readonly x: number; readonly y: number; readonly z: number };
     const dx = l.x - x;
     const dy = l.y - y;
