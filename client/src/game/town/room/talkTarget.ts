@@ -1,6 +1,7 @@
 // Who the player can talk to: the person in the room the view's centre is on, within 2.2 m. `aimAt` is one pass over the drawn people with no allocation, into a record the caller keeps. A body that a reaction holds
 // (`leave`), that is parked under the floor or that is not the room's is never chosen, so no line is offered at a hidden body.
-import type { InsideRoom } from "../../../sim/inside/rooms.js";
+import { footOf } from "../../../sim/inside/kinds.js";
+import { inRoom, type InsideRoom } from "../../../sim/inside/rooms.js";
 import { HOUR_S } from "../../dayClock.js";
 import { talkReady } from "../../../i18n/talkTable.js";
 import { TALK } from "../../words.js";
@@ -17,6 +18,8 @@ import { newTalkMemory, pickLine, pickRemark, pickReply, type Doing, type TalkCt
 
 /** How far a person may be to be talked to (m), the cone either side of the view's centre horizontally (rad) and vertically around the head (rad), and the height of a person's head over their feet at scale 1 and of the eye. */
 export const TALK_RANGE = 2.2;
+/** How far a keeper is talked to across their own counter (m). */
+export const TALK_RANGE_COUNTER = 3.0;
 export const AIM_YAW = (20 * Math.PI) / 180;
 export const AIM_PITCH = (15 * Math.PI) / 180;
 const HEAD = 1.62;
@@ -46,6 +49,47 @@ export function doingOf(job: string, state: string): Doing {
   if (job === "wait") return "waiting";
   return "browsing";
 }
+
+/**
+ * Whether the line from (`ax`, `az`) to (`bx`, `bz`) crosses a counter of the room (an item whose kind names a counter: the cafe's, the bar's), in the item's own frame (`ha` along the way it faces, `hb` across it).
+ */
+export function acrossCounter(room: InsideRoom, ax: number, az: number, bx: number, bz: number): boolean {
+  const a = inRoom(room, ax, az);
+  const b = inRoom(room, bx, bz);
+  for (const it of room.design.items) {
+    if (!it.kind.includes("counter")) continue;
+    const foot = footOf(it.kind, it.p);
+    if (foot === null) continue;
+    const cs = room.s0 + it.s;
+    // The segment in the counter's frame: u along its facing, v across it.
+    const u0 = (a.s - cs) * it.face.s + (a.d - it.d) * it.face.d;
+    const v0 = -(a.s - cs) * it.face.d + (a.d - it.d) * it.face.s;
+    const u1 = (b.s - cs) * it.face.s + (b.d - it.d) * it.face.d;
+    const v1 = -(b.s - cs) * it.face.d + (b.d - it.d) * it.face.s;
+    let lo = 0;
+    let hi = 1;
+    for (const [p0, p1, h] of [[u0, u1, foot.ha], [v0, v1, foot.hb]] as const) {
+      const dp = p1 - p0;
+      if (Math.abs(dp) < 1e-9) {
+        if (Math.abs(p0) > h) {
+          hi = -1;
+          break;
+        }
+        continue;
+      }
+      let t0 = (-h - p0) / dp;
+      let t1 = (h - p0) / dp;
+      if (t0 > t1) [t0, t1] = [t1, t0];
+      lo = Math.max(lo, t0);
+      hi = Math.min(hi, t1);
+    }
+    if (lo <= hi) return true;
+  }
+  return false;
+}
+
+/** Whether a drawn person of a cafe, bar or restaurant is its keeper: staff, or on their feet (a designed room's people carry no role, and its customers all sit). */
+export const isKeeperOf = (s: Seen, venue: Venue4): boolean => (venue === "grocery" ? s.place === -1 : s.staff === true || !s.seated);
 
 const wrap = (a: number): number => {
   while (a > Math.PI) a -= 2 * Math.PI;
@@ -77,7 +121,9 @@ export function aimAt(people: readonly Seen[], p: { x: number; y: number; z: num
     const dx = x - p.x;
     const dz = z - p.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
-    if (dist >= TALK_RANGE) continue;
+    const keeperHere = venue !== "grocery" && isKeeperOf(s, venue);
+    if (dist >= (keeperHere ? TALK_RANGE_COUNTER : TALK_RANGE)) continue;
+    if (dist >= TALK_RANGE && !acrossCounter(room, p.x, p.z, x, z)) continue;
     const ang = Math.abs(wrap(Math.atan2(dx, dz) - yaw));
     if (ang > AIM_YAW) continue;
     // The view's elevation is minus its pitch; the head is `HEAD` over the feet.
@@ -98,7 +144,7 @@ export function aimAt(people: readonly Seen[], p: { x: number; y: number; z: num
       if (slot !== null) {
         out.who = slot.slot === ROUNDS_SLOT ? "rounds" : slot.kind === "regular" ? "regular" : "shopper";
         out.doing = doingOf(slot.job, slot.state);
-      } else if (venue === "grocery" ? s.place === -1 : s.staff === true) {
+      } else if (isKeeperOf(s, venue)) {
         out.who = "keeper";
         out.doing = "browsing";
       } else {
@@ -338,13 +384,14 @@ function nearestKeeper(people: readonly Seen[], c: { x: number; z: number }): Se
 /** In a cafe, bar or restaurant: the nearest of the room's staff to the player, or, with none drawn, the nearest of its other fixed people. */
 function nearestStaffOrCustomer(people: readonly Seen[], room: InsideRoom, me: { x: number; z: number }): Seen | null {
   const here = placeIdOf(room);
+  const venue = venueOf(room) ?? "cafe";
   let best: Seen | null = null;
   let bestD = Infinity;
   let bestStaff = false;
   for (let i = 0; i < people.length; i++) {
     const p = people[i] as Seen;
     if (p.fixed !== true || (p.place !== here && p.place !== -1)) continue;
-    const staff = p.staff === true;
+    const staff = isKeeperOf(p, venue);
     if (bestStaff && !staff) continue;
     const d = (p.x - me.x) * (p.x - me.x) + (p.z - me.z) * (p.z - me.z);
     if ((staff && !bestStaff) || d < bestD) {

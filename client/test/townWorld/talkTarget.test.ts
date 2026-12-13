@@ -7,7 +7,8 @@ import { aimAt, doingOf, newTalkAim, type TalkAim } from "../../src/game/town/ro
 import { doorLine } from "../../src/game/doors.js";
 import { resetTalkFeed, TALK_FEED } from "../../src/game/town/room/talkFeed.js";
 import { GET_UP, TALK } from "../../src/game/words.js";
-import { INSIDE, insideRooms, newInside, SITTING, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { footOf } from "../../src/sim/inside/kinds.js";
+import { fromRoom, INSIDE, insideRooms, newInside, SITTING, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import type { Walker } from "../../src/sim.js";
@@ -61,14 +62,16 @@ describe("aiming at a person", () => {
     expect(aim([person(1, 0, 1.5, { fixed: false })])).toBe(-1);
     expect(aim([person(1, 0, 1.5, { place: placeOf(cafe) })])).toBe(1);
   });
-  it("sets who and doing: staff are keepers, others customers (a few regulars)", () => {
+  it("sets who and doing: staff and those on their feet are keepers (the designed rooms' people carry no role), the seated are customers (a few regulars)", () => {
     const out = newTalkAim();
     expect(aim([person(1, 0, 1.5, { staff: true })], { out })).toBe(1);
     expect(out.who).toBe("keeper");
     expect(out.venue).toBe("cafe");
+    expect(aim([person(2, 0, 1.5)], { out })).toBe(2);
+    expect(out.who).toBe("keeper");
     const who = new Set<string>();
     for (let k = 1; k < 60; k++) {
-      aim([person(k, 0, 1.5)], { out });
+      aim([person(k, 0, 1.5, { seated: true })], { out });
       who.add(out.who);
     }
     expect([...who].sort()).toEqual(["customer", "regular"]);
@@ -151,6 +154,39 @@ describe("the keepers of the cafe, bar and restaurant", () => {
     // The controller reads this: how many rooms of each kind offer a talk.
     process.stderr.write(`talk offered: ${JSON.stringify(per)}\n`);
     for (const row of Object.values(per)) expect(row.offered).toBeGreaterThan(0);
+  }, timeLimit(120_000));
+
+  it("the keeper is talked to across their counter from 2.85 m, and not from as far with no counter between", () => {
+    const seeds = [...new Set([...GAME_SEEDS, ...HEAVY_SEEDS])];
+    let tried = 0;
+    for (const seed of seeds) {
+      for (const room of insideRooms(seed)) {
+        if (room.name !== "cafe" && room.name !== "bar") continue;
+        const it = room.design.items.find((i) => i.kind === "cafe_counter" || i.kind === "bar_counter");
+        if (it === undefined) continue;
+        const foot = footOf(it.kind, it.p);
+        const ha = foot === null ? 0.35 : foot.ha;
+        const at = (k: number, along = 0): { x: number; z: number } => fromRoom(room, room.s0 + it.s + it.face.s * k - it.face.d * along, it.d + it.face.d * k + it.face.s * along);
+        const me = at(ha + 1.1);
+        const keeperAt = at(-(ha + 1.1));
+        const yawTo = (p: { x: number; z: number }): number => Math.atan2(p.x - me.x, p.z - me.z);
+        const feet = { x: me.x, y: room.floorY, z: me.z };
+        const keeper = person(7, keeperAt.x, keeperAt.z, { y: room.floorY, place: placeOf(room) });
+        const out = newTalkAim();
+        expect(Math.hypot(keeperAt.x - me.x, keeperAt.z - me.z)).toBeGreaterThan(2.5);
+        expect(aimAt([keeper], feet, yawTo(keeperAt), 0, undefined, room, out), `${room.name} ${room.id} of ${seed} across`).toBe(true);
+        expect(out.who).toBe("keeper");
+        // The same distance on the player's own side of the counter: out of reach.
+        const same = at(ha + 1.1 + 2.85);
+        const keeperNear = person(7, same.x, same.z, { y: room.floorY, place: placeOf(room) });
+        expect(aimAt([keeperNear], feet, yawTo(same), 0, undefined, room, newTalkAim()), `${room.name} ${room.id} of ${seed} same side`).toBe(false);
+        // A seated customer across the counter is a customer, not reached from so far.
+        const sitter = person(8, keeperAt.x, keeperAt.z, { y: room.floorY, place: placeOf(room), seated: true });
+        expect(aimAt([sitter], feet, yawTo(keeperAt), 0, undefined, room, newTalkAim())).toBe(false);
+        tried++;
+      }
+    }
+    expect(tried).toBeGreaterThan(0);
   }, timeLimit(120_000));
 
   it("the lodging's clerk gets none", () => {
