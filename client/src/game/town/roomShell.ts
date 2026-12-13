@@ -369,25 +369,13 @@ export function frontWall(c: Ctx, r: Pick<RoomIn, "door" | "openings"> & { reado
     const ua = sgn * Math.cos(PROP_ANGLE);
     const ud = Math.sin(PROP_ANGLE);
     const free = { a: hinge + ua * dw, d: d0 + ud * dw };
-    // A face from the hinge to the free edge (its normal turns the wall's `a` to `d`: (-ud, ua)), and its back from the free edge to the hinge.
-    const face = (ya: number, yb: number, side: 1 | -1, albedo: Rgb, mat: MatRef, glass: boolean): void => {
-      const na = -ud * side;
-      const nd = ua * side;
-      const o = 0.02 * side;
-      const q = (a: number, d: number, y: number): Vec3 => xp(xf, a + (-ud) * o, d + ua * o, floorY + y);
-      const lit = (a: number, d: number, y: number): Rgb => shade(c, albedo, a, d, y, 0);
-      const pts = side === 1
-        ? ([[hinge, d0, ya], [free.a, free.d, ya], [free.a, free.d, yb], [hinge, d0, yb]] as const)
-        : ([[free.a, free.d, ya], [hinge, d0, ya], [hinge, d0, yb], [free.a, free.d, yb]] as const);
-      const draw = (): void => withMat(mat, () => out.poly(pts.map(([a, d, y]) => q(a, d, y)), xd(xf, na, nd), pts.map(([a, d, y]) => lit(a, d, y)), undefined, { glow: 1 }));
-      if (glass) out.withHours(0, draw);
-      else draw();
-    };
-    for (const side of [1, -1] as const) {
-      face(0, 0.8, side, leaf, "boards", false);
-      face(0.8, leafTop, side, PANE, "painted", true);
-      if (doorHead - leafTop > 0.06) face(leafTop, doorHead - 0.05, side, leaf, "boards", false);
-    }
+    // The leaf is a thin closed box (a board kick panel, glass over it, a board over that), so that nothing of it is a face with its back seen.
+    const mid = { a: hinge + (ua * dw) / 2, d: d0 + (ud * dw) / 2 };
+    const dir = { x: ua, z: ud };
+    const glass = scaled(PANE, 0.9);
+    fbox(c, mid.a, mid.d, 0, 0.8, dw / 2, 0.02, dir, leaf, scaled(leaf, 1.1));
+    fbox(c, mid.a, mid.d, 0.8, leafTop - 0.8, dw / 2, 0.02, dir, glass, glass);
+    if (doorHead - leafTop > 0.06) fbox(c, mid.a, mid.d, leafTop, doorHead - 0.05 - leafTop, dw / 2, 0.02, dir, leaf, scaled(leaf, 1.1));
     // The wedge: a small block under the free edge, on the floor.
     withMat("wood", () => fbox(c, free.a - ua * 0.05, free.d + 0.0, 0, 0.05, 0.07, 0.03, { x: ud, z: -ua }, [0.55, 0.45, 0.3], [0.6, 0.5, 0.34]));
     return;
