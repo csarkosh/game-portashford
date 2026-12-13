@@ -159,6 +159,48 @@ describe("the grocery rooms drawn", () => {
     expect(most).toBeLessThan(1.7 * cafeMost);
   }, 300_000);
 
+  it("lays the mercantile's counter so that the keeper is in clear view (nothing above the counter within 0.45 m of the keeper's place along it), hangs the scale 0.5 m beyond the specials board's span over the clerk's side, and the ceiling as dark boards", () => {
+    let merc = 0;
+    for (const seed of SEEDS) {
+      for (const room of insideRooms(seed).filter((r) => r.name === "grocery")) {
+        if (room.design.dressing!.character !== "mercantile") continue;
+        merc++;
+        const label = `${seed} room ${room.id}`;
+        const it = room.design.items.find((i) => i.kind === "checkout_belt")!;
+        const keeper = room.design.people[0]!;
+        const rOf = (s: number, d: number): number => -(s - it.s) * it.face.d + (d - it.d) * it.face.s;
+        const rk = rOf(keeper.s, keeper.d);
+        expect(Math.abs(rk), `${label}: the keeper stands at the counter's middle`).toBeLessThan(0.1);
+        const { g, out } = context();
+        ITEMS.checkout_belt!(g, it);
+        const a = out.finish();
+        const n = a.positions.length / 3;
+        let nearest = Infinity;
+        const rod: number[] = [];
+        for (let i = 0; i < n; i++) {
+          const dx = a.positions[i * 3]! - it.s;
+          const dz = a.positions[i * 3 + 2]! - it.d;
+          const y = a.positions[i * 3 + 1]!;
+          const f = dx * it.face.s + dz * it.face.d;
+          const r = -dx * it.face.d + dz * it.face.s;
+          // Anything taller than 0.25 m above the counter's 0.95 m top, on the counter's width.
+          if (y > 0.95 + 0.25 + 1e-6 && Math.abs(f) < 0.45) nearest = Math.min(nearest, Math.abs(r - rk));
+          if (y > 2.99 && Math.abs(f + 0.2) < 0.0085) rod.push(r);
+        }
+        expect(nearest, `${label}: the nearest tall counter-top piece to the keeper`).toBeGreaterThanOrEqual(0.45 - 1e-6);
+        expect(rod.length, `${label}: the scale's rod`).toBeGreaterThan(0);
+        const rs = (Math.min(...rod) + Math.max(...rod)) / 2;
+        expect(Math.abs(rs - (it.p[3] === 1 ? 1 : -1) * (it.p[4] ?? 0)), `${label}: the rod hangs where the item says`).toBeLessThan(0.02);
+        const board = room.design.decor.find((d) => d.kind === "chalkboard");
+        if (board !== undefined) expect(Math.abs(rs - rOf(board.s, board.d)), `${label}: the scale is beyond the specials board's span`).toBeGreaterThanOrEqual(board.w / 2 + 0.5 - 1e-6);
+        expect(room.design.slabs.find((sl) => sl.kind === "ceiling")!.mat, `${label}: the ceiling is a calm dark paint`).toBe("ceiling_dark");
+        const boards = room.design.items.find((i) => i.kind === "ceiling_tiles");
+        expect(boards?.p[4], `${label}: joints between boards`).toBe(1);
+      }
+    }
+    expect(merc).toBeGreaterThan(2);
+  }, 300_000);
+
   it("uses the new kinds: every grocery has a checkout belt, a gondola and a notice board; some have a chiller wall, produce bins and baskets", () => {
     const seen: Record<string, number> = {};
     for (const seed of SEEDS) {

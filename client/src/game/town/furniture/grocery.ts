@@ -10,7 +10,7 @@
 import type { Decor, Item } from "../../../sim/inside/design.js";
 import { hash01, type Rgb } from "../meshBuilder.js";
 import { CREAM, GREY, LID, WHITE, bottle, panelOf, pack, piece, scale, stockBoard } from "./groceryGoods.js";
-import { hotCase, marketStands, register, showcase } from "./groceryCounter.js";
+import { hangingScale, hotCase, marketStands, register, showcase } from "./groceryCounter.js";
 import type { Geo } from "./kit.js";
 
 /** The packs' colours, as a multiple of `painted`'s albedo: dry goods in warm colours, tins and jars in cool ones. */
@@ -254,14 +254,21 @@ export function checkoutBelt(g: Geo, it: Item): void {
   const t0 = -h + 0.08;
   const t1 = t0 + 0.4;
   const rm = (t0 + t1) / 2;
+  // `it.p[3]` is the sign of `r` toward the door (1, or -1); `u` is the place along the counter from the keeper (at 0), positive toward the door.
+  const dir = it.p[3] === 1 ? 1 : -1;
+  const span = (u0: number, u1: number): [number, number] => [Math.min(dir * u0, dir * u1), Math.max(dir * u0, dir * u1)];
   if (merc) {
-    // The customers' side is a long worn counter at the desk's height, a showcase on it; no belt.
+    // The customers' side is a long worn counter at the desk's height. Along it from the end away from the door: the showcase with its jars (customers' side) and the bag stand (keeper's side); then a clear 0.9 m before the keeper (nothing above the
+    // counter within 0.45 m of the keeper's place); then, toward the door, the brass register beside the keeper (keys toward the keeper, back to the customers) and the hot case on the customers' side.
     L.box(0, 0.4, -h + 0.5, h, 0, 0.92, mat, body);
     L.box(0, 0.4, -h + 0.5, h, 0.92, 0.95, mat, top);
-    L.box(0.02, 0.38, h - 0.08, h, 0.95, 0.99, "dark_wood", { tint: [2.0, 1.6, 1.3] });
-    showcase(L, h, len);
-    register(L, g, rm);
-    hotCase(L, g, t1 + 0.05, t1 + 0.45, key);
+    L.box(0.02, 0.38, -dir * (h - 0.08), -dir * h, 0.95, 0.99, "dark_wood", { tint: [2.0, 1.6, 1.3] });
+    if (h - 0.04 - 0.5 >= 0.2) showcase(L, ...span(-h + 0.04, -0.5));
+    const k = Math.min(1, (h - 0.5) / 0.4);
+    register(L, dir * (0.5 + 0.2 * k), k);
+    const u1 = Math.min(0.95, h - 0.02);
+    hotCase(L, g, ...span(Math.max(0.5, u1 - 0.4), u1), key, 0.42);
+    hangingScale(L, g, dir * (it.p[4] ?? -1.15));
   } else {
     // The belt: its cabinet (painted laminate with a stripe of the shop's colour), the belt itself (near black, with pale ribs), the two rails and the gate at its end.
     L.box(0, 0.4, -h + 0.5, h, 0, 0.78, "painted", body);
@@ -285,13 +292,14 @@ export function checkoutBelt(g: Geo, it: Item): void {
     marketStands(L, h - 0.55, -h + 0.38);
     hotCase(L, g, t1 + 0.05, t1 + 0.45, key);
   }
-  // The bag stand at the far end: a foot plate, two posts, a rail and three bags hung from it (two white, one brown).
-  L.box(-0.32, -0.06, h - 0.38, h - 0.06, 0.95, 0.97, "painted", { tint: GREY });
-  for (const r of [h - 0.35, h - 0.09]) L.box(-0.2, -0.18, r - 0.01, r + 0.01, 0.97, 1.3, "painted", { tint: CREAM });
-  L.box(-0.215, -0.165, h - 0.35, h - 0.09, 1.28, 1.3, "painted", { tint: CREAM });
+  // The bag stand at the far end: a foot plate, two posts, a rail and three bags hung from it (two white, one brown). The mercantile's stands at the end away from the door.
+  const sg = merc ? -dir : 1;
+  L.box(-0.32, -0.06, sg * (h - 0.38), sg * (h - 0.06), 0.95, 0.97, "painted", { tint: GREY });
+  for (const r of [sg * (h - 0.35), sg * (h - 0.09)]) L.box(-0.2, -0.18, r - 0.01, r + 0.01, 0.97, 1.3, "painted", { tint: CREAM });
+  L.box(-0.215, -0.165, sg * (h - 0.35), sg * (h - 0.09), 1.28, 1.3, "painted", { tint: CREAM });
   const bags: readonly Rgb[] = [[1.7, 1.7, 1.65], [1.3, 0.9, 0.55], [1.7, 1.7, 1.65]];
   bags.forEach((c, k) => {
-    const r = h - 0.3 + k * 0.095;
+    const r = sg * (h - 0.3 + k * 0.095);
     L.box(-0.235, -0.145, r - 0.035, r + 0.035, 1.02, 1.27, "painted", { tint: c });
   });
 }

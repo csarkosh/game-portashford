@@ -40,13 +40,19 @@ export function floorWear(g: Geo, it: Item): void {
   L.poly([[lo, a, 0.008], [hi, a, 0.008], [hi, b, 0.008], [lo, b, 0.008]], [0, 0, 1], mat, { tint });
 }
 
-/** Acoustic ceiling tiles of 0.6 m: thin dark lines between them and a few stained brown (`p0` width, `p1` the first `d`, `p2` the last, `p3` a seed). */
+/** Acoustic ceiling tiles of 0.6 m (with `p4` 1 instead the mercantile's joints between old boards, one 0.14 m apart from the next across the width, along the depth): thin dark lines between them and a few stained brown (`p0` width, `p1` the first `d`, `p2` the last, `p3` a seed). */
 export function ceilingTiles(g: Geo, it: Item): void {
   const L = g.at(0, 0, { s: 1, d: 0 });
   const w = it.p[0] ?? 6;
   const d0 = it.p[1] ?? 0.15;
   const d1 = it.p[2] ?? 8;
   const y = g.ceiling - 0.004;
+  if (it.p[4] === 1) {
+    // The mercantile's old boards: one long thin joint per 0.14 m across the width, running the room's depth, a dark brown on the ceiling's dark paint.
+    const joint: Rgb = [0.05, 0.04, 0.03];
+    for (let x = 0.14; x < w - 0.05; x += 0.14) L.poly([[x - 0.004, d0, y], [x + 0.004, d0, y], [x + 0.004, d1, y], [x - 0.004, d1, y]], [0, 0, -1], "painted", { tint: joint });
+    return;
+  }
   const T = 0.6;
   const line: Rgb = [0.55, 0.55, 0.52];
   for (let x = T; x < w - 0.05; x += T) L.poly([[x - 0.006, d0, y], [x + 0.006, d0, y], [x + 0.006, d1, y], [x - 0.006, d1, y]], [0, 0, -1], "painted", { tint: line });

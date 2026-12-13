@@ -46,6 +46,9 @@ const TOWARD_FRONT: Spot = { s: 0, d: -1 };
 /** The checkout belt's middle from the side wall (1.0 m for the clerk's aisle and half its 0.8 m depth), the customers' face of it, and the place a customer stands (0.55 m from it). */
 const BELT_S = 1.4;
 const COUNTER_FACE = 1.8;
+/** How far from the keeper, along the counter, the mercantile's hanging scale hangs (the specials board is 1.3 m wide on the keeper, and the scale is 0.5 m beyond its end); at the counter's far end, over the clerk's side. */
+const SCALE_FROM = 1.15;
+const SCALE_U = -SCALE_FROM;
 const SPOT_S = 2.35;
 /** A free run of stock is 0.6 m deep, a pair back to back 1.22 m, and an aisle beside one is at least 1.4 m clear. */
 const RUN_DEEP = 0.6;
@@ -149,6 +152,9 @@ export function aisleDesign(site: AisleSite): Design {
   const merc = character === "mercantile";
   const ch = merc ? 0 : 1;
   const look = PALETTES[palette] as (typeof PALETTES)[number];
+  // The checkout's own frame turns `r` (along the counter) toward the door when the checkout is on the right and away from it when on the left (`checkout_belt`'s `p3`: -1 or 1), and the mercantile's hanging scale (`p4`) hangs
+  // `SCALE_FROM` from the keeper along the counter (negative: away from the door): 0.5 m beyond the end of the specials board's 1.3 m span, which is centred on the keeper.
+  const doorR = left ? -1 : 1;
 
   // The layouts are written for the checkout on the left: `X` turns a place into the room's, `F` a facing.
   const X = (s: number): number => (left ? s : cm(W - s));
@@ -171,12 +177,15 @@ export function aisleDesign(site: AisleSite): Design {
     b.reserve({ s0: at - 0.5, s1: at + 0.5, d0: hall - 0.5, d1: spotD + 0.5 });
   };
 
-  // The mercantile's floor is worn dark planks and its ceiling tongue-and-groove boards; the market's is cream vinyl with dark squares over it (`floor_checker`) under acoustic tiles.
+  // The mercantile's floor is worn dark planks and its ceiling dark boards (a calm dark paint with joint lines every 0.14 m along the depth); the market's is cream vinyl with dark squares over it (`floor_checker`) under acoustic tiles.
   b.slab({ kind: "floor", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [0.8, 0.7, 0.65] : [1.15, 1.13, 1.05] });
-  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: merc ? "dark_wood" : "painted", tint: merc ? [0.6, 0.5, 0.45] : look.ceiling });
+  b.slab({ kind: "ceiling", s0: 0, s1: W, d0: FRONT_WALL, d1: D, y: H, thick: 0, mat: merc ? "ceiling_dark" : "painted", tint: merc ? [0.4, 0.33, 0.26] : look.ceiling });
   if (!merc) {
     b.item("floor_checker", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, palette], { anywhere: true });
     b.item("ceiling_tiles", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, site.id], { anywhere: true });
+  } else {
+    // Old dark boards running the room's depth: a thin darker joint every 0.14 m (`ceiling_tiles`' `p4` 1).
+    b.item("ceiling_tiles", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, site.id, 1], { anywhere: true });
   }
   b.surface({ kind: "floor", s0: 0, s1: W, d0: 0, d1: D, y: 0 });
 
@@ -250,7 +259,7 @@ export function aisleDesign(site: AisleSite): Design {
   };
   /** The checkout down the left wall: a belt `len` long at depth `d`, its clerk's aisle behind it shut by sideboards, a strip light over the till; the keeper's desk is the belt's own. */
   const wallBelt = (len: number, d: number): void => {
-    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len, palette, ch], { gap: 0, anywhere: true });
+    put("checkout_belt", BELT_S, d, TOWARD_RIGHT, [len, palette, ch, doorR, SCALE_U], { gap: 0, anywhere: true });
     for (let t = d - len / 2 + 0.6; t <= d + len / 2; t += 1.2) put("sideboard", 0.25, t, TOWARD_RIGHT, [], { gap: 0, anywhere: true });
     b.light({ s: X(0.9), d: cm(d - len / 2 + 0.8), y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
   };
@@ -386,7 +395,7 @@ export function aisleDesign(site: AisleSite): Design {
     const tillD = 1.55;
     const spotD = cm(tillD + 0.4 + 0.55);
     route(tillS, spotD);
-    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len, palette, ch], { gap: 0, anywhere: true });
+    put("checkout_belt", tillS, tillD, TOWARD_BACK, [len, palette, ch, doorR, cm(0.4 + len / 2 - SCALE_FROM >= 0.3 ? -SCALE_FROM : SCALE_FROM)], { gap: 0, anywhere: true });
     put("slat_screen", cm(0.4 + len + 0.07), 0.66, TOWARD_RIGHT, [0.96], { gap: 0, anywhere: true, margin: 0.01 });
     b.light({ s: X(tillS), d: 0.9, y: 2.2, kind: "strip", power: 0.8, reach: 2.0, tone: [1, 0.88, 0.62] });
     b.reserve(left ? { s0: 0.3, s1: cm(tillS + 1.4), d0: 1.9, d1: 3.3 } : { s0: cm(W - tillS - 1.4), s1: cm(W - 0.3), d0: 1.9, d1: 3.3 });
@@ -573,7 +582,7 @@ export function aisleDesign(site: AisleSite): Design {
       right: { mat: "painted", tint: look.wall, wainscot: { h: min(1.1, H - 1.2), mat: "painted", tint: look.wainscot }, skirt: "oak" },
       back: { mat: "painted", tint: look.wall, skirt: "oak" },
       floor: merc ? "dark_wood" : "painted",
-      ceiling: merc ? "dark_wood" : "painted",
+      ceiling: merc ? "ceiling_dark" : "painted",
     },
     mood: merc ? { exposure: 1.2, ambient: [1, 0.88, 0.7], ambientK: 0.08, day: 1.0, bounce: 1.4 } : { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
     marks: [{ name: "counter", s: X(layout.spot.s), d: layout.spot.d, y: 0 }],
