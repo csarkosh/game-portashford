@@ -18,6 +18,7 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/inside/groceryHours.test.ts": 30,
   "test/inside/groceryBuy.test.ts": 15,
   "test/inside/groceryFamily.test.ts": 40,
+  "test/inside/groceryMarks.test.ts": 20,
   "test/inside/groceryArrangements.test.ts": 45,
   "test/townWorld/groceryMesh.test.ts": 40,
   "test/townWorld/insideBuild.test.ts": 45,
