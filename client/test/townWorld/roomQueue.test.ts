@@ -117,4 +117,17 @@ describe("the till's line", () => {
     expect(placeOf(q, 6)?.index).toBe(0);
     expect(served(q)).toBe(6);
   });
+
+  it("sends away whoever the player's place pushes past the last mark, and takes no one behind a player on the last mark", () => {
+    const q = make(3);
+    join(q, 1, 0, 30);
+    join(q, 2, 0, 30);
+    playerIn(q, 2);
+    expect(placeOf(q, 2)).toBeNull();
+    expect(outcomeOf(q, 2)).toBe("gaveUp");
+    expect(placeOf(q, PLAYER)?.index).toBe(2);
+    const r = make(2);
+    playerIn(r, 2);
+    expect(join(r, 7, 0, 30)).toBe(-1);
+  });
 });

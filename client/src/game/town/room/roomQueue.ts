@@ -43,6 +43,7 @@ export function join(q: Queue, who: number, now: number, patience: number): numb
   for (let i = q.outcomes.length - 1; i >= 0; i--) if ((q.outcomes[i] as Outcome).who === who) q.outcomes.splice(i, 1);
   const last = q.members[q.members.length - 1];
   const place = last === undefined ? 0 : last.place + 1;
+  if (place > q.marks.length) return -1;
   q.members.push({ who, place, wait: 0, stuck: 0, svc: 0, patience });
   return place;
 }
@@ -98,6 +99,13 @@ export function playerIn(q: Queue, at: "counter" | number): void {
   for (let j = k + 1; j < q.members.length; j++) {
     const m = q.members[j] as Member;
     if (m.place <= (q.members[j - 1] as Member).place) m.place = (q.members[j - 1] as Member).place + 1;
+  }
+  // Whoever is pushed past the last mark has no place in the line: they go.
+  for (let j = q.members.length - 1; j > k; j--) {
+    const m = q.members[j] as Member;
+    if (m.place <= q.marks.length) continue;
+    q.outcomes.push({ who: m.who, paid: false });
+    q.members.splice(j, 1);
   }
 }
 
