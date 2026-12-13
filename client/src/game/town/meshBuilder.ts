@@ -259,6 +259,25 @@ export function takeStackedMs(): number {
   return v;
 }
 
+/** A face's box is held in the cells of this size (m) of the plane's own two axes, and a box of more cells than `STACK_CELLS` is held as wide. */
+const STACK_CELL = 0.5;
+const STACK_CELLS = 64;
+const STACK_ROW = 4194304;
+
+type StackEntry = { n: readonly [number, number, number]; d: number; b: readonly number[]; seen: number };
+type Stack = { all: StackEntry[]; cells: Map<number, StackEntry[]>; wide: StackEntry[] };
+
+/** The cells (u from, u to, v from, v to) a box covers, or null when it is not finite or covers too many. */
+function cellsOf(b: readonly number[]): [number, number, number, number] | null {
+  if (!Number.isFinite(b[0]) || !Number.isFinite(b[1]) || !Number.isFinite(b[2]) || !Number.isFinite(b[3])) return null;
+  const u0 = Math.floor((b[0] as number) / STACK_CELL);
+  const u1 = Math.floor((b[1] as number) / STACK_CELL);
+  const v0 = Math.floor((b[2] as number) / STACK_CELL);
+  const v1 = Math.floor((b[3] as number) / STACK_CELL);
+  if ((u1 - u0 + 1) * (v1 - v0 + 1) > STACK_CELLS) return null;
+  return [u0, u1, v0, v1];
+}
+
 const DECAL_GAP = 0.0032;
 const DECAL_STEP = 0.0035;
 
@@ -334,7 +353,36 @@ export class MeshBuilder {
    * depth buffer can hold them apart (a picture's mount on its frame, a plate on a plate, a mark on the floor): the decals of a room are laid in
    * the order they are painted, each over the one before.
    */
-  private readonly stack = new Map<string, { n: readonly [number, number, number]; d: number; b: readonly number[]; look: string; solid: boolean }[]>();
+  private readonly stack = new Map<number, Stack>();
+  /** A counter that marks which faces a query has already met, so a face held by several cells is met once. */
+  private query = 0;
+
+  /**
+   * The faces of a key that may overlap a box: those a cell of the box holds (a face overlapping the box by more than 2 mm shares a cell with it), the wide faces, and, for a box of too many cells, all of them.
+   * Each once. The faces stood apart from are the same whichever order they are met in.
+   */
+  private candidates(list: Stack, b: readonly number[]): StackEntry[] {
+    const span = cellsOf(b);
+    if (span === null) return list.all;
+    const mark = ++this.query;
+    const out: StackEntry[] = [];
+    for (const e of list.wide) {
+      e.seen = mark;
+      out.push(e);
+    }
+    for (let iu = span[0]; iu <= span[1]; iu++) {
+      for (let iv = span[2]; iv <= span[3]; iv++) {
+        const cell = list.cells.get(iu * STACK_ROW + iv);
+        if (cell === undefined) continue;
+        for (const e of cell) {
+          if (e.seen === mark) continue;
+          e.seen = mark;
+          out.push(e);
+        }
+      }
+    }
+    return out;
+  }
 
   /**
    * Notes a face and (`move`) returns how far to move it along its normal so that it lies at least `DECAL_STEP` from every face it overlaps that
@@ -345,17 +393,18 @@ export class MeshBuilder {
   private stacked(points: readonly Vec3[], nx: number, ny: number, nz: number, move: boolean, look = "", solid = false): number {
     const t0 = performance.now();
     try {
-      return this.stackedInner(points, nx, ny, nz, move, look, solid);
+      return this.stackedInner(points, nx, ny, nz, move);
     } finally {
       stackedMs += performance.now() - t0;
     }
   }
 
-  private stackedInner(points: readonly Vec3[], nx: number, ny: number, nz: number, move: boolean, look = "", solid = false): number {
+  private stackedInner(points: readonly Vec3[], nx: number, ny: number, nz: number, move: boolean): number {
     const kx = Math.round(nx * 50);
     const ky = Math.round(ny * 50);
     const kz = Math.round(nz * 50);
-    const key = `${kx},${ky},${kz}`;
+    // (The key's three parts each lie in -50 to 50 for a unit normal.)
+    const key = ((kx + 1024) * 2048 + (ky + 1024)) * 2048 + (kz + 1024);
     const list = this.stack.get(key);
     // The plane's axes, from the key's own normal: along it level (or `x` for a floor) and up it (or `z`).
     const kl = Math.hypot(kx, ky, kz) || 1;
@@ -388,24 +437,43 @@ export class MeshBuilder {
     }
     let push = 0;
     if (move && list !== undefined) {
-      for (let tries = 0; tries < 8; tries++) {
-        let need = 0;
-        let hit = false;
-        for (const e of list) {
-          const sd = e.n[0] * (cx + nx * push) + e.n[1] * (cy + ny * push) + e.n[2] * (cz + nz * push) - e.d;
-          if (Math.abs(sd) >= DECAL_GAP) continue;
-          if (Math.min(b[1] as number, e.b[1] as number) - Math.max(b[0] as number, e.b[0] as number) <= 0.002 || Math.min(b[3] as number, e.b[3] as number) - Math.max(b[2] as number, e.b[2] as number) <= 0.002) continue;
-          hit = true;
-          need = Math.max(need, DECAL_STEP - sd);
+      const near = this.candidates(list, b);
+      if (near.length > 0) {
+        for (let tries = 0; tries < 8; tries++) {
+          let need = 0;
+          let hit = false;
+          for (const e of near) {
+            const sd = e.n[0] * (cx + nx * push) + e.n[1] * (cy + ny * push) + e.n[2] * (cz + nz * push) - e.d;
+            if (Math.abs(sd) >= DECAL_GAP) continue;
+            if (Math.min(b[1] as number, e.b[1] as number) - Math.max(b[0] as number, e.b[0] as number) <= 0.002 || Math.min(b[3] as number, e.b[3] as number) - Math.max(b[2] as number, e.b[2] as number) <= 0.002) continue;
+            hit = true;
+            need = Math.max(need, DECAL_STEP - sd);
+          }
+          if (!hit) break;
+          push += need;
         }
-        if (!hit) break;
-        push += need;
       }
     }
     // (A shift along the normal moves a face in its plane's own axes by the normal's lean from the key's.)
-    const entry = { n: [nx, ny, nz] as const, d: nx * cx + ny * cy + nz * cz + push, b, look, solid };
-    if (list === undefined) this.stack.set(key, [entry]);
-    else list.push(entry);
+    const entry: StackEntry = { n: [nx, ny, nz] as const, d: nx * cx + ny * cy + nz * cz + push, b, seen: 0 };
+    let held = list;
+    if (held === undefined) {
+      held = { all: [], cells: new Map(), wide: [] };
+      this.stack.set(key, held);
+    }
+    held.all.push(entry);
+    const span = cellsOf(b);
+    if (span === null) held.wide.push(entry);
+    else {
+      for (let iu = span[0]; iu <= span[1]; iu++) {
+        for (let iv = span[2]; iv <= span[3]; iv++) {
+          const ck = iu * STACK_ROW + iv;
+          const cell = held.cells.get(ck);
+          if (cell === undefined) held.cells.set(ck, [entry]);
+          else cell.push(entry);
+        }
+      }
+    }
     return push;
   }
 
