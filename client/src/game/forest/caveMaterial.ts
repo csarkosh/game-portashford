@@ -9,6 +9,7 @@
  * vignette is applied at the same point and is lost with the haze.
  *
  * - The torch's wide cone and the light near the lens (`caveBeam.wgsl`): the town's beam is a hot spot alone, which in a tunnel is a disc on black.
+ * - The mine's lamps (`caveLamps.wgsl`): the six nearest the player, their positions and levels written each frame by the mine's part (`writeCaveLamps`), lit into the same glow.
  *
  * Each piece of code is in its own file under `shaders/`.
  */
@@ -16,6 +17,8 @@ import type { MaterialPlugin } from "@babylonjs/lite";
 import caveBeamSource from "./shaders/caveBeam.wgsl?raw";
 import caveClearSource from "./shaders/caveClear.wgsl?raw";
 import caveDarkSource from "./shaders/caveDark.wgsl?raw";
+import caveLampsSource from "./shaders/caveLamps.wgsl?raw";
+import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engine/game/lite/pluginUniforms";
 
 /** A shader file's code without its comment lines. */
 const code = (source: string): string => source.replace(/^\s*\/\/[^\n]*\n/gm, "").trim();
@@ -28,13 +31,74 @@ export const CAVE_CLEAR_CODE = code(caveClearSource);
 /** The torch's wide cone and near light, at the diffuse update (after the town's surface code, which leaves the surface's colour and its normal). */
 export const CAVE_BEAM_CODE = code(caveBeamSource).replace(/\n/g, "");
 
-/** Keeps only the glow of a surface. Laid after the town's surface plugin, whose `townGlowC` and `material.townGlow` it reads. */
-export function caveDarkPlugin(): MaterialPlugin {
+/** The lamps' light at the diffuse update, after the torch's cone: adds the nearest lamps' light into `caveHalo`. */
+export const CAVE_LAMPS_CODE = code(caveLampsSource).replace(/\n/g, "");
+
+/** How many lamps the cave's material lights at once. */
+export const CAVE_LAMPS_MOST = 6;
+
+/** The lamps' tint: a mine's bulbs are a little green. */
+export const CAVE_LAMP_TINT: readonly [number, number, number, number] = [0.5, 0.95, 0.42, 1];
+
+/** The lamps' uniforms: `caveLampP0` to `caveLampP5` (x, y, z and a level, 0 for none) and `caveLampTint`; `rows` holds the same six arrays, to write by index. */
+export type CaveRow = number[];
+export type CaveLamps = { readonly uniforms: Record<string, CaveRow>; readonly rows: readonly CaveRow[] };
+
+function emptyCaveLamps(): CaveLamps {
+  const uniforms: Record<string, number[]> = {};
+  const rows: number[][] = [];
+  for (let i = 0; i < CAVE_LAMPS_MOST; i++) {
+    const row = [0, 0, 0, 0];
+    uniforms[`caveLampP${i}`] = row;
+    rows.push(row);
+  }
+  uniforms.caveLampTint = [...CAVE_LAMP_TINT];
+  return { uniforms, rows };
+}
+
+/** The cave plugin: a plain material plugin that also carries its lamps' state, `lamps`. */
+export type CaveDarkPlugin = MaterialPlugin & { readonly lamps: CaveLamps };
+
+/** Keeps only the glow of a surface. Laid after the town's surface plugin, whose `townGlowC` and `material.townGlow` it reads. Lights the lamps `writeCaveLamps` has written. */
+export function caveDarkPlugin(): CaveDarkPlugin {
+  const lamps = emptyCaveLamps();
+  const fields: readonly UniformField[] = uniformFields(lamps.uniforms);
   return {
     name: "CaveDark",
     priority: CAVE_DARK_PRIORITY,
-    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);var<private> caveHalo:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_UPDATE_DIFFUSE: CAVE_BEAM_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : null),
+    lamps,
+    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);var<private> caveHalo:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_UPDATE_DIFFUSE: CAVE_BEAM_CODE + CAVE_LAMPS_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : null),
+    getUniforms: () => ({ ubo: [...fields] }),
+    writeUbo(data, offsets) {
+      writeUniforms(data, offsets, lamps.uniforms);
+    },
   };
+}
+
+/** The lamps' state of a cave material (the one its `CaveDark` plugin carries), null for a material that has none. */
+export function caveLampsOf(material: { plugins?: readonly unknown[] }): CaveLamps | null {
+  const list = material.plugins;
+  if (list === undefined) return null;
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i] as { name?: string; lamps?: CaveLamps };
+    if (p.name === "CaveDark" && p.lamps !== undefined) return p.lamps;
+  }
+  return null;
+}
+
+/** Writes `count` lamps (four floats each in `lamps`: x, y, z, level) into the state and puts out the rest. The caller marks the material's uniforms dirty. Allocates nothing. */
+export function writeCaveLamps(state: CaveLamps, lamps: Float32Array, count: number): void {
+  for (let i = 0; i < CAVE_LAMPS_MOST; i++) {
+    const row = state.rows[i] as CaveRow;
+    if (i < count) {
+      row[0] = lamps[i * 4] as number;
+      row[1] = lamps[i * 4 + 1] as number;
+      row[2] = lamps[i * 4 + 2] as number;
+      row[3] = lamps[i * 4 + 3] as number;
+    } else {
+      row[3] = 0;
+    }
+  }
 }
 
 /** Takes the air's haze back. `afterAir` is the air's own priority (`ATMOSPHERE_PRIORITY`). */

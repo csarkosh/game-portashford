@@ -7,20 +7,26 @@
  *   never left in the dark (the sim puts them in the street).
  * - **The exit** is a pane of the rooms' through glass (`roomGlass.ts`: the blurred kept frame with its ink line, drawn opaque after the break) with the apron, track and forest beyond it on the town's solid material (lit by the day, read by no torch), each a mesh of its own built and let go with the mine; where the
  *   renderer keeps no frame for the glass (`through` null) the mouth is a plain white panel in the mine's own mesh.
+ * - **Its lamps' light.** Each frame a mine is drawn, the six lamps nearest the eye (the scene's camera) are written to the cave's material with their levels (`lampLight.ts`, `caveMaterial.ts`); the frame the mine is let go they are put out. Where the scene has no camera the lamps are left as they were.
+ * - **The torch is barred** (`barTorch`) while a mine is wanted: a mine's dark is its own, and the switch's setting is kept for the street.
  * - **Its material** is the cave's (`caveMaterial.ts`, made in `townParts.ts`): the town's textured material that keeps only the torch's beam. It is made only where the town's textures are, so on a screen without them there is no mine part, and the door and
  *   `goin mine` do nothing there.
  */
-import { addToScene, disposeMeshGpu, removeFromScene, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
+import { addToScene, disposeMeshGpu, markMaterialUboDirty, removeFromScene, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import { minePlan } from "../../../sim/forest/mine.js";
 import { mineMaze } from "../../../sim/forest/mineMaze.js";
 import { MINE_CELL_BIAS, MINE_PLACE, mineRoomOf } from "../../../sim/inside/mineRooms.js";
 import { isMinePlace, type Inside } from "../../../sim/inside/rooms.js";
 import { setRoomDrawn } from "../../insideReady.js";
+import { barTorch } from "../../hand/handSwitch.js";
 import { wantedOf } from "../../town/insideParts.js";
 import { packSurface } from "../../town/surfacePack.js";
 import { createPackedMesh, packedBytes } from "../../town/vertexPack.js";
 import { mineInsideMesh } from "./geometry.js";
+import type { Lamp } from "./dress.js";
+import { EYE_FLOATS, LAMP_FLOATS, nearestLamps } from "./lampLight.js";
+import { CAVE_LAMPS_MOST, caveLampsOf, writeCaveLamps, type CaveLamps } from "../caveMaterial.js";
 import type { TownLayerName } from "../../town/townLayers.js";
 
 export type MineInsideHost = {
@@ -50,6 +56,13 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   /** The pane of through glass and the forest beyond it, held while the mine is. */
   let glass: Mesh | null = null;
   let outsideMesh: Mesh | null = null;
+  /** The lamps of the mine held, and the cave material's lamp state (null where the material has none). */
+  let lamps: readonly Lamp[] = [];
+  let cave: CaveLamps | null = null;
+  /** The six nearest lamps, as the material takes them. */
+  const nearest = new Float32Array(CAVE_LAMPS_MOST * LAMP_FLOATS);
+  /** The eye and the time, as `nearestLamps` takes them. */
+  const at = new Float64Array(EYE_FLOATS);
 
   const drop = (): void => {
     if (outsideMesh !== null) {
@@ -72,6 +85,25 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     mesh = null;
     built = 0;
     missing = false;
+    lamps = [];
+  };
+
+  /** Puts the lamps' light on the material for the eye's place, or out when `count` is 0. */
+  const light = (count: number): void => {
+    if (cave === null) return;
+    writeCaveLamps(cave, nearest, count);
+    markMaterialUboDirty(host.material);
+  };
+
+  /** Lights the lamps nearest the eye: the scene's camera, where there is one. */
+  const lamp = (): void => {
+    const eye = host.scene.camera?.worldMatrix;
+    if (eye === undefined || cave === null) return;
+    at[0] = eye[12] as number;
+    at[1] = eye[13] as number;
+    at[2] = eye[14] as number;
+    at[3] = performance.now() / 1000;
+    light(nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST));
   };
 
   const build = (place: number): void => {
@@ -96,6 +128,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     host.uploads.count("geometry", packedBytes(a.positions.length / 3, a.indices.length, a.surface.byteLength), 4);
     host.uploads.made();
     mesh = m;
+    lamps = made.lamps;
     // The exit: one pane of the rooms' through glass (an opaque draw after the break that reads the kept frame out of focus) and, beyond it, a small forest lit by the scene on the rooms' indoor material.
     const g = made.through;
     if (lit && g !== null && host.through !== null) {
@@ -126,7 +159,10 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   const change = (want: number): void => {
     drop();
     tried = want;
+    if (cave === null) cave = caveLampsOf(host.material);
+    barTorch(want !== 0);
     if (want !== 0) build(want);
+    else light(0);
   };
 
   return {
@@ -134,14 +170,21 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       const want = wantedOf(inside);
       const mine = isMinePlace(want) ? want : 0;
       if (mine !== tried) change(mine);
-      if (mine !== 0) setRoomDrawn(built === mine || missing);
+      if (mine !== 0) {
+        setRoomDrawn(built === mine || missing);
+        lamp();
+      }
     },
     built() {
       return built;
     },
     dispose() {
       drop();
-      if (tried !== 0) setRoomDrawn(true);
+      if (tried !== 0) {
+        setRoomDrawn(true);
+        light(0);
+      }
+      barTorch(false);
       tried = 0;
     },
   };

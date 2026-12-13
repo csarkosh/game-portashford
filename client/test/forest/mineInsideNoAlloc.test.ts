@@ -53,7 +53,7 @@ describe("the mine drawer's frame, in source", () => {
     for (const m of body.matchAll(/\b([A-Za-z_][\w.]*)\(/g)) {
       const callee = m[1] as string;
       if (callee === "if" || callee === "for" || callee === "while" || callee === "frame") continue;
-      expect(["wantedOf", "isMinePlace", "change", "setRoomDrawn"].includes(callee), `frame calls ${callee}`).toBe(true);
+      expect(["wantedOf", "isMinePlace", "change", "setRoomDrawn", "lamp"].includes(callee), `frame calls ${callee}`).toBe(true);
     }
   });
 });
