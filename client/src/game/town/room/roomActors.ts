@@ -588,14 +588,14 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   a.job = "wait";
   if (sim.out !== null) comeIn(sim, a);
   if (spec.kind === "pair" && p.mateOf === 0 && spec.mate !== null) {
-    const delay = 12 + Math.round(10 * hashN(sim.keyed, a.visit, 2, 90));
+    const delay = p.forced === true ? 5 : 12 + Math.round(10 * hashN(sim.keyed, a.visit, 2, 90));
     const mate: VisitSpec = { ...spec, id: spec.mate, kind: "solo", speed: Math.round((spec.speed * (0.93 + 0.14 * hashN(sim.keyed, a.visit, 3, 90))) * 10) / 10, mate: null, landing: { ...spec.landing, pause: spec.landing.pause + 0.3 } };
     sim.pending.push({ spec: mate, at: sim.abs + delay, born: now, mateOf: serial, ...(p.forced === true ? { forced: true } : {}) });
   }
   return "done";
 }
 
-/** Whether a body is on its way in or out along the one lane beyond the door (a new arrival waits, so two do not meet head on in it). */
+/** Whether a body is on its way in or out along the lane beyond the door, or is about to be (a new arrival waits, so two do not meet head on in it, or crowd the doorway). */
 function laneInUse(sim: RoomSim): boolean {
   for (const o of sim.actors) if (!o.parked && (o.leg === "in" || o.leg === "out" || ((o.state === "leaving" || o.leg === "exit") && dist(o.x, o.z, sim.door.x, sim.door.z) < 3.5))) return true;
   return false;
