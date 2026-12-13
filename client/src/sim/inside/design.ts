@@ -165,6 +165,8 @@ export type Design = {
   readonly cuts?: readonly number[];
   /** The front wall's windows are hung with full-height curtains (the plan says where the windows are). */
   readonly frontCurtains?: boolean;
+  /** The street door is drawn propped open inside (its leaf turned into the room against the wall, a wedge at its foot, the doorway clear): a shop that stands open in its hours. Plain data; walking and the door's spot are as with a shut door. */
+  readonly doorPropped?: boolean;
   /** Places a test or a tool may ask for by name: a point inside the player's room, one past a barrier. `y` is the height of the floor there. */
   readonly marks?: readonly Mark[];
   /** The grocery's alone: which arrangement of the aisle family the room is, its palette (0 to 3) and its stock (0 to 2), for a tool's read-out. */

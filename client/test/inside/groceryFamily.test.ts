@@ -23,6 +23,12 @@ function groceries(): ReturnType<typeof insideRooms> {
 }
 
 describe("the grocery's aisle family", () => {
+  it("draws every grocery's street door propped open and no other room's", () => {
+    for (const seed of ALL_SEEDS.slice(0, 6)) {
+      for (const room of insideRooms(seed)) expect(room.design.doorPropped === true, `${seed} room ${room.id} (${room.name})`).toBe(room.name === "grocery");
+    }
+  });
+
   it("makes every grocery room of every seed a grocery design the player can leave and cross", () => {
     for (const seed of ALL_SEEDS) {
       for (const room of insideRooms(seed).filter((r) => r.name === "grocery")) {

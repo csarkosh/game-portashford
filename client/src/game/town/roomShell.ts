@@ -234,6 +234,8 @@ const PANE_GLOW = 1.15;
 const LETS: Record<string, number> = { none: 1, display: 0.7, blinds: 0.5, papered: 0.45, boarded: 0, bricked: 0 };
 /** A door's leaf of the tints the back door has, and the window frame's bar, how wide a bar of a frame is, and how far a bar stands proud of the wall (3 cm, the step the depth buffer holds apart: `ladder` in `roomKit.ts`). */
 const BAR = 0.06;
+/** How far a propped-open door leaf is turned into the room from the wall's plane (80 degrees). */
+const PROP_ANGLE = (80 * Math.PI) / 180;
 const PROUD = 0.03;
 
 /**
@@ -241,7 +243,7 @@ const PROUD = 0.03;
  * unit has (and its door), a bright pane in each window with its frame (and what covers it: slats, paper, boards), and the door shut in its frame, as
  * the street side lays them out (`frontGeometry.ts`). A pane shows the day and not the street: it is a sheet that glows with the daylight and is dark at night.
  */
-export function frontWall(c: Ctx, r: Pick<RoomIn, "door" | "openings">, bands: readonly Band[]): void {
+export function frontWall(c: Ctx, r: Pick<RoomIn, "door" | "openings"> & { readonly propped?: boolean }, bands: readonly Band[]): void {
   const { out, xf, floorY, s0, s1 } = c;
   const top = c.ceiling;
   const d0 = FACE_D;
@@ -356,6 +358,40 @@ export function frontWall(c: Ctx, r: Pick<RoomIn, "door" | "openings">, bands: r
   const door = holes[0] as Hole;
   const leaf: Rgb = c.vacant ? [0.32, 0.28, 0.22] : pickOf([[0.35, 0.22, 0.14], [0.45, 0.45, 0.42], [0.3, 0.34, 0.3]] as readonly Rgb[], c.seed, 742);
   const leafTop = Math.min(2.05, doorHead - 0.05);
+  if (r.propped === true) {
+    // Propped open: the doorway is clear (no pane in it), the casing is there and the leaf stands turned `PROP_ANGLE` into the room from the hinge on the jamb that has more wall beside it, a wedge at the foot of its free edge.
+    bar(door.a0 - 0.08, door.a0, 0, doorHead + 0.08, frame);
+    bar(door.a1, door.a1 + 0.08, 0, doorHead + 0.08, frame);
+    bar(door.a0 - 0.08, door.a1 + 0.08, doorHead, doorHead + 0.08, frame);
+    const hingeLow = door.a0 - s0 >= s1 - door.a1;
+    const hinge = hingeLow ? door.a0 : door.a1;
+    const sgn = hingeLow ? 1 : -1;
+    const ua = sgn * Math.cos(PROP_ANGLE);
+    const ud = Math.sin(PROP_ANGLE);
+    const free = { a: hinge + ua * dw, d: d0 + ud * dw };
+    // A face from the hinge to the free edge (its normal turns the wall's `a` to `d`: (-ud, ua)), and its back from the free edge to the hinge.
+    const face = (ya: number, yb: number, side: 1 | -1, albedo: Rgb, mat: MatRef, glass: boolean): void => {
+      const na = -ud * side;
+      const nd = ua * side;
+      const o = 0.02 * side;
+      const q = (a: number, d: number, y: number): Vec3 => xp(xf, a + (-ud) * o, d + ua * o, floorY + y);
+      const lit = (a: number, d: number, y: number): Rgb => shade(c, albedo, a, d, y, 0);
+      const pts = side === 1
+        ? ([[hinge, d0, ya], [free.a, free.d, ya], [free.a, free.d, yb], [hinge, d0, yb]] as const)
+        : ([[free.a, free.d, ya], [hinge, d0, ya], [hinge, d0, yb], [free.a, free.d, yb]] as const);
+      const draw = (): void => withMat(mat, () => out.poly(pts.map(([a, d, y]) => q(a, d, y)), xd(xf, na, nd), pts.map(([a, d, y]) => lit(a, d, y)), undefined, { glow: 1 }));
+      if (glass) out.withHours(0, draw);
+      else draw();
+    };
+    for (const side of [1, -1] as const) {
+      face(0, 0.8, side, leaf, "boards", false);
+      face(0.8, leafTop, side, PANE, "painted", true);
+      if (doorHead - leafTop > 0.06) face(leafTop, doorHead - 0.05, side, leaf, "boards", false);
+    }
+    // The wedge: a small block under the free edge, on the floor.
+    withMat("wood", () => fbox(c, free.a - ua * 0.05, free.d + 0.0, 0, 0.05, 0.07, 0.03, { x: ud, z: -ua }, [0.55, 0.45, 0.3], [0.6, 0.5, 0.34]));
+    return;
+  }
   flat(door.a0, door.a1, 0, 0.8, 0, leaf, "boards");
   pane(door.a0, door.a1, 0.8, leafTop, 1, PANE, PANE_GLOW, 0.03);
   if (doorHead > 2.3) pane(door.a0, door.a1, leafTop, doorHead, 1, PANE, PANE_GLOW, 0.03);

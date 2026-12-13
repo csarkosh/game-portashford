@@ -907,6 +907,8 @@ export function aisleDesign(site: AisleSite): Design {
   const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
   const design = b.build({
     name: "grocery",
+    // A shop stands open in its hours: the street door is drawn propped open (the mesh is static, so it is so at every hour; no one is in the room outside them).
+    doorPropped: true,
     dressing: { arrangement, character, palette, goods },
     legacy: false,
     doorS: site.doorS,
