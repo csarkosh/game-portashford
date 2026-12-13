@@ -37,6 +37,7 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/townWorld/talkPick.test.ts": 4,
   "test/townWorld/talkTarget.test.ts": 3,
   "test/townWorld/soak.test.ts": 2,
+  "test/townWorld/remarks.test.ts": 3,
   "test/townWorld/talkExchange.test.ts": 4,
   "test/townWorld/roomWarm.test.ts": 15,
   "test/townWorld/roomPeopleOthers.test.ts": 5,
