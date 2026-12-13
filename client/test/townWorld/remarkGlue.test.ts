@@ -136,6 +136,50 @@ describe("remarks in a grocery", () => {
   }, timeLimit(240_000));
 });
 
+describe("the cut remark with a forced queue", () => {
+  it("fires when the player steps in at the first waiting shopper's mark, between them and the till", () => {
+    const room = groceries().find((r) => r.design.width * r.design.depth > 90) as InsideRoom;
+    const set = newReact();
+    const people = peopleOf(room, 100);
+    const nav = navOf(room);
+    const marks = [1, 2, 3, 4].map((k) => nav.nodeAt(`queue${k}`)!);
+    TALK_FEED.me.onFoot = true;
+    TALK_FEED.me.inRoom = room.id;
+    TALK_FEED.me.bought = true;
+    const far = nav.nodes.filter((n) => n.name.startsWith("stop:"))[0]!;
+    let me: Me = { x: far.x, z: far.z };
+    let cut: string | null = null;
+    let forced = false;
+    let stepped = -1;
+    let t = 0;
+    for (; t < 900 && cut === null; t += DT) {
+      frame(set, people, room, me, t);
+      for (const q of set.said) if (q.kind === "talk" && (REMARK.cut as readonly string[]).includes(q.text)) cut = q.text;
+      const life = currentRoomLife();
+      if (life === null || life.sim.warming) continue;
+      const dbg = (globalThis as { __portAshtonRoomLife?: { hold(on: boolean): void; talk: { queue(n: number): number } } }).__portAshtonRoomLife!;
+      if (!forced) {
+        dbg.hold(true);
+        dbg.talk.queue(2);
+        forced = true;
+      } else if (stepped < 0) {
+        for (const m of life.sim.queue.members) {
+          if (m.who >= 0 && m.place >= 1 && waitOf(life.sim.queue, m.who) >= 3 && (life.sim.actors[m.who] as { state: string }).state === "queue") {
+            const mark = marks[m.place - 1]!;
+            me = { x: mark.x, z: mark.z };
+            stepped = t;
+            break;
+          }
+        }
+      }
+    }
+    expect(forced).toBe(true);
+    expect(stepped, "somebody waited in the forced line").toBeGreaterThanOrEqual(0);
+    expect(cut, "the cut line").not.toBeNull();
+    expect(t - stepped).toBeLessThan(20);
+  }, timeLimit(240_000));
+});
+
 describe("remarks in the other rooms and the street", () => {
   const cafe = (): InsideRoom => {
     for (const seed of HEAVY_SEEDS) {

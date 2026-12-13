@@ -74,6 +74,23 @@ describe("the room life read-out", () => {
     dbg.hold(false);
   }, 60_000);
 
+  it("talk.queue(2) puts two shoppers waiting at the till, within a minute, the first served and the other waiting, and holds them there", () => {
+    const { sim, dbg } = ready();
+    dbg.hold(true);
+    dbg.cap(0);
+    dbg.cap(4);
+    let t = step(sim, HOUR12, 1);
+    expect(dbg.talk.queue(2)).toBe(2);
+    t = step(sim, t, 45);
+    const q = dbg.queue();
+    expect(q.who.filter((w) => w >= 0).length, "two in the line").toBe(2);
+    expect(dbg.people().filter((r) => r.queueIndex >= 1).length, "one of them waiting behind the served one").toBe(1);
+    // Still there 20 s on: they wait (they do not give up).
+    step(sim, t, 20);
+    expect(dbg.queue().who.filter((w) => w >= 0).length).toBe(2);
+    dbg.hold(false);
+  }, 60_000);
+
   it("leaves the room empty with the cap at 0 and fills it again with 4", () => {
     const { sim, dbg } = ready();
     dbg.cap(0);

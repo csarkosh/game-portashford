@@ -2,7 +2,7 @@
 // the line at the till, what a frame of the room's life costs and what entering it cost, a visit made up on the spot, arrivals held off, and the cap on shoppers (to compare a room full with one empty). Nothing here is read by the
 // game, every answer is a copy, and the changes are the local page's alone: nothing is on the wire. The hour is the console's own `/time <hour>`; a room is entered with `goin room<id>` or `goin grocery`.
 import type { RoomSim } from "./roomActors.js";
-import { forceVisit, setCap } from "./roomActors.js";
+import { forceQueue, forceVisit, setCap } from "./roomActors.js";
 import { lengthOf, placeOf, served } from "./roomQueue.js";
 import { TALK_FEED, type TalkForce } from "./talkFeed.js";
 
@@ -26,6 +26,8 @@ export type TalkDebug = {
   press(): boolean;
   /** Replaces the state the line tables and the remarks read (each member left out stays the real one); null puts the real state back. */
   force(o: TalkForce | null): void;
+  /** Makes `n` (1 to 4) shoppers go straight to the till and wait there (the first served for 90 s, the others waiting behind), so the cut remark can be tried; answers how many were made. */
+  queue(n: number): number;
   /** Forgets the lines said, the remarks' gates and the pestered mark: the first line sequence comes again. */
   reset(): void;
 };
@@ -146,6 +148,7 @@ const TALK_DEBUG: TalkDebug = {
     TALK_FEED.force = o === null ? null : { ...o };
   },
   reset: () => talkImpl.reset(),
+  queue: (n) => (sim === null ? 0 : forceQueue(sim, n)),
 };
 
 const DEBUG: RoomLifeDebug = {

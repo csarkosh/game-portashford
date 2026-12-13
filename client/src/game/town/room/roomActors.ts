@@ -1742,6 +1742,28 @@ export function forceVisit(sim: RoomSim, kind: "solo" | "pair" | "regular"): num
   return id;
 }
 
+/**
+ * `n` visits (1 to 4) made up now whose whole errand is the till (debug only, local, nothing on the wire): each stops one half second at a shelf near it, then joins the line, and is served for a minute and a half, so a rig can find
+ * the first served and the next waiting (the cut remark's setting). Their patience is three minutes. Not stopped by `hold`. Returns how many were made.
+ */
+export function forceQueue(sim: RoomSim, n: number): number {
+  const marks = sim.room.design.marks ?? [];
+  const counter = marks.find((m) => m.name === "counter");
+  const stops = marks.filter((m) => m.name.startsWith("stop:"));
+  if (stops.length === 0) return 0;
+  if (counter !== undefined) stops.sort((a, b) => (a.s - counter.s) ** 2 + (a.d - counter.d) ** 2 - ((b.s - counter.s) ** 2 + (b.d - counter.d) ** 2));
+  const count = Math.max(0, Math.min(4, Math.floor(n), stops.length));
+  for (let k = 0; k < count; k++) {
+    const id = 1_000_000 + ++FORCED * 2 * MATE_ID;
+    const spec: VisitSpec = {
+      id, start: sim.step * STEP, kind: "solo", speed: 1.2, landing: { secs: 1.5, metres: 1, pause: 0.5 }, stops: [{ node: (stops[k] as { name: string }).name, job: "browse", dwell: 0.5 }], budget: 400, patience: 180, transaction: 90, backtrack: false, mate: null,
+    };
+    // One after another a few seconds apart, so the doorway is clear of each.
+    sim.pending.push({ spec, at: sim.abs + Math.round((k * 4) / STEP), born: sim.abs * STEP, mateOf: 0, forced: true });
+  }
+  return count;
+}
+
 /** Lowers (or raises) the most shoppers the room takes, and sends away at once, with no walk out (a measuring tool's, so a room can be compared empty and full), the shoppers over it, the last slot first; 0 sends the staff away too and keeps them off. */
 export function setCap(sim: RoomSim, n: number): void {
   sim.cap = Math.max(0, Math.min(MAX_SHOPPERS, Math.round(n)));
