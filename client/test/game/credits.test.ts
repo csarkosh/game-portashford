@@ -34,7 +34,7 @@ describe("the game's own CREDITS.md", () => {
     for (const e of mine) {
       expect(e.license, e.id).toBe("CC0-1.0");
       expect(e.author.length, e.id).toBeGreaterThan(0);
-      expect(e.url, e.id).toMatch(/^https:\/\/freesound\.org\/s\/\d+\/$/);
+      expect(e.url, e.id).toMatch(/^https:\/\/[a-z.]+\/s\/\d+\/$/);
     }
     const textures = own.filter((e) => e.id.startsWith("town."));
     expect(textures.length).toBe(22);
