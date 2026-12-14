@@ -19,6 +19,6 @@ let ink=1.-smoothstep(0.,blur*1.25,min(abs(shape),abs(cloth)));
 let softShade=1.-smoothstep(-blur,blur,lamp);
 let shadeLight=select(0.,softShade*.63,roomSeed.y>.45);
 let linen=(1.-nearCover*(.46+.09*fold))*(1.-.48*soft)*(1.-.33*ink);
-let warmth=mix(vec3f(1.,.57,.29),vec3f(1.,.82,.59),roomSeed.z);
+let warmth=mix(vec3f(1.,.62,.31),vec3f(1.,.80,.54),roomSeed.z);
 let lightLevel=material.roomDusk*(.38+.48*roomSeed.x)*(.84+.23*roomY);
 color=select(vec3f(.009,.013,.02),warmth*lightLevel*(linen+shadeLight),roomId>=0.);

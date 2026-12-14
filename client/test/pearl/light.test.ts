@@ -37,10 +37,10 @@ it("emits steady light out of lit windows only and leaves daylight clear",()=>{
   expect(windowSpill(lights,22,eye,target,"low")).toEqual([]);
   const [beam]=at(22);
   expect(beam!.z).toBeLessThan(home.z);
-  expect(beam!.width).toBeGreaterThan(0);
-  expect(beam!.height).toBeLessThan(home.tall);
+  expect(beam!.width).toBeUndefined();
+  expect(beam!.height).toBeUndefined();
   expect(beam!.g).toBeGreaterThan(0.7);
-  expect(beam!.radius).toBe(0);
+  expect(beam!.radius).toBeCloseTo(.54*Math.sqrt(1.46*1.66));
 });
 it("follows shop hours, with separate spill for each uncovered pane",()=>{
   const panes=(["none","blinds","papered","display","bricked","boarded"] as const).map((cover,i)=>
@@ -53,7 +53,7 @@ it("follows shop hours, with separate spill for each uncovered pane",()=>{
   expect(windowSpill(sources,22,eye,target,"high")).toEqual([]);
 });
 
-it("keeps night shafts at live fixtures and out of daylight and low quality",()=>{
+it("keeps soft directional light at live fixtures and out of daylight and low quality",()=>{
   const street={kind:"street",x:0,y:9,z:17,code:nightCode(6,16),range:24,r:1,g:.71,b:.36,strength:1} as const;
   const at=(hour:number,tier:"low"|"high")=>practicalSpill([street,{...street,z:-10},
     {...street,strength:0},{...street,kind:"boat"},{...street,kind:"pier",z:21}],hour,eye,target,tier);
@@ -64,13 +64,13 @@ it("keeps night shafts at live fixtures and out of daylight and low quality",()=
   for(const l of visible){
     expect(l.ny).toBeLessThan(-.99);
     expect(Math.hypot(l.nx,l.ny,l.nz)).toBeCloseTo(1);
-    expect(l.radius).toBe(0);
-    expect(l.width!*l.height!).toBeGreaterThan(0);
+    expect(l.radius).toBeGreaterThan(.5);
+    expect([l.width,l.height]).toEqual([undefined,undefined]);
     expect(l.y).toBeCloseTo(8.955);
   }
   const wire=practicalSpill([street],22,eye,target,"high",Array(10).fill({...street,z:8}));
   expect(wire).toHaveLength(5);
-  expect(wire.filter(l=>l.width!<.2)).toHaveLength(4);
+  expect(wire.filter(l=>l.radius<.3)).toHaveLength(4);
   expect(practicalSpill(Array(20).fill(street),22,eye,target,"high")).toHaveLength(8);
 });
 
@@ -80,10 +80,10 @@ it("fits the glazed entrance between its rails and follows the shop clock",()=>{
   const sources=roomEmitters([], [{site:shop,panes,door}]);
   const at=(hour:number)=>windowSpill(sources,hour,eye,target,"high");
   const [leaf]=at(19);
-  expect(leaf).toMatchObject({x:3,nz:-1,radius:0,entrance:true});
+  expect(leaf).toMatchObject({x:3,nz:-1,entrance:true});
   expect(leaf!.y).toBeCloseTo(3.425);
-  expect(leaf!.width).toBeCloseTo(.9);
-  expect(leaf!.height).toBeCloseTo(1.05);
+  expect(leaf!.radius).toBeCloseTo(.54*Math.sqrt(.9*1.05));
+  expect(leaf!.width).toBeUndefined();
   expect(leaf!.z).toBeCloseTo(9.54);
   expect(at(22)).toEqual([]);
   expect(at(12)).toEqual([]);

@@ -42,7 +42,7 @@ export function playLook(enabled: boolean, tier: Tier): GameLook {
         lift: { r: 0.006, g: 0.0084, b: 0.009 },
       }};
     }),
-    air: { scatter: 0.21, fog: 0.25, lobe: 1, reach: 8, spread: 0.22 },
+    air: { scatter: 0.135, fog: 0.16, lobe: 0.9, reach: 5.5, spread: 0.22 },
   };
 }
 
@@ -60,7 +60,7 @@ export function skyBreak(base: WeatherParams, hour: number, enabled: boolean, ti
     mist: base.mist + weight * 0.046 };
 }
 
-// Supplying the option opts out of PLAY_RED. A zero film gain also bypasses
+// A zero film gain bypasses
 // the film recolour, leaving each pane's original colour, hours and blinds.
 export const ordinaryWindows: WindowLight = { colour: [0, 0, 0], gain: 0 };
 
@@ -82,8 +82,10 @@ export function roomEmitters(homes: readonly LitOpening[],
     result.push({ code: p.code, shop: !!shop, light: {
       x: p.x + face * nx + (shop?.tx ?? 0) * offset, y,
       z: p.z + face * nz + (shop?.tz ?? 0) * offset,
-      nx, ny: 0, nz, radius: 0, width: width - 0.14, height: height - 0.14,
-      r: colour[0]!, g: colour[1]!, b: colour[2]!, strength: shop ? 0.49 : 0.38,
+      // A facing light without rectangle dimensions uses the engine's
+      // smooth falloff, clipped to the outside of the opening.
+      nx, ny: 0, nz, radius: Math.max(.32, Math.min(1.25, Math.sqrt((width-.14)*(height-.14))*.54)),
+      r: colour[0]!, g: colour[1]!, b: colour[2]!, strength: shop ? 0.29 : 0.21,
       ...(recess === undefined ? {} : { entrance: true as const }),
     }});
   }
@@ -127,7 +129,7 @@ export function windowSpill(sources: readonly Emitter[], hour: number, eye: Poin
     if (distance > 108 || x*light.nx + z*light.nz >= 0) continue;
     if (x*(target.x-eye.x) + z*(target.z-eye.z) <= 0) continue;
     const lit = shop ? hoursShare(code,hour) : nightShare(code,hour);
-    if (lit > 0) visible.push({light: {...light,strength: light.strength * lit * dark},distance});
+    if (lit > 0) visible.push({light: {...light,strength: light.strength * lit * dark * Math.min(1,(108-distance)/24)},distance});
   }
   visible.sort((a,b)=>a.distance-b.distance);
   // Keep two nearby lit leaves from being crowded out by a long display.
@@ -135,8 +137,7 @@ export function windowSpill(sources: readonly Emitter[], hour: number, eye: Poin
   return [...doors,...visible.filter(v=>!doors.includes(v))].slice(0,8).map(v=>v.light);
 }
 
-// Match the existing lamps' photocells and colours. A slight mounting pitch
-// also gives the engine a stable horizontal axis for a downward-facing lens.
+// Light the air below each fixture, following the same photocell as its lens.
 export function practicalSpill(lamps:readonly Lamp[], hour:number, eye:Point,
   target:Point, tier:Tier, bulbs:readonly (Point & {y:number;code:number})[]=[]):AirLight[] {
   const night=1-daylightAt(hour);
@@ -153,10 +154,10 @@ export function practicalSpill(lamps:readonly Lamp[], hour:number, eye:Point,
     const w=lampShare(l,hour)*night;
     if(w<=0)continue;
     const porch=kind==="porch",flood=kind==="flood";
-    const width=porch?.28:flood?.76:kind==="street"?.66:.52;
-    const strength=l.strength*w*(porch?1.4:2.1)*Math.min(1,(85-d)/22);
-    const light={x,y:y-.045,z,r,g,b,strength,radius:0,width,height:width*.67,
-      nx:.035,ny:-Math.sqrt(1-.035*.035),nz:0};
+    const radius=porch ? .45 : flood ? 1.2 : kind==="street" ? .95 : .72;
+    const strength=l.strength*w*(porch ? .38 : .84)*Math.min(1,(85-d)/22);
+    const light={x,y:y-.045,z,r,g,b,strength,radius,
+      nx:0,ny:-1,nz:0};
     candidates.push({light,score:strength*facing/(12+d)});
   }
   const wire:AirLight[]=[];
@@ -164,9 +165,9 @@ export function practicalSpill(lamps:readonly Lamp[], hour:number, eye:Point,
     const {x,y,z,code}=bulb,a=x-eye.x,c=z-eye.z;
     const d=Math.hypot(a,c);
     if(d>24 || a*dx+c*dz<.48*d*forward)continue;
-    const strength=nightShare(code,hour)*night*.95*Math.min(1,(24-d)/8);
-    if(strength>0)wire.push({x,y:y-.04,z,nx:.035,ny:-Math.sqrt(1-.035*.035),nz:0,
-      width:.135,height:.115,radius:0,strength,r:1,g:.70,b:.39});
+    const strength=nightShare(code,hour)*night*.085*Math.min(1,(24-d)/8);
+    if(strength>0)wire.push({x,y:y-.04,z,nx:0,ny:-1,nz:0,
+      radius:.26,strength,r:1,g:.70,b:.39});
   }
   wire.sort((a,b)=>Math.hypot(a.x-eye.x,a.z-eye.z)-Math.hypot(b.x-eye.x,b.z-eye.z));
   const near=wire.slice(0,4);
