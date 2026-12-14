@@ -805,13 +805,26 @@ export function walkerWorld(g: TownGround, w: Walker, hour: number): PersonWorld
   const s = alongAt(w, hour);
   if (s < 0) return null;
   const p = pathPoint(w, s);
-  let y = 0;
-  const taps = [-0.4, -0.2, 0, 0.2, 0.4];
-  for (const d of taps) {
-    const q = pathPoint(w, Math.min(Math.max(s + d, 0), w.length));
-    y += g.heightAt(q.x + g.anchor.x, q.z + g.anchor.z);
-  }
-  return { x: p.x + g.anchor.x, y: y / taps.length, z: p.z + g.anchor.z, yaw: p.yaw };
+  // The height is taken when it is first read, not before: the people's parts ask where every walker is each frame and read the height of those within reach only,
+  // and five samples of the ground for each of the rest were most of what the walkers cost them.
+  let y: number | null = null;
+  return {
+    x: p.x + g.anchor.x,
+    get y(): number {
+      if (y === null) {
+        let sum = 0;
+        const taps = [-0.4, -0.2, 0, 0.2, 0.4];
+        for (const d of taps) {
+          const q = pathPoint(w, Math.min(Math.max(s + d, 0), w.length));
+          sum += g.heightAt(q.x + g.anchor.x, q.z + g.anchor.z);
+        }
+        y = sum / taps.length;
+      }
+      return y;
+    },
+    z: p.z + g.anchor.z,
+    yaw: p.yaw,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------

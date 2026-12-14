@@ -357,6 +357,26 @@ export function writeNudged(out: Float32Array, index: number, x: number, y: numb
   }
 }
 
+/**
+ * The walkers shown: those walking now and within the eye's reach, their indices in `wnext` and their places in `places`. Looked at every frame, so one is shown the frame they leave a door and
+ * hidden the frame they arrive. Where the eye is in a room (`inside` is its id, not 0) the street cannot be seen, and no walker is looked at at all (not where they are, nor the ground under them);
+ * the street's are picked again by the eye and the clock alone, so they are the ones the eye saw before the room and ones a walker's own time has since moved. The batch has room for `walk.cap`
+ * walkers at once (the town's ceiling, which the trips keep under): one more is not drawn.
+ */
+export function pickWalkers(walkers: readonly Walker[], inside: number, walk: Walking, now: number, eye: { readonly x: number; readonly z: number }, reach2: number, wnext: number[], places: (PersonWorld | null)[]): void {
+  if (inside !== 0) return;
+  for (const [i, w] of walkers.entries()) {
+    const at = walk.at(w, now);
+    if (at === null) continue;
+    const dx = at.x - eye.x;
+    const dz = at.z - eye.z;
+    if (dx * dx + dz * dz > reach2) continue;
+    if (wnext.length >= walk.cap) break;
+    wnext.push(i);
+    places.push(at);
+  }
+}
+
 export function createPeopleParts(host: PeoplePartsHost, placed: readonly PlacedPerson[], walk: Walking = { cap: 0, get: () => [], at: () => null }): PeopleParts {
   const batches = new Map<PersonModel, Batch>();
   for (const id of PERSON_MODELS) {
@@ -712,17 +732,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       // The walkers shown: walking now and within the eye's reach. Looked at every frame, so one is shown the frame they leave a door and hidden the frame they arrive.
       const wnext: number[] = [];
       const places: (PersonWorld | null)[] = [];
-      for (const [i, w] of inside === 0 ? batch.walkers.entries() : []) {
-        const at = walk.at(w, now);
-        if (at === null) continue;
-        const dx = at.x - eye.x;
-        const dz = at.z - eye.z;
-        if (dx * dx + dz * dz > outReach2) continue;
-        // The batch has room for `walk.cap` walkers at once (the town's ceiling, which the trips keep under): one more is not drawn.
-        if (wnext.length >= walk.cap) break;
-        wnext.push(i);
-        places.push(at);
-      }
+      pickWalkers(batch.walkers, inside, walk, now, eye, outReach2, wnext, places);
       const wsame = wnext.length === batch.walking.length && wnext.every((v, k) => v === batch.walking[k]);
       let changed = !wsame;
       let next = batch.shown;
