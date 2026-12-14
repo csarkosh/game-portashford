@@ -39,6 +39,7 @@ import { farKey, farWindowEmpty } from "../roadside/farLattice.js";
 import { mouthSpansOfWindow } from "../roadside/mouth.js";
 import { whileReadingWithoutStops } from "../roadside/reading.js";
 import { homeWindow, windowsOf, type StopWindow } from "../roadside/windows.js";
+import { fitBeachAccess } from "../highwayTown/survey.js";
 import { villageEnter, villageLeave, villageMaking } from "./guard.js";
 import { highwayVillageName } from "./names.js";
 import {
@@ -685,6 +686,11 @@ export function makeHighway(seed: number, w: number): Village | null | undefined
       build(v, widths, seed, w);
       // The name: a function of (seed, window) alone (`highwayVillageName`).
       v.name = highwayVillageName(seed, w, VH_K0);
+      // One build setting for the page and every worker. A camera, a URL
+      // or the presence of a graphics device must not select collision.
+      if (import.meta.env?.VITE_HIGHWAY_TOWNS === "1") {
+        fitBeachAccess(v, polesIn(seed, v.zA - 4, v.zB + 4));
+      }
       void VH_SALT_NAME;
       return v;
     });

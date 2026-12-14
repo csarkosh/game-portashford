@@ -20,6 +20,7 @@ import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import type { MeshArrays } from "./meshBuilder.js";
+import { windowsEpoch } from "../../sim/roadside/windows.js";
 import { speedUnit } from "../units.js";
 import { BUILDING_STRIDE, B_HU, B_HV, B_X, B_Z, SITE_HIGHWAY, type Village } from "../../sim/villages/record.js";
 import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "./streamedPart.js";
@@ -176,6 +177,8 @@ export function createVillageStream(host: RenderHost, draw: RailDraw, seed: numb
 
   // The warm-up: a job of the scheduler asks for the villages near the camera, never a frame.
   let warmOwner: object | null = null;
+  const coastal = import.meta.env?.VITE_HIGHWAY_TOWNS === "1";
+  let warmEpoch = -1;
   let warmX = Number.NaN;
   let warmZ = Number.NaN;
   let disposed = false;
@@ -183,6 +186,7 @@ export function createVillageStream(host: RenderHost, draw: RailDraw, seed: numb
     if (warmOwner !== null) host.jobs.cancel(warmOwner);
     const owner = {};
     warmOwner = owner;
+    if (coastal) warmEpoch = windowsEpoch();
     warmX = x;
     warmZ = z;
     host.jobs.begin(owner, warmSlices(seed, x, z), false, "villages");
@@ -193,7 +197,8 @@ export function createVillageStream(host: RenderHost, draw: RailDraw, seed: numb
       if (disposed) return;
       const x = host.pose.x;
       const z = host.pose.z;
-      if (!(Math.abs(x - warmX) < WARM_STEP && Math.abs(z - warmZ) < WARM_STEP)) warm(x, z);
+      // A worker can supply the held stop window while the player is still.
+      if ((coastal && warmEpoch !== windowsEpoch()) || !(Math.abs(x - warmX) < WARM_STEP && Math.abs(z - warmZ) < WARM_STEP)) warm(x, z);
       detail.seen(planes);
       far.seen(planes);
     },
