@@ -54,41 +54,7 @@ export type FarStats = {
   adoptMsMost: number;
 };
 
-/**
- * **Anchors.** A session that starts or resumes far from the town holds the windows round the saved places during loading (`holdStops`), but the save is put back only at the end of the first frame
- * (`game/save/saveSide.ts`): until then every body is at the town, and the ordinary rule would let the windows go (over `DROP_REACH` from every body) and then walk them again when the player is put there. So a place a session was held for
- * is an **anchor** (`holdAnchor`): its windows count as wanted, as if a body stood at it, until a body has been within `ENSURE_REACH` of it (the restore has happened: the ordinary rule takes over) or `ANCHOR_FRAMES` frames of the keeper's
- * step have passed with none (a save that is never restored does not pin windows for ever): 1,800 frames, 30 s at 60 frames a second.
- */
-export const ANCHOR_FRAMES = 1800;
-const ANCHORS_MOST = 8;
-const anchorSeed = new Float64Array(ANCHORS_MOST);
-const anchorZ = new Float64Array(ANCHORS_MOST);
-const anchorAge = new Float64Array(ANCHORS_MOST);
-let anchors = 0;
-
-/** A place the session is held for at its start (see above). */
-export function holdAnchor(seed: number, z: number): void {
-  if (anchors === ANCHORS_MOST) return;
-  anchorSeed[anchors] = seed;
-  anchorZ[anchors] = z;
-  anchorAge[anchors] = 0;
-  anchors++;
-}
-
-/** Forgets the anchors of `seed` (the session's end). */
-function releaseAnchors(seed: number): void {
-  for (let i = anchors - 1; i >= 0; i--) if (anchorSeed[i] === seed) retire(i);
-}
-
-function retire(i: number): void {
-  anchors--;
-  anchorSeed[i] = anchorSeed[anchors] as number;
-  anchorZ[i] = anchorZ[anchors] as number;
-  anchorAge[i] = anchorAge[anchors] as number;
-}
-
-/** A body that appears, or is moved, further than this from every body the last step saw is an arrival (a joiner's host in the first snapshot, a restore, a teleport), not a body driving on. */
+/** A body that appears, or is moved, further than this from every body the last step saw is an arrival (a joiner's host in the first snapshot, a teleport), not a body driving on. */
 export const ARRIVAL_JUMP = 2000;
 
 /** The z of the body being given: a register, so that no fraction is handed to a call. */
@@ -149,16 +115,11 @@ export function createFarKeeper(transport: FarTransport | (() => FarTransport | 
     return z >= lo - reach && z <= lo + FAR_LENGTH + reach;
   };
 
-  /** Whether some body of the frame, or an anchor of the seed, is within `reach` of window `w`. */
-  const anyNear = (w: number, reach: number, seed: number): boolean => {
+  /** Whether some body of the frame, is within `reach` of window `w`. */
+  const anyNear = (w: number, reach: number): boolean => {
     const lo = w * FAR_LENGTH;
     for (let i = 0; i < count; i++) {
       const z = bodies[i] as number;
-      if (z >= lo - reach && z <= lo + FAR_LENGTH + reach) return true;
-    }
-    for (let i = 0; i < anchors; i++) {
-      if (anchorSeed[i] !== seed) continue;
-      const z = anchorZ[i] as number;
       if (z >= lo - reach && z <= lo + FAR_LENGTH + reach) return true;
     }
     return false;
@@ -218,7 +179,6 @@ export function createFarKeeper(transport: FarTransport | (() => FarTransport | 
       count = 0;
       seenCount = 0;
       lastOne[0] = NaN;
-      releaseAnchors(seed);
       noteHeld(seed);
     },
     ensureOne(seed) {
@@ -257,17 +217,6 @@ export function createFarKeeper(transport: FarTransport | (() => FarTransport | 
         else s.arrived += farWalked() - was;
       }
       let changed = farWalked() !== before;
-      // The anchors: spent once a body has come within reach of them, or after `ANCHOR_FRAMES` frames of steps.
-      for (let a = anchors - 1; a >= 0; a--) {
-        if (anchorSeed[a] !== seed) continue;
-        let reached = false;
-        for (let i = 0; i < count; i++) {
-          const d = (bodies[i] as number) - (anchorZ[a] as number);
-          if (d <= ENSURE_REACH && d >= -ENSURE_REACH) reached = true;
-        }
-        anchorAge[a] = (anchorAge[a] as number) + 1;
-        if (reached || (anchorAge[a] as number) > ANCHOR_FRAMES) retire(a);
-      }
       // Windows asked for and not back in time are asked again; those that came by another road are forgotten.
       if (out > 0) {
         const t = now();
@@ -283,7 +232,7 @@ export function createFarKeeper(transport: FarTransport | (() => FarTransport | 
         const win = list[i] as StopWindow;
         if (win.key === HOME_KEY) continue;
         const w = farOfKey(win.key);
-        if (anyNear(w, DROP_REACH, seed)) continue;
+        if (anyNear(w, DROP_REACH)) continue;
         if (dropFar(seed, w)) {
           s.dropped++;
           changed = true;
@@ -299,7 +248,7 @@ export function createFarKeeper(transport: FarTransport | (() => FarTransport | 
       const i = pendingIndex(seed, w);
       if (i >= 0) settle(i);
       // A window no body is near any more (the bodies moved while it was made) is not taken.
-      if (count > 0 && !anyNear(w, DROP_REACH, seed)) return;
+      if (count > 0 && !anyNear(w, DROP_REACH)) return;
       const t0 = now();
       if (!adoptFar(seed, w, table, lattice)) return;
       const ms = now() - t0;
