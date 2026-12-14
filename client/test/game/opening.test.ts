@@ -146,7 +146,7 @@ function setup(o: {
   hold?: () => Promise<void> | null;
   finger?: boolean;
   back?: () => void;
-  onStart?: () => void;
+  onStart?: (waitMs: number) => void;
 } = {}): Setup {
   const doc = installStandInDom();
   o.prepare?.(doc);
@@ -227,7 +227,9 @@ describe("the opening's start and back", () => {
     vi.advanceTimersByTime(60_000);
     expect(handle.engage).not.toHaveBeenCalled();
     expect(release).not.toHaveBeenCalled();
+    // The wait at the button is told on its own, apart from the load's time.
     button.click();
+    expect(onStart).toHaveBeenCalledWith(60_000);
     // Engaged inside the click's own call, which is the gesture the lock needs.
     expect(handle.engage).toHaveBeenCalledTimes(1);
     expect(onStart).toHaveBeenCalledTimes(1);

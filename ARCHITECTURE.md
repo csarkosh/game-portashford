@@ -1278,7 +1278,8 @@ The session, the cold open's too, stands covered and unplayed until then. A Back
 page; where it follows a New Game that was never started, the game the browser kept is put back. New Game also clears the
 cold open's seen flag, so it plays again; Resume never plays it. The page's mute (`.mute`, the engine's) is on every page
 and state, above the veil, and while the loading screen stands it moves down under Back (`game/chrome.ts`), both moving
-in Material Design's standard and emphasized easing over 300 ms (200 ms out), by opacity alone under reduced motion.
+in Material Design's standard and emphasized easing over 300 ms (200 ms out), by opacity alone under reduced motion. The load's own figures (the engine's `ready`, `cold_loaded`, `drive_in`) end before the
+button shows; how long it then stood is the `start_click` row's `startWaitMs`. `title_card`'s `ms`, from Play, has that wait in it.
 
 ### The gauges and the units
 

@@ -462,7 +462,9 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       storage: pageStorage(),
       resources: resources ?? pageResources(),
       back: leaveLoading,
-      onStart: () => {
+      // The player's wait at the finished loading screen has a row of its own: the load's own figures all end before the button shows.
+      onStart: (waitMs) => {
+        h.telemetry.event("start_click", { startWaitMs: waitMs, tier: tierNow ?? "unknown", finger: coarsePointer() });
         restore = null;
         playSound.hush();
       },

@@ -196,8 +196,8 @@ export type OpeningDeps = {
   resources: ResourceFeed;
   /** The Back button's way out: the title page. */
   back(): void;
-  /** Told inside the start button's click, before the controls are asked for. */
-  onStart?: () => void;
+  /** Told inside the start button's click, before the controls are asked for, with how long the button stood (ms): the player's wait, which no load time counts. */
+  onStart?: (waitMs: number) => void;
   /** The clock every fade is on (ms). */
   now: () => number;
   doc?: Document;
@@ -384,13 +384,14 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
 
   /** The start button, in the middle of the screen, with the keyboard's focus. */
   const showStart = (): void => {
+    const shownAt = deps.now();
     const button = doc.createElement("button");
     button.type = "button";
     button.className = "opening-start";
     button.textContent = deps.finger === true ? deps.words.tapStart : deps.words.start;
     button.addEventListener("click", () => {
       if (ended || !openingAwaitsStart(state)) return;
-      deps.onStart?.();
+      deps.onStart?.(Math.round(deps.now() - shownAt));
       send("start");
     });
     startButton = button;
