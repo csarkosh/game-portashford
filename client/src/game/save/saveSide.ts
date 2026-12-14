@@ -55,9 +55,10 @@ function addressToken(): string | null {
 /**
  * Puts a resumed game into the host's own world and player, between its ticks. Wherever it was saved (down the highway, mid-drive, in a village), the player is by their bed at the
  * lodging with the key to the room, and the car waits at the curb by its door with its lights off; the needs are as they were. The screen wakes them from the bed
- * (`needs/sleepScene.ts`). The hour, the map and the look are the caller's.
+ * (`needs/sleepScene.ts`). The hour, the map and the look are the caller's. False where the player could not be put by the bed (they are seated in a car, as a drive-in's
+ * player is), so that no wake is asked.
  */
-export function restoreSave(world: WalkWorld, p: Walker, s: SavedGame): void {
+export function restoreSave(world: WalkWorld, p: Walker, s: SavedGame): boolean {
   p.vel = { x: 0, y: 0, z: 0 };
   p.order = { item: -1, ticks: 0 };
   p.needs = needsFrom(s.needs, world.state.tick);
@@ -66,12 +67,13 @@ export function restoreSave(world: WalkWorld, p: Walker, s: SavedGame): void {
   const seed = world.forest.seed;
   // Every town has its lodging (`plan.places.lodging`).
   const room = insideRooms(seed).find((r) => r.name === "lodging");
-  if (room === undefined || !insidePut(world, p, room.id) || !upFromBed(room, p)) return;
+  if (room === undefined || !insidePut(world, p, room.id) || !upFromBed(room, p)) return false;
   const car = world.state.cars[0];
-  if (car === undefined) return;
+  if (car === undefined) return true;
   const door = arriveOut(room);
   putCar(world, car, carBy(seed, door.x, door.z), -1);
   car.lights = false;
+  return true;
 }
 
 export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveStore = saveStore(), now: () => number = () => Date.now()): Side {
@@ -151,13 +153,12 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
         pending = null;
         const mine = hostWorld.state.players.get(id);
         if (mine !== undefined) {
-          restoreSave(hostWorld, mine, s);
+          WAKE_ASK.on = restoreSave(hostWorld, mine, s);
           host.input.setLook(mine.yaw, 0);
           CLOCK_ASK.hour = s.hour;
           HAND_SWITCH.on = false;
           WATCH_SEEN.on = false;
           SPORT.on = false;
-          WAKE_ASK.on = true;
           navFor(s.seed);
           nav.waypoints = s.map.waypoints.map((p) => ({ ...p }));
           nav.dest = s.map.dest;

@@ -21,6 +21,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
+import { roomDrawn } from "../insideReady.js";
 import { drinksNow, hoursAt, levelOf } from "../../sim/needs/needs.js";
 import { STORE_CLOCK, STORE_LINE } from "./storeClock.js";
 import { THOUGHTS, THOUGHT_IDS } from "../peopleWords.js";
@@ -119,9 +120,10 @@ export function createNeedsSide(
   let sleepAt = -1;
   let lids = 0;
   let lidsReady = false;
-  // The interact button as the last command had it, and whether the scene still holds back the press that began or cancelled it (until the button is let go).
+  // The interact button as the last command had it, and what became of a press made while the scene had the player, until the button is let go: one `back` is never passed
+  // on to the game, one made waiting in the black goes `through` while the wait lasts (it gets them up) and not after, or it would lay them down again.
   let wasDown = false;
-  let latched = false;
+  let hold: "none" | "back" | "through" = "none";
   // Whether there is a bed for the camera to go to.
   let hasBed = false;
 
@@ -180,7 +182,7 @@ export function createNeedsSide(
     sleep.stage = "idle";
     sleepAt = -1;
     wasDown = false;
-    latched = false;
+    hold = "none";
     SLEEP_VIEW.k = 0;
     setLids(0);
   };
@@ -201,21 +203,21 @@ export function createNeedsSide(
       const down = (out.buttons & INTERACT_BIT) !== 0;
       const fresh = down && !wasDown;
       wasDown = down;
-      if (!down) latched = false;
+      if (!down) hold = "none";
       const moving = out.moveX !== 0 || out.moveZ !== 0;
       if (sleep.stage === "idle") {
         if (fresh && atBed(world, me)) {
           startSleep(sleep, world.state.clockShift);
           placeBed(world, me);
           handsDown();
-          latched = true;
           clean = false;
         }
       } else if (fresh || moving) cancelSleep(sleep, reduced());
-      if (sleep.stage === "idle" && !latched) return out;
-      if (fresh && sleep.stage === "cancel") latched = true;
+      if (sleep.stage === "idle" && hold === "none") return out;
       const asleep = me.inside.phase === ASLEEP;
-      if (!holdsMoves(sleep, asleep)) return latched ? { ...out, buttons: out.buttons & ~INTERACT_BIT } : out;
+      const waking = sleep.stage === "black" && asleep;
+      if (fresh && sleep.stage !== "idle") hold = waking ? "through" : "back";
+      if (!holdsMoves(sleep, asleep)) return hold === "none" || (hold === "through" && waking) ? out : { ...out, buttons: out.buttons & ~INTERACT_BIT };
       let buttons = out.buttons & ~(INTERACT_BIT | MoveButton.Jump | MoveButton.Sprint);
       if (sendsPress(sleep)) buttons |= INTERACT_BIT;
       return { ...out, moveX: 0, moveZ: 0, buttons };
@@ -261,12 +263,16 @@ export function createNeedsSide(
         startBlack(sleep, state.clockShift, false);
         placeBed(walk, self);
       }
-      stepSleep(sleep, { dt: sleepAt < 0 ? 0 : now - sleepAt, engaged: host.input?.engaged ?? true, asleep, shift: state.clockShift });
+      // Play has the input, and nothing covers it (a touch player counts as engaged under the loading screen, where only the hold says otherwise); and the room is drawn.
+      const played = (host.input?.engaged ?? true) && host.input?.suppressed !== true && roomDrawn();
+      stepSleep(sleep, { dt: sleepAt < 0 ? 0 : now - sleepAt, engaged: played, asleep, shift: state.clockShift });
       sleepAt = now;
       const still = reduced();
       SLEEP_VIEW.k = hasBed ? weightOf(sleep, still) : 0;
       setLids(lidsOf(sleep, still));
       const sleeping = sleep.stage !== "idle";
+      // The torch and watch stay down for as long, whatever key is pressed.
+      if (sleeping) handsDown();
 
       // A thought, said once as a need goes due or strong; not while asleep.
       if (!sleeping) {

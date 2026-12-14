@@ -88,10 +88,17 @@ describe("a resumed game", () => {
     const w = hostWorld();
     const s = farSave(w);
     const p = addPlayer(w, WALK_RULES) as Walker;
-    restoreSave(w, p, s);
+    expect(restoreSave(w, p, s)).toBe(true);
     expectAtLodging(w, p);
     expect(needAges(p.needs, w.state.tick)).toEqual(s.needs);
     expect(w.state.clockShift).toBe(0);
+  });
+
+  it("asks no wake of a player who cannot be stood in the room", () => {
+    const w = hostWorld();
+    const p = addPlayer(w, WALK_RULES) as Walker;
+    p.ride = { car: 1, seat: 0, phase: SEATED, ticks: 0 };
+    expect(restoreSave(w, p, farSave(w))).toBe(false);
   });
 
   it("at the host's first frame: the hour and the map as saved, the torch and watch off, and the wake asked of the screen, once", () => {
