@@ -21,7 +21,7 @@ const CELL = 0.5;
 /** How far from a face a place to stand is. */
 export const STAND = 0.62;
 /** The line's pitch, and the least a place of it is clear of anything (the hull and a hand's breadth). */
-export const QUEUE_PITCH = 0.9;
+export const QUEUE_PITCH = 0.96;
 const QUEUE_CLEAR = 0.45;
 const QUEUE_MAX = 8;
 const QUEUE_MIN = 4;

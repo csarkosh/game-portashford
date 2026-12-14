@@ -15,13 +15,13 @@ import { doorLine } from "../../doors.js";
 import { HAND_SWITCH } from "../../hand/handSwitch.js";
 import { TALK } from "../../words.js";
 import { soakOf, stepSoak, type Soak } from "./soak.js";
-import { resetTalkFeed, TALK_FEED } from "./talkFeed.js";
+import { REPLY_AFTER, REPLY_FOR, resetTalkFeed, TALK_FEED } from "./talkFeed.js";
+
+export { REPLY_AFTER };
 import { TALK_RANGE } from "./talkTarget.js";
 
 /** The rain the weather must have for it to count as raining, the seconds after the person's line the answer shows and how long it shows, the lockout between exchanges, and the longest a frame's step counts (s). */
 const RAIN_AT = 0.35;
-export const REPLY_AFTER = 2.0;
-const REPLY_FOR = 2.4;
 const LOCKOUT = 1.0;
 const DT_MAX = 0.25;
 /** The seconds of play on foot after which the talk table of the player's language is fetched in the background (the cold open and the drive-in are done by then). */
