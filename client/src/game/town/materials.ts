@@ -106,6 +106,7 @@ export const MEAN: Readonly<Record<TownLayerName, V3>> = {
   roof_metal: [0.151, 0.183, 0.181], roof_bitumen: [0.044, 0.038, 0.035], roof_shingle: [0.5, 0.5, 0.5],
   sidewalk: [0.284, 0.247, 0.174], asphalt: [0.108, 0.107, 0.094], asphalt_dark: [0.053, 0.053, 0.049], gravel: [0.142, 0.118, 0.091],
   mud: [0.126, 0.088, 0.046], moss: [0.098, 0.097, 0.013], rust: [0.424, 0.39, 0.374],
+  rock: [0.034, 0.034, 0.03],
 };
 
 /** A layer's mean colour, linear: the town's from the table, the rooms' own from their manifest. */

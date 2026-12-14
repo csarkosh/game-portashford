@@ -88,3 +88,72 @@ export function canvasCtx(ctx: CanvasRenderingContext2D, dpr: () => number): Map
     },
   };
 }
+
+/** How many strings the map measures or draws for the first time in a frame, when it is held to it (`TextGate.max`): the first frame of a map form has hundreds of street names, and a canvas pays for each new string (its glyphs, its font) the first time. */
+export const TEXT_NEW_MAX = 12;
+
+/**
+ * A context's text, held to a few new strings a frame. It remembers the width of every string it has measured (by size and weight) and which it has drawn; a string not yet measured, over `max` of them in the frame, is given a width by estimate (not kept), and one not yet
+ * drawn, over `max` of them, is not drawn this frame: `deferred` says some were left, and the caller draws the frame again (the names come in over a few frames, and those already in stay). With `max` unlimited it is a plain cache.
+ */
+export class TextGate implements MapCtx {
+  max = Infinity;
+  /** Strings measured for the first time and strings drawn for the first time this frame, and whether some were left for the next. */
+  measures = 0;
+  fresh = 0;
+  deferred = false;
+  private readonly widths = new Map<string, number>();
+  private readonly seen = new Set<string>();
+
+  constructor(private readonly inner: MapCtx) {}
+
+  /** A frame begins. */
+  begin(): void {
+    this.measures = 0;
+    this.fresh = 0;
+    this.deferred = false;
+  }
+
+  newPath(): PathLike {
+    return this.inner.newPath();
+  }
+  setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void {
+    this.inner.setTransform(a, b, c, d, e, f);
+  }
+  fillRect(x: number, y: number, w: number, h: number, colour: string): void {
+    this.inner.fillRect(x, y, w, h, colour);
+  }
+  fill(path: PathLike, colour: string, alpha?: number): void {
+    this.inner.fill(path, colour, alpha);
+  }
+  stroke(path: PathLike, colour: string, width: number, options?: StrokeOptions): void {
+    this.inner.stroke(path, colour, width, options);
+  }
+  text(s: string, x: number, y: number, options: TextOptions): void {
+    const key = `${options.size}|${options.bold === true ? 1 : 0}|${s}`;
+    if (!this.seen.has(key)) {
+      if (this.fresh >= this.max) {
+        this.deferred = true;
+        return;
+      }
+      this.fresh++;
+      if (this.seen.size > 4096) this.seen.clear();
+      this.seen.add(key);
+    }
+    this.inner.text(s, x, y, options);
+  }
+  measure(s: string, size: number, bold?: boolean): number {
+    const key = `${size}|${bold === true ? 1 : 0}|${s}`;
+    const kept = this.widths.get(key);
+    if (kept !== undefined) return kept;
+    if (this.measures >= this.max) {
+      this.deferred = true;
+      return s.length * size * 0.55;
+    }
+    this.measures++;
+    const w = this.inner.measure(s, size, bold);
+    if (this.widths.size > 4096) this.widths.clear();
+    this.widths.set(key, w);
+    return w;
+  }
+}

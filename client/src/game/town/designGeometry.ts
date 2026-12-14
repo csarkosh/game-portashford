@@ -112,9 +112,19 @@ function panesOf(r: DrawIn): DayPane[] {
   return (r.front?.openings ?? []).map((o) => ({ s0: Math.min(o.s0, o.s1), s1: Math.max(o.s0, o.s1), through: THROUGH[o.cover] ?? 1 }));
 }
 
+/** Milliseconds the light bake prepared in `designGeometry` since the last `takeBakeMs` (a measuring read-out). */
+let bakeMs = 0;
+/** Returns the bake's prepare time since the last call and starts again from nothing. */
+export function takeBakeMs(): number {
+  const v = bakeMs;
+  bakeMs = 0;
+  return v;
+}
+
 export function designGeometry(out: MeshBuilder, r: DrawIn): void {
   const d = r.design;
   const light = bakeLight(d, panesOf(r));
+  bakeMs += light.prepared;
   const g = new Geo(out, r.xf, r.floorY, light, r.seed, d.height);
   const part = (name: string, fn: () => void): void => {
     const from = out.vertices;
@@ -294,7 +304,7 @@ function shell(g: Geo, r: DrawIn, d: Design): void {
     era: front.era, glassIn: 0, glass: g.out.marked, designed: d.name !== "bar", n: 0, chairs: [], type: "bar", paint: materialOf(d.shell.front.mat).albedo, base: materialOf(d.shell.front.skirt ?? d.shell.front.mat).albedo,
     door: { s: d.doorS, w: d.doorWidth }, feet: [], style: styleOf(r.seed, null, front.era, 1960, 0), whole: true,
   };
-  frontWall(c, { door: { s: d.doorS, width: d.doorWidth, head: front.doorHead }, openings: front.openings }, frontBands(d.shell.front, d.height));
+  frontWall(c, { door: { s: d.doorS, width: d.doorWidth, head: front.doorHead }, openings: front.openings, propped: d.doorPropped === true }, frontBands(d.shell.front, d.height));
   if (d.frontCurtains === true) curtains(g, d, front.openings);
 }
 

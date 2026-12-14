@@ -33,6 +33,9 @@ import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import { PROP_ROUGHNESS } from "@csarkosh/engine/game/propBoxes";
 import { SLICE_READ_UNITS, SLICE_WAITS, sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { WET_CAP } from "@csarkosh/engine/game/wetSurface";
+import { ATMOSPHERE_PRIORITY } from "@csarkosh/engine/game/lite/atmospherePlugin";
+import { caveClearPlugin, caveDarkPlugin } from "../forest/caveMaterial.js";
+import { createMineInsideParts, type MineInsideParts } from "../forest/mineInside/parts.js";
 import { townStart } from "../../sim/town/start.js";
 import { AWAY, CARD, awayMark } from "./away.js";
 import { modelsAhead } from "./modelsAhead.js";
@@ -68,6 +71,7 @@ import { peopleFor, personWorld } from "./people.js";
 import { openDowntownUnits, outdoorPeopleFor, outdoorWorld } from "./outdoorPeople.js";
 import { createPeopleShade } from "./peopleShade.js";
 import { emptyPeopleLamps, writePeopleLamps } from "./peopleLight.js";
+import { ROOM_LAMP_GAIN, peopleLampsFor } from "./room/roomLamps.js";
 import { loadHandParts, type HandHost, type HandParts } from "../hand/handParts.js";
 import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
@@ -454,6 +458,7 @@ export const townPartsWith = (
   const handAxes = restAxes();
   // The room a player walks into, built while the local player is in it (`insideParts.ts`), and where the local player is by the rooms as the last frame said.
   let inside: InsideParts | null = null;
+  let mineInside: MineInsideParts | null = null;
   let whereNow = 0;
   /** The few people of a village room, posed for the room the player enters (`villagePeople.ts`). */
   let villageSpares: VillageSpares | null = null;
@@ -661,6 +666,7 @@ export const townPartsWith = (
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
   let lamps: readonly Lamp[] = [];
   const lampList = emptyLampList();
+  const peopleLampsNow = { last: 0 };
   let lampEye = { x: Infinity, y: 0, z: 0 };
   let lampHour = -1;
   let lampsLit = false;
@@ -693,8 +699,12 @@ export const townPartsWith = (
           people?.setHour(hour);
         }
         streaks?.frame(x, y, z, hour, litGainAt(hour, look) * otherGain, performance.now() / 1000);
+        // The people's lamps inside a room are the room's own, given once on entering and the street's again on leaving (`room/roomLamps.ts`).
+        const roomLit = peopleLampsFor(peopleLampsNow, whereNow, (id) => roomOf(worldSeed, id));
+        if (roomLit === "street") people?.setLamps(lampList, litGainAt(hour, look) * otherGain);
+        else if (roomLit !== null) people?.setLamps(roomLit, ROOM_LAMP_GAIN);
         // The lamps' light: the lamps that reach the eye most, written when the eye or the hour has moved (and not at all through the day, when no lamp is lit).
-        if (ready !== null && lamps.length > 0) {
+        if (ready !== null && lamps.length > 0 && whereNow === 0) {
           const near = (x - lampEye.x) * (x - lampEye.x) + (z - lampEye.z) * (z - lampEye.z) + (y - lampEye.y) * (y - lampEye.y) < LAMP_EYE_STEP * LAMP_EYE_STEP;
           if (!near || Math.abs(hour - lampHour) > HOUR_STEP) {
             lampEye = { x, y, z };
@@ -781,6 +791,14 @@ export const townPartsWith = (
       orders.take(indoor);
       if (wearsTextures) textured.push(indoor);
       flashReaders.push(indoor);
+      // The material of a mine's inside (`../forest/caveMaterial.ts`): the same, with only the torch's beam and the glow kept. Where the town has no textures there is no mine part, and the mine's door does nothing.
+      const cave = wearsTextures && textures !== null ? createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: PROP_ROUGHNESS, usePhysicalLightFalloff: true }) : null;
+      if (cave !== null && textures !== null) {
+        cave.plugins = [baseColourPlugin(), caveDarkPlugin(), townSurfacePlugin(textures, readied, low, undefined, false, undefined, true), surfaceSplitPlugin(), air(), caveClearPlugin(ATMOSPHERE_PRIORITY)];
+        orders.take(cave);
+        textured.push(cave);
+        flashReaders.push(cave);
+      }
       // The arms (`../hand/handModels.ts`): each a real model, loaded the first time it is wanted, drawn with the engine's lighting, the air, the street lamps near the player and
       // a depth shift toward the eye, as the people are. The torch's beam is read by the rooms' own-lit surfaces (`FLASH_CODE`), whose materials the hand tells when it changes.
       handHost = {
@@ -858,7 +876,7 @@ export const townPartsWith = (
       }
 
       // The car a session on the road starts in is waited for by the cut, and so for its own pipelines alone.
-      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks });
+      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks, behind, low });
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -929,6 +947,7 @@ export const townPartsWith = (
         : null;
       const roomsThrough = seeThrough?.through ?? null;
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
+      mineInside = cave === null ? null : createMineInsideParts({ engine, scene, material: cave, order: orders.of(cave) ?? DRAW_ORDER.scenery, seed: worldSeed, uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, outside: { material: town.solid, order: orders.of(town.solid) ?? DRAW_ORDER.scenery } }); // the forest beyond the exit is lit by the day alone: the solid material no torch reads
       lamps = lampsLitBy(lampSites(ground), opts.windowLight);
       lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
@@ -1131,7 +1150,8 @@ export const townPartsWith = (
       layDown(held.cars, dt);
       // Where the local player is by the rooms: the room is built or let go, the people and the town follow.
       const by = (me as { inside?: Inside } | undefined)?.inside;
-      inside?.frame(by, (me as { key?: boolean } | undefined)?.key === true);
+      inside?.frame(by, (me as { key?: boolean } | undefined)?.key === true, (me as { pos?: { x: number; z: number } } | undefined)?.pos?.x, (me as { pos?: { x: number; z: number } } | undefined)?.pos?.z);
+      mineInside?.frame(by);
       // The thing the local player was served is on their table while they eat or drink it (`../needs/served.ts`).
       const mine = me as { order?: { item: number; ticks: number } } | undefined;
       const served = by !== undefined && mine?.order !== undefined ? servedAt(worldSeed, by, mine.order) : null;
@@ -1483,6 +1503,8 @@ export const townPartsWith = (
       streaks = null;
       inside?.dispose();
       inside = null;
+      mineInside?.dispose();
+      mineInside = null;
       whereNow = 0;
       townHidden = false;
       lamps = [];

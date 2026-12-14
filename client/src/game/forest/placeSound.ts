@@ -11,6 +11,7 @@
  * whose emitter is null asks again on the next frame).
  */
 import type { EarFrame } from "@csarkosh/engine/game/listenerPose";
+import { MINE_AIR_ROUTE } from "./mineInside/mineAirRoute.js";
 import type { LoopEmitter, SoundGame, SoundHost, VoiceSource } from "@csarkosh/engine/game/ambientAudio";
 import { UNTIL_DAWN, nightCode, nightTimes, wrapHour } from "../town/hours.js";
 import type { ForestLight } from "./lights.js";
@@ -307,11 +308,16 @@ export const placeSound: SoundGame<PlaceSoundApi> = () => {
     side: {
       unlocked(host) {
         ear = host.ear;
+        // The mine's air (`mineInside/mineAir.ts`) plays through the same bus: its part is the renderer's and has no way to the sound but this.
+        MINE_AIR_ROUTE.ctx = host.ctx;
+        MINE_AIR_ROUTE.out = host.world;
         sound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => hostEmitter(host, build, x, y, z, gain, ref, max) });
         // The buffer of the creak is made at the first creak, as each voice is at its first start: nothing of a place is made at the unlock.
         door = createDoorSound({ creak: (x, y, z) => hostCreak(host, x, y, z) });
       },
       disposed() {
+        MINE_AIR_ROUTE.ctx = null;
+        MINE_AIR_ROUTE.out = null;
         sound?.dispose();
         sound = null;
         door = null;

@@ -34,6 +34,7 @@ import { BUMPED, CHATTER, MEAN, greetingsAt, type Venue } from "../peopleWords.j
 import type { ReasonId } from "./outdoorPeople.js";
 import type { WalkReasonId } from "./walkers.js";
 import type { Trade } from "../../sim/town/types.js";
+import { setFeedClock } from "./room/roomFeed.js";
 
 /** What two who walk together talk of, by why they walk. */
 export const WALK_VENUE: { readonly [R in WalkReasonId]: Venue } = {
@@ -70,10 +71,23 @@ export const BUMP_NEAR = 0.78, BUMP_FROM = 0.5, BUMP_BACK = 0.55, BUMP_SECONDS =
 export const BUMP_STAY = 1.8, HOME_SECONDS = 1.1, LEAP_LEAN = 0.3, BUMP_LEAN = 0.34;
 /** A greeting: how near (m), the seconds before the same person greets again, the seconds between any two greetings, and the share of walkers and of standers who greet at all. */
 export const GREET_NEAR = 3.4, GREET_AGAIN = 90, GREET_GAP = 2.5, GREET_WALKERS = 0.85, GREET_STANDERS = 0.4;
+/** Inside a room (its own people, `fixed`): the seconds between two greetings in it. Each person greets once a visit; a visit ends in any frame the room's people are not drawn. */
+export const GREET_ROOM_GAP = 20;
 /** Talk: how near the player must be (m), and the least and most seconds between one pair's lines. */
 export const CHAT_NEAR = 8, CHAT_GAP: readonly [number, number] = [4.5, 9];
 /** How long a line is shown (s): its least, and more for each letter; and the most lines shown at once. */
 export const SAY_LEAST = 2.2, SAY_PER_LETTER = 0.045, SAID_MOST = 4;
+/** The height over a speaker's feet at scale 1 a caption sits at (m): over a standing head; and, for talk and remark lines only, over a seated one (`Seen.y` is the floor under the seat, a sitter's head is about a metre and a third up). */
+export const CAPTION_STAND = 1.95, CAPTION_SEATED = 1.5;
+
+/** The height of the caption of a line of `kind` over the feet of `p`. */
+export const captionHeight = (p: Seen, kind: Said["kind"]): number => (kind === "talk" && p.seated ? CAPTION_SEATED : CAPTION_STAND) * p.scale;
+
+/** How long a talk or remark line shows (s): this and more for each letter, at least and at most. Other lines keep `SAY_LEAST` and `SAY_PER_LETTER`. */
+export const TALK_BASE = 1.4, TALK_PER_LETTER = 0.065, TALK_LEAST = 3.0, TALK_MOST = 6.5;
+
+/** The seconds a talk or remark line of `letters` letters shows. */
+export const talkSeconds = (text: string): number => Math.min(TALK_MOST, Math.max(TALK_LEAST, TALK_BASE + TALK_PER_LETTER * text.length));
 /** How long a turn toward someone takes to come and to go (s), and how long a greeter stays turned (s). */
 const TURN_EASE = 0.3, GREET_TURN = 1.6;
 /** A dive: the thirtieths of a second its distances are given at, how long the body takes to turn the way it dives (s, the clip's crouch), and how long one who has got up takes to turn on the driver (s). */
@@ -160,7 +174,7 @@ export type Nudge = {
 };
 
 /** A line being said: by whom, the words, where their head is, and how long it has been shown of how long. */
-export type Said = { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: "mean" | "bumped" | "angry" | "greeting" | "chatter" };
+export type Said = { key: number; text: string; x: number; y: number; z: number; age: number; life: number; kind: "mean" | "bumped" | "angry" | "greeting" | "chatter" | "talk" };
 
 /** What is kept of a person who has had cause to react. */
 export type Mind = {
@@ -197,6 +211,8 @@ export type ActSpecs = { readonly [A in Exclude<ActId, "dive">]?: DiveSpec };
 
 export type ReactSet = {
   readonly minds: Map<number, Mind>; readonly said: Said[]; clock: number; stamp: number; lastGreeting: number; readonly dive: DiveSpec | null; readonly acts: ActSpecs;
+  /** The room's people who have greeted in this visit, and when the last greeting in the room was (the set's clock). */
+  readonly roomGreeted: Set<number>; roomGreeting: number;
   /** The ground one outside stands on at a world place, where whoever draws them has said (`townParts.ts`): what one moved off their place says is over their head where they now are. Null: at the height of the place they left. */
   ground: ((x: number, z: number) => number) | null;
 };
@@ -217,7 +233,7 @@ export function newReact(dive: DiveSpec | null = null, acts: ActSpecs = {}): Rea
     const spec = soundSpec(acts[act]);
     if (spec !== null) kept[act] = spec;
   }
-  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, dive: soundSpec(dive), acts: kept, ground: null };
+  return { minds: new Map(), said: [], clock: 0, stamp: 0, lastGreeting: -1e9, roomGreeted: new Set(), roomGreeting: -1e9, dive: soundSpec(dive), acts: kept, ground: null };
 }
 
 /** A number from 0 to 1 for two counts: the same for the same counts. */
@@ -269,8 +285,8 @@ export const behindWall = (p: Seen): boolean => p.sheltered && p.fixed !== true;
  */
 export function say(set: ReactSet, p: Seen, text: string, kind: Said["kind"]): void {
   if (behindWall(p)) return;
-  const life = SAY_LEAST + SAY_PER_LETTER * text.length;
-  const at = { key: p.key, text, x: p.x, y: p.y + 1.95 * p.scale, z: p.z, age: 0, life, kind };
+  const life = kind === "talk" ? talkSeconds(text) : SAY_LEAST + SAY_PER_LETTER * text.length;
+  const at = { key: p.key, text, x: p.x, y: p.y + captionHeight(p, kind), z: p.z, age: 0, life, kind };
   const own = set.said.findIndex((q) => q.key === p.key);
   if (own >= 0) {
     set.said[own] = at;
@@ -300,9 +316,19 @@ export function lineOf(table: readonly string[], key: number, n: number): string
  */
 export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly ReactCar[], player: ReactPlayer | null, dt: number, hour: number, blocked: (x: number, z: number) => boolean): void {
   const step = dt > 0 && dt < 0.25 ? dt : dt >= 0.25 ? 0.25 : 0;
+  setFeedClock(hour, step);
   set.clock += step;
   set.stamp++;
   const now = set.clock;
+  // A visit to a room lasts while its people are drawn.
+  if (set.roomGreeted.size > 0 || set.roomGreeting > -1e8) {
+    let indoors = false;
+    for (const p of people) if (p.fixed === true) indoors = true;
+    if (!indoors) {
+      set.roomGreeted.clear();
+      set.roomGreeting = -1e9;
+    }
+  }
 
   // The moves in hand go on, and those who have stayed their time walk back.
   for (const p of people) {
@@ -516,6 +542,8 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
         if (m !== undefined && (now - m.greeted < GREET_AGAIN || now - m.bumped < 20 || now - m.leapt < 20)) continue;
         // Most of those who walk, some of those who stand: the same ones each time.
         if (chance(p.key, 11) >= (p.walking ? GREET_WALKERS : GREET_STANDERS)) continue;
+        // In a room: once a visit, and one greeting in the room every `GREET_ROOM_GAP` s.
+        if (p.fixed === true && (set.roomGreeted.has(p.key) || now - set.roomGreeting < GREET_ROOM_GAP)) continue;
         // Face to face: the player is ahead of them, or they are ahead of the player.
         const facing = (-rx * Math.sin(p.yaw) - rz * Math.cos(p.yaw)) / (d || 1);
         const seen = speed > 0.2 ? (player.vx * rx + player.vz * rz) / (speed * (d || 1)) : 0;
@@ -524,6 +552,10 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
         say(set, p, lineOf(greetingsAt(hour), p.key, mind.lines++), "greeting");
         mind.greeted = now;
         set.lastGreeting = now;
+        if (p.fixed === true) {
+          set.roomGreeted.add(p.key);
+          set.roomGreeting = now;
+        }
         if (!p.walking && !p.seated) {
           mind.turnTo = Math.atan2(-rx, -rz);
           mind.turnLeft = GREET_TURN;
@@ -578,7 +610,7 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
     // (One outside who has been moved a way is on the ground where they now are.)
     const far = m !== undefined && set.ground !== null && !p.sheltered && Math.abs(m.ox) + Math.abs(m.oz) > 0.5;
     // (One in the water is lying in it: their words are just over it.)
-    s.y = m !== undefined && Number.isFinite(m.wy) ? Math.max(m.wy, 0) + 0.6 : (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + 1.95 * p.scale;
+    s.y = m !== undefined && Number.isFinite(m.wy) ? Math.max(m.wy, 0) + 0.6 : (far ? (set.ground as (x: number, z: number) => number)(s.x, s.z) : p.y) + captionHeight(p, s.kind);
   }
 
   // A person who has been out of sight a while, at rest where their schedule has them, is forgotten (their cooldowns with them).

@@ -17,8 +17,10 @@ import { stopStepsNear } from "../../src/sim/roadside/wayStops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, CURB_U, GAS, ISLAND_HALF, LANE, LOT_INSET } from "../../src/sim/roadside/tunables.js";
 import { STEP_TUNABLES } from "../../src/sim/town/steps/field.js";
 import { groundOf, worldFor } from "../townWorld/world.js";
-import { WORLDS, walked } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
 import type { Car } from "../../src/sim/car/types.js";
+
+walkAllFirst();
 
 const SEED = 20261121;
 const ZERO = { x: 0, y: 0, z: 0 };

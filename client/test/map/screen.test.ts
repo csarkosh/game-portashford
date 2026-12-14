@@ -26,10 +26,15 @@ function page(width: number, height: number, dpr = 2, spread = false) {
   const container = doc.createElement("div");
   doc.body.append(container);
   const keys: Listener[] = [];
+  // The window's other listeners by type, and the visual viewport's, for the size the layout keeps.
+  const heard: Record<string, Listener[]> = {};
+  const listen = (type: string, fn: Listener): void => void (heard[type] ??= []).push(fn);
+  const unlisten = (type: string, fn: Listener): void => { const l = heard[type] ?? []; if (l.includes(fn)) l.splice(l.indexOf(fn), 1); };
   const win = {
     innerWidth: width, innerHeight: height, devicePixelRatio: dpr,
-    addEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.push(fn); },
-    removeEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.splice(keys.indexOf(fn), 1); },
+    addEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.push(fn); else listen(type, fn); },
+    removeEventListener: (type: string, fn: Listener) => { if (type === "keydown") keys.splice(keys.indexOf(fn), 1); else unlisten(type, fn); },
+    visualViewport: { addEventListener: (type: string, fn: Listener) => listen(`viewport:${type}`, fn), removeEventListener: (type: string, fn: Listener) => unlisten(`viewport:${type}`, fn) },
   };
   const ctx = new RecordingCtx();
   // These tests are of the corner screen, which is a car's (M switches it); the watch's own are below.
@@ -70,7 +75,7 @@ function page(width: number, height: number, dpr = 2, spread = false) {
   const map: Minimap = createMinimap(asHtml(container), { onPause: () => calls.pause++ }, env);
   const frame = (over: Partial<MapFrame> = {}): MapFrame => ({ seed: SEED, x: -254.7, z: 83.5, heading: 0, driving: true, place: 0, hour: 12, engaged: true, touch: false, rtt: null, ...over });
   return {
-    doc, container, win, ctx, map, calls, logs, frame,
+    doc, container, win, ctx, map, calls, logs, frame, heard,
     tick: (seconds: number) => { now += seconds; },
     /** Frames until all the map makes beforehand is made. */
     settle: (over: Partial<MapFrame> = {}) => {
@@ -126,6 +131,28 @@ describe("the minimap on the screen", () => {
     expect(CSS).toMatch(/\.capemap\.corner \{[^}]*border: none[^}]*box-shadow: none/);
   });
 
+  it("reads the window's size once and again after the window, the device's turn or the visual viewport says it changed", () => {
+    for (const type of ["resize", "orientationchange", "viewport:resize"]) {
+      const p = page(1440, 900, 2);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(1440, 900, SIZE));
+      // A size that changed with nothing said is not read: the layout runs every frame and asks the browser for nothing.
+      p.win.innerWidth = 400;
+      p.win.innerHeight = 800;
+      p.tick(0.1);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(1440, 900, SIZE));
+      expect(p.heard[type]).toHaveLength(1);
+      for (const fn of p.heard[type] ?? []) fn({});
+      p.tick(0.1);
+      p.map.frame(p.frame());
+      expect(p.map.info().rect).toEqual(cornerRect(400, 800, SIZE_NARROW));
+      // The map's going takes its listeners off.
+      p.map.dispose();
+      expect(p.heard[type]).toHaveLength(0);
+    }
+  });
+
   it("takes no pointer while playing on a desktop, a tap on a touch screen, and shows from the first frame with a player to none without", () => {
     const p = page(1440, 900);
     expect(p.root().style.display).toBe("none");
@@ -148,7 +175,8 @@ describe("the minimap on the screen", () => {
     expect(p.ctx.ops).toBe(0);
     expect(p.ctx.rec.paths).toBe(0);
     p.map.frame(p.frame());
-    expect(p.ctx.ops).toBeGreaterThan(10);
+    // (Ten: the pins that stand near each other on the border are one marker, 4 operations fewer for each merged away; it was 14.)
+    expect(p.ctx.ops).toBe(10);
   });
 
   it("is the phone while the game is paused: over the pause menu, the canvas in its screen and large only then, and it slides away and gives the canvas back when play resumes", () => {
@@ -321,11 +349,12 @@ describe("the large map's controls", () => {
     expect(stopped).toBeGreaterThanOrEqual(7);
   });
 
-  it("lists the five places in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
+  it("lists the five places and then the town's groceries in the phone's sheet, collapsed to the nearest, and chooses one on a tap on its row", () => {
     const { p, hall } = paused();
     const phoneEl = p.map.info().phoneEl as unknown as StandInElement;
-    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row"));
-    expect(rows).toHaveLength(5);
+    // (The five places; the villages' rows after them are another section, shown only as the list has villages and the screen room.)
+    const rows = phoneEl.querySelectorAll("button").filter((b) => b.classList.contains("row") && !b.classList.contains("village"));
+    expect(rows).toHaveLength(5 + mapDataFor(SEED).places.filter((q) => q.kind === "grocery").length);
     expect(phoneEl.querySelector("div.sheet")?.classList.contains("collapsed")).toBe(true);
     // The player stands at the office's door: it is the nearest, and the only row shown while the sheet is collapsed.
     expect(rows.filter((r) => r.classList.contains("nearest"))).toHaveLength(1);
@@ -348,6 +377,11 @@ describe("the large map's controls", () => {
     chooseDestination("place", 1);
     p.tick(1);
     p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    // (The route is searched in slices over a few frames, never in one: the distance comes with it.)
+    for (let i = 0; i < 100 && search.querySelector("span.d")?.textContent === ""; i++) {
+      p.tick(0.1);
+      p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
+    }
     expect(search.classList.contains("empty")).toBe(false);
     expect(search.querySelector("span.n")?.textContent).toBe(mapDataFor(SEED).places[0]!.name);
     expect(search.querySelector("span.d")?.textContent).toMatch(/^ \u00b7 \d+ m$|^ \u00b7 [\d.]+ km$/);
@@ -556,7 +590,14 @@ describe("the route as the map leaves it", () => {
     const lodging = mapDataFor(SEED).places.find((q) => q.kind === "lodging")!;
     chooseDestination("place", lodging.id);
     p.tick(1);
-    p.map.frame(p.frame());
+    // (The route is searched in slices over a few frames, never in one.)
+    const frames = (over: Partial<MapFrame> = {}): void => {
+      for (let i = 0; i < 100 && routeSeen.metres === null; i++) {
+        p.tick(0.1);
+        p.map.frame(p.frame(over));
+      }
+    };
+    frames();
     const driven = routeSeen.metres;
     expect(driven).toBe(made());
     expect(driven).toBeGreaterThan(0);
@@ -564,6 +605,7 @@ describe("the route as the map leaves it", () => {
     p.tick(1);
     p.map.frame(p.frame({ driving: false }));
     expect(routeSeen.profile).toBe("foot");
+    frames({ driving: false });
     expect(routeSeen.metres).toBe(made());
     expect(routeSeen.metres).toBeGreaterThan(0);
     clearDestination();
@@ -573,6 +615,7 @@ describe("the route as the map leaves it", () => {
     chooseDestination("place", lodging.id);
     p.tick(1);
     p.map.frame(p.frame());
+    frames();
     expect(routeSeen.metres).not.toBeNull();
     resetNav();
     expect([routeSeen.metres, routeSeen.profile]).toEqual([null, "foot"]);

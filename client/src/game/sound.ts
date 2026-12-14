@@ -2,7 +2,7 @@
  * The game's own sound, as the engine's audio bus takes it (`SoundGame`): the car's voice (`car/carSound.ts`), the murmur of a room heard
  * through its wall (`indoorSound.ts`), the creature's motif (`coldOpen/motifSound.ts`) and the drive in's guitar (`driveIn/driveMusic.ts`), each
  * made when the browser unlocks audio or later, and let go with the bus, the body's growl and swallow (`needs/needsSound.ts`), the shower's water
- * and the hum over it (`needs/showerSound.ts`), the key's clinks at the front desk (`checkIn/keySound.ts`), the lit forest places' quiet sounds (`forest/placeSound.ts`), and the bus wearing the methods of all eight.
+ * and the hum over it (`needs/showerSound.ts`), a grocery's chiller hum and till (`needs/grocerySound.ts`), the key's clinks at the front desk (`checkIn/keySound.ts`), the lit forest places' quiet sounds (`forest/placeSound.ts`), and the bus wearing the methods of all eight.
  */
 import type { SoundGame } from "@csarkosh/engine/game/ambientAudio";
 import { carSound, type CarSoundApi } from "./car/carSound.js";
@@ -12,9 +12,10 @@ import { driveMusicSound, type DriveMusicApi } from "./driveIn/driveMusic.js";
 import { indoorSound, type IndoorSoundApi } from "./indoorSound.js";
 import { placeSound, type PlaceSoundApi } from "./forest/placeSound.js";
 import { needsSound, type NeedsSoundApi } from "./needs/needsSound.js";
+import { grocerySound, type GrocerySoundApi } from "./needs/grocerySound.js";
 import { showerSound, type ShowerSoundApi } from "./needs/showerSound.js";
 
-export type GameSoundApi = CarSoundApi & IndoorSoundApi & MotifSoundApi & DriveMusicApi & NeedsSoundApi & ShowerSoundApi & KeySoundApi & PlaceSoundApi;
+export type GameSoundApi = CarSoundApi & IndoorSoundApi & MotifSoundApi & DriveMusicApi & NeedsSoundApi & ShowerSoundApi & GrocerySoundApi & KeySoundApi & PlaceSoundApi;
 
 export const gameSound: SoundGame<GameSoundApi> = () => {
   const car = carSound();
@@ -23,6 +24,7 @@ export const gameSound: SoundGame<GameSoundApi> = () => {
   const music = driveMusicSound();
   const body = needsSound();
   const shower = showerSound();
+  const grocery = grocerySound();
   const key = keySound();
   const places = placeSound();
   return {
@@ -34,6 +36,7 @@ export const gameSound: SoundGame<GameSoundApi> = () => {
         music.side.unlocked(host);
         body.side.unlocked(host);
         shower.side.unlocked(host);
+        grocery.side.unlocked(host);
         key.side.unlocked(host);
         places.side.unlocked(host);
       },
@@ -44,10 +47,11 @@ export const gameSound: SoundGame<GameSoundApi> = () => {
         music.side.disposed();
         body.side.disposed();
         shower.side.disposed();
+        grocery.side.disposed();
         key.side.disposed();
         places.side.disposed();
       },
     },
-    api: { ...car.api, ...indoor.api, ...motif.api, ...music.api, ...body.api, ...shower.api, ...key.api, ...places.api },
+    api: { ...car.api, ...indoor.api, ...motif.api, ...music.api, ...body.api, ...shower.api, ...grocery.api, ...key.api, ...places.api },
   };
 };

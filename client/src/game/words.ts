@@ -48,6 +48,8 @@ export const BUY = "Click to buy";
 /** What the clerk says while an order at the counter is being got, and what the detective says when it is eaten or drunk: captions. */
 export const STORE_WAIT_SAID = "Coming right up.";
 export const STORE_DONE_SAID = "That hit the spot.";
+/** What a grocery's keeper says to a player who waits at the till while a shopper is being served: a caption. */
+export const ONE_MOMENT = "One moment.";
 
 /** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
 export const WAITING_FOR = "Waiting for players: {n}";
@@ -106,6 +108,8 @@ export const HOST_RETURNS_CAR = "Only the host can bring the car back.";
 /** The line at the door of a bar, a cafe or a lodging: to go in from the street, and to go out from the room. */
 export const GO_IN = "Click to go in";
 export const GO_OUT = "Click to go out";
+/** The line at a person of a room the player aims at: clicking makes them answer. */
+export const TALK = "Click to talk";
 
 /** What `goin` says when it is not the host's to do, and when the room is not one of the town's. */
 export const HOST_PUTS_IN = "Only the host can put you in a room.";
@@ -125,12 +129,16 @@ export const MAP_CAFE = "Cafe";
 export const MAP_LODGING = "Lodging";
 export const MAP_OFFICE = "Office";
 export const MAP_RESTAURANT = "Restaurant";
+export const MAP_GROCERY = "Grocery";
+/** The word under a village in the phone's list. */
+export const MAP_VILLAGE = "Village";
 /** What a place is called when the plan gives its unit no tenant's name. */
 export const MAP_BAR_NAME = "The tavern";
 export const MAP_CAFE_NAME = "The cafe";
 export const MAP_LODGING_NAME = "The lodging";
 export const MAP_OFFICE_NAME = "The municipal building";
 export const MAP_RESTAURANT_NAME = "The restaurant";
+export const MAP_GROCERY_NAME = "The grocery";
 /** What a village's general store is called on its menu card (it has no tenant's name). */
 export const MAP_STORE_NAME = "The general store";
 

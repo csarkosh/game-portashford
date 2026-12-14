@@ -14,7 +14,9 @@ import { buildStops, countByKind, stopsDigest, type Candidates, type StopTable }
 import {
   BAY_LENGTH, BEACH, BRIDGE_CLEAR, COVE_CLEAR, GAS, GAS_MOUTHS_LARGE, GAS_MOUTHS_SMALL, KINDS, LOT_LENGTH, PULLOFF, SLOT, SLOT_FIRST, TIERS, TIER_CUT, MAX_CUT, NEAR_LAND, NEAR_SEA, PACE_MIN, PACE_MAX, PACE_FLOOR, PACE_PICK, GAS_GAP, BEACH_GAP,
 } from "../../src/sim/roadside/tunables.js";
-import { WORLDS, walked } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 /**
  * Pinned: the count of stops of each kind (pull-off, beach access, gas station) and the digest of the table, per world, at the default cut (20 m). Restated at `ROADSIDE_GEN` 5 (the mixed coast: in a foothill stretch the ground behind the highway is cut to a benched slope, so there are far more candidates within the cut allowed, and the rare kinds and the pacing that follow them move) and, before it, at `ROADSIDE_GEN` 4 (the cut allowed went from 10 m to 20 m): the table is the stops

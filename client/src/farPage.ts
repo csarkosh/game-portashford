@@ -7,6 +7,7 @@
  */
 import { AT, createFarKeeper, type FarKeeper, type FarTransport } from "./farKeep.js";
 import type { FarFromWorker, FarHello, FarToWorker } from "./farWire.js";
+import type { VillageLink, VillageReply } from "./game/map/mapVillages.js";
 import { farOfKey } from "./sim/roadside/farLattice.js";
 import { HOME_KEY, windowsOf, type StopWindow } from "./sim/roadside/windows.js";
 
@@ -51,6 +52,26 @@ const TRANSPORT: FarTransport = {
 
 export { AT };
 
+const VILLAGE_LISTENERS: ((m: VillageReply) => void)[] = [];
+let villageTurn = 0;
+
+/** The map's index of villages over the channels (`game/map/mapVillages.ts`): an ask goes to the next worker, a reply goes to the listeners. */
+export const VILLAGE_LINK: VillageLink = {
+  ask(seed, w, build) {
+    for (let k = 0; k < CHANNELS.length; k++) {
+      const c = CHANNELS[(villageTurn + k) % CHANNELS.length] as Channel;
+      if (c.worker.deref() === undefined) continue;
+      villageTurn = (villageTurn + k + 1) % CHANNELS.length;
+      post(c, build === true ? { op: "villages", seed, w, build: true } : { op: "villages", seed, w });
+      return true;
+    }
+    return false;
+  },
+  listen(f) {
+    VILLAGE_LISTENERS.push(f);
+  },
+};
+
 /** The page's keeper, over the channels there are. */
 export const FAR_KEEPER: FarKeeper = createFarKeeper(TRANSPORT, () => performance.now());
 
@@ -72,6 +93,10 @@ export function attachFar(worker: Worker): Worker {
   }
   port1.onmessage = (event: MessageEvent<FarFromWorker>): void => {
     const m = event.data;
+    if (m.op === "villagesOf" || m.op === "villagesLater") {
+      for (const f of VILLAGE_LISTENERS) f(m);
+      return;
+    }
     if (m.op === "made") FAR_KEEPER.received(m.seed, m.w, m.table, m.lattice, CHANNELS.findIndex((c) => c.port === port1));
   };
   const channel: Channel = { worker: new WeakRef(worker), port: port1 };

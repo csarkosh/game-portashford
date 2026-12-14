@@ -6,7 +6,7 @@
  */
 import "../../src/terrain.js";
 import { appendFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { COVE_Z } from "@csarkosh/engine/sim/olympic";
 import { spansWithin } from "../../src/sim/town/bridgeDeck.js";
 import { FURNITURE_ID_BASE, furnitureId } from "../../src/sim/furniture/lookup.js";
@@ -43,6 +43,12 @@ function far(seed: number, w: number): FarTable {
   }
   return r;
 }
+
+// The sample's far windows (three a world, 123 in all) are walked before the file's first test, under a limit of their own: walked inside the
+// first test that asked, they ran 150 s of its 240 on a good runner and over it on a slow one.
+beforeAll(() => {
+  for (const seed of WORLDS) for (const w of sampleOf(seed)) far(seed, w);
+}, 900_000);
 
 describe("the far windows' tables", () => {
   it("is the same table whether its window is made alone, after its neighbours, or in the other order", () => {

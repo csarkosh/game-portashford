@@ -9,6 +9,7 @@
   "Click to get out": "クリックで降りる",
   "Click to go in": "クリックで入る",
   "Click to go out": "クリックで出る",
+  "Click to talk": "クリックで話す",
   "Horn": "クラクション",
   "Only the host can put you in a room.": "部屋に入れるのはホストだけです。",
   "Only the host can bring the car back.": "車を戻せるのはホストだけです。",
@@ -25,6 +26,7 @@
   "Lodging": "宿泊",
   "The lodging": "宿",
   "Office": "事務所",
+  "Village": "村",
   "The municipal building": "役場",
   "Open the map": "マップを開く",
   "Places": "場所",
@@ -580,7 +582,10 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "かしこまりました。{n}号室は廊下の先です。こちらが鍵です。",
   "Enjoy your stay!": "ごゆっくりどうぞ！",
   "Alright. First thing, get checked in and drop my bag.": "よし。まずチェックインして、荷物を置こう。",
-  "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。"
+  "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。",
+  "Grocery": "食料品店",
+  "The grocery": "食料品店",
+  "One moment.": "少々お待ちください。"
  },
  "signPatterns": [
   [

@@ -28,7 +28,13 @@ describe("the ids of a village's rooms", () => {
 
   it("leave the town's rooms 1 to 5 as they are, and the town's list town-only", () => {
     const rooms = insideRooms(SEED);
-    expect(rooms.map((r) => r.id)).toEqual([1, 2, 3, 4, 5]);
+    // The first five are the fixed rooms; every further room is a town shop (a grocery) with an id below the villages', and none is a village's.
+    expect(rooms.slice(0, 5).map((r) => r.id)).toEqual([1, 2, 3, 4, 5]);
+    for (const r of rooms.slice(5)) {
+      expect(r.id).toBeGreaterThanOrEqual(6);
+      expect(r.id).toBeLessThan(VILLAGE_PLACE);
+    }
+    expect(new Set(rooms.map((r) => r.id)).size).toBe(rooms.length);
     expect(rooms.every((r) => r.site === undefined)).toBe(true);
     expect(roomOf(SEED, 3)?.name).toBe("lodging");
   });

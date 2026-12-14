@@ -22,6 +22,7 @@ import { createMinimap } from "./game/map/minimap.js";
 import { mapAsk } from "./game/map/mapCommand.js";
 import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
 import type { HudReveal } from "./game/driveIn/reveal.js";
+import { MAP_AHEAD } from "./game/driveIn/mapAhead.js";
 
 /** The car's headlights as line paths (`headlightIcon`): the lamp's housing, a D, and three beams leaving it. */
 const HEADLIGHT_PATHS: readonly string[] = ["M3.5 7.5h5.5a4.5 4.5 0 0 1 0 9H3.5z", "M15.5 8.5l5-2", "M16 12h5", "M15.5 15.5l5 2"];
@@ -246,6 +247,8 @@ html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom
 html.cape-reveal .walk-hud .gauges, html.cape-reveal .walk-hud .gauge-plate { filter: opacity(var(--cape-reveal-gauges, 1)); }
 html.cape-reveal .walk-hud .horn, html.cape-reveal .walk-hud .sport, html.cape-reveal .walk-hud .lamp, html.cape-reveal .walk-hud .prompt, html.cape-reveal .touch .lamp { filter: opacity(var(--cape-reveal-buttons, 1)); }
 html.cape-reveal .walk-hud .flash { filter: opacity(var(--cape-reveal-hint, 1)); }
+/* The car's map made ahead of the hand-over (game/driveIn/mapAhead.ts): drawn and laid out, not seen and not pressed. */
+html.cape-map-ahead .capemap, html.cape-map-ahead .capedash { visibility: hidden; pointer-events: none; }
 `;
 
 /** The parts of the HUD the drive-in's hand-over fades in, and the page's custom property each one's level is written to. */
@@ -533,6 +536,15 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   let kind: LampKind | null = null;
   let drawn: LampKind | null = null;
   const icons: Record<LampKind, SVGSVGElement | null> = { lamp: null, headlights: null };
+  // Whether the page's root wears the class of a map made ahead (`game/driveIn/mapAhead.ts`).
+  let ahead = false;
+  // The view's size as `setDrive` lays the gauges out by it: read when a frame first wants it and again after the window's size changes, never each frame (a read of it
+  // right after the HUD's styles change has the browser lay the page out inside the frame).
+  const view = { w: 0, h: 0, read: false };
+  const resized = (): void => {
+    view.read = false;
+  };
+  if (drive !== null) window.addEventListener?.("resize", resized);
   // The fade at the drive-in's hand-over, while one is under way.
   let revealed: HudReveal | null = null;
   const setReveal = (r: HudReveal | null): void => {
@@ -684,6 +696,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     },
     setMap(frame) {
       map?.frame(frame);
+      if (ahead !== MAP_AHEAD.on && typeof document !== "undefined") {
+        ahead = MAP_AHEAD.on;
+        document.documentElement?.classList?.toggle("cape-map-ahead", ahead);
+      }
       if (controls !== null) {
         // The map button is there while there is a player to wear the watch; lit while the watch is on; on a touch screen it stands over the touch layer's lamp button.
         controls.mapBtn.classList.toggle("shown", frame !== null);
@@ -769,11 +785,18 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       const now = performance.now() / 1000;
       const dt = drive.at < 0 ? 0 : Math.min(now - drive.at, 0.1);
       drive.at = now;
-      const viewW = root.clientWidth || window.innerWidth;
-      const viewH = root.clientHeight || window.innerHeight;
+      if (!view.read) {
+        view.w = root.clientWidth || window.innerWidth;
+        view.h = root.clientHeight || window.innerHeight;
+        view.read = view.w > 0 && view.h > 0;
+      }
+      const viewW = view.w;
+      const viewH = view.h;
       // In a car the map is up while the watch is on, or the console asked for it (`game/map/minimap.ts`, `mapCommand.ts`).
       const dashShown = WATCH_SEEN.on || mapAsk.watch || mapAsk.dash;
       drive.gauges.frame(feed, dt, viewW, viewH, dashShown, away, touch);
+      // A scene that makes the car's map ahead has the panel coming too: its face is painted now, not in the frame it first shows.
+      if (feed === null && MAP_AHEAD.on && viewW > 0 && viewH > 0) drive.gauges.warm(viewW, viewH, true, touch);
       const shown = feed !== null && !away;
       root.classList.toggle("driving", shown);
       // A touch driver's gauges stand on a plate of their own (`dockLayout`): what goes over them goes over it.
@@ -828,6 +851,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     dispose() {
       if (revealed !== null) setReveal(null);
       if (flashTimer !== null) clearTimeout(flashTimer);
+      if (drive !== null) window.removeEventListener?.("resize", resized);
+      if (ahead && typeof document !== "undefined") document.documentElement?.classList?.remove("cape-map-ahead");
       map?.dispose();
       wet?.dispose();
       wet = null;

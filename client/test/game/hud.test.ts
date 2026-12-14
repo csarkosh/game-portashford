@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { createWalkHud } from "../../src/hud.js";
+import { MAP_AHEAD } from "../../src/game/driveIn/mapAhead.js";
 import { HORN_LABEL, SPORT_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { SPORT, setDriving } from "../../src/game/car/sportMode.js";
@@ -485,6 +486,30 @@ describe("the HUD's fade at the drive-in's hand-over", () => {
     hud.setReveal(r);
     hud.dispose();
     expect([html.classList.contains("cape-reveal"), vars]).toEqual([false, {}]);
+  });
+
+  it("keeps a map made ahead out of sight by a class on the page, from the map's frame, and the HUD's going takes it off", () => {
+    const doc = installStandInDom();
+    const { html } = page(doc);
+    const container = doc.createElement("div");
+    doc.body.append(container);
+    const hud = createWalkHud(asHtml(container), { onPause: () => undefined });
+    hud.setMap(null);
+    expect(html.classList.contains("cape-map-ahead")).toBe(false);
+    MAP_AHEAD.on = true;
+    try {
+      hud.setMap(null);
+      expect(html.classList.contains("cape-map-ahead")).toBe(true);
+      MAP_AHEAD.on = false;
+      hud.setMap(null);
+      expect(html.classList.contains("cape-map-ahead")).toBe(false);
+      MAP_AHEAD.on = true;
+      hud.setMap(null);
+      hud.dispose();
+      expect(html.classList.contains("cape-map-ahead")).toBe(false);
+    } finally {
+      MAP_AHEAD.on = false;
+    }
   });
 
   it("fades the gauges, the buttons, the door's line and the hint by their levels, only under the reveal class", () => {

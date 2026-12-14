@@ -17,7 +17,9 @@ import { installStops } from "../../src/sim/roadside/prepare.js";
 import { padsOf, stationSurfaceAtU } from "../../src/sim/roadside/pad.js";
 import { layoutStation } from "../../src/sim/roadside/station.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, CLIFF_KEEP_RAMP, GAS, GAS_MOUTH_POLE_CLEAR, LOT_INSET, PULLOFF, ROADSIDE_GROUND } from "../../src/sim/roadside/tunables.js";
-import { WORLDS, walked } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 const SEED = 20261121;
 installStops(SEED, walked(SEED).table);

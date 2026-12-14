@@ -29,6 +29,7 @@ import { CARRY_S, steerFor } from "../../src/game/driveIn/selfDrive.js";
 import { REVEAL_MS, revealAt, type HudReveal } from "../../src/game/driveIn/reveal.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
 import { mapAsk } from "../../src/game/map/mapCommand.js";
+import { MAP_AHEAD } from "../../src/game/driveIn/mapAhead.js";
 import { chooseDestination, nav, resetNav, routeSeen } from "../../src/game/map/mapNav.js";
 import { mapDataFor } from "../../src/game/map/mapData.js";
 import { ARRIVE, SAID_LINES, WAIT } from "../../src/game/driveIn/arrivalLines.js";
@@ -170,6 +171,8 @@ afterEach(() => {
   setDriving(false);
   mapAsk.to = null;
   mapAsk.open = false;
+  mapAsk.dash = false;
+  MAP_AHEAD.on = false;
   resetWatch();
   resetNav();
   vi.unstubAllGlobals();
@@ -612,11 +615,11 @@ describe("the HUD's fade at the hand-over", () => {
 });
 
 describe("the way to the lodging and the car's map", () => {
-  it("asks for the lodging as the destination and puts the car's map on at the hand-over, and never opens the large map", async () => {
+  it("makes the car's map ahead, out of sight with the lodging asked for, and puts the watch on at the hand-over, and never opens the large map", async () => {
     const s = await begun(HANDOVER_S - 0.1);
-    expect([mapAsk.to, WATCH_SEEN.on]).toEqual([null, false]);
+    expect([mapAsk.to, mapAsk.dash, MAP_AHEAD.on, WATCH_SEEN.on]).toEqual(["lodging", true, true, false]);
     s.go(0.2);
-    expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open]).toEqual(["lodging", true, false]);
+    expect([mapAsk.to, mapAsk.dash, MAP_AHEAD.on, WATCH_SEEN.on, mapAsk.open]).toEqual(["lodging", false, false, true, false]);
     s.go(2);
     expect(mapAsk.open).toBe(false);
   }, timeLimit(60_000));
@@ -628,9 +631,29 @@ describe("the way to the lodging and the car's map", () => {
     expect(mapAsk.to).toBeNull();
   }, timeLimit(60_000));
 
-  it("asks for no destination and leaves the watch off before the hand-over", async () => {
+  it("asks again for no destination at the hand-over where the map made ahead has taken the lodging up", async () => {
+    const s = await begun(HANDOVER_S - 0.1);
+    // As the map does on its first frame with the ask.
+    const lodging = mapDataFor(SEED).places.find((p) => p.kind === "lodging")!;
+    resetNav(SEED);
+    chooseDestination("place", lodging.id);
+    mapAsk.to = null;
+    s.go(0.2);
+    expect([mapAsk.to, WATCH_SEEN.on, nav.dest]).toEqual([null, true, { kind: "place", id: lodging.id }]);
+  }, timeLimit(60_000));
+
+  it("leaves the watch off and the large map shut before the hand-over, and nothing of the map made ahead by any other way out", async () => {
     const s = await begun(HANDOVER_S - 0.5);
-    expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open, s.said.flash]).toEqual([null, false, false, []]);
+    expect([WATCH_SEEN.on, mapAsk.open, s.said.flash]).toEqual([false, false, []]);
+    // A way out after the map took the lodging up clears that destination too.
+    const taken = await begun(12);
+    const lodging = mapDataFor(SEED).places.find((p) => p.kind === "lodging")!;
+    resetNav(SEED);
+    chooseDestination("place", lodging.id);
+    mapAsk.to = null;
+    addPlayer(taken.world, driveRules(HANDOVER_S));
+    taken.go(2);
+    expect([nav.dest, mapAsk.dash, MAP_AHEAD.on]).toEqual([null, false, false]);
     // Nor by any other way out.
     const party = await begun(12);
     addPlayer(party.world, driveRules(HANDOVER_S));
@@ -640,7 +663,7 @@ describe("the way to the lodging and the car's map", () => {
     const home = await begun(5);
     returnCar(home.world, 1);
     home.go(1);
-    expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open]).toEqual([null, false, false]);
+    expect([mapAsk.to, WATCH_SEEN.on, mapAsk.open, mapAsk.dash, MAP_AHEAD.on]).toEqual([null, false, false, false, false]);
   }, timeLimit(60_000));
 });
 

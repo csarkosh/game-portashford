@@ -35,6 +35,7 @@ import { mapFrameFor } from "../map/mapFeed.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { SWAY_GROUND } from "./bodySway.js";
 import { CAR_HELD } from "./carHeld.js";
+import { CAR_RIDERS } from "./carRiders.js";
 import type { GaugeFeed } from "./gauges.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -433,11 +434,13 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
         goin = null;
         if (world !== hostWorld) host.hud.flash(HOST_PUTS_IN, FLASH_MS);
         else {
-          const target = goinTarget(seed as number, asked[0] as string);
+          const target = goinTarget(seed as number, asked[0] as string, (world as WalkWorld).state.players.get(localId)?.pos);
           const mine = (world as WalkWorld).state.players.get(localId);
-          if (target !== undefined && mine !== undefined && insidePut(world as WalkWorld, mine, target, asked[1]) && asked[2] !== undefined && target !== 0) {
-            const room = roomOf(seed as number, target);
-            if (room !== undefined) host.input.setLook(faceYaw(room, asked[2]), 0);
+          if (target !== undefined && mine !== undefined && insidePut(world as WalkWorld, mine, target, asked[1]) && target !== 0) {
+            // A mine with no face word is faced into (away from the door, along +d): its default is "back".
+            const face = asked[2] ?? (asked[0] === "mine" ? "back" : undefined);
+            const room = face === undefined ? undefined : roomOf(seed as number, target);
+            if (room !== undefined && face !== undefined) host.input.setLook(faceYaw(room, face), 0);
           }
         }
       }
@@ -475,6 +478,10 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       }
       if (name === "hand") {
         sayHand(args[0]);
+        return true;
+      }
+      if (name === "riders") {
+        CAR_RIDERS.standIns = Number(args[0] ?? 0);
         return true;
       }
       if (name === "carat") {

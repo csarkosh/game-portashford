@@ -1,22 +1,25 @@
+import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
+import { townShopsOf } from "../../src/sim/inside/townShops.js";
+import { planFor } from "../../src/sim/town/planFor.js";
 import { WALK_SIDE } from "../../src/game.js";
 import { awakeCount, createNeedsSide, THOUGHT_SECONDS, waitingLine } from "../../src/game/needs/needsSide.js";
 import { DRUNK_VIEW } from "../../src/game/needs/drunkLook.js";
 import { THOUGHTS } from "../../src/game/peopleWords.js";
-import { ASLEEP, OUTSIDE, SITTING, WASHING } from "../../src/sim/inside/rooms.js";
+import { ASLEEP, BUYING, INSIDE, OUTSIDE, SITTING, WASHING } from "../../src/sim/inside/rooms.js";
 import { HOUR_TICKS, newNeeds, type Needs } from "../../src/sim/needs/needs.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 
-type Log = { heard: (string | null)[]; heardDrunk: boolean[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number; wet: number[]; shower: boolean[] };
+type Log = { heard: (string | null)[]; heardDrunk: boolean[]; dark: boolean[]; blur: number[]; prompt: (string | null)[]; growls: number; swallows: number; wet: number[]; shower: boolean[]; grocery: boolean[]; tills: number };
 
 function setup(): { host: never; log: Log; time: { now: number } } {
-  const log: Log = { heard: [], heardDrunk: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0, wet: [], shower: [] };
+  const log: Log = { heard: [], heardDrunk: [], dark: [], blur: [], prompt: [], growls: 0, swallows: 0, wet: [], shower: [], grocery: [], tills: 0 };
   const time = { now: 100 };
   const host = {
     base: { hour: 12 }, appliedHour: 12, touchStart: false,
     touchModel: { interactDown: () => undefined, interactUp: () => undefined },
-    ambient: { growl: () => log.growls++, swallow: () => log.swallows++, shower: (on: boolean) => log.shower.push(on) },
+    ambient: { growl: () => log.growls++, swallow: () => log.swallows++, shower: (on: boolean) => log.shower.push(on), grocery: (on: boolean) => log.grocery.push(on), till: () => log.tills++ },
     hud: {
       setHeard: (l: string | null, drunk?: boolean) => { log.heard.push(l); log.heardDrunk.push(drunk === true); },
       setDark: (d: boolean) => log.dark.push(d),
@@ -152,5 +155,29 @@ describe("the needs' half of a session", () => {
     }
     expect(log.wet.at(-1)).toBe(0);
     expect(log.shower.at(-1)).toBe(false);
+  });
+  it("in a grocery: the hum is asked for while inside, and the till beeps once as a purchase starts; nowhere else", () => {
+    const seed = [20261121, 1, 6, 1175766972].find((q) => townShopsOf(planFor(q)).length > 0)!;
+    const shop = townShopsOf(planFor(seed))[0]!;
+    const { host, log, time } = setup();
+    const side = createNeedsSide(host, WALK_SIDE, { clock: () => time.now, reduced: () => false });
+    const at = (tick: number, w: Walker): WalkState => ({ ...stateOf(tick, w), rngSeed: seed }) as WalkState;
+    const me = walker(1, needsAt({}), INSIDE);
+    me.inside.place = shop.id;
+    side.afterSync(undefined as never, at(10, me), 1, me, null);
+    expect(log.grocery.at(-1)).toBe(true);
+    expect(log.tills).toBe(0);
+    me.inside.phase = BUYING;
+    me.order.item = 0;
+    for (let i = 0; i < 5; i++) side.afterSync(undefined as never, at(11 + i, me), 1, me, null);
+    expect(log.tills).toBe(1);
+    const cafe = walker(1, needsAt({}), INSIDE);
+    cafe.inside.place = 2;
+    side.afterSync(undefined as never, at(30, cafe), 1, cafe, null);
+    expect(log.grocery.at(-1)).toBe(false);
+    cafe.inside.phase = BUYING;
+    cafe.order.item = 0;
+    side.afterSync(undefined as never, at(31, cafe), 1, cafe, null);
+    expect(log.tills).toBe(1);
   });
 });

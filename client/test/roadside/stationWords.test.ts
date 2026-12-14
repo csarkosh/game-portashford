@@ -11,7 +11,9 @@ import { layoutStation, STATE_LONG_DEAD, STATE_OPEN_ROUND_THE_CLOCK, STATE_SHUT_
 import { stationRecords } from "../../src/sim/roadside/stationUse.js";
 import { GAS } from "../../src/sim/roadside/tunables.js";
 import { textRuns } from "../../src/game/town/signFont.js";
-import { WORLDS, walked } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 /** The taboo: a word (or the start of one) that no station's name, sign, shelf, window or source may carry. */
 const TABOO = /beer|\bale\b|lager|wine|liquor|spirits|whisk|vodka|\brum\b|tobacco|cigar|smok|vape|nicotine|lotter|gambl|casino|poker|bet\b|pull.?tab|firearm|\bguns?\b|ammo|rifle|pistol|cannabis|marijuana|\bweed\b|\bpot\b|hemp|420/i;

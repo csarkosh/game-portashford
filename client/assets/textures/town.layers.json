@@ -354,6 +354,22 @@
       "color": "town.rust.color.webp",
       "data": "town.rust.data.webp",
       "note": "rust and peeling paint: metal things, and the rust overlay"
+    },
+    {
+      "name": "rock",
+      "index": 22,
+      "id": "Rock031",
+      "credit": "town.Rock031",
+      "generated": false,
+      "tile": [
+        2.4,
+        2.4
+      ],
+      "tileEstimated": false,
+      "paintable": false,
+      "color": "town.rock.color.webp",
+      "data": "town.rock.data.webp",
+      "note": "rock face"
     }
   ]
 }

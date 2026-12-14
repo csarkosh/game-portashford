@@ -20,8 +20,9 @@
  * - **The HUD's fade** (`reveal.ts`): the HUD is given back at nought and comes in over `REVEAL_MS` by the clock of the frames, the car's map
  *   first and the hint last, by opacity alone, so the same with reduced motion. A pause, a party, or any other way out finishes it at once. The
  *   map button and the Pause button stand through the drive and are no part of it.
- * - **The way to the lodging**: the hand-over makes the lodging the map's destination (`mapAsk.to`, as the console's `map to lodging` does; the
- *   large map is not opened) and puts the watch on (`WATCH_SEEN.on`), whose unit the car's map is; on foot the watch is the map, so it stays on
+ * - **The way to the lodging**: the car's map is made ahead (`mapAhead.ts`): from the scene's making the unit is up and out of sight with the lodging
+ *   asked for as the map's destination (`mapAsk.to`, as the console's `map to lodging` does; the large map is not opened), so that its first drawing,
+ *   its text and the route are made under the title card. The hand-over puts the watch on (`WATCH_SEEN.on`), whose unit the car's map is; on foot the watch is the map, so it stays on
  *   until the player puts it away (G, the map button or the console's `watch`).
  * - **The detective's lines after it** (`arrival.ts`, `arrivalLines.ts`): the hand-over makes the watch over the way to the lodging and fetches the
  *   two lines' voices. Stepped in `afterSync`, after the detective's side has set its caption, it says the arrival at the town's edge and the wait on
@@ -55,9 +56,10 @@ import { setDriving } from "../car/sportMode.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { mapAsk } from "../map/mapCommand.js";
 import { mapDataFor } from "../map/mapData.js";
-import { nav, routeSeen } from "../map/mapNav.js";
+import { clearDestination, nav, routeSeen } from "../map/mapNav.js";
 import type { ViewScript } from "../car/viewKeys.js";
 import { playSound, type PlaySound } from "../playSound.js";
+import { MAP_AHEAD } from "./mapAhead.js";
 import { AWAY, resetAway } from "../town/away.js";
 import { modelsAhead } from "../town/modelsAhead.js";
 import { DRIVE_HINT, DRIVE_HINT_TOUCH } from "../words.js";
@@ -285,6 +287,15 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     return Math.min(STEP_MOST, Math.max(0, dt - off));
   };
 
+  /**
+   * The car's map made ahead (`mapAhead.ts`): up and out of sight from the scene's making, with the way to the lodging asked for, so that its first
+   * drawing, its text and the route are work done under the title card and none of it is the hand-over frame's.
+   */
+  const mapAhead = (on: boolean): void => {
+    MAP_AHEAD.on = on;
+    mapAsk.dash = on;
+    if (on) mapAsk.to = "lodging";
+  };
   const unscript = (): void => {
     if (!scripted) return;
     scripted = false;
@@ -303,6 +314,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     unscript();
     drive.end();
     finishReveal();
+    // A way out that is not the hand-over leaves nothing of the map made ahead: no unit up, and no way to the lodging.
+    if (MAP_AHEAD.on) {
+      mapAhead(false);
+      if (mapAsk.to === "lodging") mapAsk.to = null;
+      if (nav.seed === host.seed && nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === lodgingId) clearDestination();
+    }
     uncover(alive);
     view.lockKeys(false);
   };
@@ -345,10 +362,12 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     hud.setReveal(revealAt(0));
     revealMs = 0;
     WATCH_SEEN.on = true;
-    mapAsk.to = "lodging";
+    // The unit made ahead is the watch's from here, and the way there is asked for only where the map has not taken it up already.
+    const taken = nav.seed === host.seed && nav.dest !== null && nav.dest.kind === "place" && nav.dest.id === lodgingId;
+    mapAhead(false);
+    if (!taken) mapAsk.to = "lodging";
     // The watch over the way there, for the detective's two lines, and their voices.
     arrival = newArrival();
-    lodgingId = mapDataFor(host.seed).places.find((p) => p.kind === "lodging")?.id ?? -1;
     void (own.loadSaid ?? ((lines, signal) => fetchLines(lines, signal, saidUrl)))(SAID_LINES, loading.signal).then(
       (got) => {
         saidVoices = got;
@@ -463,7 +482,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
     }
     gone = true;
     // The way to the lodging, asked at the hand-over and not yet taken up by the map, goes with the session.
-    if (arrival !== null && mapAsk.to === "lodging") mapAsk.to = null;
+    if ((arrival !== null || MAP_AHEAD.on) && mapAsk.to === "lodging") mapAsk.to = null;
+    if (MAP_AHEAD.on) mapAhead(false);
     arrival = null;
     saying = -1;
     owed[ARRIVE] = owed[WAIT] = false;
@@ -488,6 +508,8 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
   sound.hold(me);
   page?.addEventListener("visibilitychange", onVisibility);
   hooks.onCut(begin);
+  lodgingId = mapDataFor(host.seed).places.find((p) => p.kind === "lodging")?.id ?? -1;
+  mapAhead(true);
 
   return {
     ...inner,

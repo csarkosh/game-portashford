@@ -195,6 +195,23 @@ describe("the console's goin", () => {
     expect([goinTarget(SEED, "bar"), goinTarget(SEED, "cafe"), goinTarget(SEED, "lodging"), goinTarget(SEED, "office"), goinTarget(SEED, "out"), goinTarget(SEED, "roof")]).toEqual([1, 2, 3, 4, 0, undefined]);
   });
 
+  it("goin accepts grocery and room<N>, finds the nearest grocery, the first when no place is given, and a room by its id, and refuses an id the world lacks", () => {
+    for (const ok of [["grocery"], ["room7"], ["room7", "counter"], ["grocery", "counter", "back"], ["room12", "door", "front"]]) expect(spec?.validate(ok), ok.join(" ")).toBeNull();
+    for (const bad of [["room"], ["roomx"], ["Room7"], ["room7", "Back!"], ["room-1"]]) expect(spec?.validate(bad), bad.join(" ")).toMatch(/goin takes grocery/);
+    const seed = [SEED, 1, 6, 1175766972].find((q) => insideRooms(q).filter((r) => r.name === "grocery").length >= 2)!;
+    expect(seed).toBeDefined();
+    const shops = insideRooms(seed).filter((r) => r.name === "grocery");
+    expect(goinTarget(seed, "grocery")).toBe(shops[0]!.id);
+    for (const r of shops) {
+      const door = arriveOut(r);
+      expect(goinTarget(seed, "grocery", { x: door.x + 1, z: door.z })).toBe(r.id);
+      expect(goinTarget(seed, `room${r.id}`)).toBe(r.id);
+    }
+    expect(goinTarget(seed, "room2")).toBe(2);
+    expect(goinTarget(seed, "room999")).toBeUndefined();
+    expect(goinTarget(seed, "room0")).toBeUndefined();
+  });
+
   /** A page's host with the parts the side reads, and a record of what the hud was told. */
   function pageHost(): { host: never; dark: boolean[]; flash: string[]; world: { current: unknown } } {
     const dark: boolean[] = [];

@@ -28,7 +28,9 @@ import { bankWidthD } from "../../src/sim/town/railBank.js";
 import { RAIL_BENCH_HALF } from "../../src/sim/town/railBank.js";
 import { RAIL_OFFSET } from "../../src/sim/town/rail.js";
 import { ROAD_BED_HALF, ROAD_CORRIDOR_HALF } from "@csarkosh/engine/sim/road";
-import { walked, WORLDS } from "./worlds.js";
+import { walkAllFirst, walked, WORLDS } from "./worlds.js";
+
+walkAllFirst();
 
 /** Every world's table held by this thread, as the worker's reply installs it. */
 const SEEDS = WORLDS;

@@ -214,6 +214,33 @@ describe("a greeting", () => {
     expect(inRoom.said[0]!.kind).toBe("greeting");
   });
 
+  it("indoors (a room's own people) is once a person a visit and one in a room every 20 s, and a visit begins when the room's people are not drawn", () => {
+    const a = keyWith(true, 0.4);
+    let b = a + 1;
+    while (chance(b, 11) >= 0.4) b++;
+    const room = (): Seen[] => [person(a, 0, 2.5, { yaw: Math.PI, sheltered: true, fixed: true }), person(b, 0.4, 2.5, { yaw: Math.PI, sheltered: true, fixed: true })];
+    const set = newReact();
+    const said: number[] = [];
+    const run = (secs: number, list: Seen[]): void => {
+      for (let t = 0; t < secs; t += 0.1) {
+        stepReact(set, list, [], walker(0, 0, 0, 1.2), 0.1, 8, open);
+        for (const s of set.said) if (s.kind === "greeting" && s.age < 0.15) said.push(s.key);
+      }
+    };
+    // Two stand in reach: one greets now, the other only once 20 s have passed.
+    run(10, room());
+    expect(said).toEqual([a]);
+    run(12, room());
+    expect(said).toEqual([a, b]);
+    // Nobody greets twice in a visit, however long (past GREET_AGAIN).
+    run(GREET_AGAIN * 2, room());
+    expect(said).toEqual([a, b]);
+    // Out in the street (the room's people not drawn), then back in: a new visit.
+    run(1, []);
+    run(10, room());
+    expect(said.length).toBe(3);
+  });
+
   it("is said to the detective in passing, by the hour, by most who walk and some who stand, and not again for a while", () => {
     const greeter = keyWith(true, 0.4);
     const set = newReact();

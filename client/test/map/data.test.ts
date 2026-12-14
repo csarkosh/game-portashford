@@ -16,8 +16,9 @@ describe("the map's data", () => {
       const data = mapDataFor(seed);
 
       it("has the five places, each with its door where arriving out of its room puts a player, to a centimetre, and a name", () => {
-        expect(data.places.map((p) => p.kind)).toEqual(["bar", "cafe", "lodging", "office", "restaurant"]);
-        expect(data.places.map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+        expect(data.places.slice(0, 5).map((p) => p.kind)).toEqual(["bar", "cafe", "lodging", "office", "restaurant"]);
+        expect(data.places.slice(0, 5).map((p) => p.id)).toEqual([1, 2, 3, 4, 5]);
+        expect(data.places.slice(5).every((p) => p.kind === "grocery")).toBe(true);
         for (const room of insideRooms(seed)) {
           const place = data.places.find((p) => p.id === room.id)!;
           const at = arriveOut(room);
@@ -31,7 +32,7 @@ describe("the map's data", () => {
         expect(data.places[3]!.name).toBe(plan.landmarks.find((l) => l.role === "municipal building")!.name);
       }, timeLimit(60_000));
 
-      it("holds every building in a grid cell, with the five places' as enterable", () => {
+      it("holds every building in a grid cell, with the five places' and every grocery's as enterable", () => {
         const seen = new Set<Poly>();
         let enterable = 0;
         for (const cell of data.cells.values()) {
@@ -42,8 +43,8 @@ describe("the map's data", () => {
           }
         }
         expect(seen.size).toBe(plan.buildings.length);
-        expect(data.counts.enterable).toBe(5);
-        expect(enterable).toBeGreaterThanOrEqual(5);
+        expect(data.counts.enterable).toBe(new Set(data.places.map((p) => p.building)).size);
+        expect(enterable).toBeGreaterThanOrEqual(data.counts.enterable);
         // A cell holds what lies in it: every building's corner is in a cell that holds its footprint.
         for (const b of plan.buildings) {
           const x = b.centre.x + site.anchor.x;

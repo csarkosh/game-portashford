@@ -9,6 +9,7 @@
   "Click to get out": "Clic para bajar",
   "Click to go in": "Clic para entrar",
   "Click to go out": "Clic para salir",
+  "Click to talk": "Clic para hablar",
   "Horn": "Bocina",
   "Only the host can put you in a room.": "Solo el anfitrión puede llevarte a una sala.",
   "Only the host can bring the car back.": "Solo el anfitrión puede devolver el auto.",
@@ -25,6 +26,7 @@
   "Lodging": "Alojamiento",
   "The lodging": "El alojamiento",
   "Office": "Oficina",
+  "Village": "Pueblo",
   "The municipal building": "El ayuntamiento",
   "Open the map": "Abrir el mapa",
   "Places": "Lugares",
@@ -580,7 +582,10 @@
   "Got it. Room {n}, down the corridor. Here's your key.": "Perfecto. Habitación {n}, por el pasillo. Aquí tiene su llave.",
   "Enjoy your stay!": "¡Que disfrute de su estancia!",
   "Alright. First thing, get checked in and drop my bag.": "Bien. Primero, registrarme y dejar la maleta.",
-  "Eh, the check-in can wait till later.": "Bah, el registro puede esperar un rato."
+  "Eh, the check-in can wait till later.": "Bah, el registro puede esperar un rato.",
+  "Grocery": "Tienda de comestibles",
+  "The grocery": "La tienda de comestibles",
+  "One moment.": "Un momento."
  },
  "signPatterns": [
   [

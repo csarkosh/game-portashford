@@ -95,6 +95,18 @@ export function sheetAfter(sheet: Sheet, dy: number): Sheet {
   return sheet === "collapsed" ? "expanded" : "collapsed";
 }
 
+/** Where the search field stands under the status bar (its top, below `statusH`, and its height), pixels: `phoneScreen.ts` lays it by these. */
+export const SEARCH_GAP = 4, SEARCH_H = 38;
+/** The room under the search field the map's own text and pins keep clear of, pixels. */
+export const SEARCH_AIR = 6;
+
+/**
+ * Where the map's own text and pins may stand on the phone's screen: not above the search field's bottom and `SEARCH_AIR` more, nor under the bottom sheet at its collapsed height (a handle and one row). In the screen's own pixels, as the large map's view is.
+ */
+export function phoneInsets(statusH: number): { readonly top: number; readonly bottom: number } {
+  return { top: statusH + SEARCH_GAP + SEARCH_H + SEARCH_AIR, bottom: sheetHeight("collapsed", 1) };
+}
+
 /** The sheet's height in pixels: a handle, the rows it shows, and room for the home indicator. */
 export function sheetHeight(sheet: Sheet, rows: number): number {
   return 22 + (sheet === "collapsed" ? Math.min(1, rows) : rows) * 54 + 20;

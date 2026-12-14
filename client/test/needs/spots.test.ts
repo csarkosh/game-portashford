@@ -1,7 +1,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { fromRoom, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
-import { SEAT_KINDS, SPOT_REACH, menuOf, servesOf, spotAt, spotsOf } from "../../src/sim/needs/spots.js";
+import { COUNTER_KINDS, SEAT_KINDS, SPOT_REACH, isStoreRoom, menuOf, servesOf, spotAt, spotsOf } from "../../src/sim/needs/spots.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
 
 const seed = HEAVY_SEEDS[0] as number;
@@ -24,7 +24,9 @@ describe("seats, the bed and the shower as places to press", () => {
       for (const id of ids) expect(id).toBeGreaterThan(0);
       const booths = r.design.items.filter((i) => i.kind === "booth").length;
       const items = r.design.items.filter((i) => SEAT_KINDS.includes(i.kind) || i.kind === "bed" || i.kind === "shower").length;
-      expect(ids.length).toBe(items + booths);
+      // A store's or a grocery's counter is a spot too.
+      const counters = isStoreRoom(r) ? r.design.items.filter((i) => COUNTER_KINDS.includes(i.kind)).length : 0;
+      expect(ids.length).toBe(items + booths + counters);
     }
   });
 

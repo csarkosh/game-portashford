@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     # On one runner the suite took 42 to 59 minutes on 2026-12-04; a third of it is expected to take 15 to 25. This is the
     # job's clock only: no test's own time limit is changed.
     timeout-minutes: 45

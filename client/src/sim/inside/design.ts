@@ -42,6 +42,11 @@ export const SEAT_BEHIND = 0.1;
 /** A place in the room's frame. */
 export type Spot = { readonly s: number; readonly d: number };
 
+/** What a mark is for: a place to stand to look at the stock (`stop`, `chiller`, `produce`, `notice`, `coffee`, `corner`), a place in the till's line (`queue`), the customer's place at the till (`till`), or a place to step aside to (`aside`). */
+export type MarkKind = "stop" | "queue" | "notice" | "coffee" | "corner" | "chiller" | "produce" | "till" | "aside";
+/** A named place of a room: `face` (a unit axis) is the way a body standing there looks, and `kind` what the place is for; both are for the people who use the room, and `rooms.ts`'s `spotOf` ignores them. */
+export type Mark = { readonly name: string; readonly s: number; readonly d: number; readonly y: number; readonly face?: Spot; readonly kind?: MarkKind };
+
 /** A floor at one height, or a ramp whose height runs from `y0` at its low end (`s0` or `d0`) to `y1` at the other along `s` or `d`. */
 export type Surface =
   | { readonly kind: "floor"; readonly s0: number; readonly s1: number; readonly d0: number; readonly d1: number; readonly y: number }
@@ -160,8 +165,12 @@ export type Design = {
   readonly cuts?: readonly number[];
   /** The front wall's windows are hung with full-height curtains (the plan says where the windows are). */
   readonly frontCurtains?: boolean;
+  /** The street door is drawn propped open inside (its leaf turned into the room against the wall, a wedge at its foot, the doorway clear): a shop that stands open in its hours. Plain data; walking and the door's spot are as with a shut door. */
+  readonly doorPropped?: boolean;
   /** Places a test or a tool may ask for by name: a point inside the player's room, one past a barrier. `y` is the height of the floor there. */
-  readonly marks?: readonly { readonly name: string; readonly s: number; readonly d: number; readonly y: number }[];
+  readonly marks?: readonly Mark[];
+  /** The grocery's alone: which arrangement of the aisle family the room is, its palette (0 to 3) and its stock (0 to 2), for a tool's read-out. */
+  readonly dressing?: { readonly arrangement: string; readonly character?: string; readonly palette: number; readonly goods: number };
   /** The lodging's alone: the player's room's door, a block to a walker without the key (`constrainDesign`'s `lock`). */
   readonly lock?: RoomLock;
   /** The lodging's alone: where a guest stands at the reception desk to check in. */
@@ -521,7 +530,7 @@ export function mirrorDesign(d: Design, about: number = d.width): Design {
     lights: d.lights.map((l): DesignLight => ({ ...l, s: m(l.s) })),
     people: d.people.map((p): DesignPerson => ({ ...p, s: m(p.s), face: flip(p.face) })),
     ...(d.windows === undefined ? {} : { windows: d.windows.map((w): DesignWindow => (w.wall === "back" ? { ...w, a0: m(w.a1), a1: m(w.a0) } : { ...w, wall: w.wall === "left" ? "right" : "left" })) }),
-    ...(d.marks === undefined ? {} : { marks: d.marks.map((k) => ({ ...k, s: m(k.s) })) }),
+    ...(d.marks === undefined ? {} : { marks: d.marks.map((k): Mark => ({ ...k, s: m(k.s), ...(k.face === undefined ? {} : { face: flip(k.face) }) })) }),
     ...(d.lock === undefined ? {} : {
       lock: {
         ...d.lock,

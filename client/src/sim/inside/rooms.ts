@@ -15,16 +15,21 @@ import { siteFor } from "../town/siteFor.js";
 import type { Place } from "../town/types.js";
 import { designFromInterior } from "./convert.js";
 import { FRONT_WALL, type Design } from "./design.js";
+import { arriveIn, fromRoom, inRoom } from "./roomFrame.js";
 import { acts, constrainDesign, fitsDesign, groundAt, CLEAR } from "./designWalk.js";
 import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
 import { lodgingDesign } from "./designs/lodging.js";
 import { municipalDesign } from "./designs/municipal.js";
+import { aisleDesign } from "./designs/aisle.js";
 import { restaurantDesign } from "./designs/restaurant.js";
+import { TOWN_ROOM_LAST, townShopsOf } from "./townShops.js";
+import { MINE_PLACE, isMinePlaceId, mineDoorAt, mineRoomOf } from "./mineRooms.js";
 import { VILLAGE_PLACE, isVillagePlaceId, villageDoorAt, villageRoomOf } from "./villageRooms.js";
 
 export { FRONT_WALL };
 export { VILLAGE_PLACE, isVillagePlace } from "./villageRooms.js";
+export { MINE_PLACE, isMinePlace } from "./mineRooms.js";
 export { PLACE_MAKES_MAX, PLACE_WINDOW_MAX, isVillagePlaceId, villageRoomCount } from "./villageRooms.js";
 
 const { abs, floor } = Math;
@@ -63,9 +68,9 @@ const FIT = 0.001;
 export type RoomSolid = { readonly s: number; readonly d: number; readonly ax: number; readonly ad: number; readonly ha: number; readonly hb: number };
 
 export type InsideRoom = {
-  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
+  /** 1 the bar, 2 the cafe, 3 the lodging, 4 the municipal building (the player's office), 5 the restaurant (the salmon house), 6 to 255 the downtown groceries (`townShops.ts`; the wire is at 14 for them): what `Inside.place` holds. A peer that knows no room 5 is on another level (`TOWN_GEN` 27 is part of the level id), so the wire needs no new number for it. The name is what a room serves by (`needs/spots.ts` `servesOf`). */
   readonly id: number;
-  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "store";
+  readonly name: "bar" | "cafe" | "lodging" | "office" | "restaurant" | "grocery" | "store" | "mine";
   readonly building: number;
   /** The unit of the building the room is, or -1 for the municipal building's, which has no unit (`municipal.ts` makes its inside). */
   readonly unit: number;
@@ -107,17 +112,18 @@ export function insideRooms(seed: number): readonly InsideRoom[] {
   return rooms;
 }
 
-/** How many rooms the town has: its ids are 1 to this (`insideRooms`). */
+/** How many fixed rooms the town has: ids 1 to this (the bar, the cafe, the lodging, the office, the restaurant). The groceries' rooms take 6 upward (`townShops.ts`). */
 export const TOWN_ROOMS = 5;
 
-/** Whether a number can be a room id: 0 (the street), a town room's, or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
+/** Whether a number can be a room id: 0 (the street), a town room's (1 to 255), or a well-formed village's. What a peer's snapshot or a save says is held to it before it is believed; whether such a room exists is the rules' to find. */
 export function isPlaceId(place: number): boolean {
-  return place === 0 || (place >= 1 && place <= TOWN_ROOMS && place === Math.floor(place)) || isVillagePlaceId(place);
+  return place === 0 || (place >= 1 && place <= TOWN_ROOM_LAST && place === Math.floor(place)) || isVillagePlaceId(place) || isMinePlaceId(place);
 }
 
 /** The room of an id, or undefined. */
 export function roomOf(seed: number, id: number): InsideRoom | undefined {
   // A village's room (`villageRooms.ts`): undefined is "not now" as well as "none"; `isVillagePlace` says which ids a caller must wait on.
+  if (id >= MINE_PLACE) return mineRoomOf(seed, id);
   if (id >= VILLAGE_PLACE) return villageRoomOf(seed, id);
   const rooms = insideRooms(seed);
   for (let i = 0; i < rooms.length; i++) if ((rooms[i] as InsideRoom).id === id) return rooms[i];
@@ -200,6 +206,27 @@ function make(seed: number): readonly InsideRoom[] {
       s0: unit.s0, s1: unit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: unit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, unit.s0), design,
     });
   }
+  // The groceries, rooms 6 upward: each in its own unit, a design of the aisle family.
+  const shops = townShopsOf(plan);
+  // The arrangement and character of the groceries made so far, so that two shops of a town differ in one of them.
+  const taken: string[] = [];
+  for (let i = 0; i < shops.length; i++) {
+    const shop = shops[i] as (typeof shops)[number];
+    const gu = plan.uses[shop.building];
+    const gf = gu?.frame;
+    const gunit = gu?.units.find((u) => u.id === shop.unit);
+    if (gf === undefined || gf === null || gunit === undefined) continue;
+    const ox = anchor.x + gf.origin.x;
+    const oz = anchor.z + gf.origin.z;
+    const doorS = gunit.door.s;
+    const streetY = ground.heightAt(ox + gf.t.x * doorS + gf.n.x * ARRIVE_OUT, oz + gf.t.z * doorS + gf.n.z * ARRIVE_OUT);
+    const design = aisleDesign({ id: shop.building * 31 + gunit.id, width: gunit.s1 - gunit.s0, maxDepth: gf.depth - 1, height: gunit.interior.ceiling, doorS: doorS - gunit.s0, doorWidth: gunit.door.width, name: gunit.tenant?.name ?? "GROCERY", taken });
+    taken.push(`${design.dressing?.arrangement}:${design.dressing?.character}`);
+    rooms.push({
+      id: shop.id, name: "grocery", building: shop.building, unit: gunit.id, ox, oz, nx: gf.n.x, nz: gf.n.z, tx: gf.t.x, tz: gf.t.z,
+      s0: gunit.s0, s1: gunit.s1, depth: design.depth, ceiling: design.height, doorS, doorWidth: gunit.door.width, streetY, floorY: streetY + LIFT, solids: solidsOf(design, gunit.s0), design,
+    });
+  }
   return rooms;
 }
 
@@ -210,17 +237,8 @@ export function solidsOf(design: Design, s0: number): RoomSolid[] {
   return out;
 }
 
-/** A place of the world in a room's frame: metres along its wall, and into the room (negative in the street). */
-export function inRoom(room: InsideRoom, x: number, z: number): { s: number; d: number } {
-  const dx = x - room.ox;
-  const dz = z - room.oz;
-  return { s: dx * room.tx + dz * room.tz, d: -(dx * room.nx + dz * room.nz) };
-}
-
-/** A place of a room's frame in the world. */
-export function fromRoom(room: InsideRoom, s: number, d: number): { x: number; z: number } {
-  return { x: room.ox + room.tx * s - room.nx * d, z: room.oz + room.tz * s - room.nz * d };
-}
+// A place of the world in a room's frame, a place of the frame in the world, and where a hull arrives: `roomFrame.ts` (plain arithmetic of the room's fields, so that a worker has them without the plan).
+export { arriveIn, fromRoom, inRoom };
 
 /** The room whose street door a hull's centre is at, or undefined: in front of the door, within reach of the wall, with its feet near the ground there. */
 export function streetDoorAt(seed: number, pos: { x: number; y: number; z: number }): InsideRoom | undefined {
@@ -233,7 +251,7 @@ export function streetDoorAt(seed: number, pos: { x: number; y: number; z: numbe
     if (abs(at.s - room.doorS) > room.doorWidth / 2 + DOOR_SIDE) continue;
     return room;
   }
-  return villageDoorAt(seed, pos);
+  return villageDoorAt(seed, pos) ?? mineDoorAt(seed, pos);
 }
 
 /** Whether a hull in a room is at its door. */
@@ -242,13 +260,6 @@ export function roomDoorAt(room: InsideRoom, pos: { x: number; z: number }): boo
   return at.d <= DOOR_IN && abs(at.s - room.doorS) <= room.doorWidth / 2 + DOOR_SIDE;
 }
 
-/** Where a hull's centre arrives in a room: inside its door, on the ground the design has there. */
-export function arriveIn(room: InsideRoom): { x: number; y: number; z: number } {
-  const at = room.design.arrive;
-  const p = fromRoom(room, room.s0 + at.s, at.d);
-  const g = groundAt(room.design, at.s, at.d, 0) ?? 0;
-  return { x: p.x, y: room.floorY + g + PLAYER_HALF.y, z: p.z };
-}
 
 /** Where a hull's centre arrives in the street: out from the room's door, on the walked ground (the caller moves it clear of what stands there). */
 export function arriveOut(room: InsideRoom): { x: number; y: number; z: number } {
