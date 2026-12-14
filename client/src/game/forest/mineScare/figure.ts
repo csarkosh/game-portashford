@@ -4,7 +4,8 @@
  * lamp's foot facing the player, and hidden again.
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
-import { creatureGeometry } from "../../coldOpen/creature.js";
+import { CREATURE_COLOUR, creatureGeometry } from "../../coldOpen/creature.js";
+import { SURFACE_FLOATS } from "../../town/meshBuilder.js";
 import { packSurface } from "../../town/surfacePack.js";
 import { createPackedMesh } from "../../town/vertexPack.js";
 
@@ -28,10 +29,11 @@ export function createFigure(engine: EngineContext, scene: SceneContext, materia
   for (let i = 1; i < g.positions.length; i += 3) top = Math.max(top, g.positions[i] as number);
   const k = FIGURE_HEIGHT / top;
   for (let i = 0; i < g.positions.length; i++) g.positions[i] = (g.positions[i] as number) * k;
-  for (let i = 0; i < g.colors.length; i += 4) {
-    g.colors[i] = GREY;
-    g.colors[i + 1] = GREY;
-    g.colors[i + 2] = GREY * 1.05;
+  // Its colour is its surface's tint (floats 4 to 6 of each vertex's record), the cold open's near black: raised to the grey here.
+  for (let i = 0; i < g.surface.length; i += SURFACE_FLOATS) {
+    g.surface[i + 4] = (g.surface[i + 4] as number) * (GREY / CREATURE_COLOUR[0]);
+    g.surface[i + 5] = (g.surface[i + 5] as number) * (GREY / CREATURE_COLOUR[1]);
+    g.surface[i + 6] = (g.surface[i + 6] as number) * ((GREY * 1.05) / CREATURE_COLOUR[2]);
   }
   const mesh: Mesh = createPackedMesh(engine, "mine_figure", g);
   mesh.pluginVertexData = packSurface(g.surface);
