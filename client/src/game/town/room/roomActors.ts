@@ -1599,6 +1599,8 @@ function maybeYieldToPlayer(sim: RoomSim, a: Actor, local: LocalFeed): void {
     if ((local.x - a.x) * a.hx + (local.z - a.z) * a.hz <= 0) return;
   }
   if (a.state === "served" || a.state === "landing") return;
+  // One who is leaving and is not under the player waits where it stands, turned to the door (a step aside would turn it from the door and back again).
+  if (a.state === "leaving" && d >= PLAYER_GAP - 0.1) return;
   const ux = d > 1e-6 ? (a.x - local.x) / d : -a.hx;
   const uz = d > 1e-6 ? (a.z - local.z) / d : -a.hz;
   startAside(sim, a, ux, uz, local, null);
