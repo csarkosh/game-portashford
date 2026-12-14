@@ -105,6 +105,23 @@ function getUp(room: InsideRoom, p: NeedsPlayer): void {
   stand(p);
 }
 
+/**
+ * Stands a player of `room` beside its bed, as one getting up from it, looking the way its foot points (a resumed game wakes here).
+ * False where the room has no bed, the player left as they were.
+ */
+export function upFromBed(room: InsideRoom, p: NeedsPlayer): boolean {
+  const spots = spotsOf(room);
+  for (let i = 0; i < spots.length; i++) {
+    const sp = spots[i] as Spot;
+    if (sp.kind !== "bed") continue;
+    p.inside = { place: room.id, phase: INSIDE, ticks: 0, spot: sp.id };
+    p.yaw = facingYaw(sp.fx, sp.fz);
+    getUp(room, p);
+    return true;
+  }
+  return false;
+}
+
 function stand(p: NeedsPlayer): void {
   p.vel = { x: 0, y: 0, z: 0 };
   p.grounded = true;
@@ -192,26 +209,21 @@ function wakeEarly(room: InsideRoom, p: NeedsPlayer, tick: number): void {
   getUp(room, p);
 }
 
-/** The ticks from `hour` (0 up to 24) to the next 07:00; 0 at 07:00 itself. */
-export function skipToMorning(hour: number): number {
-  const ahead = hour < 7 ? 7 - hour : hour === 7 ? 0 : 31 - hour;
-  return Math.round(ahead * HOUR_TICKS);
-}
+/** How far a night moves the shared clock on: eight hours. */
+export const NIGHT_TICKS = 8 * HOUR_TICKS;
 
 /**
- * The host's step for the night: when there is a player and every one of them is asleep, the shared clock jumps to 07:00, each player's needs take the night (`night`), and each
+ * The host's step for the night: when there is a player and every one of them is asleep, the shared clock jumps eight hours on, each player's needs take the night (`night`), and each
  * is up beside the bed. `players` is sorted by id. A player who left is no longer in it.
  */
 export function nightStep(world: NeedsWorld, players: readonly NeedsPlayer[]): void {
   if (players.length === 0) return;
   for (let i = 0; i < players.length; i++) if ((players[i] as NeedsPlayer).inside.phase !== ASLEEP) return;
   const tick = world.state.tick;
-  const hour = hoursAt(world.clockBase, tick, world.state.clockShift);
-  const skip = skipToMorning(hour - 24 * Math.floor(hour / 24));
-  world.state.clockShift += skip;
+  world.state.clockShift += NIGHT_TICKS;
   for (let i = 0; i < players.length; i++) {
     const p = players[i] as NeedsPlayer;
-    night(p.needs, tick, skip);
+    night(p.needs, tick, NIGHT_TICKS);
     const room = roomOf(world.forest.seed, p.inside.place);
     if (room === undefined) stand(p);
     else getUp(room, p);
