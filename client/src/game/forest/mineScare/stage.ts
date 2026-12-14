@@ -1,6 +1,7 @@
 /**
- * Where the mine's scare can happen: three lit lamps ahead of the player on one straight run of the haulage, for the creature's three places. Every second lamp of a mine is dead (the lamps are listed in the haulage's order, the even ones lit), so the choice is made among
- * the even ones. The hit's lamp is the nearest lit lamp 6 to 10 m off and within about 37 degrees of straight ahead; the next lit lamp beyond it is the nearer place and the one beyond that the far place; the three lie on a line to within half a metre.
+ * Where the mine's scare can happen: three lamps ahead of the player on one straight run of the haulage, for the creature's three places. Any lamp will do, lit or dead (every second one is dead): a dead lamp the creature stands under comes on with it
+ * (`lampLight.ts`, `nearestLamps`'s `extra`), so the creature is only ever seen under a lit lamp. The lamps hang 6 m apart, so the run needs about 18 m. The hit's lamp is the nearest lamp 6 to 10 m off and within about 37 degrees of straight ahead; the next lamp
+ * beyond it is the nearer place and the one beyond that the far place; the three lie on a line to within half a metre.
  * Nothing here allocates: the three indices are written into the array the caller hands in.
  */
 
@@ -20,7 +21,7 @@ export function scareStage(lamps: readonly { readonly x: number; readonly y: num
   let bestD = 1e9;
   let found = false;
   const count = lamps.length;
-  for (let a = 0; a < count; a += 2) {
+  for (let a = 0; a < count; a++) {
     const la = lamps[a] as { readonly x: number; readonly z: number };
     const ax = la.x - ex;
     const az = la.z - ez;
@@ -28,7 +29,7 @@ export function scareStage(lamps: readonly { readonly x: number; readonly y: num
     if (da < nearest || da > farthest || da >= bestD) continue;
     if (ax * fx + az * fz <= AHEAD * da) continue;
     // The run goes on from the hit lamp one way along the list or the other.
-    for (let step = -4; step <= 4; step += 8) {
+    for (let step = -2; step <= 2; step += 4) {
       const ib = a + step / 2;
       const ic = a + step;
       if (ib < 0 || ic < 0 || ib >= count || ic >= count) continue;

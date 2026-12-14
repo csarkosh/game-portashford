@@ -1,5 +1,5 @@
 /**
- * Where the mine's scare can happen (`game/forest/mineScare/stage.ts`): three lit lamps ahead on one straight run, the hit's 6 to 10 m off, the next lit lamp beyond it the nearer place and the one beyond that the far place; never a dead lamp, never behind the player,
+ * Where the mine's scare can happen (`game/forest/mineScare/stage.ts`): three lamps (lit or dead) ahead on one straight run, the hit's 6 to 10 m off, the next lit lamp beyond it the nearer place and the one beyond that the far place; never a dead lamp, never behind the player,
  * never round a bend. Then over the real mines of world seeds 1 to 40: how many can host it for some player standing in the haulage.
  */
 import "../../src/terrain.js";
@@ -16,69 +16,58 @@ const OUT = new Int32Array(3);
 const lampsAt = (xs: readonly number[], zs?: readonly number[]): { x: number; y: number; z: number }[] => xs.map((x, i) => ({ x, y: 3, z: zs ? (zs[i] as number) : 0 }));
 
 describe("the scare's stage, on made-up lamps", () => {
-  // Lamps every 6 m along x: indices 0, 2, 4, 6 are lit at 0, 12, 24, 36 and the odd ones are dead between them.
+  // Lamps every 6 m along x, indices 0 to 8 at 0 to 48: any of them may be one of the creature's places (a dead one comes on with it).
   const row = lampsAt([0, 6, 12, 18, 24, 30, 36, 42, 48]);
 
-  it("gives the three lit lamps of a straight run ahead: far, nearer, hit", () => {
-    // The player at x = -8 facing +x: the lamp at 0 is 8 m off, 12 is the next lit lamp and 24 the one beyond.
+  it("gives the three lamps of a straight run ahead: far, nearer, hit", () => {
+    // The player at x = -8 facing +x: the lamp at 0 is 8 m off, then 6 and 12.
     expect(scareStage(row, -8, 0, 1, 0, OUT)).toBe(true);
-    expect(Array.from(OUT)).toEqual([4, 2, 0]);
+    expect(Array.from(OUT)).toEqual([2, 1, 0]);
   });
 
-  it("starts from the next lit lamp when the first is under 6 m", () => {
-    expect(scareStage(row, -4, 0, 1, 0, OUT)).toBe(false);
-    // Player at x = 7: the lamp at 12 is 5 m off (too near), the one at 24 is 17 m off (too far): nothing; at x = 15 the one at 24 is 9 m off.
+  it("starts from the next lamp when the first is under 6 m, and finds none where the gap falls between", () => {
+    // At x = -4 the lamp at 0 is 4 m off (too near) and the one at 6 is 10 m off.
+    expect(scareStage(row, -4, 0, 1, 0, OUT)).toBe(true);
+    expect(Array.from(OUT)).toEqual([3, 2, 1]);
+    // At x = 7 the lamp at 12 is 5 m off and the one at 18 is 11 m off: none in the window.
     expect(scareStage(row, 7, 0, 1, 0, OUT)).toBe(false);
-    expect(scareStage(row, 15, 0, 1, 0, OUT)).toBe(true);
-    expect(Array.from(OUT)).toEqual([8, 6, 4]);
-    // At x = 1 the lamp at 0 is behind, the one at 12 is 11 m off: no stage; at x = 3 it is 9 m off and the run is 12, 24, 36.
-    expect(scareStage(row, 1, 0, 1, 0, OUT)).toBe(false);
-    expect(scareStage(row, 3, 0, 1, 0, OUT)).toBe(true);
-    expect(Array.from(OUT)).toEqual([6, 4, 2]);
+    expect(scareStage(row, 9, 0, 1, 0, OUT)).toBe(true);
+    expect(Array.from(OUT)).toEqual([5, 4, 3]);
   });
 
   it("works along the list the other way, when the player faces down it", () => {
     expect(scareStage(row, 56, 0, -1, 0, OUT)).toBe(true);
-    // Lit lamps are indices 0, 2, 4, 6, 8: from the right the hit lamp is index 8 (48 m, 8 m off), then 6 (36) and 4 (24).
-    expect(Array.from(OUT)).toEqual([4, 6, 8]);
+    expect(Array.from(OUT)).toEqual([6, 7, 8]);
   });
 
   it("is false for a run behind the player", () => {
     expect(scareStage(row, -8, 0, -1, 0, OUT)).toBe(false);
-    expect(scareStage(row, 20, 0, -1, 0, OUT)).toBe(false);
+    expect(scareStage(row, 60, 0, 1, 0, OUT)).toBe(false);
   });
 
   it("is false when a lamp is not straight ahead (more than about 37 degrees off the facing)", () => {
     expect(scareStage(row, -8, 0, 0, 1, OUT)).toBe(false);
     const c = Math.SQRT1_2;
     expect(scareStage(row, -8, 0, c, c, OUT)).toBe(false);
-    // 30 degrees off still counts on a run wide enough: facing 30 degrees from +x, the first lamp 8 m off along x is at cos 30 = 0.87 > 0.8, but the far lamps at 24 m are too (the same ratio).
     expect(scareStage(row, -8, 0, Math.cos(0.5236), Math.sin(0.5236), OUT)).toBe(true);
   });
 
-  it("is false for a run that turns: the third lamp off the line", () => {
-    const bent = lampsAt([0, 6, 12, 18, 24], [0, 0, 0, 0, 2]);
+  it("is false for a run that turns: the middle lamp off the line", () => {
+    const bent = lampsAt([0, 6, 12, 18, 24], [0, 2, 0, 0, 0]);
     expect(scareStage(bent, -8, 0, 1, 0, OUT)).toBe(false);
-    // Within half a metre it still counts.
-    const nearly = lampsAt([0, 6, 12, 18, 24], [0, 0, 0.4, 0, 0]);
+    const nearly = lampsAt([0, 6, 12, 18, 24], [0, 0.4, 0, 0, 0]);
     expect(scareStage(nearly, -8, 0, 1, 0, OUT)).toBe(true);
-    const off = lampsAt([0, 6, 12, 18, 24], [0, 0, 0.7, 0, 0]);
+    const off = lampsAt([0, 6, 12, 18, 24], [0, 0.7, 0, 0, 0]);
     expect(scareStage(off, -8, 0, 1, 0, OUT)).toBe(false);
   });
 
-  it("never chooses a dead lamp: a dead lamp at a good place beside the lit ones is passed over", () => {
-    // Index 1 (dead) stands 7 m ahead, but only the even ones can be the hit's; with the lit ones too near and too far there is no stage.
-    const l = lampsAt([3, 7, 14, 30, 40]);
-    expect(scareStage(l, 0, 0, 1, 0, OUT)).toBe(false);
-    // The same, with the lit ones where they should be: the chosen indices are all even.
-    expect(scareStage(row, -8, 0, 1, 0, OUT)).toBe(true);
-    for (const i of OUT) expect(i % 2).toBe(0);
-    expect(scareStage(row, 15, 0, 1, 0, OUT)).toBe(true);
-    for (const i of OUT) expect(i % 2).toBe(0);
+  it("may choose a dead lamp (an odd one), which then burns while the creature stands under it", () => {
+    expect(scareStage(row, -4, 0, 1, 0, OUT)).toBe(true);
+    expect(Array.from(OUT).some((i) => i % 2 === 1)).toBe(true);
   });
 
   it("is false for too short a run, and for no lamps", () => {
-    expect(scareStage(lampsAt([0, 6, 12, 18]), -8, 0, 1, 0, OUT)).toBe(false);
+    expect(scareStage(lampsAt([0, 6]), -8, 0, 1, 0, OUT)).toBe(false);
     expect(scareStage([], 0, 0, 1, 0, OUT)).toBe(false);
   });
 });

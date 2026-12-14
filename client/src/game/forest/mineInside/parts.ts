@@ -126,7 +126,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     at[1] = eye[13] as number;
     at[2] = eye[14] as number;
     at[3] = performance.now() / 1000;
-    const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST);
+    const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST, scare === null ? -1 : scare.litLamp());
     if (scare !== null) {
       // The scare's frame, from the camera's place and its facing in the ground's plane (the matrix's third column), and the lamps' master level it sets.
       const now = performance.now();

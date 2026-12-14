@@ -70,6 +70,8 @@ export type MineScare = {
   levelMilli(): number;
   /** Whether the mine's air must be silent now. */
   silent(): boolean;
+  /** The lamp the creature stands under, which burns while it does though it is a dead one; -1 when it stands nowhere. */
+  litLamp(): number;
   /**
    * Starts a run now for a measuring tool (`scare()`): where three lit lamps lie ahead as in play, or else at the nearest straight run in any direction with the hit's lamp 3 to 18 m off.
    * Returns the far lamp's place (to aim the camera at) or null where there is none.
@@ -251,6 +253,7 @@ export function createMineScare(host: MineScareHost): MineScare {
     },
     levelMilli: () => seq.levelMilli(),
     silent: () => seq.silent(),
+    litLamp: () => (shown === FIGURE_NONE || !staged ? -1 : (stage[shown - 1] as number)),
     force() {
       const ex = lastEye[0] as number;
       const ez = lastEye[2] as number;
