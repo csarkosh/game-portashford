@@ -587,7 +587,24 @@
   "Eh, the check-in can wait till later.": "Bah, l'enregistrement peut attendre.",
   "Grocery": "Epicerie",
   "The grocery": "L'epicerie",
-  "One moment.": "Un instant."
+  "One moment.": "Un instant.",
+  "Morning. Checking in?": "Bonjour. Vous arrivez ?",
+  "Afternoon. You checking in?": "Bonjour. Vous venez vous enregistrer ?",
+  "Evening. Need a room?": "Bonsoir. Il vous faut une chambre ?",
+  "Late one, huh. Checking in?": "Il est tard, hein. Vous arrivez ?",
+  "Here you go. Up the stairs, number's on the tag.": "Voilà. En haut de l'escalier, le numéro est sur l'étiquette.",
+  "Here you go. Down the walkway, number's on the tag.": "Voilà. Au bout de la coursive, le numéro est sur l'étiquette.",
+  "[Keys clink. The tag says {n}.]": "[Tintement de clés. L'étiquette indique {n}.]",
+  "Coffee's on all night. Gonna need it, in this rain.": "Le café tourne toute la nuit. Vous en aurez besoin, avec cette pluie.",
+  "Fog rolled in off the bar. Watch yourself on the docks.": "Le brouillard est monté du banc de sable. Faites attention sur les quais.",
+  "Ice machine's out back. Checkout's at eleven.": "La machine à glaçons est derrière. Le départ, c'est avant onze heures.",
+  "Ring the bell if you need me. I'm just in the back.": "Sonnez si vous avez besoin. Je suis juste derrière.",
+  "Thanks. I'll be careful.": "Merci. Je ferai attention.",
+  "Appreciate it.": "Merci bien.",
+  "Welcome back.": "Content de vous revoir.",
+  "Still up, huh?": "Toujours debout, hein ?",
+  "Still coming down out there?": "Ça tombe toujours, dehors ?",
+  "Buckets.": "Des cordes."
  },
  "signPatterns": [
   [

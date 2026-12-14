@@ -1,6 +1,6 @@
 /**
- * The lodging's front desk on the screen: a press at the desk plays the talk (`deskTalk.ts`), the clerk's lines as captions over the clerk (`SIDE_SAID`, which the
- * renderer's part shows with the people's lines) and the detective's at the foot of the view (`setHeard`), and the key's clinks (`keySound.ts`) once as the clerk
+ * The lodging's front desk on the screen: a press at the desk plays the talk (`deskTalk.ts`, picked by the hour and the weather), the clerk's lines as captions over the clerk (`SIDE_SAID`, which the
+ * renderer's part shows with the people's lines) and the detective's and the keys' tag at the foot of the view (`setHeard`), and the key's clinks (`keySound.ts`) once as the clerk
  * hands it over. The key itself is the host's (`sim/inside/checkIn.ts`): the press reaches it as any press does, and this half only plays what the screen shows.
  *
  * It is the inner half (handed in) with this added after each frame's sync. A player who leaves the room or walks off from the desk cuts the talk: its captions go
@@ -90,7 +90,8 @@ export function createCheckInSide(host: WalkSessionHost, inner: typeof WALK_SIDE
       // A press at the desk starts one, unless one plays.
       if (talk === null && pressed && room !== undefined && self.inside.phase === INSIDE && deskAt(room, self.pos)) {
         const lock = room.design.lock;
-        const next = hadKey ? againTalk() : lock === undefined ? null : checkInTalk(lock.number, lock.upstairs);
+        const moment = { hour: host.appliedHour, rain: host.appliedWeather.rain, mist: host.appliedWeather.mist };
+        const next = hadKey ? againTalk(moment) : lock === undefined ? null : checkInTalk(lock.number, lock.upstairs, moment);
         if (next !== null) {
           talk = next;
           talkRoom = room;
@@ -123,7 +124,9 @@ export function createCheckInSide(host: WalkSessionHost, inner: typeof WALK_SIDE
         clerk.life = said.to - said.from;
         SIDE_SAID.push(clerk);
       }
-      if (lines.detective !== null) host.hud.setHeard(lines.detective);
+      // The detective's line, else the keys' closed caption, at the foot of the view (they are never timed to stand together).
+      const foot = lines.detective ?? lines.heard;
+      if (foot !== null) host.hud.setHeard(foot);
     },
   };
 }

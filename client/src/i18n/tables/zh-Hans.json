@@ -587,7 +587,24 @@
   "Eh, the check-in can wait till later.": "嗯，入住的事可以晚点再办。",
   "Grocery": "食品杂货店",
   "The grocery": "食品杂货店",
-  "One moment.": "请稍等。"
+  "One moment.": "请稍等。",
+  "Morning. Checking in?": "早。办入住吗？",
+  "Afternoon. You checking in?": "下午好。办入住？",
+  "Evening. Need a room?": "晚上好。要房间吗？",
+  "Late one, huh. Checking in?": "这么晚啊。办入住吗？",
+  "Here you go. Up the stairs, number's on the tag.": "给您。上楼梯，房号在牌子上。",
+  "Here you go. Down the walkway, number's on the tag.": "给您。顺着外面的走廊走，房号在牌子上。",
+  "[Keys clink. The tag says {n}.]": "[钥匙叮当响。牌子上写着 {n}。]",
+  "Coffee's on all night. Gonna need it, in this rain.": "咖啡整晚都有。这雨天，您用得着。",
+  "Fog rolled in off the bar. Watch yourself on the docks.": "雾从沙洲那边飘进来了。码头上小心点。",
+  "Ice machine's out back. Checkout's at eleven.": "制冰机在后面。退房是十一点。",
+  "Ring the bell if you need me. I'm just in the back.": "有事按铃。我就在后面。",
+  "Thanks. I'll be careful.": "谢了。我会小心。",
+  "Appreciate it.": "多谢。",
+  "Welcome back.": "欢迎回来。",
+  "Still up, huh?": "还没睡啊？",
+  "Still coming down out there?": "外面还下着呢？",
+  "Buckets.": "瓢泼大雨。"
  },
  "signPatterns": [
   [
