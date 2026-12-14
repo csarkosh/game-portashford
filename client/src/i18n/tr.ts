@@ -25,11 +25,14 @@ export type Table = {
 let lang: LanguageId = "en";
 let words: Readonly<Record<string, string>> = {};
 let patterns: readonly [RegExp, string][] = [];
+/** The talk table's words (`talkTable.ts`), once fetched: looked up after the main table's, and dropped with it when the language changes. */
+let talkWords: Readonly<Record<string, string>> | null = null;
 
 /** Sets the language and its table; English takes none. */
 export function setLanguage(id: LanguageId, table: Table | null): void {
   lang = id;
   words = table?.words ?? {};
+  talkWords = null;
   patterns = (table?.signPatterns ?? []).map(([s, r]) => [new RegExp(`^${s}$`), r]);
 }
 
@@ -37,14 +40,24 @@ export function currentLanguage(): LanguageId {
   return lang;
 }
 
+/** Adds the talk table's words for the language `id`, if it is still the page's (a table that lands after a change of language is dropped). */
+export function addTalkWords(id: LanguageId, table: Table): void {
+  if (id === lang) talkWords = table.words;
+}
+
+/** Whether the talk table of the page's language is in: always true in English, which needs none. */
+export function talkWordsIn(): boolean {
+  return lang === "en" || talkWords !== null;
+}
+
 /** An English string in the player's language: itself where the table has none. */
 export function tr(english: string): string {
-  return words[english] ?? english;
+  return words[english] ?? talkWords?.[english] ?? english;
 }
 
 /** A template (`"{d} m"`) in the player's language with its slots filled. The slots are named, so a language may put them in its own order. */
 export function trf(template: string, vars: Readonly<Record<string, string | number>>): string {
-  return (words[template] ?? template).replace(/\{(\w+)\}/g, (whole, key: string) => (key in vars ? String(vars[key]) : whole));
+  return (words[template] ?? talkWords?.[template] ?? template).replace(/\{(\w+)\}/g, (whole, key: string) => (key in vars ? String(vars[key]) : whole));
 }
 
 /**

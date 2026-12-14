@@ -32,17 +32,17 @@ const PINNED: Record<string, string> = {
   "1175766972:3:lodging:": "29254v 28044t d1f6b47 | through 32v 16t a49bb5f5 | outside 952v 476t 17b693b9",
   "1175766972:4:office:": "53954v 43910t cf45ed3e | through 60v 30t c3858f5f | outside 964v 482t 2c445803",
   "1175766972:5:restaurant:": "29643v 19756t 16ee2f2b | through 12v 6t 6023d3fb | outside 540v 270t 102fee3",
-  "1175766972:6:grocery:mercantile": "35242v 24447t b0b9c079 | through 16v 8t 73b78ce1 | outside 584v 292t e77028b1",
-  "1175766972:7:grocery:market": "36215v 22919t 1f30d28d | through 16v 8t a5150b95 | outside 540v 270t d1f0c783",
-  "1175766972:8:grocery:mercantile": "39174v 26193t c793828e | through 16v 8t b314134d | outside 600v 300t 9c080229",
+  "1175766972:6:grocery:mercantile": "35266v 24459t ad082c98 | through 12v 6t df01c993 | outside 584v 292t e77028b1",
+  "1175766972:7:grocery:market": "36247v 22935t 444b0b91 | through 8v 4t d67bbe59 | outside 540v 270t d1f0c783",
+  "1175766972:8:grocery:mercantile": "39202v 26207t d9829f0d | through 12v 6t af0ad083 | outside 600v 300t 9c080229",
   "6:1:bar:": "28760v 16312t 79e16598 | through 16v 8t 51170549 | outside 564v 282t 4e538df7",
   "6:2:cafe:": "24232v 15922t d78f7dcc | through 8v 4t b95e95f1 | outside 572v 286t c2198883",
   "6:3:lodging:": "54684v 51412t 44f4ee05 | through 32v 16t 3cfb4411 | outside 944v 472t 1c154889",
   "6:4:office:": "57728v 47458t 6b47ab3d | through 84v 42t a03cfa23 | outside 988v 494t 3da5cb4b",
   "6:5:restaurant:": "20228v 13880t 278bd1e7 | through 12v 6t bfe082f3 | outside 592v 296t 83a751a1",
-  "6:6:grocery:market": "37471v 23542t aec6f41f | through 12v 6t aef924e3 | outside 560v 280t c2e0f09d",
-  "6:7:grocery:market": "30028v 19478t 136bff1f | through 16v 8t e1871695 | outside 556v 278t 7f32325f",
-  "6:8:grocery:mercantile": "39017v 25051t 93f679a8 | through 16v 8t 1b9fc319 | outside 552v 276t 40245c11",
+  "6:6:grocery:market": "37499v 23556t 72ced79c | through 8v 4t c49e1775 | outside 560v 280t c2e0f09d",
+  "6:7:grocery:market": "30060v 19494t 94c18801 | through 8v 4t 9334fca1 | outside 556v 278t 7f32325f",
+  "6:8:grocery:mercantile": "39045v 25065t 6ad6f784 | through 12v 6t 87a63543 | outside 552v 276t 40245c11",
   "highway:4": "2446v 1258t 5a7d90d4",
   "highway:9": "2735v 1461t 12464d33",
   "highway:16": "2774v 1452t 8feeac9d",
@@ -59,7 +59,8 @@ describe("the builder's meshes, pinned", () => {
         ACTUAL[`${seed}:${r.id}:${r.name}:${r.design.dressing?.character ?? ""}`] = `${digest(m)} | through ${digest(m.through)} | outside ${digest(m.outside)}`;
       }
     }
-    for (const k of Object.keys(ACTUAL)) expect(ACTUAL[k], k).toBe(PINNED[k]);
+    // (every difference at once, so a change that moves several rooms shows them all.)
+    expect(Object.keys(ACTUAL).filter((k) => ACTUAL[k] !== PINNED[k]).map((k) => `${k}: ${ACTUAL[k]}`)).toEqual([]);
     expect(Object.keys(ACTUAL).length).toBe(16);
   }, timeLimit(240_000));
 

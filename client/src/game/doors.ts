@@ -14,12 +14,13 @@ import { roomOpenAt } from "../sim/inside/storeHours.js";
 import { STORE_CLOCK } from "./needs/storeClock.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
+import { talkLineNow } from "./town/room/talkFeed.js";
 import { BUY, CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP } from "./words.js";
 
 /**
  * What the line at a door says to a player on foot: to go in at a street door; in a room, in the order the host's press asks (`net.ts`), to check in at the lodging's
  * front desk without the key (with it, nothing there: the desk still has the press, and the clerk's short line answers it), then a spot's own (sit, sleep, shower; get up
- * when sitting), then that the room is locked at its shut door without the key, then to go out at the room's door; else nothing (and nothing during a hold). `seed` is
+ * when sitting), then that the room is locked at its shut door without the key, then to go out at the room's door; else, where the host's press would do nothing, the line the talk feed offers ("Click to talk" at a person aimed at; `talkFeed.ts`), so a press never starts a talk and a door, seat or counter at once (and nothing during a hold). `seed` is
  * the world's, or null where there is none; `others` are the players the screen knows (a seat one of them holds is not offered).
  */
 export function doorLine(self: Walker | undefined, seed: number | null, others: Iterable<Walker> = []): string | null {
@@ -37,12 +38,12 @@ export function doorLine(self: Walker | undefined, seed: number | null, others: 
   // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` next).
   const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);
   // A store that has shut has no counter to press: no line (the host refuses the press too).
-  if (spot !== undefined && spot.kind === "counter" && !Number.isNaN(STORE_CLOCK.hour) && !roomOpenAt(seed, room, STORE_CLOCK.hour)) return roomDoorAt(room, self.pos) ? GO_OUT : null;
+  if (spot !== undefined && spot.kind === "counter" && !Number.isNaN(STORE_CLOCK.hour) && !roomOpenAt(seed, room, STORE_CLOCK.hour)) return roomDoorAt(room, self.pos) ? GO_OUT : talkLineNow();
   if (spot !== undefined && spot.kind !== "seat") return spot.kind === "bed" ? SLEEP : spot.kind === "counter" ? BUY : SHOWER;
   if (spot !== undefined && !heldByOther(self, room, spot.id, others)) return SIT;
   // At the player's room's shut door, without the key: why it does not open.
   if (!self.key && lockLineAt(room, self.pos)) return ROOM_LOCKED;
-  return roomDoorAt(room, self.pos) ? GO_OUT : null;
+  return roomDoorAt(room, self.pos) ? GO_OUT : talkLineNow();
 }
 
 /** Whether another player the screen knows sits on seat `spot` of `room`. */

@@ -108,13 +108,15 @@ describe("the empty game as the page's shell is handed it", () => {
   it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
     for (const line of [
-      "    played() {\n\n      startOpening(!cold.played());\n    },",
-      // Play's start and Resume's are one: the sound inside the press (none for the cold open, whose session has its own bus), and the title film's frame handed to the opening.
+      "    played() {\n\n      cold.played();\n      startOpening();\n    },",
+      // Play's start and Resume's are one: the sound inside the press, and the title film's frame handed to the opening.
       // Play's moment is told first, for the opening's rows (`game/opening/openingRows.ts`).
-      "  function startOpening(sound: boolean): void {\n    tell.played();\n\n\n    if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    else playSound.drop();\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
+      "  function startOpening(): void {\n    tell.played();\n\n\n    playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
+      // The loading screen's start click fades Play's sound out: the scene that follows has its own.
+      "        restore = null;\n        playSound.hush();\n      },",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
-      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) opening?.end();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
+      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) opening?.end();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null);\n      return fresh;\n    },",
       "muteChanged: () => playSound.muted(readMuted(pageStorage())),",
     ]) {
       expect(page, line).toContain(line);

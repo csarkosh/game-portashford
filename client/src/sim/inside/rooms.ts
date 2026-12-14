@@ -15,6 +15,7 @@ import { siteFor } from "../town/siteFor.js";
 import type { Place } from "../town/types.js";
 import { designFromInterior } from "./convert.js";
 import { FRONT_WALL, type Design } from "./design.js";
+import { arriveIn, fromRoom, inRoom } from "./roomFrame.js";
 import { acts, constrainDesign, fitsDesign, groundAt, CLEAR } from "./designWalk.js";
 import { barDesign } from "./designs/bar.js";
 import { cafeDesign } from "./designs/cafe.js";
@@ -236,17 +237,8 @@ export function solidsOf(design: Design, s0: number): RoomSolid[] {
   return out;
 }
 
-/** A place of the world in a room's frame: metres along its wall, and into the room (negative in the street). */
-export function inRoom(room: InsideRoom, x: number, z: number): { s: number; d: number } {
-  const dx = x - room.ox;
-  const dz = z - room.oz;
-  return { s: dx * room.tx + dz * room.tz, d: -(dx * room.nx + dz * room.nz) };
-}
-
-/** A place of a room's frame in the world. */
-export function fromRoom(room: InsideRoom, s: number, d: number): { x: number; z: number } {
-  return { x: room.ox + room.tx * s - room.nx * d, z: room.oz + room.tz * s - room.nz * d };
-}
+// A place of the world in a room's frame, a place of the frame in the world, and where a hull arrives: `roomFrame.ts` (plain arithmetic of the room's fields, so that a worker has them without the plan).
+export { arriveIn, fromRoom, inRoom };
 
 /** The room whose street door a hull's centre is at, or undefined: in front of the door, within reach of the wall, with its feet near the ground there. */
 export function streetDoorAt(seed: number, pos: { x: number; y: number; z: number }): InsideRoom | undefined {
@@ -268,13 +260,6 @@ export function roomDoorAt(room: InsideRoom, pos: { x: number; z: number }): boo
   return at.d <= DOOR_IN && abs(at.s - room.doorS) <= room.doorWidth / 2 + DOOR_SIDE;
 }
 
-/** Where a hull's centre arrives in a room: inside its door, on the ground the design has there. */
-export function arriveIn(room: InsideRoom): { x: number; y: number; z: number } {
-  const at = room.design.arrive;
-  const p = fromRoom(room, room.s0 + at.s, at.d);
-  const g = groundAt(room.design, at.s, at.d, 0) ?? 0;
-  return { x: p.x, y: room.floorY + g + PLAYER_HALF.y, z: p.z };
-}
 
 /** Where a hull's centre arrives in the street: out from the room's door, on the walked ground (the caller moves it clear of what stands there). */
 export function arriveOut(room: InsideRoom): { x: number; y: number; z: number } {

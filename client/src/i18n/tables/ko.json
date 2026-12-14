@@ -9,6 +9,7 @@
   "Click to get out": "클릭해서 내리기",
   "Click to go in": "클릭해서 들어가기",
   "Click to go out": "클릭해서 나가기",
+  "Click to talk": "클릭해서 말하기",
   "Horn": "경적",
   "Only the host can put you in a room.": "방에 들어가게 할 수 있는 건 호스트뿐이에요.",
   "Only the host can bring the car back.": "차를 돌려놓을 수 있는 건 호스트뿐이에요.",
@@ -43,6 +44,8 @@
   "Downloading the town": "마을 내려받는 중",
   "waiting": "대기 중",
   "Preparing the first scene": "첫 장면 준비 중",
+  "Click to start": "클릭하여 시작",
+  "Tap to start": "탭하여 시작",
   "Graphics": "그래픽",
   "Auto (Recommended)": "자동 (권장)",
   "High": "높음",
@@ -583,7 +586,8 @@
   "Alright. First thing, get checked in and drop my bag.": "좋아. 일단 체크인하고 가방부터 내려놓자.",
   "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지.",
   "Grocery": "식료품점",
-  "The grocery": "식료품점"
+  "The grocery": "식료품점",
+  "One moment.": "잠시만요."
  },
  "signPatterns": [
   [

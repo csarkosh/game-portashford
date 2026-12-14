@@ -88,7 +88,7 @@ describe("a first visit's download line, with the browser's and the worker's rea
       page: `${SCOPE}?tier=high`,
       storage: null,
       resources,
-      pointer: { request: () => undefined, held: () => false, release: () => undefined, onChange: () => () => undefined },
+      back: () => undefined,
       now: () => Date.now(),
       doc: doc as unknown as Document,
     });

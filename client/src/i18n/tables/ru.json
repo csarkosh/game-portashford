@@ -9,6 +9,7 @@
   "Click to get out": "Нажмите, чтобы выйти",
   "Click to go in": "Нажмите, чтобы войти",
   "Click to go out": "Нажмите, чтобы выйти на улицу",
+  "Click to talk": "Нажмите, чтобы поговорить",
   "Horn": "Сигнал",
   "Only the host can put you in a room.": "Поместить вас в комнату может только хост.",
   "Only the host can bring the car back.": "Вернуть машину может только хост.",
@@ -43,6 +44,8 @@
   "Downloading the town": "Загрузка города",
   "waiting": "ожидание",
   "Preparing the first scene": "Подготовка первой сцены",
+  "Click to start": "Нажмите, чтобы начать",
+  "Tap to start": "Коснитесь, чтобы начать",
   "Graphics": "Графика",
   "Auto (Recommended)": "Авто (рекомендуется)",
   "High": "Высокое",
@@ -583,7 +586,8 @@
   "Alright. First thing, get checked in and drop my bag.": "Ладно. Сначала заселиться и оставить сумку.",
   "Eh, the check-in can wait till later.": "Эх, заселение подождёт.",
   "Grocery": "Продукты",
-  "The grocery": "Продуктовый магазин"
+  "The grocery": "Продуктовый магазин",
+  "One moment.": "Минуточку."
  },
  "signPatterns": [
   [

@@ -11,7 +11,7 @@ import { isMode, createModeKeeper } from "@csarkosh/engine/game/modeList";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
 import type { LandingShell, PageGame, PageHost, PageSide } from "@csarkosh/engine/game/pageGame";
 import { afterNextPaint } from "@csarkosh/engine/game/paint";
-import { navigateToGame, parseRoute, type Route } from "@csarkosh/engine/game/router";
+import { navigateToGame, navigateToLanding, parseRoute, type Route } from "@csarkosh/engine/game/router";
 import { worldInputs } from "@csarkosh/engine/game/worldInputs";
 import { pageStorage, parseTierOverride } from "@csarkosh/engine/game/tierChoice";
 import { createTitleLoop, titleLoopEnv, type TitleLoop } from "@csarkosh/engine/game/titleLoop";
@@ -20,6 +20,7 @@ import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
 import type { GameSoundApi } from "./game/sound.js";
 import { EMPTY_GAME, WALK_MODES, type WalkClient, type WalkHost, type WalkRenderer } from "./game.js";
 import { creditsEntries } from "./game/credits.js";
+import { installChrome } from "./game/chrome.js";
 import { createColdChrome } from "./game/coldOpen/coldChrome.js";
 import { createColdOpen, type ColdOpen } from "./game/coldOpen/coldOpen.js";
 import { createColdPageAudio } from "./game/coldOpen/coldPageAudio.js";
@@ -58,7 +59,7 @@ import { worldWorkerName, type WorldStart } from "./worldStart.js";
 import { WORLD_WORKERS } from "./worldWorkers.js";
 import { createWalkWorld, type WalkState, type WalkWorld, type Walker } from "./sim.js";
 import { PORTASHTON_LOOK } from "./look.js";
-import { clearSave, readSave, saveVerdict, type SaveVerdict } from "./game/save/saveData.js";
+import { clearSave, readSave, writeSave, saveVerdict, type SaveVerdict } from "./game/save/saveData.js";
 import { currentStamp, SAVE_PREFIX, saveStore } from "./game/save/saveSide.js";
 
 /** The cold open as the page holds it (`game/coldOpen/coldOpen.ts`): which game the shell's next launch is of. Made with the page's own side. */
@@ -88,6 +89,7 @@ function renderAgain(): void {
 
 /** Port Ashton's own of the page: made once by the shell, called at the page's own points. */
 export function createPortAshtonPage(h: PageHost): PageSide {
+  installChrome();
   let landing: LandingHandle | null = null;
   /** The film behind the title page, made with the page and handed to the opening at Play. */
   let titleLoop: TitleLoop | null = null;
@@ -99,6 +101,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
   let opening: PortAshtonOpening | null = null;
   /** Whether the opening has been handed to its session (`openingFor`): then it carries no page change, and a new session gets a new one. */
   let handed = false;
+  /** Puts back the game the last New Game replaced; null where there was none, or the new game has been started. */
+  let restore: (() => void) | null = null;
   /** Resume was pressed and its world is about to build. */
   let resuming = false;
   /** The build's base, which the worker is scoped to and the load list's names are under. */
@@ -243,7 +247,11 @@ export function createPortAshtonPage(h: PageHost): PageSide {
           },
         },
         coldAudio, look === undefined ? undefined : COLD_LOOKS[look], makeColdScare, fetchDriveModels, makeDriveMusic, askDriveWorld,
-        () => loadHold.done(),
+        () => {
+          loadHold.done();
+          // The scene's own bus has the sound from here.
+          playSound.hush();
+        },
       ),
     detective: EMPTY_GAME,
     // Read at that launch, when the address names the world: the one place a world with no road for the scene gets the detective's game, whole.
@@ -351,19 +359,36 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     return saveVerdict(readSave(saveStore(), SAVE_PREFIX), currentStamp());
   }
 
-  /** New Game, for real: the kept game goes (the new one is written from its first seconds) and the shell starts a fresh world. */
+  /** New Game, for real: the kept game goes (the new one is written from its first seconds), the opening is to play again, and the
+   * shell starts a fresh world. What was kept is put back if the player leaves by the loading screen's Back before starting. */
   function startNew(shell: LandingShell): void {
-    clearSave(saveStore(), SAVE_PREFIX);
+    const store = saveStore();
+    const kept = readSave(store, SAVE_PREFIX);
+    restore = kept === null ? null : () => writeSave(store, SAVE_PREFIX, kept);
+    clearSave(store, SAVE_PREFIX);
+    // Not in a party, which never plays it.
+    if (cold.offer() !== null) cold.again();
     shell.play();
   }
 
+  /** The loading screen's Back: the title page, and the game a New Game replaced is the player's again. */
+  function leaveLoading(): void {
+    const put = restore;
+    restore = null;
+    navigateToLanding();
+    // After the session has gone (its leaving writes the save too).
+    if (put !== null) afterNextPaint(() => {
+      put();
+      repaintLanding();
+    });
+  }
+
   /** Play's own start, inside its press: the sound (only a press may start it) and the opening the title film hands its frame to. */
-  function startOpening(sound: boolean): void {
+  function startOpening(): void {
     tell.played();
-    // The cold open's session has its own bus and would take none of this one, which would play on under the scene: none is made for
-    // it, and one an earlier press left goes.
-    if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
-    else playSound.drop();
+    // Heard from the press on. The cold open's session has its own bus and takes none of this one, which is faded out as the scene
+    // takes over (`playSound.hush`).
+    playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);
     const from = titleLoop?.handOver() ?? null;
     opening?.end();
     opening = makeOpening();
@@ -383,7 +408,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     resuming = true;
     h.telemetry.event("play", { party: h.lobby === null ? 1 : h.lobby.state.members.length, resume: 1 });
     // Resume never plays the cold open: the shell's next launch is the detective's, since nothing here asked for the scene.
-    startOpening(true);
+    restore = null;
+    startOpening();
     repaintLanding();
     afterNextPaint(() => navigateToGame(save.token));
   }
@@ -419,7 +445,15 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // The load's footage turns slowly, from level (`filmTurn.ts`); the title page's film does not.
     filmTurn.begin();
     const made = createOpening(document.body, {
-      words: { ...OPENING_WORDS, downloadLabel: tr(OPENING_WORDS.downloadLabel), waiting: tr(OPENING_WORDS.waiting), settling: tr(OPENING_WORDS.settling) },
+      words: {
+        ...OPENING_WORDS,
+        downloadLabel: tr(OPENING_WORDS.downloadLabel),
+        waiting: tr(OPENING_WORDS.waiting),
+        settling: tr(OPENING_WORDS.settling),
+        start: tr(OPENING_WORDS.start),
+        tapStart: tr(OPENING_WORDS.tapStart),
+        back: tr(OPENING_WORDS.back),
+      },
       check: check(),
       footage,
       stillOnly: still,
@@ -427,7 +461,13 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       page: location.href,
       storage: pageStorage(),
       resources: resources ?? pageResources(),
-      pointer: domPointer(document),
+      back: leaveLoading,
+      // The player's wait at the finished loading screen has a row of its own: the load's own figures all end before the button shows.
+      onStart: (waitMs) => {
+        h.telemetry.event("start_click", { startWaitMs: waitMs, tier: tierNow ?? "unknown", finger: coarsePointer() });
+        restore = null;
+        playSound.hush();
+      },
       now: () => performance.now(),
       // Past the engine's ready, the cold open's own loading, where its session is the one this opening covers.
       hold: () => tell.held(loadHold.after()),
@@ -541,7 +581,8 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     // carries the page into the game.
     played() {
       // Only inside the press may a browser let sound start; a press that starts the cold open makes none.
-      startOpening(!cold.played());
+      cold.played();
+      startOpening();
     },
     // From Play to the session it starts, and no further: a change of page after that (Back to the title) goes behind the veil.
     carriesToGame: () => opening !== null && opening.live() && !handed,
@@ -562,7 +603,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
       const fresh = makeOpening();
       opening = fresh;
       handed = true;
-      fresh.play(null, false);
+      fresh.play(null);
       return fresh;
     },
     muteChanged: () => playSound.muted(readMuted(pageStorage())),

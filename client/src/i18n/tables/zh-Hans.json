@@ -9,6 +9,7 @@
   "Click to get out": "点击下车",
   "Click to go in": "点击进入",
   "Click to go out": "点击外出",
+  "Click to talk": "点击交谈",
   "Horn": "喇叭",
   "Only the host can put you in a room.": "只有房主才能把你送进房间。",
   "Only the host can bring the car back.": "只有房主才能把车开回来。",
@@ -43,6 +44,8 @@
   "Downloading the town": "正在下载小镇",
   "waiting": "等待中",
   "Preparing the first scene": "正在准备第一个场景",
+  "Click to start": "点击开始游戏",
+  "Tap to start": "轻触开始游戏",
   "Graphics": "画质",
   "Auto (Recommended)": "自动（推荐）",
   "High": "高",
@@ -583,7 +586,8 @@
   "Alright. First thing, get checked in and drop my bag.": "行。先办入住，把包放下。",
   "Eh, the check-in can wait till later.": "嗯，入住的事可以晚点再办。",
   "Grocery": "食品杂货店",
-  "The grocery": "食品杂货店"
+  "The grocery": "食品杂货店",
+  "One moment.": "请稍等。"
  },
  "signPatterns": [
   [

@@ -37,6 +37,7 @@
  */
 import { FED_UP, FLEEING, FRIEND_ANGRY, IN_WATER, OVERBOARD, SCARED, SHOVING, STAFF_ANGRY, STANDING, TACKLED } from "../peopleWords.js";
 import { LIE_AT, isWater, overboardAt, planOverboard, splashesBetween, waterAhead, type Overboard, type Splash } from "./peopleOverboard.js";
+import { setFeedPlayer } from "./room/roomFeed.js";
 import { BODY, LIE_REACH, actSpec, behindWall, chance, clearAlong, lineOf, mindOf, move, nudgeOf, say, wrap, type ActId, type Mind, type Nudge, type ReactPlayer, type ReactSet, type Seen } from "./peopleReact.js";
 
 /** How near the player's middle is to a person's when their wish to go nearer is taken (m), and nearer than which they are pressed back out. */
@@ -488,6 +489,7 @@ function calm(t: Temper, m: Mind, stay: number): void {
  * player is held and pushed by is left in `set.push`.
  */
 export function stepTemper(set: TemperSet, react: ReactSet, people: readonly Seen[], player: ReactPlayer | null, dt: number, world: TemperWorld): void {
+  setFeedPlayer(player);
   const step = dt > 0 && dt < 0.25 ? dt : dt >= 0.25 ? 0.25 : 0;
   set.clock += step;
   set.stamp++;

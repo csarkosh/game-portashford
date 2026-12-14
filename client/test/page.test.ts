@@ -141,6 +141,40 @@ describe("the page side before a title page is up", () => {
   });
 });
 
+describe("New Game on the title page", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock("../src/game/landing.js");
+  });
+
+  it("plays the opening again, though this device has seen it", async () => {
+    vi.resetModules();
+    const doc = installStandInDom();
+    vi.stubGlobal("navigator", { connection: { effectiveType: "4g", saveData: false } });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    vi.stubGlobal("location", { href: "http://localhost:5174/", search: "" });
+    const map = new Map([["capesorrow.coldOpen.seen", "1"]]);
+    vi.stubGlobal("localStorage", { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) });
+    let handlers!: { onCreate(): void };
+    vi.doMock("../src/game/landing.js", () => ({
+      OPENING_STYLE: "",
+      renderLanding: (_c: unknown, _v: unknown, h: typeof handlers) => {
+        handlers = h;
+        return { dispose: () => undefined, setView: () => undefined, setPanel: () => undefined };
+      },
+    }));
+    (await import("@csarkosh/engine/identity")).setGameIdentity((await import("../src/identity.js")).PORTASHTON_IDENTITY);
+    const page = await import("../src/page.js");
+    const events = { event: () => undefined, flush: () => undefined };
+    const side = page.createPortAshtonPage({ telemetry: events, nextWorld: () => true, keepForNext: () => true, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => null, choiceStored: () => false, choiceNotice: null } as never);
+    side.showLanding(asHtml(doc.createElement("div")) as HTMLDivElement, { kind: "landing" }, { play: () => side.played() } as never);
+    handlers.onCreate();
+    expect(map.has("capesorrow.coldOpen.seen")).toBe(false);
+    expect(page.PORTASHTON_PAGE.game).not.toBe((await import("../src/game.js")).EMPTY_GAME);
+    side.turnedAway();
+  });
+});
+
 describe("the session's game, as the shell reads it at each launch", () => {
   afterEach(() => vi.unstubAllGlobals());
 

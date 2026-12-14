@@ -12,6 +12,7 @@
  */
 import * as WORDS from "../game/words.js";
 import * as PEOPLE from "../game/peopleWords.js";
+import { TABLES as TALK_TABLES } from "../game/town/talkWords.js";
 import { OPENING_WORDS } from "../game/opening/openingWords.js";
 import { ENGINE_WORDS } from "@csarkosh/engine/game/engineWords";
 import { GAME_WORDS_ON_ENGINE_SCREENS } from "./settingsWords.js";
@@ -35,6 +36,8 @@ export type Entry = {
   kind: Kind;
   /** What the string is, where it is seen and who says it, for a translator. */
   context: string;
+  /** A line of the talk tables (`town/talkWords.ts`): its translation is in the language's talk table (`tables/talk/<id>.json`), fetched once the game is running, not in the main table. */
+  talk?: true;
 };
 
 /** The words of `words.ts` that are not translated: the title stays as it is in every language. */
@@ -44,7 +47,7 @@ const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
 /** Which words of `words.ts` are lines a person says, shown as captions over a head. */
-const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID", "STORE_WAIT_SAID", "STORE_DONE_SAID"]);
+const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID", "STORE_WAIT_SAID", "STORE_DONE_SAID", "ONE_MOMENT"]);
 
 const WORD_CONTEXT: Record<string, string> = {
   CHECK_IN: "Shown at a hotel's front desk; clicking checks the player in and gets the room's key. Short.",
@@ -69,6 +72,7 @@ const WORD_CONTEXT: Record<string, string> = {
   HOST_RETURNS_CAR: "Brief message to a guest in a multiplayer game: only the host may bring the car back.",
   GO_IN: "Shown at the street door of a bar, cafe or hotel; clicking walks in.",
   GO_OUT: "Shown at a room's door; clicking goes back out to the street.",
+  TALK: "Shown when the player aims at a person in a shop, cafe or bar; clicking makes the person say something to the detective.",
   HOST_PUTS_IN: "Brief message to a guest: only the host can put a player in a room (a console command).",
   MAP_ZOOM_IN: "Map button (screen reader).",
   MAP_ZOOM_OUT: "Map button (screen reader).",
@@ -87,6 +91,7 @@ const WORD_CONTEXT: Record<string, string> = {
   MAP_CAFE_NAME: "A cafe's name on the map when it has no name of its own.",
   MAP_LODGING_NAME: "A hotel's name on the map when it has no name of its own.",
   BUY: "Line at a village general store's counter: clicking opens the menu to buy a drink or a bite (no money). Short.",
+  ONE_MOMENT: "A grocery keeper (friendly, brief) saying to a customer who waits at the counter that they will be with them in a moment, while someone else is being served. A caption.",
   STORE_WAIT_SAID: "A village general store's clerk (friendly, brief) saying that the order is coming, while the player waits at the counter. A caption.",
   STORE_DONE_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, first person, after the food or drink bought at the store: that was what he needed. A caption.",
   MAP_STORE_NAME: "The name on the menu card of a village's general store (it has no name of its own).",
@@ -282,8 +287,30 @@ function wordEntries(): Entry[] {
   }
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });
+  out.push({ text: OPENING_WORDS.start, kind: "ui", context: "The button in the middle of the finished loading screen: clicking it starts the game. A short imperative, like a game's title screen." });
+  out.push({ text: OPENING_WORDS.tapStart, kind: "ui", context: "The same button on a phone or tablet." });
   out.push({ text: OPENING_WORDS.settling, kind: "ui", context: "The last step of the loading screen, shown while the game finishes loading the opening scene before it starts. A short step name, like \"Downloading the town\"." });
   return out;
+}
+
+/** Who says a talk line and when, for a translator, from the table's id (`keeper.cafe`, `hour.night`, `remark.cut`). */
+function talkContext(table: string): string {
+  const [group = "", sub = ""] = table.split(".");
+  const tone = "Dry, tired, small-town deadpan; a short spoken sentence; the detective is addressed as \"detective\". A caption over the speaker's head.";
+  const who: Record<string, string> = {
+    keeper: `A shopkeeper or server (${sub}) answering the detective who walks up and talks to them.`,
+    keeperHour: `A shopkeeper or server remarking on the time of day (${sub}) to the detective.`,
+    shopper: `A shopper in a small grocery, ${sub}, answering the detective who talks to them.`,
+    regular: "A regular, at home in the place, answering the detective.",
+    rounds: "The grocery's stock clerk, going about the shelves, answering the detective.",
+    customer: `A customer who is ${sub} in a cafe, bar or restaurant, answering the detective.`,
+    hour: `A shopper or customer remarking on the time of day (${sub}).`,
+    rain: "Someone remarking on the rain outside.",
+    state: `Someone remarking on the detective, who is ${sub === "torch" ? "carrying a lit torch indoors" : sub}.`,
+    detective: `The detective (a relaxed, plain-spoken man in his mid thirties) replying, first person, to a ${sub === "state" ? "remark on his state" : sub === "keeper" ? "shopkeeper or server" : "shopper"}. Masculine first-person forms are right here.`,
+    remark: `A person reacting aloud to the detective who ${sub === "cut" ? "cut in front of them" : sub === "close" ? "stands too close" : sub === "block" ? "blocks their way" : sub === "loiter" ? "has been loitering" : sub === "pestered" ? "keeps pestering them" : sub === "soaked" ? "has come in soaked" : sub === "drunk" ? "is drunk" : "is right behind them"}.`,
+  };
+  return `${who[group] ?? table} ${tone}`;
 }
 
 function peopleEntries(): Entry[] {
@@ -300,6 +327,8 @@ function peopleEntries(): Entry[] {
   }
   for (const [venue, lines] of Object.entries(PEOPLE.CHATTER)) for (const line of lines) out.push({ text: line, kind: "caption", context: CHATTER_CONTEXT[venue] ?? venue });
   for (const line of Object.values(PEOPLE.LIFE_CAPTIONS)) out.push({ text: line, kind: "heard", context: "Closed caption for the murmur of people heard through a building's wall. Keep the square brackets." });
+  // What a person says when the player talks to them (`town/talkWords.ts`): one flat list of tables, each with its own speaker.
+  for (const [table, lines] of Object.entries(TALK_TABLES)) for (const line of lines) out.push({ text: line, kind: "caption", context: talkContext(table), talk: true });
   return out;
 }
 

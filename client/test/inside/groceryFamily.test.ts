@@ -23,6 +23,12 @@ function groceries(): ReturnType<typeof insideRooms> {
 }
 
 describe("the grocery's aisle family", () => {
+  it("draws every grocery's street door propped open and no other room's", () => {
+    for (const seed of ALL_SEEDS.slice(0, 6)) {
+      for (const room of insideRooms(seed)) expect(room.design.doorPropped === true, `${seed} room ${room.id} (${room.name})`).toBe(room.name === "grocery");
+    }
+  });
+
   it("makes every grocery room of every seed a grocery design the player can leave and cross", () => {
     for (const seed of ALL_SEEDS) {
       for (const room of insideRooms(seed).filter((r) => r.name === "grocery")) {
@@ -99,21 +105,9 @@ describe("the grocery's aisle family", () => {
     expect(Object.keys(seen).sort()).toEqual(["island", "side-counter", "straight"]);
   }, timeLimit(300_000));
 
-  it("stands a browsing customer 0.55 to 0.7 m in front of a free shelf's face, at least 0.5 m from its end, facing it; end caps stay inside the gondola's footprint", () => {
+  it("keeps end caps inside the gondola's footprint (the places to stand before a free shelf's face are held by `groceryMarks.test.ts`)", () => {
     for (const room of groceries()) {
-      const free = room.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[1] !== 1);
-      for (const p of room.design.people.filter((q) => q.activity === "browse")) {
-        const ok = free.some((sh) => {
-          const nS = sh.face.s;
-          const nD = sh.face.d;
-          const a = (p.s - sh.s) * nS + (p.d - sh.d) * nD;
-          const t = -(p.s - sh.s) * nD + (p.d - sh.d) * nS;
-          const toward = -Math.sign(a);
-          const facing = p.face.s * nS * toward + p.face.d * nD * toward;
-          return Math.abs(a) >= 0.3 + 0.55 - 0.02 && Math.abs(a) <= 0.3 + 0.7 + 0.02 && Math.abs(t) <= (sh.p[0] ?? 2) / 2 - 0.5 + 0.02 && facing > 0.99;
-        });
-        expect(ok, `room ${room.id}: a customer at (${p.s}, ${p.d}) facing (${p.face.s}, ${p.face.d})`).toBe(true);
-      }
+      expect(room.design.people.filter((q) => q.activity === "browse"), `room ${room.id}: no customer stands in the design`).toEqual([]);
     }
     const caps = groceries().flatMap((r) => r.design.items.filter((i) => i.kind === "grocery_shelf" && i.p[4] === 1));
     expect(caps.length).toBeGreaterThan(0);
@@ -172,24 +166,14 @@ describe("the grocery's aisle family", () => {
     }
   }, timeLimit(300_000));
 
-  it("holds one keeper at the till and 0 to 2 customers, all with activities the people system has", () => {
-    const split = [0, 0, 0];
+  it("holds one keeper at the till and no standing customer (the shoppers walk in from the room's slots), with an activity the people system has", () => {
     for (const room of groceries()) {
       const people = room.design.people;
-      expect(people.length).toBeGreaterThanOrEqual(1);
-      expect(people.length).toBeLessThanOrEqual(3);
+      expect(people.length).toBe(1);
       expect(people[0]!.activity).toBe("till");
       expect(people[0]!.role).toBe("staff");
-      for (const p of people.slice(1)) {
-        expect(p.activity).toBe("browse");
-        expect(p.role).toBe("customer");
-        expect(p.sits).toBeNull();
-      }
-      for (const p of people) expect(ACTIVITIES as readonly string[]).toContain(p.activity);
-      split[people.length - 1]!++;
+      expect(ACTIVITIES as readonly string[]).toContain(people[0]!.activity);
     }
-    console.log(`grocery customers 0/1/2: ${split.join("/")}`);
-    expect(split.every((n) => n > 0)).toBe(true);
   }, timeLimit(300_000));
 
   it("is the same on every call (a pure function of the site)", () => {

@@ -87,8 +87,8 @@ export const TITLE_LOOK: GameLook = gameLook({
 /**
  * The windows' light in the film: a pure red, the one warm colour. The night lights are lit as at 21:00 while the sky stays at 19:30;
  * the storefronts are dark (`shops` 0: no room behind a shop's glass, no lit sign, no light thrown on the sidewalk or the wall over a
- * front), so the frame is dark navy with red windows and nothing else (2026-12-11); 20 % of the windows never lit in play (above the
+ * front), so the frame is dark navy with red windows and nothing else (2026-12-11); 70 % (20 % until 2026-12-12, then 40 %: too few) of the windows never lit in play (above the
  * shops and offices) are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is out
  * (`others` 0, 2026-12-11).
  */
-export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.2, shops: 0 };
+export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.7, shops: 0 };

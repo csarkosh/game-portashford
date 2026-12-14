@@ -9,6 +9,7 @@
   "Click to get out": "クリックで降りる",
   "Click to go in": "クリックで入る",
   "Click to go out": "クリックで出る",
+  "Click to talk": "クリックで話す",
   "Horn": "クラクション",
   "Only the host can put you in a room.": "部屋に入れるのはホストだけです。",
   "Only the host can bring the car back.": "車を戻せるのはホストだけです。",
@@ -43,6 +44,8 @@
   "Downloading the town": "町をダウンロード中",
   "waiting": "待機中",
   "Preparing the first scene": "最初の場面を準備中",
+  "Click to start": "クリックしてスタート",
+  "Tap to start": "タップしてスタート",
   "Graphics": "グラフィックス",
   "Auto (Recommended)": "自動（推奨）",
   "High": "高",
@@ -583,7 +586,8 @@
   "Alright. First thing, get checked in and drop my bag.": "よし。まずチェックインして、荷物を置こう。",
   "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。",
   "Grocery": "食料品店",
-  "The grocery": "食料品店"
+  "The grocery": "食料品店",
+  "One moment.": "少々お待ちください。"
  },
  "signPatterns": [
   [

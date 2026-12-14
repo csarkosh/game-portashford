@@ -16,10 +16,21 @@ import ja from "../../src/i18n/tables/ja.json";
 import ko from "../../src/i18n/tables/ko.json";
 import ru from "../../src/i18n/tables/ru.json";
 import zhHans from "../../src/i18n/tables/zh-Hans.json";
+import deTalk from "../../src/i18n/tables/talk/de.json";
+import esTalk from "../../src/i18n/tables/talk/es.json";
+import frTalk from "../../src/i18n/tables/talk/fr.json";
+import jaTalk from "../../src/i18n/tables/talk/ja.json";
+import koTalk from "../../src/i18n/tables/talk/ko.json";
+import ruTalk from "../../src/i18n/tables/talk/ru.json";
+import zhHansTalk from "../../src/i18n/tables/talk/zh-Hans.json";
 
 const TABLES = { "zh-Hans": zhHans, ru, de, fr, ko, ja, es } as unknown as Record<Exclude<LanguageId, "en">, Table>;
+const TALK_TABLES = { "zh-Hans": zhHansTalk, ru: ruTalk, de: deTalk, fr: frTalk, ko: koTalk, ja: jaTalk, es: esTalk } as unknown as Record<Exclude<LanguageId, "en">, Table>;
 const CATALOG = catalog();
 const PLAIN = CATALOG.filter((e) => e.kind !== "sign-pattern");
+// The talk lines have tables of their own (`tables/talk/<id>.json`, fetched once the game runs: `i18n/talkTable.ts`).
+const TALK = PLAIN.filter((e) => e.talk === true);
+const MAIN = PLAIN.filter((e) => e.talk !== true);
 const PATTERNS = CATALOG.filter((e) => e.kind === "sign-pattern");
 
 /** How wide a string is set, in ems of its own size: a CJK letter is a full em, any other about 0.55 (0.7 in capitals). */
@@ -79,14 +90,25 @@ describe("the catalog", () => {
 });
 
 describe.each(Object.entries(TABLES))("the %s table", (id, table) => {
+  const talk = TALK_TABLES[id as Exclude<LanguageId, "en">];
+  /** The table's words and its talk table's together, as the page has them once the talk table has landed. */
+  const wordsOf = (text: string): string | undefined => table.words[text] ?? talk.words[text];
+
   it("has a translation for every string", () => {
-    const missing = PLAIN.filter((e) => typeof table.words[e.text] !== "string" || table.words[e.text]!.trim() === "").map((e) => e.text);
+    const missing = MAIN.filter((e) => typeof table.words[e.text] !== "string" || table.words[e.text]!.trim() === "").map((e) => e.text);
     expect(missing).toEqual([]);
   });
 
-  it("holds nothing the game no longer says", () => {
-    const known = new Set(PLAIN.map((e) => e.text));
+  it("holds nothing the game no longer says, and no talk line", () => {
+    const known = new Set(MAIN.map((e) => e.text));
     expect(Object.keys(table.words).filter((k) => !known.has(k))).toEqual([]);
+  });
+
+  it("has a translation for every talk line in its talk table, and holds nothing else there", () => {
+    const missing = TALK.filter((e) => typeof talk.words[e.text] !== "string" || talk.words[e.text]!.trim() === "").map((e) => e.text);
+    expect(missing).toEqual([]);
+    const known = new Set(TALK.map((e) => e.text));
+    expect(Object.keys(talk.words).filter((k) => !known.has(k))).toEqual([]);
   });
 
   it("has a pattern for every sign line made of parts, and the pattern keeps its parts", () => {
@@ -100,7 +122,7 @@ describe.each(Object.entries(TABLES))("the %s table", (id, table) => {
 
   it("keeps every template's slots (or leaves out {session}) and every caption's brackets", () => {
     for (const e of PLAIN) {
-      const said = table.words[e.text];
+      const said = wordsOf(e.text);
       if (said === undefined) continue;
       const slots = (s: string): string[] => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
       // Every slot a translation has is one the English has; a language may leave one out where its sentence reads better without it.
@@ -114,7 +136,7 @@ describe.each(Object.entries(TABLES))("the %s table", (id, table) => {
   it("fits where each string is shown", () => {
     const over: string[] = [];
     for (const e of PLAIN) {
-      const said = table.words[e.text];
+      const said = wordsOf(e.text);
       const fault = said === undefined ? null : (ROOM[e.kind]?.(e.text, said) ?? null);
       if (fault !== null) over.push(`${e.text} -> ${said}: ${fault}`);
     }

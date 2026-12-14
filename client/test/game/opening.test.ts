@@ -27,9 +27,10 @@ vi.mock("@csarkosh/engine/game/loadReadout", async (original) => {
 
 import { createFootage, openingFootageUrls, type Footage } from "../../src/game/opening/footage.js";
 import { OPENING_STYLE } from "../../src/game/landing.js";
-import { HOLD_BAR, createOpening, domPointer, pageResources, resourcePath, startLoadCheck, type PointerHold, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
+import { HOLD_BAR, createOpening, pageResources, resourcePath, startLoadCheck, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
 import { OPENING_WORDS } from "../../src/game/opening/openingWords.js";
 import { ARRIVAL_MS } from "../../src/game/opening/openingModel.js";
+import { LOADING_CLASS } from "../../src/game/chrome.js";
 
 const MB = 1_000_000;
 /** A load list of four files a visit at the high tier fetches (100 MB), a film and a decoder file that are never counted. */
@@ -120,33 +121,6 @@ function fakeHandle(engaged = true) {
   return { handle, release, ready: () => ready() };
 }
 
-/** A pointer whose lock the test hands out and takes back. */
-function fakePointer() {
-  let holder: HTMLElement | null = null;
-  const changes: (() => void)[] = [];
-  const unheard = vi.fn();
-  const pointer: PointerHold = {
-    request: vi.fn((el: HTMLElement) => {
-      holder = el;
-    }),
-    held: (el) => holder === el,
-    release: vi.fn((el: HTMLElement) => {
-      if (holder === el) holder = null;
-    }),
-    onChange: (fn) => (changes.push(fn), unheard),
-  };
-  return {
-    pointer,
-    unheard,
-    holder: () => holder,
-    /** Escape: the lock is let go. */
-    lose: () => {
-      holder = null;
-      changes.forEach((fn) => fn());
-    },
-  };
-}
-
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
@@ -166,12 +140,13 @@ function setup(o: {
   link?: GameWorkerLink | null;
   footage?: (doc: StandInDocument) => Footage | null;
   stillOnly?: boolean;
-  pointer?: (doc: StandInDocument) => PointerHold;
   stored?: Record<string, string>;
   prepare?: (doc: StandInDocument) => void;
   turn?: FilmTurn;
   hold?: () => Promise<void> | null;
   finger?: boolean;
+  back?: () => void;
+  onStart?: (waitMs: number) => void;
 } = {}): Setup {
   const doc = installStandInDom();
   o.prepare?.(doc);
@@ -190,12 +165,13 @@ function setup(o: {
       heard = fn;
       return () => (heard = null);
     },
-    pointer: o.pointer?.(doc) ?? fakePointer().pointer,
     now: () => Date.now(),
     doc: doc as unknown as Document,
     ...(o.turn === undefined ? {} : { turn: o.turn }),
     ...(o.hold === undefined ? {} : { hold: o.hold }),
     ...(o.finger === undefined ? {} : { finger: o.finger }),
+    back: o.back ?? (() => undefined),
+    ...(o.onStart === undefined ? {} : { onStart: o.onStart }),
     ended,
   });
   return { doc, opening, storage, ended, listening: () => heard !== null, resources: (entries) => heard?.(entries) };
@@ -225,55 +201,70 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete (StandInElement.prototype as { requestPointerLock?: unknown }).requestPointerLock;
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  delete (StandInElement.prototype as { requestPointerLock?: unknown }).requestPointerLock;
 });
 
-describe("the opening's mouse", () => {
-  it("captures the mouse at Play and holds it into the game", async () => {
-    const asked: StandInElement[] = [];
-    (StandInElement.prototype as { requestPointerLock?: unknown }).requestPointerLock = function (this: StandInElement) {
-      asked.push(this);
-      return Promise.resolve();
-    };
-    const s = setup({ pointer: (doc) => domPointer(doc as unknown as Document) });
+const startButton = (doc: StandInDocument): StandInElement | null => doc.body.querySelector("button.opening-start");
+const backButton = (doc: StandInDocument): StandInElement => doc.body.querySelector("button.opening-back") as StandInElement;
+
+describe("the opening's start and back", () => {
+  it("takes no mouse while it loads, and shows the start button only once the game is ready", async () => {
+    const asked = vi.fn();
+    (StandInElement.prototype as { requestPointerLock?: unknown }).requestPointerLock = asked;
+    const onStart = vi.fn();
+    const s = setup({ onStart });
     const { handle, release, ready } = await start(s);
-    // Asked inside Play, on the overlay that stands over the page.
-    expect(asked).toEqual([overlay(s.doc)]);
-    expect(handle.cover).toHaveBeenCalledTimes(1);
-    expect(handle.engage).not.toHaveBeenCalled();
+    expect(asked).not.toHaveBeenCalled();
+    expect(startButton(s.doc)).toBeNull();
     vi.advanceTimersByTime(700);
     ready();
     await flush();
-    // At the arrival the engine's controls take the mouse, and the session is uncovered once they have it.
+    const button = startButton(s.doc) as StandInElement;
+    expect(button.textContent).toBe(OPENING_WORDS.start);
+    // Nothing moves on without the click, however long it takes.
+    vi.advanceTimersByTime(60_000);
+    expect(handle.engage).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    // The wait at the button is told on its own, apart from the load's time.
+    button.click();
+    expect(onStart).toHaveBeenCalledWith(60_000);
+    // Engaged inside the click's own call, which is the gesture the lock needs.
     expect(handle.engage).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    await flush();
     expect(release).toHaveBeenCalledTimes(1);
-    expect(overlay(s.doc)?.style.pointerEvents).toBe("none");
+    button.click();
+    expect(handle.engage).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(ARRIVAL_MS);
     expect(overlay(s.doc)).toBeNull();
   });
 
-  it("takes the mouse again on the next click after Escape, and arrives without it if not held", async () => {
-    const p = fakePointer();
-    const s = setup({ pointer: () => p.pointer });
-    const { handle, release, ready } = await start(s, fakeFeed(), fakeHandle(false));
-    expect(p.pointer.request).toHaveBeenCalledTimes(1);
+  it("goes back by its button while it loads, and marks the page as under a loading screen until the game is started", async () => {
+    const back = vi.fn();
+    const s = setup({ back });
+    const body = s.doc.body;
+    expect(body.classList.contains(LOADING_CLASS)).toBe(false);
+    const { ready } = await start(s);
+    expect(body.classList.contains(LOADING_CLASS)).toBe(true);
+    backButton(s.doc).click();
+    expect(back).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(700);
-    p.lose();
-    // A click on the page takes it again: once, not for every click after.
-    (overlay(s.doc) as StandInElement).click();
-    expect(p.pointer.request).toHaveBeenCalledTimes(2);
-    (overlay(s.doc) as StandInElement).click();
-    expect(p.pointer.request).toHaveBeenCalledTimes(2);
-    // Let go again and never taken back: the arrival goes on, and nothing throws.
-    p.lose();
     ready();
     await flush();
-    expect(handle.engage).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(ARRIVAL_MS);
-    expect(overlay(s.doc)).toBeNull();
+    (startButton(s.doc) as StandInElement).click();
+    expect(body.classList.contains(LOADING_CLASS)).toBe(false);
+    // Once the game is started the screen's way out is gone.
+    backButton(s.doc).click();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the loading mark off the page when it ends by any road", async () => {
+    const s = setup();
+    await start(s);
+    s.opening.end();
+    expect(s.doc.body.classList.contains(LOADING_CLASS)).toBe(false);
   });
 });
 
@@ -580,44 +571,41 @@ describe("the opening's footage", () => {
 
 describe("the opening on the page", () => {
   it("puts its overlay in the page before Play's fades, so they run as fades and not as cuts", async () => {
-    for (const gesture of [true, false]) {
-      // The browser's style read: what each layer stood at when the page's style was brought up to date.
-      const reads: { el: StandInElement; opacity: string | undefined; connected: boolean }[] = [];
-      const s = setup({
-        prepare: (doc) =>
-          Object.assign(doc, {
-            defaultView: {
-              getComputedStyle: (el: StandInElement) => {
-                reads.push({ el, opacity: el.style.opacity, connected: el.isConnected });
-                return { opacity: el.style.opacity ?? "" };
-              },
+    // The browser's style read: what each layer stood at when the page's style was brought up to date.
+    const reads: { el: StandInElement; opacity: string | undefined; connected: boolean }[] = [];
+    const s = setup({
+      prepare: (doc) =>
+        Object.assign(doc, {
+          defaultView: {
+            getComputedStyle: (el: StandInElement) => {
+              reads.push({ el, opacity: el.style.opacity, connected: el.isConnected });
+              return { opacity: el.style.opacity ?? "" };
             },
-          }),
-        footage: (d) => {
-          const f = createFootage(URLS_FOR_PAGE, false, d as unknown as Document, d.window as unknown as Window);
-          Object.assign(f.move as object, { readyState: 4 });
-          return f;
-        },
-      });
-      s.opening.play(null, gesture);
-      const move = layerOf(s.doc, "move");
-      const readout = s.doc.body.querySelector("div.opening-readout") as StandInElement;
-      const title = layerOf(s.doc, "title");
-      // Each layer was read in the page, at its state before Play.
-      const before = (el: StandInElement) => reads.find((r) => r.el === el);
-      expect(before(move)).toMatchObject({ opacity: "0", connected: true });
-      expect(before(readout)).toMatchObject({ opacity: "0", connected: true });
-      expect(before(title)).toMatchObject({ opacity: "1", connected: true });
-      // Then Play's fades: the crossfade over 0.6 s, the readout a second into the move.
-      expect([move.style.opacity, move.style.transition]).toEqual(["1", "opacity 600ms linear 0ms"]);
-      expect([title.style.opacity, title.style.transition]).toEqual(["0", "opacity 0ms linear 600ms"]);
-      expect([readout.style.opacity, readout.style.transition]).toEqual(["1", "opacity 600ms linear 1000ms"]);
-      s.opening.end();
-    }
+          },
+        }),
+      footage: (d) => {
+        const f = createFootage(URLS_FOR_PAGE, false, d as unknown as Document, d.window as unknown as Window);
+        Object.assign(f.move as object, { readyState: 4 });
+        return f;
+      },
+    });
+    s.opening.play(null);
+    const move = layerOf(s.doc, "move");
+    const readout = s.doc.body.querySelector("div.opening-readout") as StandInElement;
+    const title = layerOf(s.doc, "title");
+    // Each layer was read in the page, at its state before Play.
+    const before = (el: StandInElement) => reads.find((r) => r.el === el);
+    expect(before(move)).toMatchObject({ opacity: "0", connected: true });
+    expect(before(readout)).toMatchObject({ opacity: "0", connected: true });
+    expect(before(title)).toMatchObject({ opacity: "1", connected: true });
+    // Then Play's fades: the crossfade over 0.6 s, the readout a second into the move.
+    expect([move.style.opacity, move.style.transition]).toEqual(["1", "opacity 600ms linear 0ms"]);
+    expect([title.style.opacity, title.style.transition]).toEqual(["0", "opacity 0ms linear 600ms"]);
+    expect([readout.style.opacity, readout.style.transition]).toEqual(["1", "opacity 600ms linear 1000ms"]);
+    s.opening.end();
   });
 
-  it("leaves nothing when it ends: no overlay, timer, listener, video or hold on the mouse", async () => {
-    const p = fakePointer();
+  it("leaves nothing when it ends: no overlay, timer, listener or video", async () => {
     const w = fakeLink(["assets/b-2.glb"]);
     const unbytes = vi.fn();
     const undone = vi.fn();
@@ -625,7 +613,6 @@ describe("the opening on the page", () => {
     w.link.onDone = vi.fn(() => undone);
     const s = setup({
       link: w.link,
-      pointer: () => p.pointer,
       footage: (doc) => {
         const f = createFootage(URLS_FOR_PAGE, false, doc as unknown as Document, doc.window as unknown as Window);
         for (const v of [f.move, ...(f.drift ?? [])]) Object.assign(v as object, { readyState: 4 });
@@ -641,7 +628,6 @@ describe("the opening on the page", () => {
     await flush();
     const launch = fakeHandle();
     s.opening.launched(launch.handle);
-    expect(p.holder()).toBe(overlay(s.doc));
     const videos = s.doc.body.querySelectorAll("video") as StandInVideo[];
     expect(videos.length).toBe(4);
     // The title's, the move's and the drift's first (its second takes the file at its first turn).
@@ -652,12 +638,10 @@ describe("the opening on the page", () => {
     expect(s.opening.live()).toBe(false);
     expect(s.ended).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
-    expect(p.unheard).toHaveBeenCalled();
     expect(unbytes).toHaveBeenCalled();
     expect(undone).toHaveBeenCalled();
     expect(s.listening()).toBe(false);
-    // The mouse is let go, and the session uncovered.
-    expect(p.holder()).toBeNull();
+    // The session is uncovered.
     expect(launch.release).toHaveBeenCalledTimes(1);
     // Every video, the title's handed over among them, is stopped and lets its media go.
     for (const v of videos) {
@@ -853,17 +837,20 @@ describe("the opening held past the engine's ready", () => {
       await flush();
       // Asked at the engine's ready, once.
       expect(asked).toHaveBeenCalledTimes(1);
-      expect(handle.engage).toHaveBeenCalledTimes(waits ? 0 : 1);
+      // The start button stands once nothing is waited for, and not before.
+      expect(startButton(s.doc) !== null).toBe(!waits);
       if (waits) {
         // The screen stands, its footage and readout with it, for as long as the hold does.
         vi.advanceTimersByTime(30_000);
         await flush();
-        expect(handle.engage).not.toHaveBeenCalled();
+        expect(startButton(s.doc)).toBeNull();
         expect(overlay(s.doc)).not.toBeNull();
         done();
         await flush();
-        expect(handle.engage).toHaveBeenCalledTimes(1);
       }
+      expect(handle.engage).not.toHaveBeenCalled();
+      (startButton(s.doc) as StandInElement).click();
+      expect(handle.engage).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(ARRIVAL_MS);
       expect(overlay(s.doc)).toBeNull();
     }
@@ -902,7 +889,7 @@ describe("the opening held past the engine's ready", () => {
     done();
     await flush();
     expect([settle()?.className, fill()]).toEqual(["opening-line settle done", "scaleX(1.0000)"]);
-    expect(handle.engage).toHaveBeenCalledTimes(1);
+    expect(startButton(s.doc)).not.toBeNull();
   });
 
   it("shows no step of its own where it does not hold, and fills the bar at the engine's ready", async () => {
