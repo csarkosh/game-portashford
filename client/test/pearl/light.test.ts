@@ -1,3 +1,4 @@
+import { chooseGame } from "../../src/pearl/selection.js";
 import { upstairs, curtains } from "../../src/pearl/upstairs.js";
 import { expect,it } from "vitest";
 import { gameLook } from "@csarkosh/engine/game/gameLook";
@@ -121,4 +122,12 @@ it("counts already lit upstairs rooms within the same quota",()=>{
   expect(plan.lit).toBe(4);
   expect(plan.homes).toHaveLength(4);
   expect(curtains(plan,false).indices).toHaveLength(12*6);
+});
+
+
+it("keeps disabled play, the cold open and the drive-in on their original definitions",()=>{
+  const normal={name:"game"}, cold={...normal}, drive={...normal}, pearl={name:"Pearl"};
+  expect(chooseGame(normal,normal,pearl,false)).toBe(normal);
+  expect(chooseGame(normal,normal,pearl,true)).toBe(pearl);
+  for(const other of [cold,drive])expect(chooseGame(other,normal,pearl,true)).toBe(other);
 });
