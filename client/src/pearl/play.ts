@@ -1,5 +1,8 @@
 import { detectTier } from "@csarkosh/engine/game/quality";
 import { EMPTY_GAME, walkRenderer, type WalkRenderer } from "../game.js";
+import { holdStops } from "../worldStops.js";
+import { paceLowLoop } from "../game/lowPace.js";
+import type { PORTASHTON_PAGE } from "../page.js";
 import { whereOf } from "../game/town/insideParts.js";
 import { poolSites } from "../game/town/poolLight.js";
 import { festoonsFor } from "../game/town/festoonGeometry.js";
@@ -15,6 +18,7 @@ const playable: typeof EMPTY_GAME = {
   ...EMPTY_GAME,
   renderer(canvas,level,forest,options) {
     if (!forest) return EMPTY_GAME.renderer(canvas,level,forest,options);
+    holdStops(forest);
     const tier=(options?.tier ?? detectTier(globalThis.navigator))==="high" ? "high" : "low";
     const look=playLook(true,tier);
     const {dressed,g,upper,setHour}=dressTown(forest.seed,look,tier,true,look.hour);
@@ -58,14 +62,25 @@ const playable: typeof EMPTY_GAME = {
         }
       }};
     });
-    const view=render(canvas,level,forest,{...options,look:{...look,weather:skyBreak(look.weather,look.hour,true,tier)}});
+    // The normal mobile loop and the engine must never both throttle this view.
+    const paced=options.paced===true && options.tier==="low";
+    const view=render(canvas,level,forest,{...options,...(paced?{paced:false}:{}),look:{...look,weather:skyBreak(look.weather,look.hour,true,tier)}});
     binding.view=view;
     const setView=view.setView.bind(view);
     view.setView=(hour,weather)=>setView(hour,skyBreak(weather,hour,true,tier));
-    return view;
+    if (!paced) return view;
+    return paceLowLoop(view,()=>{
+      const t=canvas.ownerDocument.timeline?.currentTime;
+      return typeof t==="number" ? t : performance.now();
+    });
   }
 };
 
-export function playGame(current:typeof EMPTY_GAME,enabled:boolean) {
-  return chooseGame(current,EMPTY_GAME,playable,enabled);
+/** The shell rereads this getter for each launch, including the transition
+ * from the opening into the drive-in and then the detective's session. */
+export function pearlPage(page:typeof PORTASHTON_PAGE):typeof PORTASHTON_PAGE {
+  return {
+    ...page,
+    get game(){return chooseGame(page.game,EMPTY_GAME,playable,true);}
+  };
 }

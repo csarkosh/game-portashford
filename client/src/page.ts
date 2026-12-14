@@ -3,6 +3,9 @@
  * own of the page: a title page with Play, Settings and Credits, and the opening Play starts
  * (`game/opening/opening.ts`), which carries the title film into the game under a readout of the load.
  */
+// Start the walkers module before the page loads the town through the
+// opening. This keeps door dimensions initialized in unbundled Vite too.
+import "./game/town/walkers.js";
 import { tr } from "./i18n/tr.js";
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
