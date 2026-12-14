@@ -150,7 +150,7 @@ describe("a night at the lodging", () => {
     const g = setup();
     g.frame({ click: true });
     g.frames(4);
-    g.side.atRest(g.world);
+    g.side.atRest();
     expect(g.seen.lids).toBe(0);
     expect(SLEEP_VIEW.k).toBe(0);
   });
