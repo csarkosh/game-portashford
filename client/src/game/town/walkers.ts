@@ -27,6 +27,7 @@
  * door within 20 real seconds, and the whole town is held under `walkCeilingAt`, counted beside the standers.
  */
 import { HOUR_S } from "../dayClock.js";
+import { SLICE_READ_UNITS, sliceDue } from "@csarkosh/engine/game/syncJobs";
 import { hashN } from "./groundNoise.js";
 import { MIN_IN, doorDepth, doorFits, doorLook, doorSet, doorWalkS, leafOf } from "./openDoors.js";
 import { isOpen, unitHours, wrapHour, type Hours } from "./hours.js";
@@ -97,9 +98,10 @@ export const END_APART_SMALL = 0.25;
 
 /**
  * What making a plan's walkers has cost, in work and not seconds (a test holds it to a bound that fits the budget): paths built, lines found, points of a path checked,
- * and fine steps of two walkers compared. Reset when a job begins.
+ * and fine steps of two walkers compared; and, for the slices' sake, the rows of the lines' searches and stations of an edge made, the places and walkers looked
+ * at, and the points a path's pieces were made or tested at. Reset when a job begins.
  */
-export const WALK_WORK = { builds: 0, lines: 0, points: 0, steps: 0 };
+export const WALK_WORK = { builds: 0, lines: 0, points: 0, steps: 0, rows: 0, looks: 0, scan: 0 };
 const STATION = 0.25;
 const OFF_STEP = 0.15;
 const JC = 13;
@@ -557,10 +559,25 @@ function pointOn(e: Edge, s: number, off: number): { x: number; z: number } {
 
 /** The feasible stations and offsets of an edge, made once: a walk edge's are the walk's, clear of buildings and props; a crossing's the middle line only. */
 function feasOf(net: Net, e: Edge): Uint8Array {
+  return e.feas ?? drive(feasSlices(net, e));
+}
+
+/** Runs a job to its end at once and returns what it returns (a job asks the clock for a slice only inside a scheduler's: here none is open or its yields are ignored). */
+function drive<T>(job: Generator<void, T>): T {
+  for (;;) {
+    const step = job.next();
+    if (step.done === true) return step.value;
+  }
+}
+
+/** An edge's feasibility, made a few stations at a time (`sliceDue`: its yields are where the slice's time is used up). */
+function* feasSlices(net: Net, e: Edge): Generator<void, Uint8Array> {
   if (e.feas !== null) return e.feas;
   const nk = stationsOf(e);
   const feas = new Uint8Array(nk * NJ);
   for (let k = 0; k < nk; k++) {
+    if (sliceDue(e.kind === "walk" ? NJ : 1)) yield;
+    WALK_WORK.rows++;
     const s = stationAt(e, k);
     const corner = s < CORNER_ZONE || s > e.len - CORNER_ZONE;
     for (let j = 0; j < NJ; j++) {
@@ -581,11 +598,11 @@ function feasOf(net: Net, e: Edge): Uint8Array {
  * end to the other: each step moves by at most one offset step, the lane is the aim, and moving costs. `from` and `to` are the first and last
  * station; a `fixed` end must be at the middle (a node's). `stood` gives who stands about a station's middle when the walker is there, whose points are taken. Null where there is no way.
  */
-function lateral(
+function* lateral(
   net: Net, e: Edge, from: number, to: number, aim: (k: number) => number, fixedStart: boolean, fixedEnd: boolean, stood: ((x: number, z: number, s: number) => readonly OutdoorPerson[]) | null, sBase: number,
-): Int16Array | null {
+): Generator<void, Int16Array | null> {
   WALK_WORK.lines++;
-  const feas = feasOf(net, e);
+  const feas = yield* feasSlices(net, e);
   const dir = to >= from ? 1 : -1;
   const reversed = dir < 0;
   const m = Math.abs(to - from) + 1;
@@ -617,6 +634,9 @@ function lateral(
   }
   let next = new Float32Array(NJ);
   for (let idx = 1; idx < m; idx++) {
+    // (A row is some eighty offsets' work: the clock is read once for each.)
+    if (sliceDue(NJ)) yield;
+    WALK_WORK.rows++;
     next.fill(INF);
     const a = aim(from + dir * idx);
     for (let j = 0; j < NJ; j++) {
@@ -663,9 +683,14 @@ function lateral(
 
 /** Whether an edge can be walked at all by a walker with no one else about: its stations in order each have an offset, joined. */
 function usableEdge(net: Net, e: Edge): boolean {
+  return e.usable ?? drive(usableSlices(net, e));
+}
+
+/** `usableEdge`, made a few rows at a time. */
+function* usableSlices(net: Net, e: Edge): Generator<void, boolean> {
   if (e.usable !== null) return e.usable;
   const nk = stationsOf(e);
-  e.usable = lateral(net, e, 0, nk - 1, () => JC, true, true, null, 0) !== null;
+  e.usable = (yield* lateral(net, e, 0, nk - 1, () => JC, true, true, null, 0)) !== null;
   return e.usable;
 }
 
@@ -817,10 +842,13 @@ const styleOf = (key: number, attempt: number): Style => ({
 type Piece = { readonly e: number; readonly from: number; readonly to: number; readonly fixedStart: boolean; readonly fixedEnd: boolean };
 
 /** Round the corners of a polyline over `TURN_RADIUS` each side and resample it at `PATH_STEP`: the points, and the length reached at each. */
-function smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS): { pts: Float32Array; cum: Float32Array; length: number } | null {
+function* smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS): Generator<void, { pts: Float32Array; cum: Float32Array; length: number } | null> {
+  // (Each of its passes asks the clock as it goes, a point at a time.)
   // Drop repeated points.
   const p: { x: number; z: number }[] = [];
   for (const q of poly) {
+    if (sliceDue(1)) yield;
+    WALK_WORK.scan++;
     const last = p[p.length - 1];
     if (last === undefined || Math.hypot(q.x - last.x, q.z - last.z) > 0.02) p.push(q);
   }
@@ -830,6 +858,8 @@ function smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS)
   for (let again = true; again && p.length > 6; ) {
     again = false;
     for (let i = 3; i < p.length - 3; i++) {
+      if (sliceDue(1)) yield;
+      WALK_WORK.scan++;
       const a = p[i - 1] as { x: number; z: number };
       const v = p[i] as { x: number; z: number };
       const b = p[i + 1] as { x: number; z: number };
@@ -848,13 +878,15 @@ function smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS)
   const keep = new Uint8Array(p.length);
   keep[0] = 1;
   keep[p.length - 1] = 1;
-  const thin = (lo: number, hi: number): void => {
+  const thin = function* (lo: number, hi: number): Generator<void> {
     const a = p[lo] as { x: number; z: number };
     const b = p[hi] as { x: number; z: number };
     const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     let far = -1;
     let at = 0;
     for (let i = lo + 1; i < hi; i++) {
+      if (sliceDue(1)) yield;
+      WALK_WORK.scan++;
       const q = p[i] as { x: number; z: number };
       const d = Math.abs((q.x - a.x) * (b.z - a.z) - (q.z - a.z) * (b.x - a.x)) / l;
       if (d > at) {
@@ -864,17 +896,19 @@ function smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS)
     }
     if (far >= 0 && at > 0.07) {
       keep[far] = 1;
-      thin(lo, far);
-      thin(far, hi);
+      yield* thin(lo, far);
+      yield* thin(far, hi);
     }
   };
-  thin(0, p.length - 1);
+  yield* thin(0, p.length - 1);
   const q: { x: number; z: number }[] = [];
   for (const [i, v] of p.entries()) if (keep[i] === 1) q.push(v);
   p.length = 0;
   p.push(...q);
   const dense: { x: number; z: number }[] = [p[0] as { x: number; z: number }];
   for (let i = 1; i < p.length - 1; i++) {
+    if (sliceDue(1)) yield;
+    WALK_WORK.scan++;
     const a = p[i - 1] as { x: number; z: number };
     const v = p[i] as { x: number; z: number };
     const b = p[i + 1] as { x: number; z: number };
@@ -921,6 +955,8 @@ function smooth(poly: readonly { x: number; z: number }[], radius = TURN_RADIUS)
   const cum = new Float32Array(count);
   let seg = 1;
   for (let i = 0; i < count; i++) {
+    if (sliceDue(1)) yield;
+    WALK_WORK.scan++;
     const s = Math.min(i * PATH_STEP * (total / length), total);
     while (seg < acc.length - 1 && (acc[seg] as number) < s) seg++;
     const a = dense[seg - 1] as { x: number; z: number };
@@ -943,6 +979,7 @@ function beside(
   w: { pts: Float32Array; cum: Float32Array; length: number }, side: number, breathe: number, lambdaGap: number, phaseGap: number, drift: number, lambdaDrift: number, phaseDrift: number,
 ): { pts: Float32Array; cum: Float32Array; length: number } {
   const n = w.cum.length;
+  WALK_WORK.scan += 2 * n;
   const pts = new Float32Array(n * 2);
   const at = (f: number): { x: number; z: number } => {
     const c = Math.min(Math.max(f, 0), n - 1);
@@ -1130,11 +1167,14 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   WALK_WORK.lines = 0;
   WALK_WORK.points = 0;
   WALK_WORK.steps = 0;
+  WALK_WORK.rows = 0;
+  WALK_WORK.looks = 0;
+  WALK_WORK.scan = 0;
   const net = yield* netJob(plan);
   yield;
   // Each edge's walkability is made once, wanted by every trip: made here an edge at a time.
   for (const e of net.edges) {
-    usableEdge(net, e);
+    yield* usableSlices(net, e);
     yield;
   }
   const people = outdoorPeopleFor(plan, anchor);
@@ -1150,7 +1190,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   const pickedBy = new WeakMap<Walker[], [string, number][]>();
 
   if (units === 0 || net.edges.length === 0) return out;
-  const places = placesOf(net);
+  const places = yield* placesOf(net);
   yield;
   const reaches = new Map<number, Reach>();
   const reachOf = (p: Place): Reach => {
@@ -1251,7 +1291,14 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       const r = (salt: number): number => roll(key, attempt, salt, 71);
       const t0 = band.from + r(1) * (band.to - band.from);
       const speed0 = speedOf(key, attempt);
-      const origins = places.filter((p) => reason.from.includes(p.trade) && isOpen(p.hours, t0) && isOpen(p.hours, t0 + 0.05) && usable(p) && hasDest(p, reason) && (origUse.get(p.id) ?? 0) < (relaxed ? endCap * 1.15 : endCap));
+      // (A place of the kind that goes may have a search of the net to make, the first time it is asked about: the clock is read for each.)
+      const origins: Place[] = [];
+      for (const p of places) {
+        if (!reason.from.includes(p.trade)) continue;
+        if (sliceDue(SLICE_READ_UNITS)) yield;
+        WALK_WORK.looks++;
+        if (isOpen(p.hours, t0) && isOpen(p.hours, t0 + 0.05) && usable(p) && hasDest(p, reason) && (origUse.get(p.id) ?? 0) < (relaxed ? endCap * 1.15 : endCap)) origins.push(p);
+      }
       if (origins.length === 0) {
         if (attempt < 48) continue;
         return null;
@@ -1265,6 +1312,8 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       // with another trip then (see `endFree`), or has had its share.
       const cands: { p: Place; way: ReturnType<typeof wayTo>; w: number; len: number }[] = [];
       for (const q of places) {
+        if (sliceDue(1)) yield;
+        WALK_WORK.looks++;
         if (q.id === from.id || !reason.to.includes(q.trade) || !usable(q)) continue;
         if ((destUse.get(q.id) ?? 0) >= (relaxed ? endCap * 1.15 : endCap)) continue;
         const way = wayTo(net, from, reach, q);
@@ -1291,7 +1340,12 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         if (made === null) break;
         const length = (made[0] as Walker).length;
         const t1 = t0 + length / (speed * HOUR_S);
-        const clash = out.filter((o) => made.every((m) => o.partner !== m.id) && made.some((m) => nearInTime(o, m)) && Math.abs(o.speed - speed) < SPEED_GAP);
+        const clash: Walker[] = [];
+        for (const o of out) {
+          if (sliceDue(1)) yield;
+          WALK_WORK.looks++;
+          if (made.every((m) => o.partner !== m.id) && made.some((m) => nearInTime(o, m)) && Math.abs(o.speed - speed) < SPEED_GAP) clash.push(o);
+        }
         if (clash.length > 0) {
           const alt = [0.14, -0.14, 0.28, -0.28, 0.42, -0.42].map((d) => speed + d).find((v) => v >= WALK_SPEED[0] && v <= speedTop && clash.every((o) => Math.abs(o.speed - v) >= SPEED_GAP));
           if (alt === undefined) break;
@@ -1474,7 +1528,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
    * Whether the trip would put more than `CROWD` people (walkers and those standing) within `SPEED_NEAR` (60 m) of one of its walkers at once (looked at every ten
    * seconds): a few places are busy, but the town's walkers are spread, not all in one block where the people standing there make the crowd already.
    */
-  function crowded(made: readonly Walker[]): boolean {
+  function* crowded(made: readonly Walker[]): Generator<void, boolean> {
     const m = made[0] as Walker;
     const near = out.filter((o) => !farApart(o, m, SPEED_NEAR));
     const b = boxOf(m);
@@ -1482,6 +1536,9 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
     if (near.length + stand.length + made.length <= CROWD) return false;
     const hm = walkHours(m);
     for (let u = 0; u <= hm; u += 10 / HOUR_S) {
+      // (A moment looks at every one near: the clock is read in step with how many that is.)
+      if (sliceDue(1 + ((near.length + stand.length) >> 3))) yield;
+      WALK_WORK.looks += near.length + stand.length;
       WALK_WORK.steps++;
       const p = pathPoint(m, u * HOUR_S * m.speed);
       let n = made.length;
@@ -1519,13 +1576,22 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       }
       // (A path is the longest thing the job makes at once: it gives the frame back before each, so no step of it makes two.)
       yield;
-      const made = build(reason, from, to, route, t0, speed, key, attempt, no, { ...style, bow, shift, tryNo, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
+      const made = yield* build(reason, from, to, route, t0, speed, key, attempt, no, { ...style, bow, shift, tryNo, aim: Math.max(-1.3, Math.min(1.3, style.aim + move)) }, memo);
       if (made === null) {
         none++;
         continue;
       }
-      if (out.some((o) => made.some((m) => collide(o, m)) || made.some((m) => sameLine(o, m)))) continue;
-      if (crowded(made)) continue;
+      let apart = true;
+      for (const o of out) {
+        if (sliceDue(1)) yield;
+        WALK_WORK.looks++;
+        if (made.some((m) => collide(o, m)) || made.some((m) => sameLine(o, m))) {
+          apart = false;
+          break;
+        }
+      }
+      if (!apart) continue;
+      if (yield* crowded(made)) continue;
       pickedBy.set(made, picking);
       return made;
     }
@@ -1533,11 +1599,11 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   }
 
   /** Makes the trip's path and checks it; its walkers, or null. */
-  function build(reason: WalkReason, from: Place, to: Place, route: { readonly pieces: readonly Piece[] }, t0: number, speed: number, key: number, attempt: number, no: number, style: Style, memo: Map<string, Int16Array | null>): Walker[] | null {
+  function* build(reason: WalkReason, from: Place, to: Place, route: { readonly pieces: readonly Piece[] }, t0: number, speed: number, key: number, attempt: number, no: number, style: Style, memo: Map<string, Int16Array | null>): Generator<void, Walker[] | null> {
     WALK_WORK.builds++;
     picking = [];
     const pair = roll(key, attempt, 5, 72) < PAIR_CHANCE[reason.id];
-    const tryPath = (aimM: number, wide = false): { pts: Float32Array; cum: Float32Array; length: number } | null => {
+    const tryPath = function* (aimM: number, wide = false): Generator<void, { pts: Float32Array; cum: Float32Array; length: number } | null> {
       // The way out of a door is straight for the leaf's reach (0.9 m, past the post a leaf swings from) before it bends: nobody turns round the hinge.
       const poly: Located[] = [{ x: from.x - from.nx * from.depth, z: from.z - from.nz * from.depth }, { x: from.x, z: from.z }];
       if (from.perp > 1.6) poly.push({ x: from.x + from.nx * DOOR_STRAIGHT, z: from.z + from.nz * DOOR_STRAIGHT });
@@ -1591,7 +1657,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
         const memoKey = `${piece.e}:${piece.from}:${piece.to}:${aimM.toFixed(3)}:${s.toFixed(2)}:${cs.toFixed(2)}:${ce.toFixed(2)}`;
         let offs = memo.get(memoKey);
         if (offs === undefined) {
-          offs = lateral(net, e, piece.from, piece.to, aimAt, false, false, stood, s);
+          offs = yield* lateral(net, e, piece.from, piece.to, aimAt, false, false, stood, s);
           memo.set(memoKey, offs);
         }
         if (offs === null) return null;
@@ -1637,7 +1703,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       poly.push({ x: to.x, z: to.z }, { x: to.x - to.nx * to.depth, z: to.z - to.nz * to.depth });
       // Their own way round a corner; a tighter one than the way allows is given a wider.
       for (const radius of wide ? [2.2] : [style.radius, 1.4, 2.2]) {
-        const sm = smooth(poly, radius);
+        const sm = yield* smooth(poly, radius);
         if (sm === null || sm.length < TRIP_LENGTH[0] * 0.8 || sm.length > TRIP_LENGTH[1] * 1.25) return null;
         if (turnsOk(sm)) return sm;
       }
@@ -1659,28 +1725,28 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       for (const sideOf of [1, -1]) {
         // A pair takes its corners wide, so that the one on the inside has room.
         // (Each pair a line of its own across the walk, as each walker has: the two a little to one side of the middle or the other.)
-        const mate = tryPath((0.3 + q(6) * 0.16) * sideOf, true);
+        const mate = yield* tryPath((0.3 + q(6) * 0.16) * sideOf, true);
         if (mate === null) continue;
         const twin = beside(mate, 0.75 * sideOf, 0.15, 6 + q(1) * 8, q(2) * 6.28, 0.25, 26 + q(3) * 26, q(4) * 6.28);
         // The second's path is the first's moved over: round a tight bend it may stride or turn as nobody does, and then they do not walk abreast.
         const abreast = stepsOk(twin, true) && turnsOk(twin);
         // (Once one line is known to be good, the other side is tried only if the two could be abreast there.)
         if (!abreast && single !== null) continue;
-        if (!pathValid(mate, from, to, t0, speed)) continue;
+        if (!(yield* pathValid(mate, from, to, t0, speed))) continue;
         if (single === null) single = mate;
-        if (abreast && pathValid(twin, from, to, t0, speed)) return [mk(mate, 10, 1), mk(twin, 20, 0)];
+        if (abreast && (yield* pathValid(twin, from, to, t0, speed))) return [mk(mate, 10, 1), mk(twin, 20, 0)];
       }
       // No room to walk abreast (a narrow walk, a pole, people standing): they go one behind the other, a pace and a bit apart, on the one line.
       if (single !== null) {
         const behind = t0 + (TANDEM[0] + q(5) * (TANDEM[1] - TANDEM[0])) / (speed * HOUR_S);
-        if (pathValid(single, from, to, behind, speed)) return [mk(single, 10, 1), { ...mk(single, 20, 0), t0: wrapHour(behind) }];
+        if (yield* pathValid(single, from, to, behind, speed)) return [mk(single, 10, 1), { ...mk(single, 20, 0), t0: wrapHour(behind) }];
         // Nor behind one another: one goes, on the line that is known to be good.
         return [mk(single, 10, -1)];
       }
     }
-    const lead = tryPath(style.aim);
+    const lead = yield* tryPath(style.aim);
     if (lead === null) return null;
-    if (!pathValid(lead, from, to, t0, speed)) return null;
+    if (!(yield* pathValid(lead, from, to, t0, speed))) return null;
     return [mk(lead, 10, -1)];
   }
 
@@ -1709,7 +1775,7 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
   }
 
   /** Whether the path stays out of everything it must at every point: its first and last metres are the door's, the rest is walkable, clear and apart from standers. */
-  function pathValid(path: { pts: Float32Array; cum: Float32Array; length: number }, from: Place, to: Place, t0: number, speed: number): boolean {
+  function* pathValid(path: { pts: Float32Array; cum: Float32Array; length: number }, from: Place, to: Place, t0: number, speed: number): Generator<void, boolean> {
     const n = path.cum.length;
     WALK_WORK.points += n;
     // A door's lead: from inside the building out across its forecourt (and back in): until the walker is on the walk and clear of the wall.
@@ -1727,6 +1793,9 @@ export function* walkerJob(plan: TownPlan, anchor: { readonly x: number; readonl
       return false;
     };
     for (let i = 0; i < n; i++) {
+      // (A point is a few lookups, or the five tests of a point not seen before: the clock is read every few points.)
+      if (sliceDue(1)) yield;
+      WALK_WORK.scan++;
       const x = path.pts[i * 2] as number;
       const z = path.pts[i * 2 + 1] as number;
       const inDoor = i < head || i > tail;
@@ -1748,6 +1817,7 @@ export const MAX_TURN = (125 * Math.PI) / 180;
 /** Whether a path turns more slowly than `MAX_TURN` over every 1.2 m of it. */
 function turnsOk(path: { pts: Float32Array; cum: Float32Array }): boolean {
   const n = path.cum.length;
+  WALK_WORK.scan += n;
   // (Every step the tests look at, up to 16 from the end: a door's last 3 m are left out.)
   for (let i = 15; i + 3 < n && i <= n - 16; i++) {
     const a = Math.atan2((path.pts[i * 2] as number) - (path.pts[(i - 3) * 2] as number), (path.pts[i * 2 + 1] as number) - (path.pts[(i - 3) * 2 + 1] as number));
@@ -1910,7 +1980,7 @@ function exitCap(building: number, unit: Unit): number {
 }
 
 /** The door's places of a net: every open downtown unit with a door on a sidewalk edge. */
-export function placesOf(net: Net): Place[] {
+export function* placesOf(net: Net): Generator<void, Place[]> {
   const plan = net.plan;
   const out: Place[] = [];
   const byId = new Map<number, Building>();
@@ -1924,6 +1994,9 @@ export function placesOf(net: Net): Place[] {
       if (unit.state !== "open" || unit.tenant === null) continue;
       const hours = unitHours(b, unit);
       if (hours === null) continue;
+      // (A door looks along every walk edge: the clock is read for each.)
+      if (sliceDue(SLICE_READ_UNITS)) yield;
+      WALK_WORK.looks += net.edges.length >> 3;
       // The middle of the leaf that opens (a pair of doors opens its right-hand leaf: `openDoors.ts`).
       const ds = doorWalkS(unit.door);
       const x = fr.origin.x + fr.t.x * ds;
@@ -1946,7 +2019,7 @@ export function placesOf(net: Net): Place[] {
         bestS = s;
         bestD = d;
       }
-      if (best < 0 || !usableEdge(net, net.edges[best] as Edge)) continue;
+      if (best < 0 || !(yield* usableSlices(net, net.edges[best] as Edge))) continue;
       // The door opens into the room, so a room with less clear floor before it than the leaf sweeps has no walkers.
       if (!doorFits(unit)) continue;
       out.push({ id: out.length, building: b, unit, use, trade: unit.tenant.trade, hours, x, z, nx: fr.n.x, nz: fr.n.z, edge: best, s: bestS, perp: bestD, depth: doorDepth(unit), cap: exitCap(b.id, unit) });
