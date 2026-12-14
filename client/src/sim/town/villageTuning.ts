@@ -14,6 +14,13 @@
  */
 export const VILLAGE_GEN = 4;
 
+/** The beach crossing adds a walking surface, handrails and a gap in
+ * the guardrail. Keep that choice in the world identity on every thread.
+ * A build without crossings retains the original set of tunables. */
+export function villageBeachEnabled(): boolean {
+  return import.meta.env?.VITE_HIGHWAY_TOWNS === "1";
+}
+
 /** Which valleys: a valley other than the cove's (0) has a village when its hash is under `VG_SHARE`. */
 export const VG_SHARE = 0.5;
 /** Where: up to `VG_CANDIDATES` hashed centres, each `VG_FROM` to `VG_TO` m of x past the road's start. */
@@ -205,6 +212,7 @@ export const VH_SALT_SITE = 0x1f93b5a9;
 /** What the villages declare of themselves for the level id: spread into the place's tunables (`place.ts`). */
 export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VILLAGE_GEN,
+  ...(villageBeachEnabled() ? { VH_BEACH_ACCESS: 1 } : {}),
   VG_SHARE,
   VG_CANDIDATES,
   VG_FROM,

@@ -1,4 +1,5 @@
 import "../../src/terrain.js";
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { afterEach, expect, it, vi } from "vitest";
 import { holdFarWindow, dropFarWindow } from "../../src/sim/roadside/farWalk.js";
 import { stopsFor } from "../../src/sim/roadside/lookup.js";
@@ -63,7 +64,7 @@ it("keeps the default village unchanged and attaches a single surveyed way on ea
     dropVillages();
     expect(village(seed,base.window)!.access).toEqual(record);
   }
-},45000);
+},timeLimit(45000));
 
 it("retries an unheld far window when its table arrives, even with a stationary camera",()=>{
   vi.stubEnv("VITE_HIGHWAY_TOWNS","1");
@@ -91,4 +92,4 @@ it("retries an unheld far window when its table arrives, even with a stationary 
     stream.seen([]);
     expect(jobs).toHaveLength(0);
   } finally { stream.dispose(); forgetWarmed(); dropFarWindow(world,w); }
-},30000);
+},timeLimit(30000));

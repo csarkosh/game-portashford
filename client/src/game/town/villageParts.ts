@@ -16,6 +16,7 @@
  *
  * `__portAshtonVillages.stats()` in the page's console gives what stands.
  */
+import { villageBeachEnabled } from "../../sim/town/villageTuning.js";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
@@ -177,7 +178,7 @@ export function createVillageStream(host: RenderHost, draw: RailDraw, seed: numb
 
   // The warm-up: a job of the scheduler asks for the villages near the camera, never a frame.
   let warmOwner: object | null = null;
-  const coastal = import.meta.env?.VITE_HIGHWAY_TOWNS === "1";
+  const coastal = villageBeachEnabled();
   let warmEpoch = -1;
   let warmX = Number.NaN;
   let warmZ = Number.NaN;

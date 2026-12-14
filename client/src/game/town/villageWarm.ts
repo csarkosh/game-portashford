@@ -5,7 +5,7 @@
  * reads that list and never makes a record.
  */
 import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
-import { VG_FROM, VH_WINDOW } from "../../sim/town/villageTuning.js";
+import { VG_FROM, VH_WINDOW, villageBeachEnabled } from "../../sim/town/villageTuning.js";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { INLAND_FAR } from "../../sim/town/valleyRoad.js";
 import { highwayHeld, highwayVillageOf, villageOf } from "../../sim/villages/lookup.js";
@@ -59,7 +59,7 @@ export function* warmSlices(seed: number, x: number, z: number): Slices {
     // A missing table can arrive after several passes. Only a completed
     // negative result can retire a highway request.
     if (v === null) {
-      if (import.meta.env?.VITE_HIGHWAY_TOWNS !== "1") known.tries++;
+      if (!villageBeachEnabled()) known.tries++;
       else if (highwayHeld(seed, w)) known.tries = RETRIES + 1;
     } else {
       known.village = v;

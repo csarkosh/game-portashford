@@ -1,3 +1,4 @@
+import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import {accessStream} from "../../src/highwayTown/accessStream.js";
 import {it,expect} from "vitest";
 import {village} from "../villages/highwayCensus.js";
@@ -41,7 +42,7 @@ it("reuses the played world's real highway parking and beach crossing, respects 
     expect(prepareAccess(seed,w,[{...blocked,width:1000,depth:1000}]).state).toBe("empty");
     expect(prepareAccess(seed,w,[{...blocked,x:NaN}]).state).toBe("empty");
   }
-},30000);
+},timeLimit(30000));
 
 it("prepares off-frame, retries a missing survey and reuses both geometry and collision on return",()=>{
   const seed=20261121, v=village(seed,0)!;
@@ -71,4 +72,4 @@ it("prepares off-frame, retries a missing survey and reuses both geometry and co
   Array.from(stream.warm(z+24000));
   stream.dispose();
   expect(calls.slice(4)).toEqual(["hide","release"]);
-},30000);
+},timeLimit(30000));
