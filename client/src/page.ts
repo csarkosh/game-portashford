@@ -396,7 +396,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     opening.play(from);
   }
 
-  /** Resume: the kept game's world, at its own address, where the session puts the player back (`game/save/saveSide.ts`). As the shell's Play
+  /** Resume: the kept game's world, at its own address, where the session wakes the player at the lodging (`game/save/saveSide.ts`). As the shell's Play
    * does, the button says Loading… first and the build starts once that has painted. */
   function resume(): void {
     if (resuming || h.launching) return;

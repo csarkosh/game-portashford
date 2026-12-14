@@ -21,6 +21,7 @@ import type { MapFrame } from "./game/map/mapFeed.js";
 import { createMinimap } from "./game/map/minimap.js";
 import { mapAsk } from "./game/map/mapCommand.js";
 import { createShowerScreen, type ShowerScreen } from "./game/needs/showerScreen.js";
+import { createEyelids, type Eyelids } from "./game/needs/eyelids.js";
 import type { HudReveal } from "./game/driveIn/reveal.js";
 import { MAP_AHEAD } from "./game/driveIn/mapAhead.js";
 
@@ -279,6 +280,9 @@ export type WalkHud = PageHud & {
   setBlur(px: number): void;
   /** How wet the screen is with the shower's water (0 dry, to 1: `game/needs/showerScreen.ts`); the layer is made the first time it is wet. */
   setWet(amount: number): void;
+  /** How shut the player's eyes are (0 open, to 1 black: `game/needs/eyelids.ts`), going to sleep and waking; `readyLids` makes the lids ahead of their first use. */
+  setLids(closed: number): void;
+  readyLids(): void;
   /** The lines the town's people are saying, each over its speaker's head: across and down as shares of the view, the words, and how much of it shows. */
   /** The local player as the map is to show them, or null where there is none (the map is then hidden). */
   setMap(frame: MapFrame | null): void;
@@ -458,6 +462,9 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   blur.className = "blur";
   // The shower's water over the view, made the first time a player showers (`setWet`).
   let wet: ShowerScreen | null = null;
+  // The eyelids, made the first time they are asked for (`setLids`, `readyLids`).
+  let eyelids: Eyelids | null = null;
+  const theLids = (): Eyelids => (eyelids ??= createEyelids(root, cover.nextSibling));
   const status = document.createElement("div");
   status.className = "line status";
   const flash = document.createElement("div");
@@ -716,6 +723,13 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       wet ??= createShowerScreen(root, cover.nextSibling);
       wet.set(amount);
     },
+    setLids(closed) {
+      if (closed <= 0 && eyelids === null) return;
+      theLids().set(closed);
+    },
+    readyLids() {
+      theLids().ready();
+    },
     setBlur(px) {
       const on = px > 0;
       if (on) {
@@ -856,6 +870,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       map?.dispose();
       wet?.dispose();
       wet = null;
+      eyelids?.dispose();
+      eyelids = null;
       HORN_HELD.button = false;
       if (typeof document !== "undefined") document.documentElement?.classList?.remove("cape-driving");
       root.remove();

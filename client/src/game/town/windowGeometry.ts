@@ -22,7 +22,7 @@ import { standOff } from "./faceLedger.js";
 import { sillStreak } from "./buildingWear.js";
 import { paintOff } from "./paint.js";
 import type { Detail, FillReport } from "./townTypes.js";
-import { DARK_RANKS, NEVER_CODE, isNever, neverCode, windowLight } from "./windowNight.js";
+import { DARK_RANKS, NEVER_CODE, isNever, neverCode, redKeyOf, windowLight } from "./windowNight.js";
 
 /** How deep a window's opening is cut into a wall: a wall of brick, stone, stucco or concrete is thick, so its openings are 24 cm deep; a wall of boards or sheet metal is thin, so they are 16 cm; and the low tier keeps 8 cm. */
 export const REVEAL_MASONRY = 0.24;
@@ -206,7 +206,7 @@ export function drawWindow(c: WinCtx, w: WallRef, sa: number, sb: number, y0: nu
   const dirt = look.dirt ?? Math.min(0.9, 0.2 + 0.25 * Math.min(1, (2026 - c.era) / 120) + hash01(seed, 643) * 0.25);
   const oldness = Math.min(1, (2026 - c.era) / 130);
   // The pane: old glass is wavier, so its reflecting normal turns more.
-  pane(glass, w, sa, y0, sb, y1, gOff, GLASS_CLEAR, GLASS_TINT, { dirt, tilt: 0.018 + 0.035 * oldness, ...(look.through === true ? { through: true } : {}) });
+  pane(glass, w, sa, y0, sb, y1, gOff, GLASS_CLEAR, GLASS_TINT, { dirt, tilt: 0.018 + 0.035 * oldness, ...(look.through === true ? { through: true } : shop ? {} : { rank: redKeyOf(code) }) });
   if (full) {
     // The meeting rail of a double-hung window, and its muntin cut round it, in front of the glass.
     const mid = y0 + height * (replaced ? 0.5 : 0.52);

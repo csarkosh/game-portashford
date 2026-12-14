@@ -23,6 +23,10 @@ import type { PaintPalette } from "@csarkosh/engine/game/gradeParams";
 import { sunPositionAt } from "@csarkosh/engine/game/sky";
 import type { WeatherParams } from "@csarkosh/engine/game/weather";
 
+/** How far the dusk's and the night's palettes keep a saturated red out of their pull, and how much they take it back toward red after it (the title's look does the same, at 1 and 3; at 1 here a red window is a deep red from 0.3 to 1 of exposure, by the engine's own grade arithmetic, and an amber window is untouched). */
+export const RED_KEEP_WARM = 1;
+export const RED_WARM_SATURATION = 1;
+
 /** The grade's palette (the engine's format: a band's colour, how far it is pulled there, and its saturation's ease). */
 export const HARBOUR_PALETTE: PaintPalette = {
   shadows: { r: 0.16, g: 0.2, b: 0.24, density: 0.6, saturation: 0 },
@@ -56,6 +60,9 @@ export const DUSK_PALETTE: PaintPalette = {
   contrast: 1.3,
   pivot: 0.18,
   lift: { r: 0.004, g: 0.005, b: 0.009 },
+  // A saturated red (the red windows, `game/town/playRed.ts`) kept out of the blue pull and taken back to red after it: otherwise the tone map and the pull made it salmon.
+  keepWarm: RED_KEEP_WARM,
+  warmSaturation: RED_WARM_SATURATION,
 };
 /** Night. */
 export const NIGHT_PALETTE: PaintPalette = {
@@ -66,6 +73,9 @@ export const NIGHT_PALETTE: PaintPalette = {
   contrast: 1.25,
   pivot: 0.18,
   lift: { r: 0.003, g: 0.004, b: 0.008 },
+  // A saturated red (the red windows, `game/town/playRed.ts`) kept out of the blue pull and taken back to red after it: otherwise the tone map and the pull made it salmon.
+  keepWarm: RED_KEEP_WARM,
+  warmSaturation: RED_WARM_SATURATION,
 };
 
 /**

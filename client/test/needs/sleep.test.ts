@@ -9,7 +9,7 @@ import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
 import { fromRoom, insideRooms, INSIDE, ASLEEP, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { insidePut } from "../../src/sim/inside/rules.js";
 import { HOUR_TICKS, drinksNow, hoursAt, levelOf } from "../../src/sim/needs/needs.js";
-import { needsMove, skipToMorning } from "../../src/sim/needs/rules.js";
+import { needsMove, NIGHT_TICKS, upFromBed } from "../../src/sim/needs/rules.js";
 import { spotsOf } from "../../src/sim/needs/spots.js";
 import { clockHour, stepClock, startClock } from "../../src/game/dayClock.js";
 import { worldFor } from "../townWorld/world.js";
@@ -42,25 +42,33 @@ function inBed(w: WalkWorld): Walker {
 }
 const host = (w: WalkWorld): void => WALK_RULES.hostStep(w, new Map());
 
-describe("skipToMorning", () => {
-  it("is the ticks to the next 07:00", () => {
-    expect(skipToMorning(23.5)).toBe(7.5 * H);
-    expect(skipToMorning(6.99)).toBe(Math.round(0.01 * H));
-    expect(skipToMorning(7)).toBe(0);
-    expect(skipToMorning(0)).toBe(7 * H);
-    expect(skipToMorning(12)).toBe(19 * H);
+describe("upFromBed", () => {
+  it("stands a player of the lodging beside its bed, on their own feet", () => {
+    const w = fresh(12);
+    const r = lodging();
+    const p = addPlayer(w, WALK_RULES);
+    insidePut(w, p, r.id);
+    expect(upFromBed(r, p)).toBe(true);
+    expect(p.inside).toEqual({ place: r.id, phase: INSIDE, ticks: 0, spot: 0 });
+    const bed = spotsOf(r).find((s) => s.kind === "bed") as ReturnType<typeof spotsOf>[number];
+    const at = fromRoom(r, r.s0 + bed.s, bed.d);
+    const off = Math.hypot(p.pos.x - at.x, p.pos.z - at.z);
+    expect(off).toBeGreaterThan(0.5);
+    expect(off).toBeLessThan(2.5);
+    expect(p.pos.y - PLAYER_HALF.y - bed.y).toBeCloseTo(0, 1);
   });
 });
 
 describe("the night's jump", () => {
-  it("one player asleep: the clock jumps to 07:00, eight hours of drinks worn off, up beside the bed", () => {
+  it("one player asleep: the clock jumps eight hours, eight hours of drinks worn off, up beside the bed", () => {
     const w = fresh(22, 5);
     const p = inBed(w);
     p.needs.drinks = 12;
     p.needs.drinksAt = 5;
     host(w);
-    expect(w.state.clockShift).toBe(skipToMorning(22 + 5 / H));
-    expect(Math.abs(hour(w) - 7)).toBeLessThan(1 / H);
+    expect(w.state.clockShift).toBe(NIGHT_TICKS);
+    expect(NIGHT_TICKS).toBe(8 * H);
+    expect(hour(w)).toBeCloseTo(6 + w.state.tick / H, 6);
     expect(drinksNow(p.needs, w.state.tick)).toBe(4);
     expect(p.inside.phase).toBe(INSIDE);
     expect(p.inside.spot).toBe(0);
@@ -80,12 +88,12 @@ describe("the night's jump", () => {
     press(w, b);
     expect(b.inside.phase).toBe(ASLEEP);
     host(w);
-    expect(w.state.clockShift).toBe(skipToMorning(22 + w.state.tick / H));
+    expect(w.state.clockShift).toBe(NIGHT_TICKS);
     expect(a.inside.phase).toBe(INSIDE);
     expect(b.inside.phase).toBe(INSIDE);
   });
 
-  it("a console base set late: the sim's hour is the shown hour, and the jump lands on 07:00 in both", () => {
+  it("a console base set late: the sim's hour is the shown hour, and the jump is eight hours in both", () => {
     const w = fresh(9, 50000, 50000);
     expect(hoursAt(w.clockBase, 50000, 0)).toBe(9);
     // the game's side keeps the dayClock's record on the world, as walkSide does each frame
@@ -94,9 +102,10 @@ describe("the night's jump", () => {
     expect(clockHour(step.clock, 50000, 0)).toBeCloseTo(9, 9);
     inBed(w);
     w.state.tick += 3 * H;
+    const before = hour(w);
     host(w);
-    expect(Math.abs(hour(w) - 7)).toBeLessThan(1 / H);
-    expect(clockHour(step.clock, w.state.tick, w.state.clockShift)).toBeCloseTo(7, 6);
+    expect(hour(w)).toBeCloseTo((before + 8) % 24, 6);
+    expect(clockHour(step.clock, w.state.tick, w.state.clockShift)).toBeCloseTo((before + 8) % 24, 6);
     expect(clockHour(step.clock, w.state.tick, w.state.clockShift)).toBeCloseTo(hour(w), 6);
   });
 
@@ -109,7 +118,7 @@ describe("the night's jump", () => {
     expect(w.state.clockShift).toBe(0);
     w.state.players.delete(b.id);
     host(w);
-    expect(w.state.clockShift).toBe(7.5 * H);
+    expect(w.state.clockShift).toBe(NIGHT_TICKS);
     expect(a.inside.phase).toBe(INSIDE);
   });
 
