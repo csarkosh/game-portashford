@@ -3,6 +3,7 @@
  * (`coldOpen/creature.ts`), the catch clip (`coldOpen/catchClipFile.ts`) and the scare system (`game/scare/`) are reached from play: play's start,
  * the title page and the drive-in reach none of them (`test/film/streetFilm.test.ts`).
  *
+ * - **Made once a page**, the first time a mine is drawn, and kept from one mine to the next (`leave`): the clip's frames are decoded and the sounds rendered only then.
  * - **When.** Once the player has been in the mine `ARM_SECONDS` and three lit lamps lie in a straight run ahead (`stage.ts`), a run starts
  *   (`sequence.ts`); after one ends the next waits `REST_SECONDS`. Each player's own: nothing of it is on the wire or saved.
  * - **What is seen.** The lamps' level is the sequence's: the mine's part multiplies every lamp it writes by it (`level`). The creature
@@ -78,7 +79,9 @@ export type MineScare = {
   readout(): { eye: number[]; phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
   /** The game's picture with the scare's layers drawn over it as the screen blends them, at 30 a second, for recording (the scare system's own: `Scare.picture`); null where there is no scare. */
   picture(on: boolean): MediaStream | null;
-  /** Ends a run and lets everything go: on leaving the mine and with the part. */
+  /** Ends any run on leaving a mine, keeping what was loaded (the clip's frames, the sounds, the figure) for the next mine: these are made once a page. */
+  leave(): void;
+  /** Lets everything go, with the mine's part. */
   dispose(): void;
 };
 
@@ -270,6 +273,15 @@ export function createMineScare(host: MineScareHost): MineScare {
     },
     readout: () => ({ eye: Array.from(lastEye), phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,
+    leave() {
+      seq.reset();
+      shown = FIGURE_NONE;
+      figure.hide();
+      hitBus?.disconnect();
+      hitBus = null;
+      staged = false;
+      inMine = 0;
+    },
     dispose() {
       seq.reset();
       figure.hide();

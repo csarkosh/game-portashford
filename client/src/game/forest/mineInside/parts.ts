@@ -78,6 +78,8 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   /** The mine's scare, loaded by a dynamic import the first time a mine is drawn (`../mineScare/mineScare.ts`): the only way play reaches the creature, its clip and the scare system. */
   let scare: MineScare | null = null;
   let scareAsked = false;
+  /** Set when the part is let go, so a scare that loads after it is not made. */
+  let gone = false;
   /** The last frame's time (ms), for the scare's seconds. */
   let lastMs = 0;
   let underLamp = 0;
@@ -104,9 +106,8 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     built = 0;
     missing = false;
     lamps = [];
-    scare?.dispose();
-    scare = null;
-    scareAsked = false;
+    // The scare is kept for the next mine (made once a page): only its run ends.
+    scare?.leave();
     lastMs = 0;
   };
 
@@ -178,7 +179,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     if (!scareAsked) {
       scareAsked = true;
       void import("../mineScare/mineScare.js").then((m) => {
-        if (built === 0) return;
+        if (gone) return;
         scare = m.createMineScare({ engine: host.engine, scene: host.scene, material: host.material, order: host.order, sound: route, lamps: () => lamps });
       }).catch(() => undefined);
     }
@@ -245,8 +246,11 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       return built;
     },
     dispose() {
+      gone = true;
       air.dispose();
       drop();
+      scare?.dispose();
+      scare = null;
       if (tried !== 0) {
         setRoomDrawn(true);
         light(0);
