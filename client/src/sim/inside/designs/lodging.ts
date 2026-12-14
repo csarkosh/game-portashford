@@ -431,7 +431,10 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   for (const e of [-1, 1]) b.block({ s: cm(cs + e * (CL / 2 - 0.1)), d: cm(cd + 0.35 + ret / 2), ax: 1, ad: 0, ha: 0.1, hb: cm(ret / 2), y0: 0, y1: 1.1 });
   b.person({ s: cm(cs - 0.3), d: cm(cd + 0.75), face: TOWARD_FRONT, activity: "till", role: "staff", sits: null, family: "chair" });
   b.light({ s: cm(cs - CL / 2 + 0.35), d: cd, y: 1.45, kind: "lamp", power: 0.6, reach: 1.6, tone: [1, 0.82, 0.55] });
-  b.light({ s: cs, d: cm(cd - 0.4), y: cm(H - 0.1), kind: "bulb", beam: 80, power: 2.0, reach: 2.2, tone: [1, 0.88, 0.68] });
+  // A pendant over the guest's side of the counter: the brightest place on the floor, which the room's exposure is set by (`designLight.ts`), so the lobby's ceiling lights
+  // and the floors above are brought to the level they were made for.
+  b.item("pendant_lamp", cs, cm(cd - 0.4), TOWARD_RIGHT, [cm(H - 1.4)], { anywhere: true });
+  b.light({ s: cs, d: cm(cd - 0.4), y: cm(H - 1.5), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.88, 0.68] });
   // The wall behind the clerk: the back office's boards in a deep lobby (its front with the shut door, its sides and back), else the room's back wall or the motel's corridor wall.
   const officeDoor = cm(cs + CL / 2 - 0.55);
   if (boxed) {
@@ -441,6 +444,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     b.wall({ s0: x0, d0: fw, s1: x1, d1: fw, thick: WALL, y0: 0, y1: H, ...pine, openings: [{ a0: cm(officeDoor - 0.45 - x0), a1: cm(officeDoor + 0.45 - x0), head: 2.05, shut: true }] });
     b.wall({ s0: x0, d0: bw, s1: x1, d1: bw, thick: WALL, y0: 0, y1: H, ...pine, openings: [] });
     for (const sx of [cm(x0 + WALL / 2), cm(x1 - WALL / 2)]) b.wall({ s0: sx, d0: cm(fw + WALL / 2), s1: sx, d1: cm(bw - WALL / 2), thick: WALL, y0: 0, y1: H, ...pine, openings: [] });
+    // The office's own light, so its walls' inner faces are lit (a face no light reaches has no colour to lay a picture under).
+    b.light({ s: cs, d: cm((fw + bw) / 2), y: cm(H - 0.3), kind: "bulb", power: 0.5, reach: 2.0, tone: [1, 0.88, 0.68] });
     // Outside the box: the tide table on its back, the notices on one side, a king salmon on the other.
     const backFace = cm(bw + WALL / 2);
     b.decorate({ kind: "tide_chart", s: cs, d: backFace, y: 1.65, face: TOWARD_BACK, w: min(2.0, CL), h: 1.3 });
