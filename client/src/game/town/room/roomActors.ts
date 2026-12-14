@@ -942,7 +942,8 @@ function brakeSpeed(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
     if (along <= 0 || along > 1.8) return;
     const lat = Math.abs(rx * a.hz - rz * a.hx);
     if (lat > 0.55) return;
-    const g = (along - thr) * 1.3;
+    // In the line the way in to a mark is slanted to the body ahead: its nearness is the straight distance, as the hold on a move is (the way ahead alone would stop it short of its mark).
+    const g = ((thr === LINE_GAP ? Math.hypot(rx, rz) : along) - thr) * 1.3;
     if (g < v) {
       v = Math.max(0, g);
       BRAKE_BY = by;
