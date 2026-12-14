@@ -1262,11 +1262,23 @@ session's bus inside Play's press, under the page's mute and the look's weather,
 wind and the rain are heard from the click, through the load. That bus comes in from silence over `FADE_IN_S` (2.4 s) on
 the scene's gain, which leaves the master to the volume and the mute. A context the browser stops (a phone's call, another
 app) is asked to run again at every press, key and touch and at the tab's return, and fades in again. A Play that starts the
-cold open makes none: that session has its own bus and unlocks it itself ("The cold open"). The detective's session after the
+cold open makes one too, for its loading screen; the scene has its own bus, so Play's is faded out over `HUSH_S` once the
+scene's loading is done, or at the start button's click (`hush`). The detective's session after the
 scene, which no Play started, has a new bus that comes on by itself, since a keyboard player may never press a pointer in it:
 silent under the title card, even where a press unlocks it (`hold`), then unlocked and faded in as Play's is at the card's cut
 (`on`, the one call `handOff.ts`'s `cutTo` makes for it); where the scene ended for a party with no card, at that session's
 first frame. Any other session no Play started is the engine's, locked until a pointer press.
+
+### The loading screen and the page's buttons
+
+The opening (`game/opening/`) leaves the mouse free while it loads. Once the game is ready the readout gives way to one
+button in the middle, "Click to start" ("Tap to start" on a finger device): its click is the gesture the pointer's lock is
+asked for in, so the engine's controls take the mouse inside it, the cover lifts and the screen dissolves into the game.
+The session, the cold open's too, stands covered and unplayed until then. A Back button at the top left goes to the title
+page; where it follows a New Game that was never started, the game the browser kept is put back. New Game also clears the
+cold open's seen flag, so it plays again; Resume never plays it. The page's mute (`.mute`, the engine's) is on every page
+and state, above the veil, and while the loading screen stands it moves down under Back (`game/chrome.ts`), both moving
+in Material Design's standard and emphasized easing over 300 ms (200 ms out), by opacity alone under reduced motion.
 
 ### The gauges and the units
 
@@ -1894,15 +1906,14 @@ the same town. The code is `client/src/game/coldOpen/`.
   device that has seen the opening and not in a party. Pressing it clears the seen flag through `seenFlag.ts`
   (`coldOpen.ts`, `again`), the line under it says "The opening plays on your next Play.", and the next Play alone is the
   cold open, once; pressing it again changes nothing. A first-timer has no row and cannot skip the scene.
-- **No interface in the scene** (`coldChrome.ts`). Two corner buttons show over every session: the sound button, which
-  is the engine's (`.mute`, with its "M" key cap), and, for a keyboard, the Pause button, which is the game's own HUD's
-  (`.walk-hud .pause` in `hud.ts`, with "Esc"). While the cold open's session or its title card is up the body carries
-  `cold-open-bare`, and a style rule under it hides both on a device with `(hover: hover) and (pointer: fine)`: a mouse
-  and a keyboard. The keys still work (M mutes, Escape pauses, and the pause panel is the engine's); on a touch device the
-  buttons stay, since the pause button is the only way to pause there. The page puts the class on when the scene's
-  session starts (`started`) and takes it off when the card lets go, on Back, on a turned-away visitor, on a failed
-  start, on `coldopen` and when another session starts in the card's place, so the detective's play shows the buttons as
-  it always has. The engine is not edited; tests read its source for `.mute` and the game's `hud.ts` for `.pause`.
+- **No interface in the scene** (`coldChrome.ts`). The one button that stays is the page's mute, which is on every page
+  and state ("The loading screen and the page's buttons"). The other corner button, for a keyboard, is the game's own
+  Pause (`.walk-hud .pause` in `hud.ts`, with "Esc"). While the cold open's session or its title card is up the body
+  carries `cold-open-bare`, and a style rule under it hides Pause on a device with `(hover: hover) and (pointer: fine)`.
+  Escape still pauses; on a touch device the button stays, since it is the only way to pause there. The page puts the class
+  on when the scene's session starts (`started`) and takes it off when the card lets go, on Back, on a turned-away
+  visitor, on a failed start, on `coldopen` and when another session starts in the card's place. A test reads the game's
+  `hud.ts` for `.pause`.
 - **The game** (`coldGame.ts`) is the empty game in the title's look (18:00, rain), its town drawn with the title's red
   windows and no people (`townPartsWith({ ..., people: false })`: nobody outside or in the rooms, no walkers, so no
   captions and no murmur) and with neither arm loaded ahead (`armsAhead: false`: the scene shows none), and a side whose
@@ -2247,8 +2258,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   by the cold open's own bus (`coldBus.ts`: the game's sound with the scene's beside it, made only by `coldGame.ts`; play's
   game loads none of it, which `test/film/streetFilm.test.ts` holds), and make nothing, not a node, until the cold open's
   side starts them (`coldStart`). At its first frame the side starts them and unlocks the session's bus itself
-  (the Play click that took the mouse came before the bus was made, and the engine unlocks it only at a click in the
-  session; where the browser holds a context made outside a gesture suspended, every key, click and touch asks it to run
+  (the start button's click came before the bus was made, and the engine unlocks it only at a click in the session; where the browser holds a context made outside a gesture suspended, every key, click and touch asks it to run
   until it does). The
   graph, built once:
 

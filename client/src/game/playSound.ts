@@ -11,7 +11,8 @@
  *   while it runs (`muted`).
  * - **A stopped context** (a browser that holds one back, a phone that interrupts it for a call or another app) is asked to run again at
  *   every press, key and touch and at the tab's return, and fades in again from where it comes back.
- * - **A Play that starts the cold open** makes no bus (`page.ts`): that session has its own (`coldOpen/coldBus.ts`).
+ * - **A Play that starts the cold open** makes a bus too, for its loading screen: that session has its own (`coldOpen/coldBus.ts`), so
+ *   Play's is faded out as the scene takes over (`hush`).
  * - **A session no Play started** (a follower, a game's own address) is left as the engine has it, locked until a pointer press.
  * - **The detective's session after the cold open** comes on by itself, since a player who walks by keyboard may never press a pointer in
  *   it: silent under the title card (`hold`), unlocked and faded in at the card's cut (`on`, the one call the cut makes), or at its first
@@ -62,6 +63,8 @@ export type PlaySound = {
   muted(on: boolean): void;
   /** Lets go of a bus no session took. */
   drop(): void;
+  /** Fades out a bus no session is to take, and lets it go; nothing else is touched (the next session's context made `ahead` stays). */
+  hush(): void;
   /**
    * Until `on` or `free` by the same `owner`, the session's bus is silent though a press unlocks it: a title card is up over the session, or
    * a scene of the session's own has not begun. With more than one owner it stays silent until the last of them lets go.
@@ -132,7 +135,10 @@ function keepRunning(ctx: AudioContext, back: () => void, page: GestureTarget | 
 }
 
 /** What is kept of a session's bus: its unlock from silence, its coming in where a press unlocked it under a hold, and whether its context runs. */
-type Own = { on(): void; free(): void; running(): boolean };
+type Own = { on(): void; free(): void; running(): boolean; out(seconds: number): void };
+
+/** How long Play's bus takes to go out when a session with a bus of its own takes over (s). */
+export const HUSH_S = 0.8;
 
 export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
   /** The page's own, with every bus unlocked on the context made ahead where there is one (`takeCtx`). */
@@ -179,6 +185,8 @@ export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
     let stopKeeping: () => void = () => undefined;
     /** Brings the world in from silence, once the bus is unlocked. */
     let come: (() => void) | null = null;
+    /** The world's gain, once unlocked. */
+    let world: AudioParam | null = null;
     /** Unlocked under a hold: the world is silent until it ends. */
     let silent = false;
     let ctx: BaseAudioContext | null = null;
@@ -190,6 +198,7 @@ export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
           unlocked(host) {
             game.side.unlocked(host);
             const scene = (host.scene as GainNode).gain;
+            world = scene;
             come = () => {
               silent = holders.size > 0;
               if (!silent) return fadeIn(host.ctx, scene);
@@ -220,6 +229,14 @@ export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
         if (silent) come?.();
       },
       running: () => ctx !== null && (ctx.state as string) === "running",
+      out(seconds: number) {
+        // No fade back in at a press or a tab's return: it is going.
+        stopKeeping();
+        if (ctx === null || world === null) return;
+        world.cancelScheduledValues(ctx.currentTime);
+        world.setValueAtTime(world.value, ctx.currentTime);
+        world.linearRampToValueAtTime(0, ctx.currentTime + seconds);
+      },
     };
     owns.set(bus, own);
     return bus;
@@ -281,6 +298,13 @@ export function createPlaySound(given: PlaySoundDeps = {}): PlaySound {
     },
     muted: (on) => waiting?.setMuted(on),
     drop,
+    hush() {
+      const bus = waiting;
+      if (bus === null) return;
+      waiting = null;
+      owns.get(bus)?.out(HUSH_S);
+      setTimeout(() => bus.dispose(), HUSH_S * 1000);
+    },
     hold(owner = CARD) {
       holders.add(owner);
     },

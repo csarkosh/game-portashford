@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeCtx, param } from "@csarkosh/engine/testing/fakeAudio";
 import { PORTASHTON_LOOK } from "../../src/look.js";
-import { createPlaySound, FADE_IN_S, type GestureTarget } from "../../src/game/playSound.js";
+import { createPlaySound, FADE_IN_S, HUSH_S, type GestureTarget } from "../../src/game/playSound.js";
 
 /** Every context refuses to run while this is so, as a browser's does outside a gesture. */
 let refusing = false;
@@ -108,6 +108,23 @@ describe("the sound Play starts", () => {
     expect(typeof first.car).toBe("function");
     const second = sound.session();
     expect(second).not.toBe(first);
+  });
+
+  it("fades out a bus a session with its own sound takes over from, and lets it go", () => {
+    vi.useFakeTimers();
+    const { sound, contexts, on } = setUp();
+    sound.pressed(false, PORTASHTON_LOOK.weather!);
+    const c = contexts[0]!;
+    const scene = faded(c)[0]!;
+    sound.hush();
+    expect(scene.gain.ramps.at(-1)).toEqual({ kind: "linear", value: 0, time: c.clock.currentTime + HUSH_S });
+    // No session is handed it, and nothing listens for it any more.
+    expect(on.count()).toBe(0);
+    let ran = false;
+    sound.session().onUnlock(() => (ran = true));
+    expect(ran).toBe(false);
+    vi.advanceTimersByTime(HUSH_S * 1000);
+    vi.useRealTimers();
   });
 
   it("lets go of a bus no session took: back to the title, or pressed again", () => {
