@@ -78,7 +78,7 @@ export type MineScare = {
    */
   force(): { x: number; y: number; z: number } | null;
   /** What a measuring tool may read. A copy. */
-  readout(): { eye: number[]; phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
+  readout(): { eye: number[]; figureAt: number[] | null; phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
   /** The game's picture with the scare's layers drawn over it as the screen blends them, at 30 a second, for recording (the scare system's own: `Scare.picture`); null where there is no scare. */
   picture(on: boolean): MediaStream | null;
   /** Ends any run on leaving a mine, keeping what was loaded (the clip's frames, the sounds, the figure) for the next mine: these are made once a page. */
@@ -274,7 +274,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       }
       return null;
     },
-    readout: () => ({ eye: Array.from(lastEye), phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
+    readout: () => ({ eye: Array.from(lastEye), figureAt: figure.at(), phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,
     leave() {
       seq.reset();

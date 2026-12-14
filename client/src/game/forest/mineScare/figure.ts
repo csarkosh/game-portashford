@@ -1,6 +1,6 @@
 /**
- * The creature in a mine: the cold open's figure (`coldOpen/creature.ts`), scaled to stand 2.2 m under a lamp, one mesh on the mine's cave material so
- * that the lamp over it lights its head and shoulders and the rest falls into the dark. Shown only while the lamps are out (`sequence.ts`), placed at a
+ * The creature in a mine: the cold open's figure (`coldOpen/creature.ts`), scaled to stand 2.2 m at a lamp, one mesh on the mine's cave material so
+ * that the lamp just before it lights its front, head and shoulders from above and the rest falls into the dark. Shown only while the lamps are out (`sequence.ts`), placed at a
  * lamp's foot facing the player, and hidden again.
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
@@ -13,9 +13,14 @@ export const FIGURE_HEIGHT = 2.2;
 /** How high the camera stands over the floor it walks on (m). A mine's floor is flat (`sim/inside/designs/mine.ts`), so the creature's soles are the camera's height less this, wherever it stands. */
 export const EYE_OVER_FLOOR = 1.6;
 /** Its colour: a grey the lamp's green can find, where the cold open's is near black against fog. */
-const GREY = 0.14;
+const GREY = 0.32;
+/**
+ * How far beyond its lamp it stands, away from the player (m). The lamps throw their light straight down: right under one only the top of the head is lit and the side the player sees is black, so it
+ * stands a step past the lamp, and the light falls on its front and shoulders from above.
+ */
+export const PAST_LAMP = 1.0;
 
-export type Figure = { show(x: number, y: number, z: number, towardX: number, towardZ: number): void; hide(): void; dispose(): void };
+export type Figure = { show(x: number, y: number, z: number, towardX: number, towardZ: number): void; hide(): void; dispose(): void; /** Where it stands while shown, for a measuring tool; null while hidden. */ at(): number[] | null };
 
 export function createFigure(engine: EngineContext, scene: SceneContext, material: PbrMaterialProps, order: number): Figure {
   const g = creatureGeometry();
@@ -37,6 +42,11 @@ export function createFigure(engine: EngineContext, scene: SceneContext, materia
   let shown = false;
   return {
     show(x, y, z, towardX, towardZ) {
+      const ax = x - towardX;
+      const az = z - towardZ;
+      const al = Math.sqrt(ax * ax + az * az) || 1;
+      x += (ax / al) * PAST_LAMP;
+      z += (az / al) * PAST_LAMP;
       mesh.position.set(x, y, z);
       // Turned about y so that its +z, its facing, points at the player.
       const yaw = Math.atan2(towardX - x, towardZ - z);
@@ -47,6 +57,7 @@ export function createFigure(engine: EngineContext, scene: SceneContext, materia
       if (!shown) setMeshVisible(mesh, true);
       shown = true;
     },
+    at: () => (shown ? [mesh.position.x, mesh.position.y, mesh.position.z] : null),
     hide() {
       if (shown) setMeshVisible(mesh, false);
       shown = false;
