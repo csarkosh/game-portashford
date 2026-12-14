@@ -974,40 +974,50 @@ function pushOut(sim: RoomSim, local: LocalFeed): void {
     const ring: [number, number, number][] = [];
     for (const r of PUSH_RINGS) for (let i = 0; i < PUSH_DIRS; i++) ring.push([Math.cos((i * 2 * Math.PI) / PUSH_DIRS), Math.sin((i * 2 * Math.PI) / PUSH_DIRS), r]);
     const all: [number, number, number][] = [...tries.map(([tx, tz]): [number, number, number] => [tx, tz, need]), ...ring];
+    // The first place that puts the body out of the player's reach (their hull and the gap); where none does (a walker bearing down on a body in a narrow lane, the furniture on one side and another body on the other), the place that
+    // frees the most, so the body keeps ahead of the player a step at a time rather than only just clear of where they are (which a walker at a pace gains on every step).
+    let nx = NaN;
+    let nz = NaN;
+    let bestD = d + 0.02 - 1e-9;
     for (const [tx, tz, len] of all) {
-      const nx = a.x + tx * len;
-      const nz = a.z + tz * len;
-      if (!sim.nav.free(nx, nz) || dist(nx, nz, local.x, local.z) < d + 0.02) continue;
+      const cx = a.x + tx * len;
+      const cz = a.z + tz * len;
+      const dp = dist(cx, cz, local.x, local.z);
+      if (dp <= bestD || !sim.nav.free(cx, cz)) continue;
       let ok = true;
-      for (const o of sim.actors) if (o !== a && !o.parked && dist(nx, nz, o.x, o.z) < dist(a.x, a.z, o.x, o.z) && dist(nx, nz, o.x, o.z) < GAP) ok = false;
+      for (const o of sim.actors) if (o !== a && !o.parked && dist(cx, cz, o.x, o.z) < dist(a.x, a.z, o.x, o.z) && dist(cx, cz, o.x, o.z) < GAP) ok = false;
       if (!ok) continue;
-      a.x = nx;
-      a.z = nz;
-      if (a.route !== null && (a.aside === 0 || a.aside >= 5) && a.to !== null) {
-        // Walking: the new place is where the walk goes on from.
-        a.bx = nx;
-        a.bz = nz;
-        a.ox = a.oz = 0;
-        const r = anchored(sim.nav.detour(nx, nz, a.to, []), nx, nz);
-        if (r !== null) {
-          a.route = r;
-          a.prog = 0;
-          a.bestProg = 0;
-          a.rerouted = true;
-          if (a.state === "landing") a.state = "look";
-        }
-        break;
+      bestD = dp;
+      nx = cx;
+      nz = cz;
+      if (dp >= PLAYER_GAP) break;
+    }
+    if (Number.isNaN(nx)) continue;
+    a.x = nx;
+    a.z = nz;
+    if (a.route !== null && (a.aside === 0 || a.aside >= 5) && a.to !== null) {
+      // Walking: the new place is where the walk goes on from.
+      a.bx = nx;
+      a.bz = nz;
+      a.ox = a.oz = 0;
+      const r = anchored(sim.nav.detour(nx, nz, a.to, []), nx, nz);
+      if (r !== null) {
+        a.route = r;
+        a.prog = 0;
+        a.bestProg = 0;
+        a.rerouted = true;
+        if (a.state === "landing") a.state = "look";
       }
-      a.ox = a.x - a.bx;
-      a.oz = a.z - a.bz;
-      if (a.aside === 0) {
-        a.resume = a.state;
-        a.state = "aside";
-        a.aside = 2;
-        a.asideT = 0;
-        a.clearT = 0;
-      }
-      break;
+      continue;
+    }
+    a.ox = a.x - a.bx;
+    a.oz = a.z - a.bz;
+    if (a.aside === 0) {
+      a.resume = a.state;
+      a.state = "aside";
+      a.aside = 2;
+      a.asideT = 0;
+      a.clearT = 0;
     }
   }
 }
