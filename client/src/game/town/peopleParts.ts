@@ -39,7 +39,7 @@ import { changeClip, fading, newFades, noteMixed, stepFades, type Fades } from "
 import manifest from "../../../assets/models/people.json" with { type: "json" };
 import { isOpen, wrapHour, type Hours } from "./hours.js";
 import type { Held } from "./handHeld.js";
-import { clipBake, walkRate } from "./peopleClips.js";
+import { STAND_CLIPS, clipBake, paceBin, standIndex, walkRate, walksAt } from "./peopleClips.js";
 import { HOUR_S } from "../dayClock.js";
 import { PERSON_MODELS, type Activity, type PersonModel, type PersonSeat, type PersonWorld } from "./people.js";
 import { alongAt, pathSpeed, type Walker } from "./walkers.js";
@@ -250,6 +250,12 @@ type Batch = {
   wat: Float64Array;
   wrate: Float64Array;
   wbin: Float64Array;
+  /** For each person: the look key a room's visit gave them over their own (not a number: none), and, for one walking at a pace (`Nudge.pace`), where in the clip they were at the clock's run `pat` (-1: not walking so), the rate written and the pace's twentieth. */
+  lookKey: Float64Array;
+  pphase: Float64Array;
+  pat: Float64Array;
+  prate: Float64Array;
+  pbin: Float64Array;
   /** For each person and each walker, the weight of the shielding clip mixed into their clip at the last step (`setShield`). */
   shielded: Float32Array;
   wshielded: Float32Array;
@@ -295,6 +301,41 @@ export function mayChange(dx: number, dz: number, d2: number, yaw: number): bool
 }
 
 /**
+ * What a body moved off its schedule plays, as a number kept for each body: 0 its own clip; 1 and up one of the clips played once (`ACTS`, the dive first), where the model holds it; `RUNS` the run.
+ * Any other of them than its own is written when the number changes.
+ */
+export const RUNS = 100;
+/** And a walker who stands (`Walking.still`): the clip of one who waits, in place of the walk. */
+export const STILL = 101;
+/** And the walk, for a person of a room moved across it (`Nudge.walk`): the walkers' clip at the walkers' stride. */
+export const WALKS = 102;
+/** And the walk at the pace the body goes (`Nudge.pace`): the same clip, its rate set from their ground speed. */
+export const PACED = 103;
+/** And the standing clip a room's person is given by name (`Nudge.stand`): this and up, one number for each of `STAND_CLIPS`. */
+export const STANDS = 110;
+/** And one of the clips played once, held still where it is (one lying in the water): this and up. */
+export const HELD = 200;
+
+/** Whether the number says a body stands in a clip it was given by name. */
+export const isStanding = (plays: number): boolean => plays >= STANDS && plays < STANDS + STAND_CLIPS.length;
+
+/**
+ * What a body moved by `n` plays (`off`: it is moved at all): the dive or another clip played once, the run, the walk (at the walkers' stride, or at `n.pace` where there is one, and standing below `MIN_WALK_PACE`),
+ * the standing clip `n.stand` names where the model has it, else its own (0). A body with none of the extras (`pace`, `stand`) is played exactly as before.
+ */
+export function playOf(has: (name: string) => boolean, off: boolean, n: Nudge): number {
+  if (!off) return 0;
+  if (n.dive >= 0) return has(n.act) ? (n.held === true ? HELD : 1) + ACTS.indexOf(n.act) : 0;
+  if (n.run && has("run")) return RUNS;
+  if (n.walk === true && has("walk") && (n.pace === undefined || walksAt(n.pace))) return n.pace === undefined ? WALKS : PACED;
+  if (n.stand !== undefined && has(n.stand)) {
+    const at = standIndex(n.stand);
+    if (at >= 0) return STANDS + at;
+  }
+  return 0;
+}
+
+/**
  * A body's matrix with a nudge over it: shifted, lifted and turned, and leaned by `n.lean` radians toward (`n.lx`, `n.lz`) about its feet (with d the
  * way of the lean and u up, R = I + (cos - 1)(d d^T + u u^T) + sin (d u^T - u d^T) takes u toward d: the three axes are turned, the feet stay).
  */
@@ -326,7 +367,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
       batches.set(id, {
         worn, weights: worn.map((h) => h.weight), heads: [], head: new Int8Array(people.length).fill(-1), whead: new Int8Array(0),
         id, people, model: null, shown: [], on: new Uint8Array(people.length), decided: new Uint8Array(people.length), walkers: [], walking: [], wplaces: [], nudged: new Uint8Array(people.length), diving: new Uint8Array(people.length), wdiving: new Uint8Array(0), looks: null, wide: new Float32Array(people.length).fill(1), wwide: new Float32Array(0),
-        wphase: new Float64Array(0), wat: new Float64Array(0), wrate: new Float64Array(0), wbin: new Float64Array(0), shielded: new Float32Array(people.length), wshielded: new Float32Array(0), things: [],
+        lookKey: new Float64Array(people.length).fill(NaN), pphase: new Float64Array(people.length), pat: new Float64Array(people.length).fill(-1), prate: new Float64Array(people.length), pbin: new Float64Array(people.length).fill(-1), wphase: new Float64Array(0), wat: new Float64Array(0), wrate: new Float64Array(0), wbin: new Float64Array(0), shielded: new Float32Array(people.length), wshielded: new Float32Array(0), things: [],
         fades: newFades(people.length), wfades: newFades(0), dived: null, wdived: null,
       });
     }
@@ -553,22 +594,40 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
    * What a body moved off its schedule plays, as a number kept for each body: 0 its own clip; 1 and up one of the clips played once (`ACTS`, the
    * dive first), where the model holds it; `RUNS` the run. Any other of them than its own is written when the number changes.
    */
-  const RUNS = 100;
-  /** And a walker who stands (`Walking.still`): the clip of one who waits, in place of the walk. */
-  const STILL = 101;
-  /** And the walk, for a person of a room moved across it (`Nudge.walk`): the walkers' clip at the walkers' stride. */
-  const WALKS = 102;
-  /** And one of the clips played once, held still where it is (one lying in the water): this and up. */
-  const HELD = 200;
-  const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => {
-    if (!off) return 0;
-    if (n.dive >= 0) return model.clips.has(n.act) ? (n.held === true ? HELD : 1) + ACTS.indexOf(n.act) : 0;
-    if (n.run && model.clips.has("run")) return RUNS;
-    return n.walk === true && model.clips.has("walk") ? WALKS : 0;
-  };
-  /** Writes the floats of what a body plays now, for any but its own clip: a clip played once from `n.dive` seconds in at the speed the file stores it, or the run from its start, looped, at its own stride. */
-  function writePlayed(batch: Batch, model: SkinnedModel, k: number, plays: number, n: Nudge): void {
+  const playing = (model: SkinnedModel, off: boolean, n: Nudge): number => playOf((name) => model.clips.has(name), off, n);
+  /**
+   * Writes the walk clip of a body that walks at the pace `n.pace`: its rate is the one that makes the feet keep to the ground (`walkRate`, from the manifest's stride and cycle and the body's size), from where in
+   * the clip they are now (carried on from the rate they had, as a walker's is) or, for one who has just begun to walk so, from their own offset.
+   */
+  function writePaced(batch: Batch, model: SkinnedModel, i: number, k: number, person: Body, n: Nudge): void {
+    const clip = model.clips.get("walk") as BakedClip;
+    const spec = walkSpec(batch.id);
+    const bin = paceBin(n.pace as number);
+    const rate = walkRate(bin, spec, person.scale);
+    const run = runNow();
+    const phase = batch.pat[i] === -1 ? (n.phase ?? person.offset) * spec.stored : (batch.pphase[i] as number) + (run - (batch.pat[i] as number)) * (batch.prate[i] as number);
+    const at = ((phase % clip.seconds) + clip.seconds) % clip.seconds;
+    batch.pphase[i] = at;
+    batch.pat[i] = run;
+    batch.prate[i] = rate;
+    batch.pbin[i] = bin;
     model.clipParams[k * 8] = -1;
+    writeClipParams(model.clipParams, k, clip, at, rate, host.clock.seconds, true);
+  }
+
+  /** Writes the floats of what a body plays now, for any but its own clip: a clip played once from `n.dive` seconds in at the speed the file stores it, or the run from its start, looped, at its own stride. */
+  function writePlayed(batch: Batch, model: SkinnedModel, k: number, plays: number, n: Nudge, who?: { readonly i: number; readonly person: Body }): void {
+    model.clipParams[k * 8] = -1;
+    if (who !== undefined && plays === PACED) {
+      writePaced(batch, model, who.i, k, who.person, n);
+      return;
+    }
+    if (who !== undefined && isStanding(plays)) {
+      // The standing clip a room's person was given by name, from where their own offset puts them (at the clip's stored speed, as the clips of one who stands are played).
+      const clip = (model.clips.get(STAND_CLIPS[plays - STANDS] as string) ?? model.clips.get("idle")) as BakedClip;
+      writeClipParams(model.clipParams, k, clip, (((n.phase ?? who.person.offset) + runNow() * who.person.rate) * CLIP_STORED) % clip.seconds, who.person.rate * CLIP_STORED, host.clock.seconds, true);
+      return;
+    }
     if (plays === RUNS) {
       writeClipParams(model.clipParams, k, model.clips.get("run") as BakedClip, 0, RUN?.stored ?? 1, host.clock.seconds, true);
       return;
@@ -588,6 +647,29 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
     const stored = actStored(batch.id, n.act);
     // (Held: at that moment of it, played at no speed.)
     writeClipParams(model.clipParams, k, clip, Math.min(n.dive * stored, clip.seconds), plays >= HELD ? 0 : stored, host.clock.seconds, false);
+  }
+
+  /**
+   * Gives the body of person `i`, drawn at instance `k`, the look made from `key` (a room's visit gave them another for the day), or their own where it is not a number: the body's, its head's, its breadth.
+   * The head they wear is theirs for good (heads are placed as the set is written).
+   */
+  function relook(batch: Batch, model: SkinnedModel, i: number, k: number, key: number): void {
+    batch.lookKey[i] = key;
+    const regions = lookRegions(batch.id);
+    if (regions === null) return;
+    const use = Number.isNaN(key) ? (keyOf.get(batch.people[i] as PlacedPerson) as number) : key;
+    const wears = batch.head[i] as number;
+    const look = lookFor(batch, use, wears);
+    batch.wide[i] = lookOf(use, lookTraits(batch.id)).wide;
+    if (batch.looks !== null) {
+      writeLook(batch.looks, k, look, regions, batch.worn[wears]?.regions?.skin.mean, batch.worn[wears] === undefined ? undefined : SKIN_LIFT);
+      for (const part of model.parts) if (!PROP_MATERIALS.has(part.name) && headIdOf(part.name) === null) markThinInstancePluginData(part.mesh, 0, (batch.shown.length + batch.walking.length) * LOOK_FLOATS);
+    }
+    const head = batch.heads[wears];
+    if (head !== null && head !== undefined && (head.slot[k] as number) >= 0) {
+      writeLook(head.looks, head.slot[k] as number, look, batch.worn[wears]?.regions ?? {}, undefined, SKIN_LIFT);
+      markThinInstancePluginData(head.part.mesh, 0, head.count * LOOK_FLOATS);
+    }
   }
 
   function step(dt: number): void {
@@ -693,6 +775,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           // (Their hands are the skin of the head they wear.)
           if (batch.looks !== null && regions !== null) writeLook(batch.looks, k, lookFor(batch, keyOf.get(batch.people[i] as PlacedPerson) as number, batch.head[i] as number), regions, batch.worn[batch.head[i] as number]?.regions?.skin.mean, batch.worn[batch.head[i] as number] === undefined ? undefined : SKIN_LIFT);
           batch.nudged[i] = 0;
+          batch.lookKey[i] = NaN;
           // (One in the middle of a dive is given their own clip here with everyone, and the dive again below, from where in it they are.)
           (batch.dived ??= batch.diving.slice())[i] = batch.diving[i] as number;
           batch.diving[i] = 0;
@@ -758,16 +841,22 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           const { person, at } = batch.people[i] as PlacedPerson;
           const off = nudge !== null && nudge(keyOf.get(batch.people[i] as PlacedPerson) as number, at.yaw, moved);
           if (!off && batch.nudged[i] === 0) continue;
+          // A look a room's visit gave them for the day's person (`Nudge.look`), or their own back.
+          const wantLook = off && moved.look !== undefined ? moved.look : NaN;
+          if (!(wantLook === batch.lookKey[i] || (Number.isNaN(wantLook) && Number.isNaN(batch.lookKey[i])))) relook(batch, model, i, k, wantLook);
+          const hidden = off && moved.hide === true;
           // One outside who is moved stands on the ground where they now are, not at the height of the place they left; one in the water is where it holds them.
           if (off && host.groundAt !== undefined && (batch.people[i] as PlacedPerson).outdoor) moved.dy += groundMoved(host.groundAt, at.x, at.y, at.z, moved.dx, moved.dz);
           const y = at.y + seatLift(person, model.clips.has(person.activity));
           const wet = off && moved.wy !== undefined && Number.isFinite(moved.wy);
           if (wet) moved.dy = (moved.wy as number) - y;
-          if (wet) wetNow.add(batch.people[i] as PlacedPerson);
+          if (wet || hidden) wetNow.add(batch.people[i] as PlacedPerson);
           else wetNow.delete(batch.people[i] as PlacedPerson);
-          if (off) writeNudged(model.matrices, k, at.x, y, at.z, at.yaw, person.scale, moved);
+          // One hidden is drawn at no size, where their schedule has them: nothing of them is seen, and nothing is parked under the floor.
+          if (hidden) writeBodyMatrix(model.matrices, k, at.x + moved.dx, y, at.z + moved.dz, at.yaw, 1e-4);
+          else if (off) writeNudged(model.matrices, k, at.x, y, at.z, at.yaw, person.scale, moved);
           else writeBodyMatrix(model.matrices, k, at.x, y, at.z, at.yaw, person.scale);
-          widen(model.matrices, k, batch.wide[i] as number);
+          if (!hidden) widen(model.matrices, k, batch.wide[i] as number);
           batch.nudged[i] = off ? 1 : 0;
           restood = true;
           shadeMoved = true;
@@ -776,11 +865,16 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
           if (plays !== batch.diving[i]) {
             // Faded in from the pose they were in, unless the set written afresh is only giving them back what they played, or an arm is up against a light (it stays up).
             const fade = (batch.dived === null || batch.dived[i] !== plays) && (batch.shielded[i] as number) === 0;
+            if (plays !== PACED) batch.pat[i] = -1;
             changeClip(batch.fades, i, model.clipParams, k, host.clock.seconds, runNow(), () => {
-              if (plays !== 0) writePlayed(batch, model, k, plays, moved);
+              if (plays !== 0) writePlayed(batch, model, k, plays, moved, { i, person });
               else writeOwnClip(model, k, person, model.clips.get(person.activity) ?? idle);
             }, fade);
             batch.diving[i] = plays;
+            reclipped = true;
+          } else if (plays === PACED && Math.abs(paceBin(moved.pace as number) - (batch.pbin[i] as number)) > 1e-6) {
+            // Walking on at another pace: the rate is written again, from where in the clip they are.
+            writePaced(batch, model, i, k, person, moved);
             reclipped = true;
           }
         }
@@ -852,7 +946,7 @@ export function createPeopleParts(host: PeoplePartsHost, placed: readonly Placed
         for (const [k, i] of batch.shown.entries()) {
           const person = batch.people[i] as PlacedPerson;
           // A body in a dive, a fall, a shove or the run keeps that clip whole: no hand goes up until it is over.
-          const ask = batch.diving[i] !== 0 ? { w: 0, clip: arm ?? ear ?? pinch } : asked(keyOf.get(person) as number, person.held !== null);
+          const ask = batch.diving[i] !== 0 && !isStanding(batch.diving[i] as number) ? { w: 0, clip: arm ?? ear ?? pinch } : asked(keyOf.get(person) as number, person.held !== null);
           const w = ask.w;
           const was = batch.shielded[i] as number;
           if (w === 0 && was === 0) continue;

@@ -34,3 +34,18 @@ export function bakedRows(name: string, seconds: number): number {
 export function walkRate(speed: number, walk: { readonly stride: number; readonly cycle: number; readonly stored: number }, scale: number): number {
   return (speed * walk.cycle * walk.stored) / (walk.stride * scale);
 }
+
+/** The slowest ground speed (m/s) a body is drawn walking at: below it the feet would shuffle on the spot, so it stands (`standing`). */
+export const MIN_WALK_PACE = 0.35;
+
+/** The standing clips a room's people may be given by name (`Nudge.stand`), in the order their codes are numbered: those the models carry and a body does on its feet. */
+export const STAND_CLIPS: readonly string[] = ["idle", "browse", "till", "phone", "talk", "drink", "wipe", "fold", "wait", "arms", "listen", "look", "call", "cup", "lean"];
+
+/** Where in `STAND_CLIPS` a clip is, or -1 for one that is not a standing clip. */
+export const standIndex = (name: string): number => STAND_CLIPS.indexOf(name);
+
+/** The ground speed a walk is played for: held to a twentieth of a metre a second, so the clip's rate is rewritten only when the pace has really changed. */
+export const paceBin = (pace: number): number => Math.round(pace * 20) / 20;
+
+/** Whether a body at `pace` m/s walks, in the walk clip (`MIN_WALK_PACE`), or stands. */
+export const walksAt = (pace: number): boolean => pace >= MIN_WALK_PACE;
