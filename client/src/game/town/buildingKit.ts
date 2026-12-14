@@ -7,6 +7,9 @@
  * "Off" is metres off the wall's face: positive is out into the street, negative is in, into the building.
  */
 import { hash01, scaled, type MeshBuilder, type Rgb, type Vec3 } from "./meshBuilder.js";
+import { RANKED_SEED } from "./playRed.js";
+import { DARK_RANKS } from "./windowNight.js";
+import { SEED_STEPS } from "./surfacePack.js";
 import type { Fx, Shade, Surface } from "./townSurface.js";
 import { currentMat, isMat, surfaceOn, type MatRef } from "./materials.js";
 import { noteFace, noteStanding, standOff } from "./faceLedger.js";
@@ -225,7 +228,12 @@ export const GLASS_CLEAR = 0.66;
 
 /** What a pane's glass is like: how grimy (0 to 1) and how far, at most, its reflecting normal is turned from the wall's (radians; old glass more). */
 /** A pane's own look. `through`: what is behind it is read from the kept frame and shown out of focus (`townBlur.ts`): a shop's room. */
-export type PaneLook = { readonly dirt?: number; readonly tilt?: number; readonly through?: boolean; readonly open?: boolean };
+/**
+ * `rank`: its window's red key (`redKeyOf`, `playRed.ts`), carried in the seed as `RANKED_SEED` and key + 1 steps of the packed seed; a plain pane only.
+ * A plain pane given none (a door's light, a motel's or a lean-to's window, a shop's glass with no room behind it) takes a dark rank of its own from its
+ * hash (`autoRank`), so the red windows' share reaches every pane of the town; -1 is a window that is never red.
+ */
+export type PaneLook = { readonly dirt?: number; readonly tilt?: number; readonly through?: boolean; readonly open?: boolean; readonly rank?: number };
 
 /** What is added to the seed of a pane that is seen through out of focus: a pane's own seed is 0 to 1, a haze sheet's 2 (`roomHaze.ts`), so 4 to 5 is such a pane (`townMaterial.ts` reads it). */
 export const THROUGH_SEED = 4;
@@ -247,6 +255,11 @@ export const CHAIN_WIRE = 0.005;
 /** How far behind the inner face of a door's shut leaf (metres) the pane of its doorway stands: behind the inner plate of the pull (3 cm), so the whole leaf is in front of it. */
 export const OPEN_BEHIND = 0.05;
 
+/** A plain pane's own dark rank, 0 to `DARK_RANKS - 1`, from its key: an even share of them at every share the red is drawn at. */
+export function autoRank(key: number): number {
+  return Math.min(DARK_RANKS - 1, Math.floor(hash01(key, 8804) * DARK_RANKS));
+}
+
 /**
  * A pane of glass in the blended layer: on the wall between two stations and heights, `off` off its face. Each pane has a turn of its own
  * (from where it is, so the same pane is the same every build): neighbouring panes reflect a little differently, as old glass does. A pane marked
@@ -257,10 +270,11 @@ export function pane(glass: MeshBuilder, w: WallRef, s0: number, y0: number, s1:
   const open = look.open === true;
   const amp = open ? 0 : look.tilt ?? 0.03;
   const seed = hash01(key, 8801);
+  const rank = look.rank ?? autoRank(key);
   // The opening of a door that swings is no glass: it has the marked pane's way of reading the room and none of the glass's look, and where the frame is not kept (no marked builder) it has none at all.
   if (open && glass.marked === null) return;
   const fx: Fx = {
-    clear: open ? 1 : clear, dirt: open ? 0 : look.dirt ?? 0.3, seed: open ? seed + OPEN_SEED : look.through === true ? seed + THROUGH_SEED : seed, size: [y1 - y0, s1 - s0],
+    clear: open ? 1 : clear, dirt: open ? 0 : look.dirt ?? 0.3, seed: open ? seed + OPEN_SEED : look.through === true ? seed + THROUGH_SEED : rank >= 0 ? RANKED_SEED + (rank + 1) / SEED_STEPS : seed, size: [y1 - y0, s1 - s0],
     tilt: [(hash01(key, 8802) * 2 - 1) * amp, (hash01(key, 8803) * 2 - 1) * amp],
     uvs: [[0, 0], [1, 0], [1, 1], [0, 1]],
   };
