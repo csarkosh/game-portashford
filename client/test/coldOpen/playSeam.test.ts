@@ -14,8 +14,9 @@ import { newRide } from "../../src/sim/car/rules.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 
 /**
- * Play's sound (`game/playSound.ts`) and the turn of the load's footage (`game/filmTurn.ts`) beside the cold open: the bus is made in Play's
- * press for every Play but the one that starts the scene, whose session has its own; and the turn is the footage's alone.
+ * Play's sound (`game/playSound.ts`) and the turn of the load's footage (`game/filmTurn.ts`) beside the cold open: the bus is made in every
+ * Play's press, for the loading screen; the scene's session has its own, and Play's is let go at the start click; and the turn is the
+ * footage's alone.
  */
 
 const SEEN = { "capesorrow.coldOpen.seen": "1" };
@@ -53,14 +54,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Play, then the loading screen's start click, which lets Play's own bus go: what is counted after is the scene's and the sessions' after it. */
+function playAndStart(p: ReturnType<typeof page>): void {
+  p.side.played();
+  playSound.hush();
+  p.contexts.length = 0;
+}
+
 describe("Play's press and the sound it makes", () => {
-  it("makes no bus at a Play that starts the cold open: nothing would take it", () => {
+  it("makes it inside the press of a Play that starts the cold open too: the loading screen is heard", () => {
     const p = page();
-    const pressed = vi.spyOn(playSound, "pressed");
     p.side.played();
     expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
-    expect(pressed).not.toHaveBeenCalled();
-    expect(p.running()).toBe(0);
+    expect(p.running()).toBe(1);
   });
 
   it("makes it inside every other Play's press: seen, or in a party, or with the scene skipped", () => {
@@ -79,7 +85,7 @@ describe("Play's press and the sound it makes", () => {
     }
   });
 
-  it("leaves no bus running when Play for the detective's game is left for the title, and the next Play is the cold open's", () => {
+  it("leaves no bus running when Play is left for the title, the detective's or the cold open's", () => {
     const p = page(SEEN);
     p.title();
     p.side.played();
@@ -89,16 +95,18 @@ describe("Play's press and the sound it makes", () => {
     p.map.clear();
     p.side.played();
     expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
+    p.title();
     expect(p.running()).toBe(0);
   });
 
-  it("lets go of a bus an earlier press left, at a cold open's Play as at any other", () => {
+  it("lets go of a bus an earlier press left, at a cold open's Play as at any other: one runs", () => {
     const p = page(SEEN);
     p.side.played();
-    expect(p.running()).toBe(1);
     p.map.clear();
     p.side.played();
-    expect(p.running()).toBe(0);
+    expect(p.contexts).toHaveLength(2);
+    expect(p.contexts[0]!.state).toBe("closed");
+    expect(p.running()).toBe(1);
   });
 
   it("makes none for the console's replay, whose session has the scene's own bus", () => {
@@ -116,7 +124,7 @@ describe("Play's press and the sound it makes", () => {
 
   it("leaves the session after the scene a bus of its own, locked and silent until the session's pointer press, and then under the mute", () => {
     const p = page();
-    p.side.played();
+    playAndStart(p);
     const bus = EMPTY_GAME.audio();
     expect(p.contexts).toHaveLength(0);
     bus.setMuted(true);
@@ -128,7 +136,7 @@ describe("Play's press and the sound it makes", () => {
 
   it("starts the scene's own bus silent where the page was muted at the title", () => {
     const p = page({ "capesorrow.muted": "1" });
-    p.side.played();
+    playAndStart(p);
     const bus = PORTASHTON_PAGE.game.audio();
     // The shell binds the page's mute to the session's bus before it is unlocked.
     bus.setMuted(true);
@@ -158,7 +166,7 @@ describe("the detective's session after the scene, with no pointer press in it",
   function ended(card: boolean) {
     vi.useFakeTimers();
     const p = page();
-    p.side.played();
+    playAndStart(p);
     const cold = PORTASHTON_PAGE.game.side(fakeHost(card) as never);
     cold.atRest();
     p.host.lobby = { state: { role: "host", members: [1] } };

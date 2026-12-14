@@ -136,6 +136,9 @@ function carded(listen?: (type: string, fn: () => void) => void, during: () => v
   const telemetry = { event: (name: string) => void rows.push(name), flush: () => void rows.push("flush") };
   const page = createPortAshtonPage({ telemetry, nextWorld, keepForNext, lobby: null, launching: false, currentChoice: () => "auto", autoSummary: () => "", choiceStored: () => false, choiceNotice: null } as never);
   page.played();
+  // The loading screen's start click lets Play's own bus go before the scene: what is counted here is the scenes' and the session's.
+  playSound.hush();
+  contexts = 0;
   expect(PORTASHTON_PAGE.game.look).toBe(COLD_LOOK);
   const old = PORTASHTON_PAGE.game.audio();
   cold.hooks!.started();
@@ -251,7 +254,7 @@ describe("the cut from the card to the drive in", () => {
 
   it("takes the context a press in the cold open made: one in all, no press needed at the cut", async () => {
     const presses: Record<string, (() => void)[]> = {};
-    const p = carded((type, fn) => void (presses[type] ??= []).push(fn), () => presses.keydown?.[0]?.());
+    const p = carded((type, fn) => void (presses[type] ??= []).push(fn), () => presses.keydown?.forEach((press) => press()));
     expect(p.contexts()).toBe(1);
     AWAY.stands = true;
     await vi.advanceTimersByTimeAsync(CARD_MS + CARD_BLACK_MS);
@@ -620,7 +623,7 @@ describe("the town's first files and its images decoded ahead, on the page", () 
 describe("the loading screen held for the cold open's own loading, on the page", () => {
   /** The page at Play, its opening launched on a session as the shell does it; whether the cold open's side was made. */
   function launched(o: { cold?: boolean; loadedFirst?: boolean } = {}) {
-    installStandInDom();
+    const doc = installStandInDom();
     vi.stubGlobal("navigator", {});
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("requestAnimationFrame", () => 0);
@@ -635,10 +638,16 @@ describe("the loading screen held for the cold open's own loading, on the page",
     let ready: () => void = () => undefined;
     const handle = { ready: new Promise<void>((resolve) => (ready = resolve)), cover: vi.fn(() => () => undefined), engage: vi.fn(() => Promise.resolve(true)) };
     opening.launched(handle as never);
-    return { page, opening, handle, ready: () => ready() };
+    return { doc, page, opening, handle, ready: () => ready() };
   }
   const flush = async (): Promise<void> => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  /** The loading screen's start button, up once the loading is over; the controls are taken by the player's own click on it. */
+  const offered = (p: ReturnType<typeof launched>) => p.doc.body.querySelector("button.opening-start");
+  const start = async (p: ReturnType<typeof launched>): Promise<void> => {
+    offered(p)!.click();
+    await flush();
   };
   /** Played past the opening's crossfade, then the engine's ready. */
   const atReady = async (p: ReturnType<typeof launched>): Promise<void> => {
@@ -646,15 +655,17 @@ describe("the loading screen held for the cold open's own loading, on the page",
     p.ready();
     await flush();
   };
-
   it("stands past the engine's ready until the cold open's side says its loading is done", async () => {
     for (const name of ["loadingHeld", "loadingEnd", "loadingEndItems", "loadingEndBound"]) delete AWAY_TIMES[name];
     const p = launched();
     await atReady(p);
     expect(p.handle.engage).not.toHaveBeenCalled();
+    expect(offered(p)).toBeNull();
     expect(AWAY_TIMES.loadingHeld).toBeDefined();
     cold.loaded!();
     await flush();
+    expect(p.handle.engage).not.toHaveBeenCalled();
+    await start(p);
     expect(p.handle.engage).toHaveBeenCalledTimes(1);
     expect([AWAY_TIMES.loadingEnd !== undefined, AWAY_TIMES.loadingEndItems !== undefined, AWAY_TIMES.loadingEndBound]).toEqual([true, true, undefined]);
     cold.hooks!.stopped();
@@ -665,6 +676,7 @@ describe("the loading screen held for the cold open's own loading, on the page",
     for (const o of [{ loadedFirst: true }, { cold: false }]) {
       const p = launched(o);
       await atReady(p);
+      await start(p);
       expect(p.handle.engage, JSON.stringify(o)).toHaveBeenCalledTimes(1);
       if (o.cold !== false) cold.hooks!.stopped();
       p.page.turnedAway();
@@ -676,9 +688,10 @@ describe("the loading screen held for the cold open's own loading, on the page",
     await atReady(p);
     vi.advanceTimersByTime(LOAD_HOLD_MAX_MS - 1);
     await flush();
-    expect(p.handle.engage).not.toHaveBeenCalled();
+    expect(offered(p)).toBeNull();
     vi.advanceTimersByTime(1);
     await flush();
+    await start(p);
     expect(p.handle.engage).toHaveBeenCalledTimes(1);
     expect(AWAY_TIMES.loadingEndBound).toBeDefined();
     cold.hooks!.stopped();
@@ -687,6 +700,7 @@ describe("the loading screen held for the cold open's own loading, on the page",
     await atReady(q);
     cold.hooks!.stopped();
     await flush();
+    await start(q);
     expect(q.handle.engage).toHaveBeenCalledTimes(1);
     q.page.turnedAway();
   });
