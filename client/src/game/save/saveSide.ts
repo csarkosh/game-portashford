@@ -1,6 +1,6 @@
 /**
- * The saved game's half of a session: the outermost of the game's halves (`game.ts`). On the host's own world it puts the save back once,
- * on the first frame that has the host's own player, and then writes it every `SAVE_EVERY_MS` and as the page is hidden or left. A joined
+ * The saved game's half of a session: the outermost of the game's halves (`game.ts`). On the host's own world it puts the save back once (the player waking at the
+ * lodging, `restoreSave`), on the first frame that has the host's own player, and then writes it every `SAVE_EVERY_MS` and as the page is hidden or left. A joined
  * player's screen is never the host (`hostStarted` is not called there), so it neither reads nor writes a save: the world is the host's, and
  * whatever persists is each player's own game as its host.
  *
@@ -17,6 +17,7 @@ import type { WalkClient, WalkHost, WalkRenderer, WalkSessionHost } from "../../
 import type { WalkState, WalkWorld, Walker } from "../../sim.js";
 import { PORTASHTON_IDENTITY } from "../../identity.js";
 import { putCar } from "../car/carPlaces.js";
+import { WAKE_ASK } from "../needs/sleepScene.js";
 import { SPORT } from "../car/sportMode.js";
 import { CLOCK_ASK, wrapHour } from "../dayClock.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
@@ -25,7 +26,9 @@ import { nav, navFor } from "../map/mapNav.js";
 import { PORTASHTON_PLACE } from "../../sim/town/place.js";
 import { hoursAt } from "../../sim/needs/needs.js";
 import { insidePut } from "../../sim/inside/rules.js";
-import { isVillagePlace, LIFT, roomOf, VILLAGE_LIFT } from "../../sim/inside/rooms.js";
+import { upFromBed } from "../../sim/needs/rules.js";
+import { arriveOut, insideRooms } from "../../sim/inside/rooms.js";
+import { carBy } from "../../sim/car/start.js";
 import { FOOT } from "../../sim/car/types.js";
 import { SAVE_EVERY_MS, clearSave, needsFrom, readSave, saveOf, steady, worldStamp, writeSave, type SaveStore, type SavedGame } from "./saveData.js";
 
@@ -50,49 +53,25 @@ function addressToken(): string | null {
 }
 
 /**
- * The height a save made standing in a room is put back at. A village's room was built `LIFT` over its street before it was built `VILLAGE_LIFT` over it, and the save holds only the place and where the player stood: a height
- * under the middle of the two is the old room's, and is carried up to the new floor.
+ * Puts a resumed game into the host's own world and player, between its ticks. Wherever it was saved (down the highway, mid-drive, in a village), the player is by their bed at the
+ * lodging with the key to the room, and the car waits at the curb by its door with its lights off; the needs are as they were. The screen wakes them from the bed
+ * (`needs/sleepScene.ts`). The hour, the map and the look are the caller's.
  */
-export function standingY(seed: number, s: SavedGame): number {
-  const room = isVillagePlace(s.room.place) ? roomOf(seed, s.room.place) : undefined;
-  if (room === undefined || s.player.y >= room.streetY + (LIFT + VILLAGE_LIFT) / 2) return s.player.y;
-  return s.player.y + (VILLAGE_LIFT - LIFT);
-}
-
-/** Puts a save back into the host's own world and player, between its ticks. */
-export function restoreSave(world: WalkWorld, p: Walker, localId: number, s: SavedGame): void {
-  const tick = world.state.tick;
+export function restoreSave(world: WalkWorld, p: Walker, s: SavedGame): void {
   p.vel = { x: 0, y: 0, z: 0 };
   p.order = { item: -1, ticks: 0 };
-  p.needs = needsFrom(s.needs, tick);
-  // A save written before the key was kept has none: the player checks in (or, put back in the room, is given it by the host's step).
-  p.key = s.key === true;
+  p.needs = needsFrom(s.needs, world.state.tick);
+  p.key = true;
+  p.pitch = 0;
+  const seed = world.forest.seed;
+  // Every town has its lodging (`plan.places.lodging`).
+  const room = insideRooms(seed).find((r) => r.name === "lodging");
+  if (room === undefined || !insidePut(world, p, room.id) || !upFromBed(room, p)) return;
   const car = world.state.cars[0];
-  const at = { x: s.car.x, z: s.car.z, hx: s.car.hx, hz: s.car.hz };
-  if (car !== undefined) {
-    // The car where it was left, with the player at the wheel where they drove it (`putCar` seats a driver on foot; -1 is no player).
-    putCar(world, car, at, s.driving && p.ride.phase === FOOT ? localId : -1);
-    car.lights = s.car.lights;
-  }
-  if (!s.driving || car === undefined) {
-    if (s.room.place !== 0 && insidePut(world, p, s.room.place)) {
-      // In the room at its door, or where they stood in it (one on a seat, the bed or the shower gets up at the door).
-      if (s.room.standing) p.pos = { x: s.player.x, y: standingY(world.forest.seed, s), z: s.player.z };
-    } else {
-      p.pos = { x: s.player.x, y: s.player.y + 0.05, z: s.player.z };
-    }
-    p.grounded = false;
-  }
-  p.yaw = s.player.yaw;
-  p.pitch = s.player.pitch;
-}
-
-/** How many frames a save inside a village's room waits for the village to be made (its stops' tables may not be held at the start) before it is let go and the game is a new one. */
-export const VILLAGE_WAIT_FRAMES = 1800;
-
-/** Whether a save is ready to be put back: not one inside a village's room that cannot be made yet (the room is over the street, in a building, and a player put by a room that is not there would fall). */
-export function resumable(seed: number, s: SavedGame): boolean {
-  return !isVillagePlace(s.room.place) || roomOf(seed, s.room.place) !== undefined;
+  if (car === undefined) return;
+  const door = arriveOut(room);
+  putCar(world, car, carBy(seed, door.x, door.z), -1);
+  car.lights = false;
 }
 
 export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveStore = saveStore(), now: () => number = () => Date.now()): Side {
@@ -101,7 +80,6 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
   // The save to put back, until the host's own player is in its world; and whether this session's game may be written.
   let pending: SavedGame | null = null;
   let writing = false;
-  let waited = 0;
   let world: { stamp: string; levelId: string; token: string; seed: number } | null = null;
   let lastWrite = 0;
 
@@ -146,8 +124,8 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
       hostWorld = (h as { world: WalkWorld }).world;
       pending = null;
       writing = false;
-      waited = 0;
       world = null;
+      WAKE_ASK.on = false;
       const token = addressToken();
       if (token === null || seedFromToken(token) !== host.seed) return;
       world = { stamp: currentStamp(), levelId: hostWorld.forest.levelId, token, seed: host.seed };
@@ -168,27 +146,18 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
       base.afterSync(w, state, id, self, cmd);
       if (hostWorld === null || w !== hostWorld || self === undefined) return;
       localId = id;
-      if (pending !== null && !resumable(host.seed, pending)) {
-        // Held (and nothing written over it) while the village the player was in is made; let go after a while.
-        waited++;
-        if (waited < VILLAGE_WAIT_FRAMES) return;
-        clearSave(store, SAVE_PREFIX);
-        pending = null;
-        writing = true;
-        lastWrite = performance.now();
-        return;
-      }
       if (pending !== null) {
         const s = pending;
         pending = null;
         const mine = hostWorld.state.players.get(id);
         if (mine !== undefined) {
-          restoreSave(hostWorld, mine, id, s);
-          host.input.setLook(s.player.yaw, s.player.pitch);
+          restoreSave(hostWorld, mine, s);
+          host.input.setLook(mine.yaw, 0);
           CLOCK_ASK.hour = s.hour;
-          HAND_SWITCH.on = s.torch;
-          WATCH_SEEN.on = s.watch;
-          SPORT.on = s.sport;
+          HAND_SWITCH.on = false;
+          WATCH_SEEN.on = false;
+          SPORT.on = false;
+          WAKE_ASK.on = true;
           navFor(s.seed);
           nav.waypoints = s.map.waypoints.map((p) => ({ ...p }));
           nav.dest = s.map.dest;

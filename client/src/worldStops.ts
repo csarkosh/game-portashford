@@ -36,7 +36,7 @@ export function withStops(game: WorldWorkGame): WorldWorkGame {
 export function holdStops(forest: { readonly seed: number } | null, at: readonly number[] = NO_Z): boolean {
   if (forest === null) return false;
   const made = ensureStops(forest.seed);
-  // A session that starts or resumes far from the town (a saved game out on the highway) holds the far windows round each place it stands, during loading and before the first sample (`sim/roadside/farHold.ts`).
+  // A session that starts far from the town holds the far windows round each place it stands, during loading and before the first sample (`sim/roadside/farHold.ts`).
   for (const z of at) {
     ensureFarFor(forest.seed, z - SPAN_RINGS, z + SPAN_RINGS);
     holdAnchor(forest.seed, z);

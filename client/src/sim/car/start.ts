@@ -77,9 +77,21 @@ function clear(seed: number, x: number, z: number, hx: number, hz: number, spawn
  * circles touch no building and no prop and whose footprint stays a hull's radius and `SPAWN_ROOM` from the spawn. If none, the spawn's foot on the street's centre line.
  */
 export function carStart(seed: number): { x: number; z: number; hx: number; hz: number } {
+  const { spawn } = planFor(seed);
+  return curbNear(seed, spawn.x, spawn.z);
+}
+
+/** The same place to stand a car, by any place of the town given in the world: a resumed game's car waits at the curb by the lodging's door (`game/save/saveSide.ts`). */
+export function carBy(seed: number, x: number, z: number): { x: number; z: number; hx: number; hz: number } {
+  const { anchor } = siteFor(seed);
+  return curbNear(seed, x - anchor.x, z - anchor.z);
+}
+
+/** `carStart`'s search from a place of the plan, which the car is kept a few strides from as from the spawn. */
+function curbNear(seed: number, px: number, pz: number): { x: number; z: number; hx: number; hz: number } {
   const { anchor } = siteFor(seed);
   const plan = planFor(seed);
-  const spawn = plan.spawn;
+  const spawn = { x: px, z: pz };
   let best = -1;
   let bestD2 = Infinity;
   let bestLen = 0;
