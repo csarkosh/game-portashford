@@ -34,14 +34,21 @@ const find = (q: Queue, who: number): number => {
   return -1;
 };
 
-/** Joins the end of the line. Returns the place, or -1 when the line is full. A member already in keeps its place. */
-export function join(q: Queue, who: number, now: number, patience: number): number {
+/** Joins the end of the line. Returns the place, or -1 when the line is full. A member already in keeps its place. A body that walks past a player standing last in the line (`pastPlayer`) takes the place nearest the till. */
+export function join(q: Queue, who: number, now: number, patience: number, pastPlayer = false): number {
   const at = find(q, who);
   if (at >= 0) return (q.members[at] as Member).place;
   if (q.members.length >= q.marks.length) return -1;
   q.now = now;
   for (let i = q.outcomes.length - 1; i >= 0; i--) if ((q.outcomes[i] as Outcome).who === who) q.outcomes.splice(i, 1);
   const last = q.members[q.members.length - 1];
+  // A player who stands last in the line, with room between them and the till, is walked past: a body that comes in takes the place nearest the till, ahead of them (behind them the line would never move up).
+  const ahead = last !== undefined && last.who === PLAYER ? q.members[q.members.length - 2] : undefined;
+  const free = ahead === undefined ? 0 : ahead.place + 1;
+  if (pastPlayer && last !== undefined && last.who === PLAYER && free < last.place) {
+    q.members.splice(q.members.length - 1, 0, { who, place: free, wait: 0, stuck: 0, svc: 0, patience, since: q.now });
+    return free;
+  }
   const place = last === undefined ? 0 : last.place + 1;
   if (place > q.marks.length) return -1;
   q.members.push({ who, place, wait: 0, stuck: 0, svc: 0, patience, since: q.now });

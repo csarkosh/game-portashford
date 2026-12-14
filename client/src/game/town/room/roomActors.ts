@@ -1491,7 +1491,7 @@ function nextStop(sim: RoomSim, a: Actor): void {
   }
   a.idx = a.stops.length;
   if (a.spec !== null && a.spec.kind === "regular") return void toExit(sim, a);
-  const p = join(sim.queue, a.slot, sim.abs * STEP, a.spec === null ? 30 : a.spec.patience);
+  const p = join(sim.queue, a.slot, sim.abs * STEP, a.spec === null ? 30 : a.spec.patience, true);
   if (p < 0) return void toExit(sim, a);
   const pl = placeOf(sim.queue, a.slot) as { node: NavNode; index: number };
   if (!startLeg(sim, a, pl.node, "queue")) toExit(sim, a);
