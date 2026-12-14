@@ -20,5 +20,7 @@ await useLanguage(startLanguage());
 setWords(tr);
 setSettingsExtra(renderLanguageChoice);
 
-startShell(PORTASHTON_PAGE);
+const pearl = (import.meta.env.DEV || import.meta.env.VITE_PEARL === "1") && new URLSearchParams(location.search).get("pearl") === "1";
+const page = pearl ? (await import("./pearl/play.js")).pearlPage(PORTASHTON_PAGE) : PORTASHTON_PAGE;
+startShell(page);
 void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });
