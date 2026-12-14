@@ -10,6 +10,7 @@ import { WAKE_ASK } from "../../src/game/needs/sleepScene.js";
 import { SLEEP_VIEW } from "../../src/game/needs/sleepView.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { setRoomDrawn } from "../../src/game/insideReady.js";
+import { ARRIVAL_MS } from "../../src/game/opening/openingModel.js";
 import { WALK } from "../../src/net.js";
 import { WALK_RULES, type Walker, type WalkWorld } from "../../src/sim.js";
 import { newCar } from "../../src/sim/car/start.js";
@@ -182,6 +183,16 @@ describe("a night at the lodging", () => {
     g.input.suppressed = false;
     g.frames(8);
     expect(g.seen.lids).toBe(0);
+    g.side.dispose();
+  });
+
+  it("a resumed game's eyes stay shut until the loading picture has faded from over them", () => {
+    const g = setup();
+    WAKE_ASK.on = true;
+    g.frames(ARRIVAL_MS / 1000);
+    expect(g.seen.lids).toBe(1);
+    g.frames(1);
+    expect(g.seen.lids).toBeLessThan(1);
     g.side.dispose();
   });
 

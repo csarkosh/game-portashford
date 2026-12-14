@@ -7,12 +7,14 @@
  * starts at `black` and only wakes. Nothing advances while play is not engaged, and one frame is never more than `MAX_DT`.
  */
 
+import { ARRIVAL_MS } from "../opening/openingModel.js";
+
 /** The stages' lengths, seconds. */
 export const LIE_S = 2, DROWSE_S = 3.5, BLACK_S = 1.5, OPEN_S = 2.5, RISE_S = 2, CANCEL_S = 0.6;
 /** How long the black sends the press, and how long it waits for the game to answer it before waking anyway, seconds. */
 export const SEND_S = 0.2, REFUSED_S = 3;
-/** How long a resumed game stays black once play is engaged, seconds. */
-const WAKE_AFTER_S = 0.3;
+/** How long a resumed game stays black once play is engaged, seconds: past the fade of the loading picture from over the view, so the eyes open on the room. */
+const WAKE_AFTER_S = ARRIVAL_MS / 1000 + 0.2;
 /** The most one frame moves the scene on, seconds. */
 const MAX_DT = 0.1;
 

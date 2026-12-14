@@ -143,7 +143,7 @@ describe("waking a resumed game", () => {
     run(s, 60, { engaged: false });
     expect(s.stage).toBe("black");
     expect(sendsPress(s)).toBe(false);
-    run(s, 0.5);
+    run(s, 2);
     expect(s.stage).toBe("opening");
     run(s, OPEN_S + RISE_S);
     expect(s.stage).toBe("idle");
