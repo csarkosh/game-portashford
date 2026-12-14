@@ -1203,7 +1203,9 @@ function desiredYaw(sim: RoomSim, a: Actor): number {
   if (!Number.isNaN(a.turnWant)) return a.turnWant;
   // One leaving who waits (for the player in the doorway, or stepped aside for them) faces the door.
   const waitsToLeave = !a.moving && (a.state === "leaving" || (a.state === "aside" && a.resume === "leaving")) && (a.aside !== 0 || a.blocked || a.route === null || a.speed < 0.05 && a.blockT > 0);
-  if (waitsToLeave && dist(a.x, a.z, sim.door.x, sim.door.z) > 0.3) return Math.atan2(sim.door.x - a.x, sim.door.z - a.z);
+  // (Not while the way it goes leads from the door at first, as an escape route does: turned to the door it would stand to turn first and never go.)
+  const toDoor = Math.atan2(sim.door.x - a.x, sim.door.z - a.z);
+  if (waitsToLeave && dist(a.x, a.z, sim.door.x, sim.door.z) > 0.3 && (a.route === null || a.aside !== 0 && a.aside < 5 || Math.abs(angleTo(toDoor, Math.atan2(a.hx, a.hz))) < TURN_FIRST)) return toDoor;
   // On a route, a body faces the way it goes (standing to turn at a corner or before its first step, it turns to it all the same).
   if ((a.aside === 0 || a.aside >= 5) && a.route !== null) return Math.atan2(a.hx, a.hz);
 
