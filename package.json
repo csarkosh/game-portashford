@@ -20,7 +20,7 @@
     "test": "vitest run --root client && vitest run --root tools",
     "test:client": "vitest run --root client",
     "test:tools": "vitest run --root tools",
-    "gate": "node node_modules/@csarkosh/engine/tools/gate.mjs",
+    "gate": "node tools/gate.mjs",
     "build:admin": "npm exec -w client -- vite build --config vite.admin.config.ts",
     "deploy:client": "node tools/deploy/client.mjs",
     "deploy:admin": "node tools/deploy/admin.mjs",
