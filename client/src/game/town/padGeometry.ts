@@ -11,6 +11,7 @@
  *
  * Faces of one kind stand 2 cm or more apart (`depthSeparation.test.ts`'s rule). Built from the world's own ground (the engine's, with the pad in it), nothing of it kept once the arrays are made.
  */
+import { lotEdge } from "../../highwayVerge/lotEdge.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
@@ -808,7 +809,11 @@ export function* padSlices(seed: number, stop: number, lod: PadLod, win: StopWin
   const flat = new MeshBuilder();
   const g: TownGround = { ...townGround(seed), heightAt: ground, roadX: (z: number): number => roadCenterX(seed, z) };
   const surf = new Surface(g, () => flat);
-  paveAll(surf, [apronQuad(t, l), ...lotPieces(t, l)]);
+  paveAll(surf, [apronQuad(t, l)]);
+  for (const piece of lotPieces(t, l)) {
+    const lay = () => paveAll(surf, [piece]);
+    flat.withShade(lotEdge(piece, t.z[stop]!, t.length[stop]! / 2 - LOT_INSET), lay);
+  }
   if (sliceDue()) yield;
   // ---- What stands.
   const solid = new MeshBuilder();

@@ -88,6 +88,7 @@ import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
 import retroSource from "./shaders/townRetro.wgsl?raw";
+import lipSource from "../../highwayVerge/lip.wgsl?raw";
 import incandescentSource from "./shaders/townIncandescent.wgsl?raw";
 import redPaneSource from "./shaders/townRedPane.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
@@ -914,6 +915,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "var tsWm=0.0;",
     wearSlot("tsSurf.y", "tsSurf.z", low, "1"),
     wearSlot("tsWearV.x", "tsWearV.y", low, "2"),
+    ...(set === TOWN_SET && !sign ? [lipSource.replaceAll("__GRAVEL__", String(layerIndex("gravel"))).replaceAll("__PAVING__", String(layerIndex("asphalt"))).replace("__DARK__", String(layerIndex("asphalt_dark")))] : []),
     `tsN*=${f(NORMAL_STRENGTH)};`,
     "let tsNz=sqrt(max(1.0-dot(tsN,tsN),0.0));",
     "let tsDp2=cross(tsPy,N);let tsDp1=cross(N,tsPx);",
