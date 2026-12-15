@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DARK_BASE, DARK_RANKS, NEVER_CODE, RED_LIT_GROUP, RED_LIT_KEYS, redKeyOf, redPlace } from "../../src/game/town/windowNight.js";
 import { NIGHT_BASE, OFF_STEPS, ON_STEPS, nightCode } from "../../src/game/town/hours.js";
-import { PLAY_RED, RANKED_SEED, playRedUniform } from "../../src/game/town/playRed.js";
+import { RANKED_SEED } from "../../src/game/town/playRed.js";
 import { autoRank } from "../../src/game/town/buildingKit.js";
-import { RED_BACKING_CODE, RED_DEFS_CODE, RED_PANE_CODE, emptyTownReady } from "../../src/game/town/townMaterial.js";
+import { RED_PANE_CODE, HOURS_CODE, hoursCodeFor, emptyTownReady } from "../../src/game/town/townMaterial.js";
 import { SEED_STEPS } from "../../src/game/town/surfacePack.js";
 
-describe("the red windows of play", () => {
+describe("the cold open’s window glass", () => {
   it("keys every never-lit window by its rank and every lit one by its on-step's group, after them", () => {
     for (let r = 0; r < DARK_RANKS; r++) expect(redKeyOf(DARK_BASE + r)).toBe(r);
     expect(redKeyOf(NEVER_CODE)).toBe(-1);
@@ -25,8 +25,8 @@ describe("the red windows of play", () => {
     for (const places of [dark, lit]) {
       expect(Math.min(...places)).toBeGreaterThan(0);
       expect(Math.max(...places)).toBeLessThan(1);
-      const red = places.filter((p) => p < PLAY_RED.share).length / places.length;
-      expect(Math.abs(red - PLAY_RED.share)).toBeLessThan(0.05);
+      const red = places.filter((p) => p < 0.7).length / places.length;
+      expect(Math.abs(red - 0.7)).toBeLessThan(0.05);
     }
   });
 
@@ -44,25 +44,28 @@ describe("the red windows of play", () => {
       expect(r).toBeLessThan(DARK_RANKS);
       counts[r] = (counts[r] as number) + 1;
     }
-    const red = counts.filter((_, r) => (r + 0.5) / DARK_RANKS < PLAY_RED.share).reduce((a, b) => a + b, 0) / 20000;
-    expect(Math.abs(red - PLAY_RED.share)).toBeLessThan(0.03);
+    const red = counts.filter((_, r) => (r + 0.5) / DARK_RANKS < 0.7).reduce((a, b) => a + b, 0) / 20000;
+    expect(Math.abs(red - 0.7)).toBeLessThan(0.03);
   });
 
-  it("is strong red at a gain that keeps it red through the tone map, and off where a film has its own windows", () => {
-    expect(PLAY_RED).toEqual({ share: 0.7, gain: 1 });
-    expect(playRedUniform(PLAY_RED)).toEqual([0.7, 1, 0, 1]);
-    expect(playRedUniform(null)).toEqual([0, 0, 0, 1]);
-    expect(emptyTownReady().townRed).toEqual([0, 0, 0, 0]);
-  });
-
-  it("leaves no slot unfilled in its shader code, and breathes by the frame's wing clock alone", () => {
-    for (const code of [RED_DEFS_CODE, RED_PANE_CODE, RED_BACKING_CODE]) {
-      expect(code).not.toContain("${");
-      expect(code).not.toMatch(/__[A-Z_]+__/);
-      expect(code).not.toContain("/*");
+  it("uses warm light at both ends of the tint range and leaves walk-in rooms alone", () => {
+    const endpoints = [...HOURS_CODE.matchAll(/let bulb=mix\(vec3f\((.*?)\),vec3f\((.*?)\),/g)];
+    expect(endpoints).toHaveLength(2);
+    for (const match of endpoints) for (const rgb of match.slice(1)) {
+      const [r, g, b] = rgb.split(",").map(Number) as [number, number, number];
+      expect(g / r).toBeGreaterThan(0.55);
+      expect(g).toBeLessThan(r);
+      expect(b).toBeLessThan(g);
+      expect(b / r).toBeGreaterThan(0.25);
     }
-    expect(RED_DEFS_CODE).toContain("fn townRedBreath(");
-    expect(RED_PANE_CODE).toContain("townRedBreath(");
-    expect(RED_PANE_CODE).toContain("wingTime");
+    expect(hoursCodeFor(false, true)).not.toContain("let luminance=dot(townGlowC");
+  });
+
+  it("requires a scripted window light and never pulses in ordinary play", () => {
+    expect(emptyTownReady().townWindowLight).toEqual([0, 0, 0, 0]);
+    expect(RED_PANE_CODE).toMatch(/^if\(material.townWindowLight.w>0.0&&tsSeed/);
+    expect(RED_PANE_CODE).toContain("material.townWindowLight.xyz");
+    expect(RED_PANE_CODE).not.toMatch(/__|wingTime|townRedBreath/);
+    expect(HOURS_CODE).not.toContain("TOWN_RED_COLOUR");
   });
 });

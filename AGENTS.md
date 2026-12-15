@@ -15,8 +15,9 @@ server. See [`README.md`](README.md) for what it is and [`ARCHITECTURE.md`](ARCH
 
 ## Starting development work
 
-Before writing code for a new task, create a fresh git worktree branched from the latest
-`origin/main`:
+Before writing code for a new task, fetch the latest `origin/main` and create a fresh Git worktree.
+Use the repository convention below unless your agent requires a managed worktree directory. In that case,
+substitute its dedicated checkout path for `.claude/worktrees/<name>` in the same command.
 
 ```bash
 git fetch origin
@@ -24,7 +25,7 @@ git worktree add -b worktree-<name> .claude/worktrees/<name> origin/main
 ```
 
 - Always branch from freshly fetched `origin/main` — never from the local checkout's HEAD, and never reuse an existing worktree or branch for new work.
-- One worktree per task; convention is directory `.claude/worktrees/<name>` on branch `worktree-<name>`.
+- Use one worktree per task on branch `worktree-<name>`. Use `git worktree list` to find checkouts across agents.
 - The default branch is `main` (there is no `master`).
 - `.claude/worktrees/` is gitignored. Skills live in `.agents/skills/`; `.claude/skills` is a symlink to it so Claude Code discovers them.
 
@@ -95,7 +96,7 @@ worktree, symlink or `node_modules`. If it is not mounted, ask.
 | `docs/` | Design docs and verification notes, grouped by subject. Does not exist until the first doc is written (git holds no empty folder); every file is named `YYYY-MM-DD-<topic>.md`; see [Docs](#docs). |
 | `.agents/skills/` | Agent skills. `.claude/skills` is a symlink to it so Claude Code discovers them. |
 | `.claude/settings.json` | Imports the shared skill plugins from [`csarkosh/skills-general`](https://github.com/csarkosh/skills-general); see [Skills](#skills). |
-| `.github/workflows/test.yml` | CI, **started by hand only**: the game's Git LFS files brought from the Actions cache (`lfs`), typecheck and lint (`static`), the tools suite (`tools`), the client suite shared among three runners by what its files cost (`client`, a matrix; `client/test/setup/shards.ts`), with its test time limits scaled by `TEST_TIME_SCALE` and the LFS files checked out, the client built as the deploy builds it (`build`), and a final `gates` job that fails unless the others passed. `npm run gate` dispatches it on the pushed branch for every change outside tooling and docs, and follows it (the `github-push` skill). |
+| `.github/workflows/test.yml` | CI, **started by hand only**: the game's Git LFS files brought from the Actions cache (`lfs`), typecheck and lint (`static`), the tools suite (`tools`), the client suite shared among up to eight runners by what its files cost, reusing verified unchanged tests from a passing parent when possible (`client`, a matrix; `client/test/setup/shards.ts`), with its test time limits scaled by `TEST_TIME_SCALE` and the LFS files checked out, the client built as the deploy builds it (`build`), and a final `gates` job that fails unless the others passed. `npm run gate` dispatches it on the pushed branch for every change outside tooling and docs, and follows it (the `github-push` skill). |
 | `AGENTS.md` | This file. `CLAUDE.md` points here. |
 | `README.md` | Human-facing overview of the game. |
 | `ARCHITECTURE.md` | The engine and what the game hands it, the town (site, plan, ground, drawing, collision, start), the car, the title page, hosting, and what is still scaffold and unfinished. |
@@ -187,7 +188,10 @@ Shared skills, imported from the [`csarkosh/skills-general`](https://github.com/
 - `general:doc-preview` — opening a repo document (spec, research note, design doc) as a styled page in Chrome on this machine, without publishing it. Claude Code and Codex.
 - `general-claude:doc-artifact` — publishing a repo document as a claude.ai Artifact. Claude Code only.
 
-To change a shared skill, change it in `skills-general`, not here. Claude Code reads the import from `.claude/settings.json`; on a machine that has never installed the plugins, run `claude plugin install general@csarkosh` and `claude plugin install general-claude@csarkosh` once. Codex has no per-repository import, so install once per machine with `codex plugin marketplace add csarkosh/skills-general` and `codex plugin add general@csarkosh`.
+Maintain shared skills in `skills-general`. Use the installation instructions for your agent.
+
+- Claude Code reads the import from `.claude/settings.json`; on a machine that has never installed the plugins, run `claude plugin install general@csarkosh` and `claude plugin install general-claude@csarkosh` once.
+- Codex has no per-repository import, so install once per machine with `codex plugin marketplace add csarkosh/skills-general` and `codex plugin add general@csarkosh`.
 
 Read a skill's `SKILL.md` before using it.
 

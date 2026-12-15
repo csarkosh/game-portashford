@@ -174,7 +174,11 @@ export class ShardSequencer extends BaseSequencer {
 
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { index, count } = this.ctx.config.shard!;
-    return this.byPath(files, dealShards(files.map((f) => this.pathOf(f)), count)[index - 1]!);
+    // Only skip explicitly verified paths. Anything Vitest discovers beyond
+    // the planner's inventory still runs. Local and full runs omit nothing.
+    const reused = new Set<string>(JSON.parse(process.env.PORT_REUSED_TESTS || "[]"));
+    const paths = files.map((f) => this.pathOf(f)).filter((path) => !reused.has(path));
+    return this.byPath(files, dealShards(paths, count)[index - 1]!);
   }
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {

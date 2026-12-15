@@ -13,6 +13,18 @@ export const LOADING_CLASS = "opening-up";
 
 /** The rules, exported so a test can read them without a DOM. */
 export const CHROME_STYLE = `
+  /* WebKit can select the entire game on the second tap, even when
+     the canvas has touch-action: none. Leave both taps for the game. */
+  html:has(.touch.on), body:has(.touch.on) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body:has(.touch.on) :is(input, textarea, [contenteditable]) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-tap-highlight-color: initial;
+  }
   body .mute {
     z-index: 110;
     transition: top 300ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms cubic-bezier(0.2, 0, 0, 1), background 80ms ease-out;

@@ -1,0 +1,1 @@
+out.vStump=position;

@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Port Ashford • Highway towns</title>
+<style>
+body{margin:0;background:#0b1318;color:#f1eee3;font:14px/1.5 system-ui}canvas{display:block;width:100%;height:100vh;object-fit:contain;touch-action:none}header,footer{position:fixed;left:18px;background:#0a1319e8;padding:14px 18px;border-radius:7px;max-width:85vw}header{top:18px}footer{bottom:18px}h1{font:26px Georgia;margin:4px 0 10px}small{letter-spacing:.15em;color:#b1d3ce}button,input,select{background:#1d383d;color:inherit;border:1px solid #467077;padding:5px;border-radius:4px;font-size:14px}input{width:78px}button{cursor:pointer}#status{white-space:pre-wrap;color:#ffe7b8}body.clean header,body.clean footer{display:none}
+</style>
+<canvas></canvas><header><small>PORT ASHFORD · COASTAL FIXTURE</small><h1>Highway towns</h1>
+<form><input type="hidden" name="towns" value="1"><label>Seed <input type="number" name="seed" required></label>
+<label>Window <input type="number" name="window" value="0" required></label>
+<select name="tier" aria-label="Quality"><option>high</option><option>low</option></select> <button>Load</button></form>
+<p><select id="shot" aria-label="View"></select> <select id="hour" aria-label="Time"><option value="12">Day</option><option value="18.6">Dusk</option><option value="22">Night</option></select></p>
+<div id="status">Use ?towns=1 to enable the sandbox.</div></header>
+<footer>WASD to walk · Drag to look · Shift to hurry · H to hide controls</footer>
+<script type="module">
+if(import.meta.env.DEV && new URLSearchParams(location.search).get("towns")==="1"){
+  const status=document.querySelector("#status");
+  status.textContent="Preparing the shore…";
+  import("./src/highwayTown/main.ts").then(m=>m.run()).catch(e=>{document.body.classList.remove("clean");status.textContent=String(e);console.error(e)});
+}
+</script></html>
