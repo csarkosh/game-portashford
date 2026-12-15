@@ -43,9 +43,9 @@ const PINNED: Record<string, string> = {
   "6:6:grocery:market": "37499v 23556t 72ced79c | through 8v 4t c49e1775 | outside 560v 280t c2e0f09d",
   "6:7:grocery:market": "30060v 19494t 94c18801 | through 8v 4t 9334fca1 | outside 556v 278t 7f32325f",
   "6:8:grocery:mercantile": "39045v 25065t 6ad6f784 | through 12v 6t 87a63543 | outside 552v 276t 40245c11",
-  "highway:4": "2446v 1258t 5a7d90d4",
-  "highway:9": "2735v 1461t 12464d33",
-  "highway:16": "2774v 1452t 8feeac9d",
+  "highway:4": "2446v 1258t 642eeb5f",
+  "highway:9": "2735v 1461t bccd4f5c",
+  "highway:16": "2774v 1452t 82c90a7e",
 };
 const ACTUAL: Record<string, string> = {};
 
@@ -74,6 +74,7 @@ describe("the builder's meshes, pinned", () => {
     }
     expect(HIGHWAY_CELL).toBeGreaterThan(0);
     expect(real).toBeGreaterThan(0);
-    for (const k of [4, 9, 16]) expect(ACTUAL[`highway:${k}`], `highway:${k}`).toBe(PINNED[`highway:${k}`]);
+    const changed = [4, 9, 16].map(k => `highway:${k}`).filter(k => ACTUAL[k] !== PINNED[k]);
+    expect(changed.map(k => `${k}: ${ACTUAL[k]}`)).toEqual([]);
   }, timeLimit(120_000));
 });

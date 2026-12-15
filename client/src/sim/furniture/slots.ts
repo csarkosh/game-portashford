@@ -22,7 +22,8 @@ import {
   FURNITURE_RAIL_FRONT, FURNITURE_SLOT_STATIONS, FURNITURE_STATION,
 } from "../town/furnitureTuning.js";
 import { planFor } from "../town/planFor.js";
-import { inMouth, meetsMouth, mouthSpansAt, stopsEpochAsked } from "../roadside/mouth.js";
+import { CROSS_HALF } from "../roadside/tunables.js";
+import { MOUTH_MARGIN, inMouth, meetsMouth, mouthSpansAt, stopsEpochAsked } from "../roadside/mouth.js";
 import { ASK } from "../roadside/windows.js";
 import { regs, type R3 } from "../town/regs.js";
 import { highwayVillageOf } from "../villages/lookup.js";
@@ -172,6 +173,11 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
   reachOf(seed);
   // A highway village's length leaves the land side open (its frontage lane): no post, sign or rail there (`villages/highway.ts`).
   const hv = highwayVillageOf(seed, floor((slot * SLOT_LENGTH + SLOT_LENGTH / 2) / VH_WINDOW));
+  // Keep the opening between the shoulder and the crossing clear on the
+  // seaward side. Leave the rails on all other panels alone.
+  const access = hv?.access;
+  const gapLo = access ? Math.min(access.road.z, access.boards.z) - CROSS_HALF - MOUTH_MARGIN : Infinity;
+  const gapHi = access ? Math.max(access.road.z, access.boards.z) + CROSS_HALF + MOUTH_MARGIN : -Infinity;
   const vLo = hv === null ? Infinity : hv.zA;
   const vHi = hv === null ? -Infinity : hv.zB;
   const j0 = slot * SLOT_PANELS;
@@ -210,6 +216,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
       const mid = (z0 + z1) / 2;
       if (inReach(mid)) continue;
       if (mouths !== null && meetsMouth(mouths, z0, z1, sgn)) continue;
+      if (side === SEA && z1 > gapLo && z0 < gapHi) continue;
       if (side === LAND && z1 > vLo && z0 < vHi) continue;
       // The sea side's run along a drop: whole panels, clear of every deck's end.
       let lo = z0;
@@ -277,7 +284,7 @@ export function buildSlot(seed: number, slot: number, t: SlotTable): void {
     const z50 = k * S;
     t.marker[e] = (z50 % FURNITURE_KM === 0 ? 1 : 0) | (z50 % FURNITURE_MILE === 0 ? 2 : 0);
     if (blocked(seed, z)) continue;
-    const seaOpen = mouths === null || !inMouth(mouths, z, -1);
+    const seaOpen = (z < gapLo || z > gapHi) && (mouths === null || !inMouth(mouths, z, -1));
     const landOpen = (mouths === null || !inMouth(mouths, z, 1)) && !inCross(bridges, z) && !(z >= vLo && z <= vHi);
     t.sea[e] = !seaOpen ? NOTHING : railAt(SEA, z, e * STEPS) ? ON_RAIL : DELINEATOR;
     t.land[e] = !landOpen ? NOTHING : railAt(LAND, z, e * STEPS) ? ON_RAIL : DELINEATOR;

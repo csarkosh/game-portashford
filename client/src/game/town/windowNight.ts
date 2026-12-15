@@ -45,7 +45,7 @@ export const RED_LIT_GROUP = 3;
 export const RED_LIT_KEYS = Math.ceil(ON_STEPS / RED_LIT_GROUP);
 /**
  * A window's red key (`playRed.ts`), or -1 for none: a never-lit window's is its code's rank, 0 to `DARK_RANKS - 1`; a lit window's is
- * `DARK_RANKS` plus its on-step's group of `RED_LIT_GROUP`, 0 to `RED_LIT_KEYS - 1`, as `shaders/townRedBacking.wgsl` reads it off the code; `NEVER_CODE` (broken,
+ * `DARK_RANKS` plus its on-step's group of `RED_LIT_GROUP`, 0 to `RED_LIT_KEYS - 1`, as the film glass reads it; `NEVER_CODE` (broken,
  * boarded, no window) has none. A window's pane carries it (`buildingKit.ts`, `pane`), so the glass knows which window it is in.
  */
 export function redKeyOf(code: number): number {

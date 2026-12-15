@@ -142,7 +142,7 @@ function edgeOffset(key: number, z: number, wear: number): number {
   const slow = vnoise(key, z, 7) - 0.45;
   const fine = hashS(key, Math.floor(z / 2), 0, 3);
   const bite = hashN(key, Math.floor(z / 2), 0, 4) < 0.12 * wear ? -0.12 : 0;
-  return Math.max(-0.2, Math.min(0.22, slow * 0.34 + fine * 0.05 + bite));
+  return Math.max(-0.2, Math.min(0.22, slow * 0.45 + fine * 0.095 + bite));
 }
 
 /** The asphalt's half width on a side (`sg` 1 or -1) at z: ragged out of the strip, the more the narrower, and exactly the bed's inside it. */
@@ -201,6 +201,15 @@ function lookOf(env: HighwayEnv, st: Stretch): Over & { tint: Rgb; layer: "aspha
   const across = (q: readonly [number, number, number]): number => Math.abs(q[0] - env.centre(q[2])) / nominalHalf(env.full, q[2]);
   const dirt = (q: readonly [number, number, number]): number => clamp01(0.02 + 0.08 * st.wear + (0.1 + 0.25 * (1 - USE * 0.6)) * smooth(0.55, 1, across(q)));
   const wear = (q: readonly [number, number, number]): number => clamp01((0.02 + 0.12 * st.wear * (1 - USE * 0.5)) * smooth(0.6, 1.05, across(q)));
+  if (!env.near) {
+    // Encode distance to the actual chipped edge in the moss weight.
+    // The final 0.09 m lies over the gravel underlap.
+    const lip = (q: readonly [number, number, number]): number => {
+      const u = q[0] - env.centre(q[2]);
+      return 0.1 * clamp01(Math.abs(u) / asphaltHalf(env, u < 0 ? -1 : 1, q[2]));
+    };
+    return { layer: st.layer, tint: st.tint, frame: st.frame, dirt, dirtKind: "damp", wear: lip };
+  }
   return { layer: st.layer, tint: st.tint, frame: st.frame, dirt, wear };
 }
 
@@ -280,7 +289,7 @@ function layRow(env: HighwayEnv, st: Stretch, look: Over & { tint: Rgb; layer: "
     const inB = Math.min(eB - under, ROAD_BED_HALF);
     const dirt = (q: readonly [number, number, number]): number => clamp01(0.18 + 0.7 * smooth(RURAL_HALF, ROAD_BED_HALF, Math.abs(q[0] - env.centre(q[2]))));
     const wear = (q: readonly [number, number, number]): number => clamp01(0.05 + 0.35 * smooth(RURAL_HALF + 0.3, ROAD_BED_HALF, Math.abs(q[0] - env.centre(q[2]))));
-    const over: Over = { layer: "gravel", rank: RANK.under, group: "shoulder", tint: [0.95, 0.9, 0.82], frame: st.frame, dirt, wear };
+    const over: Over = { layer: "gravel", rank: RANK.under, group: "shoulder", dirtKind: "damp", tint: [0.95, 0.9, 0.82], frame: st.frame, dirt, wear };
     env.pave([[ca + sg * inA, za], [ca + sg * ROAD_BED_HALF, za], [cb + sg * ROAD_BED_HALF, zb], [cb + sg * inB, zb]], ROADWAY_LIFT - 0.004, GRAVEL, over);
   }
   if (!env.marks) return;

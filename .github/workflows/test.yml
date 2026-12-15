@@ -2,7 +2,7 @@ name: test
 
 # The same gates as `npm run typecheck && npm run lint && npm test`, split into jobs so each one
 # reports on its own, with a build of the client as the deploy builds it. The commands are the
-# root package.json's, so a local run and this one test the same thing, with one difference: the
+# root package.json's, so a local run and this one test the same thing. A green parent can supply verified unchanged client results. The
 # runners are shared machines slower than the development one, so every test time limit is scaled
 # (TEST_TIME_SCALE). The workflow answers pass or fail, and no time measured here means anything
 # about the game's performance.
@@ -12,7 +12,7 @@ name: test
 # node_modules/@csarkosh/engine/tools/gate.mjs) dispatches it on the pushed branch with
 # `gh workflow run test.yml --ref <branch>` for every change outside tooling and docs, and follows
 # it to its end: its exit is the run's, which is this workflow's `gates` job. So the file's name
-# (test.yml), its trigger (workflow_dispatch, no inputs) and the name of its last job (gates) are
+# (test.yml), its trigger (workflow_dispatch, no required inputs) and the name of its last job (gates) are
 # what the gate holds to.
 #
 # The game's own models and textures are Git LFS objects (`.gitattributes`), and the client suite
@@ -23,6 +23,11 @@ name: test
 
 on:
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run every client test file even if the parent passed
+        type: boolean
+        default: false
 
 # One run per ref: a second dispatch on the same branch cancels the first, whose result nobody
 # will read.
@@ -103,11 +108,18 @@ jobs:
         run: npm run lint
 
   tools:
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reused: ${{ steps.plan.outputs.reused }}
+      shards: ${{ steps.plan.outputs.shards }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -115,20 +127,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:tools
+      - id: plan
+        name: Check for a green parent and trace the client tests' inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL_SUITE: ${{ inputs.full }}
+        run: node tools/ci/plan.mjs
 
-  # The client suite, shared among several runners: most of its time is in a few big files, so the shards are dealt by what
-  # each file costs (client/test/setup/shards.ts) and not by vitest's own cut. Every shard runs to its end whatever the others
-  # do, so one run reports every failure. It reads the car's model, an LFS object, so each shard restores the objects from the
-  # cache the lfs job fills. A shard added to the list below is all that adding a runner takes.
+  # A single plan for all runners. Test selection precedes the existing
+  # weighted sharding. An empty list means Vitest discovers the full suite.
   client:
-    needs: lfs
+    needs: [lfs, tools]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    # On one runner the suite took 42 to 59 minutes on 2026-12-04; a third of it is expected to take 15 to 25. This is the
-    # job's clock only: no test's own time limit is changed.
+        shard: ${{ fromJSON(needs.tools.outputs.shards) }}
     timeout-minutes: 45
     env:
       # Every test time limit, and vitest's defaults, times three: the engine's time-limit helper
@@ -136,6 +150,7 @@ jobs:
       # The factor is the smallest whole one that keeps a test measured on these runners well under
       # its limit; it is at most 10.
       TEST_TIME_SCALE: 3
+      PORT_REUSED_TESTS: ${{ needs.tools.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

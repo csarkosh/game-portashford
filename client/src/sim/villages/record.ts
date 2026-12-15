@@ -104,6 +104,8 @@ export const SITE_VALLEY = 0;
 export const SITE_HIGHWAY = 1;
 
 export class Village {
+  /** Absent from ordinary worlds and villages without a clear route. */
+  declare access?: import("../highwayTown/survey.js").Access;
   seed = 0;
   /** The frame the village is in. A valley's `k` is its valley; a highway village's is `VH_K0 + window`. */
   site = SITE_VALLEY;
