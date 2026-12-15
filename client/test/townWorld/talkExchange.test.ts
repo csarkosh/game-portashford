@@ -13,7 +13,7 @@ import { TALK } from "../../src/game/words.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
-import { INSIDE, insideRooms, OUTSIDE, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
+import { arriveIn, INSIDE, insideRooms, OUTSIDE, type Inside, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
 import { clearSaid, installRoomLife } from "../../src/game/town/room/roomLifeDebug.js";
 import { GAME_SEEDS } from "../inside/seeds.js";
@@ -246,10 +246,31 @@ describe("the session's side", () => {
     expect(calls).toEqual([["afterSync", WORLD, st, 1, me, c], ["afterSync", WORLD, st, 1, me, null], ["worldIn", 1, 2, 3], ["atRest", 4], ["dispose"]]);
     expect(heard).toEqual([]);
     // Every member it does not wrap is the inner side's own.
-    for (const k of Object.keys(inner)) if (!["worldIn", "atRest", "dispose", "afterSync"].includes(k)) expect((side as Record<string, unknown>)[k], k).toBe((inner as Record<string, unknown>)[k]);
+    for (const k of Object.keys(inner)) if (!["worldIn", "atRest", "dispose", "afterSync", "command"].includes(k)) expect((side as Record<string, unknown>)[k], k).toBe((inner as Record<string, unknown>)[k]);
     // An afterSync with no player or world is passed on too.
     side.afterSync(undefined as never, st, 1, undefined, null);
     expect(calls.at(-1)).toEqual(["afterSync", undefined, st, 1, undefined, null]);
+  }, timeLimit(60_000));
+});
+
+describe("the click at the room's door", () => {
+  const withButton = (down: boolean): InputCommand => cmd(down);
+  it("is the talk's, not the door's, while a person within reach is aimed at: the host's press is not sent", () => {
+    const s = setup();
+    const at = walker({ x: arriveIn(room).x, y: arriveIn(room).y, z: arriveIn(room).z });
+    // Nobody aimed at: the press goes on to the host and takes the player out.
+    const plain = s.side.command(withButton(true), at, WORLD);
+    expect((plain.buttons & INTERACT_BIT) !== 0).toBe(true);
+    TALK_FEED.line = TALK;
+    TALK_FEED.target = 7;
+    const shaped = s.side.command(withButton(true), at, WORLD);
+    expect((shaped.buttons & INTERACT_BIT) !== 0, "the host is not sent the press").toBe(false);
+    // The press is still the talk's.
+    s.time.now = 100;
+    s.side.afterSync(WORLD, stateOf(at), 1, at, withButton(false));
+    s.time.now = 100.2;
+    s.side.afterSync(WORLD, stateOf(at), 1, at, shaped);
+    expect(TALK_FEED.request).toBe(7);
   }, timeLimit(60_000));
 });
 

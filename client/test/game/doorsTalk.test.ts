@@ -33,8 +33,11 @@ describe("the talk line beside the door's", () => {
     expect(doorLine(walker(free, inside), seed)).toBeNull();
     TALK_FEED.line = TALK;
     expect(doorLine(walker(free, inside), seed)).toBe(TALK);
-    // At the room's door the door's line wins.
+    // At the room's door the door's line wins where no person is aimed at; with one aimed at, in reach, the talk wins.
     expect(doorLine(walker(arriveIn(room), inside), seed)).toBe(GO_OUT);
+    TALK_FEED.target = 4;
+    expect(doorLine(walker(arriveIn(room), inside), seed)).toBe(TALK);
+    TALK_FEED.target = -1;
     // At the counter spot: the buy line.
     const counter = spotsOf(room).find((sp) => sp.kind === "counter");
     if (counter !== undefined) {

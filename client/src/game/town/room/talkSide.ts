@@ -8,7 +8,7 @@
 import type { WalkSessionHost, WALK_SIDE } from "../../../game.js";
 import { INTERACT_BIT } from "../../../sim/car/tuning.js";
 import { FOOT } from "../../../sim/car/types.js";
-import { BUYING, INSIDE, isInRoom } from "../../../sim/inside/rooms.js";
+import { BUYING, INSIDE, isInRoom, roomDoorAt, roomOf } from "../../../sim/inside/rooms.js";
 import { drinksNow } from "../../../sim/needs/needs.js";
 import { loadTalkTable } from "../../../i18n/talkTable.js";
 import { doorLine } from "../../doors.js";
@@ -33,6 +33,8 @@ const REPLY_NEAR = TALK_RANGE + 1;
 export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, now: () => number = () => performance.now() / 1000): typeof WALK_SIDE {
   const soak: Soak = { wet: 0 };
   let wasDown = false;
+  // Whether the last command's press was taken by the talk (and so not sent on to the host).
+  let takenByTalk = false;
   let lastT = -1;
   let playedFor = 0;
   let tableAsked = false;
@@ -55,6 +57,17 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
   };
   return {
     ...inner,
+    /** At a room's door with a person within reach aimed at, the click is the talk's: the interact bit is not sent on, so the host's press does not take the player out. */
+    command(sample, me, world) {
+      const out = inner.command(sample, me, world);
+      takenByTalk = false;
+      if ((out.buttons & INTERACT_BIT) === 0 || me === undefined || world === undefined || me.ride.phase !== FOOT || me.inside.phase !== INSIDE) return out;
+      if (TALK_FEED.target < 0 || TALK_FEED.line !== TALK) return out;
+      const room = roomOf(world.forest.seed, me.inside.place);
+      if (room === undefined || !roomDoorAt(room, me.pos) || doorLine(me, world.forest.seed) !== TALK) return out;
+      takenByTalk = true;
+      return { ...out, buttons: out.buttons & ~INTERACT_BIT };
+    },
     worldIn(...args) {
       inner.worldIn(...args);
       reset();
@@ -104,7 +117,7 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
       TALK_FEED.seed = world.forest.seed;
 
       // The click: the interact button's rising edge while the line says "Click to talk" (and not within a second of the last).
-      const down = cmd === null ? wasDown : (cmd.buttons & INTERACT_BIT) !== 0;
+      const down = cmd === null ? wasDown : takenByTalk || (cmd.buttons & INTERACT_BIT) !== 0;
       const pressed = down && !wasDown;
       wasDown = down;
       if (pressed && t >= lockedUntil && TALK_FEED.target >= 0 && TALK_FEED.line === TALK && doorLine(self, world.forest.seed, state.players.values()) === TALK) {
