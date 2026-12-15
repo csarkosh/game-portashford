@@ -13,9 +13,9 @@ import { furnitureSlices } from "./roadsideGeometry.js";
 import type { RailDraw } from "./railParts.js";
 import { createStreamedPart, type PartReach, type StreamedPart } from "./streamedPart.js";
 
-/** The reaches, metres: built within 700 m of a slot (350 on the low tier), let go past 820 (470), the near level within 250 (125). */
-export const FULL_REACH: PartReach = { build: 700, release: 820, near: 250 };
-export const LOW_REACH: PartReach = { build: 350, release: 470, near: 125 };
+/** Build ahead of the driver and retain a single silhouette until the slot is released. */
+export const FULL_REACH: PartReach = { build: 1080, release: 1240, near: 1240 };
+export const LOW_REACH: PartReach = { build: 650, release: 770, near: 770 };
 
 /** A slot of the road: its index, its two ends in z and the centre line's x at each. */
 export type Slot = { readonly slot: number; readonly z0: number; readonly z1: number; readonly x0: number; readonly x1: number };

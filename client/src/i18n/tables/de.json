@@ -587,7 +587,24 @@
   "Eh, the check-in can wait till later.": "Na, das Einchecken kann bis später warten.",
   "Grocery": "Lebensmittel",
   "The grocery": "Der Lebensmittelladen",
-  "One moment.": "Einen Moment."
+  "One moment.": "Einen Moment.",
+  "Morning. Checking in?": "Morgen. Einchecken?",
+  "Afternoon. You checking in?": "Tag. Wollen Sie einchecken?",
+  "Evening. Need a room?": "Abend. Brauchen Sie ein Zimmer?",
+  "Late one, huh. Checking in?": "Spät dran, was? Einchecken?",
+  "Here you go. Up the stairs, number's on the tag.": "Bitte schön. Die Treppe rauf, die Nummer steht auf dem Anhänger.",
+  "Here you go. Down the walkway, number's on the tag.": "Bitte schön. Den Laubengang runter, die Nummer steht auf dem Anhänger.",
+  "[Keys clink. The tag says {n}.]": "[Schlüssel klirren. Auf dem Anhänger steht {n}.]",
+  "Coffee's on all night. Gonna need it, in this rain.": "Kaffee gibt's die ganze Nacht. Bei dem Regen brauchen Sie den.",
+  "Fog rolled in off the bar. Watch yourself on the docks.": "Der Nebel ist von der Sandbank her aufgezogen. Passen Sie auf den Stegen auf.",
+  "Ice machine's out back. Checkout's at eleven.": "Die Eismaschine ist hinten draußen. Auschecken bis elf.",
+  "Ring the bell if you need me. I'm just in the back.": "Klingeln Sie, wenn Sie was brauchen. Ich bin gleich hinten.",
+  "Thanks. I'll be careful.": "Danke. Ich pass auf.",
+  "Appreciate it.": "Danke Ihnen.",
+  "Welcome back.": "Willkommen zurück.",
+  "Still up, huh?": "Noch wach, was?",
+  "Still coming down out there?": "Schüttet's da draußen immer noch?",
+  "Buckets.": "Wie aus Eimern."
  },
  "signPatterns": [
   [

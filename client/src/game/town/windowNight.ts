@@ -39,6 +39,25 @@ export function isNever(code: number): boolean {
 export function darkRankOf(code: number): number {
   return code >= DARK_BASE && code < DARK_BASE + DARK_RANKS ? code - DARK_BASE : -1;
 }
+/** How many keys the windows lit in play take after the never-lit ones' `DARK_RANKS`: their on-steps in groups (a pane's packed seed has no room for all 50). */
+/** How many on-steps share one red key: three, so the 50 on-steps take 17 keys and every key fits a pane's packed seed under 1.5. */
+export const RED_LIT_GROUP = 3;
+export const RED_LIT_KEYS = Math.ceil(ON_STEPS / RED_LIT_GROUP);
+/**
+ * A window's red key (`playRed.ts`), or -1 for none: a never-lit window's is its code's rank, 0 to `DARK_RANKS - 1`; a lit window's is
+ * `DARK_RANKS` plus its on-step's group of `RED_LIT_GROUP`, 0 to `RED_LIT_KEYS - 1`, as the film glass reads it; `NEVER_CODE` (broken,
+ * boarded, no window) has none. A window's pane carries it (`buildingKit.ts`, `pane`), so the glass knows which window it is in.
+ */
+export function redKeyOf(code: number): number {
+  const dark = darkRankOf(code);
+  if (dark >= 0) return dark;
+  if (code === NEVER_CODE || code < NIGHT_BASE || code >= DARK_BASE) return -1;
+  return DARK_RANKS + Math.floor(Math.floor((code - NIGHT_BASE) / OFF_STEPS) / RED_LIT_GROUP);
+}
+/** Where a key stands in its own kind, 0 to 1: a window of key `key` is red in play when this is under the share (`redShareOf` in the shaders). */
+export function redPlace(key: number): number {
+  return key < DARK_RANKS ? (key + 0.5) / DARK_RANKS : (key - DARK_RANKS + 0.5) / RED_LIT_KEYS;
+}
 /** The metres over which the keep's share falls to the outside share (`townMaterial.ts`, `KEEP_TAPER`; a test holds that the two agree). */
 const KEEP_TAPER_M = 10;
 /** The share of never-lit windows a scene lights at (x, z): the keep's inside share, falling to its outside share over the circle's last `KEEP_TAPER` metres; the plain share with no circle. Mirrors `townDarkWindows.wgsl`. */

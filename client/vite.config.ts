@@ -5,6 +5,7 @@ import { mergeConfig } from "vite";
 import { defineConfig } from "vitest/config";
 import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
+import { coastalWorld } from "./coastalWorld.mjs";
 import { ShardSequencer } from "./test/setup/shards.js";
 
 /**
@@ -31,6 +32,8 @@ export default defineConfig(({ mode }) => mergeConfig(
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from
     // import.meta.env.BASE_URL, so no route code spells the prefix. Development serves at the root,
     // so the dev URL is http://localhost:5174/.
+    plugins: [coastalWorld()],
+    worker: { plugins: () => [coastalWorld()] },
     base: process.env.PORTASHTON_BASE ?? "/",
     server: {
       port: 5174,

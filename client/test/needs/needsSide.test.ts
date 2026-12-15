@@ -25,6 +25,8 @@ function setup(): { host: never; log: Log; time: { now: number } } {
       setDark: (d: boolean) => log.dark.push(d),
       setBlur: (px: number) => log.blur.push(px),
       setWet: (w: number) => log.wet.push(w),
+      setLids: () => undefined,
+      readyLids: () => undefined,
       setPrompt: (l: string | null) => log.prompt.push(l),
     },
   };

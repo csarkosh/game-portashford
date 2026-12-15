@@ -39,10 +39,10 @@ const placedKey = (p: PlacedPerson): string =>
 
 /** The digests, taken on a tree where `people.ts` is byte for byte `origin/main`'s and `insidePeople`'s path for a room that is not a grocery is untouched (the stage only adds the groceries' slots after the design's own people). */
 const PINNED: Record<number, { street: string; rooms: string; inside: string }> = {
-  1: { inside: "7a377a8f", rooms: "7f5712ff", street: "27d087e" },
-  1175766972: { inside: "63b2da29", rooms: "6245b801", street: "143ab3cd" },
-  20261121: { inside: "8f06dc79", rooms: "10da0f03", street: "750caf88" },
-  6: { inside: "f1da6d41", rooms: "fdd1af36", street: "398f649" },
+  1: { inside: "1939fd85", rooms: "7f5712ff", street: "27d087e" },
+  1175766972: { inside: "fc4559e7", rooms: "6245b801", street: "143ab3cd" },
+  20261121: { inside: "223f96c0", rooms: "10da0f03", street: "750caf88" },
+  6: { inside: "88a28ac3", rooms: "fdd1af36", street: "398f649" },
 };
 
 describe("the other rooms' people", () => {

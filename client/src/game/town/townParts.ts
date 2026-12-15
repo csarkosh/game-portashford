@@ -77,6 +77,7 @@ import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
 import { DRUNK_VIEW } from "../needs/drunkLook.js";
+import { sleepPose } from "../needs/sleepView.js";
 import { servedAt } from "../needs/served.js";
 import { isDrink, sipAt, type Sip } from "../needs/sips.js";
 import { drinksNow, levelOf, type Needs } from "../../sim/needs/needs.js";
@@ -1205,6 +1206,8 @@ export const townPartsWith = (
         // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
         pose.roll += DRUNK_VIEW.roll;
         pose.yaw += DRUNK_VIEW.yaw;
+        // Going to sleep and waking (`../needs/sleepView.ts`): the eye taken down onto the bed, last of all.
+        sleepPose(pose);
         return out;
       }
       armSway.reset();
