@@ -29,6 +29,7 @@ import { createTalkSide } from "./game/town/room/talkSide.js";
 import { INSIDE_COMMANDS } from "./game/doors.js";
 import { CLOCK_ASK, clockAt, startClock, stepClock } from "./game/dayClock.js";
 import { createSaveSide } from "./game/save/saveSide.js";
+import { coastalWeather, COASTAL_WEATHER } from "./game/weather/coast.js";
 import { createIndoorWeather } from "./game/insideWeather.js";
 import { playerPush, shapeCommand } from "./game/town/playerPush.js";
 import { townParts } from "./game/town/townParts.js";
@@ -116,6 +117,7 @@ function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld
   let framed = false;
   // The local player in a room has the weather with no rain (`insideWeather.ts`).
   const rain = createIndoorWeather(host);
+  const coast = !held && COASTAL_WEATHER ? coastalWeather(host) : null;
   const restart = (): void => {
     clock = startClock(host.base.hour);
   };
@@ -129,8 +131,8 @@ function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld
       // After a cold open that ended with no card, the session's sound comes on here (`game/playSound.ts`).
       if (!framed) playSound.framed();
       framed = true;
-      rain.step(state.players.get(localId)?.inside);
-      if (held) return;
+      const player = state.players.get(localId);
+      if (held) return rain.step(player?.inside);
       // A resumed game's hour (`game/save/saveSide.ts`), taken once.
       if (CLOCK_ASK.hour !== null) {
         clock = clockAt(host.base.hour, CLOCK_ASK.hour, state.tick, state.clockShift);
@@ -140,9 +142,10 @@ function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld
       clock = step.clock;
       // The title film steps the clock with no world.
       if (world !== undefined) world.clockBase = { hour: clock.baseHour, tick: clock.baseTick, shift: clock.baseShift };
-      if (step.push === null) return;
-      host.appliedHour = step.push;
-      host.renderer.setView(step.push, rain.weather());
+      if (step.push !== null) host.appliedHour = step.push;
+      const changed = coast !== null && player !== undefined && world !== undefined &&
+        coast(world, state, player.pos, step.push !== null);
+      rain.step(player?.inside, changed || step.push !== null);
     },
     applyOwnView: (name, args) => {
       // The cold open's own console words, outside it: they say so (the cold open's side answers them itself).
@@ -165,8 +168,12 @@ function walkSideOf(host: WalkSessionHost, held: boolean): SessionSide<WalkWorld
 }
 
 /** The session game's renderer, made with `town` as its one game part (play's `townParts`; the title film's has its own windows). */
-export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>): EmptyGame["renderer"] {
-  return (canvas, level, forest, options) => (holdStops(forest), createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, { ...options, floatsInWater: WALK_RULES.floatsInWater }, town));
+export function walkRenderer(town: RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi>, outdoorWeather = false): EmptyGame["renderer"] {
+  return (canvas, level, forest, options) => {
+    holdStops(forest);
+    const config = { ...options, floatsInWater: WALK_RULES.floatsInWater, coastalRain: outdoorWeather && COASTAL_WEATHER };
+    return createLiteRenderer<WalkState, Walker, NoPartsApi>(canvas, level, forest, config, town);
+  };
 }
 
 type EmptyGame = SessionGame<WalkWorld, WalkState, Walker, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud, WalkHost, WalkClient>;
@@ -181,7 +188,7 @@ export const EMPTY_GAME: EmptyGame = {
   weatherIsOwn: () => false,
   /** The game's look in the place of the engine's: no strokes, its own palette, weather and exposure (`look.ts`). */
   look: PORTASHTON_LOOK,
-  renderer: walkRenderer(townParts),
+  renderer: walkRenderer(townParts, true),
   // Play's own bus where Play made one (`game/playSound.ts`), else a new one.
   audio: () => playSound.session(),
   hud: createWalkHud,

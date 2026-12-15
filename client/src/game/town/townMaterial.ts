@@ -683,8 +683,8 @@ export const HOURS_CODE = hoursCodeFor(false);
 /**
  * The light of the nearest lamps (`lampLight.ts`), added to the glow of a layered surface: for each lamp in the list, the surface's own colour times the
  * lamp's colour and strength times a falloff (full out to `LAMP_FULL` of the range, then smooth to nothing at the range) times how much the surface faces
- * the lamp (a soft wrap, so a wall just past square is not black). The lamps are a list of uniforms (`lampP0`..: position and range, `lampC0`..: colour and strength) read into
- * private arrays only when there is a lamp (`townLamps`), so the day pays nothing. The glow is added before the fog, as the other glows are; the exposure
+ * the lamp (a soft wrap, so a wall just past square is not black). The lamps are a list of uniforms (`lampP0`..: position and range, `lampC0`..: colour and strength) read directly
+ * only when there is a lamp (`townLamps`), so the day pays nothing. The glow is added before the fog, as the other glows are; the exposure
  * follows the sky into the dark, so `LAMP_GAIN` was set by looking at the town at night.
  */
 export const LAMP_FULL = 0.25;
@@ -757,23 +757,24 @@ export function lampGroundShoulder(luminance: number): number {
 }
 export const LAMP_CODE = [
   "if(material.townLamps>0.5&&tsLayer>=0){",
-  `var tsLP:array<vec4<f32>,${MAX_LAMPS}>;var tsLC:array<vec4<f32>,${MAX_LAMPS}>;`,
-  ...Array.from({ length: MAX_LAMPS }, (_, i) => `tsLP[${i}]=material.lampP${i};tsLC[${i}]=material.lampC${i};`),
   "var tsLamp=vec3<f32>(0.0);var tsPool=vec3<f32>(0.0);",
   `let tsLwall=1.0-clamp(N.y,0.0,1.0);`,
-  "for(var li:i32=0;li<i32(material.townLamps+0.5);li=li+1){",
-  "let lp=tsLP[li];let lc=tsLC[li];let ld=lp.xyz-input.worldPos;let lr=length(ld);",
-  "if(lr<lp.w){",
-  `let lq=clamp((lr-lp.w*${f(LAMP_FULL)})/(lp.w*${f(1 - LAMP_FULL)}),0.0,1.0);let lf=1.0-lq*lq*(3.0-2.0*lq);`,
-  `let lw=clamp((dot(N,ld/max(lr,0.001))+${f(LAMP_WRAP)})/${f(1 + LAMP_WRAP)},0.0,1.0);`,
-  // A lamp on a pole throws down: a wall is lit by the share of the way down it lies from the lens, to a power; the ground is not touched.
-  `let lpt=clamp((lp.w-${f(LAMP_POLE_FROM)})/${f(LAMP_POLE_TO - LAMP_POLE_FROM)},0.0,1.0);let tsLelev=clamp(ld.y/max(lr,0.001),0.0,1.0);`,
-  `let tsLdown=1.0+(pow(max(tsLelev,0.0001),${f(LAMP_DOWN_POWER)})*${f(LAMP_WALL_GAIN)}-1.0)*(lpt*lpt*(3.0-2.0*lpt))*tsLwall;`,
-  `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw*tsLdown);`,
-  // The pool: on ground that faces up, under a lamp that hangs over it, out from its foot by a share of its range.
-  `let lh=length(ld.xz);let lpr=lp.w*${f(LAMP_POOL_REACH)};`,
-  `if(lh<lpr&&ld.y>0.5){let lt=1.0-lh/lpr;tsPool=tsPool+lc.rgb*(lc.w*lt*lt*(3.0-2.0*lt)*clamp(N.y,0.0,1.0));}}`,
-  "}",
+  // Fetch colour only for lamps which reach the surface. Dynamic indexing
+  // of two per-pixel arrays spills their contents on integrated GPUs.
+  ...Array.from({ length: MAX_LAMPS }, (_, i) => [
+    `if(material.townLamps>${i}.5){let lp=material.lampP${i};let ld=lp.xyz-input.worldPos;let lr2=dot(ld,ld);`,
+    `if(lr2<lp.w*lp.w){let lr=sqrt(lr2);let lc=material.lampC${i};`,
+    `let lq=clamp((lr-lp.w*${f(LAMP_FULL)})/(lp.w*${f(1 - LAMP_FULL)}),0.0,1.0);let lf=1.0-lq*lq*(3.0-2.0*lq);`,
+    `let lw=clamp((dot(N,ld/max(lr,0.001))+${f(LAMP_WRAP)})/${f(1 + LAMP_WRAP)},0.0,1.0);`,
+    // A lamp on a pole throws down: a wall is lit by the share of the way down it lies from the lens, to a power; the ground is not touched.
+    `let lpt=clamp((lp.w-${f(LAMP_POLE_FROM)})/${f(LAMP_POLE_TO - LAMP_POLE_FROM)},0.0,1.0);let tsLelev=clamp(ld.y/max(lr,0.001),0.0,1.0);`,
+    `let tsLdown=1.0+(pow(max(tsLelev,0.0001),${f(LAMP_DOWN_POWER)})*${f(LAMP_WALL_GAIN)}-1.0)*(lpt*lpt*(3.0-2.0*lpt))*tsLwall;`,
+    `tsLamp=tsLamp+lc.rgb*(lc.w*lf*lw*lw*tsLdown);`,
+    // The pool: on ground that faces up, under a lamp that hangs over it, out from its foot by a share of its range.
+    `let lh=length(ld.xz);let lpr=lp.w*${f(LAMP_POOL_REACH)};`,
+    `if(lh<lpr&&ld.y>0.5){let lt=1.0-lh/lpr;tsPool=tsPool+lc.rgb*(lc.w*lt*lt*(3.0-2.0*lt)*clamp(N.y,0.0,1.0));}}`,
+    "}",
+  ].join("")),
   // The ground's lamp light takes a soft shoulder in luminance, its hue kept; a wall takes none.
   `var tsLgl=tsBase0*tsLamp*${f(LAMP_GAIN)}+(tsBase0+vec3<f32>(${f(LAMP_POOL_LIFT)}))*tsPool*${f(LAMP_POOL_GAIN)};`,
   `let tsLgn=max(dot(tsLgl,vec3<f32>(0.2126,0.7152,0.0722)),0.00001);let tsLov=max(tsLgn-${f(LAMP_SHOULDER_KNEE)},0.0);`,

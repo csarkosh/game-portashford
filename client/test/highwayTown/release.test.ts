@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 it("ships Pearl and gives different world identities to builds with and without beach crossings", async () => {
   const production = parseEnv(readFileSync(new URL("../../.env.production", import.meta.url), "utf8"));
   expect(production.VITE_PEARL).toBe("1");
+  expect(production.VITE_COASTAL_WEATHER).toBe("1");
   expect(production.VITE_HIGHWAY_TOWNS).toBe("1");
   const tuning = async (value: string) => {
     vi.stubEnv("VITE_HIGHWAY_TOWNS", value);

@@ -25,7 +25,8 @@ export function indoors(inside: Inside | undefined): boolean {
 
 /** The weather a room's view is drawn in: the real one with no rain. */
 export function dry(real: WeatherParams): WeatherParams {
-  return { ...real, rain: 0 };
+  const room = { ...real, rain: 0 };
+  return "bank" in real ? Object.assign(room, { bank: 0, opening: 0 }) : room;
 }
 
 /** What the tracker reads of the page: the renderer to tell, the sound to hush, and the weather and hour the console and the clock last set. */
@@ -38,7 +39,7 @@ export type WeatherHost = {
 
 export type IndoorWeather = {
   /** One frame, before the sync: tells the renderer when the local player's view changes between a room's and the street's (or the console or a swapped renderer changed it under a room's). */
-  step(inside: Inside | undefined): void;
+  step(inside: Inside | undefined, refresh?: boolean): void;
   /** The weather to draw in now: what a push of the hour must carry. */
   weather(): WeatherParams;
 };
@@ -48,15 +49,16 @@ export function createIndoorWeather(host: WeatherHost): IndoorWeather {
   let renderer: unknown = null;
   let seen: WeatherParams | null = null;
   return {
-    step(inside) {
+    step(inside, refresh = false) {
       const want = indoors(inside);
       // Under a room's view the console's weather command, and a renderer made again, put the real rain back: it is put out again.
-      if (want === on && !(on && (host.appliedWeather !== seen || host.renderer !== renderer))) return;
+      if (!refresh && want === on && !(on && (host.appliedWeather !== seen || host.renderer !== renderer))) return;
+      const changed = want !== on;
       on = want;
       renderer = host.renderer;
       seen = host.appliedWeather;
       host.renderer.setView(host.appliedHour, on ? dry(seen) : seen);
-      host.ambient.setHush(on ? INDOOR_HUSH : 0);
+      if (changed) host.ambient.setHush(on ? INDOOR_HUSH : 0);
     },
     weather: () => (on ? dry(host.appliedWeather) : host.appliedWeather),
   };

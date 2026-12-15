@@ -68,7 +68,9 @@ describe("the cold-open game", () => {
     expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light), keep: true }), stage)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
-    expect(code("game.ts")).toContain("renderer: walkRenderer(townParts),");
+    // Only ordinary outdoor play opts into the compact rain map.
+    expect(code("game.ts")).toContain("outdoorWeather = false");
+    expect(code("game.ts")).toContain("renderer: walkRenderer(townParts, true),");
     // The rest is the empty game's: the level, the modes, the actions and the HUD. Its sound is the game's own with the scene's beside it
     // (`coldBus.ts`): play's bus never wears the scene's sound.
     for (const key of ["level", "modes", "actions", "hud", "weatherIsOwn"] as const) expect(game[key]).toBe(EMPTY_GAME[key]);

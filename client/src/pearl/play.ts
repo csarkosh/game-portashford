@@ -61,7 +61,7 @@ const playable: typeof EMPTY_GAME = {
           }
         }
       }};
-    });
+    }, true);
     // The normal mobile loop and the engine must never both throttle this view.
     const paced=options.paced===true && options.tier==="low";
     const view=render(canvas,level,forest,{...options,...(paced?{paced:false}:{}),look:{...look,weather:skyBreak(look.weather,look.hour,true,tier)}});

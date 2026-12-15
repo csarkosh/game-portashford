@@ -3,6 +3,7 @@
  * ground under it is lit and not blown. The shader's arithmetic has a pure form each (`lampFall`, `lampWrapShare`, `lampDownShare`, `lampGroundShoulder`), which is what is pinned here; the pictures are the owner's.
  */
 import { describe, expect, it } from "vitest";
+import { MAX_LAMPS } from "../../src/game/town/lampLight.js";
 import {
   LAMP_CODE,
   LAMP_DOWN_POWER,
@@ -92,5 +93,16 @@ describe("the pale ground under a lamp is lit and not blown", () => {
   it("is in the shader, on a surface that faces up", () => {
     expect(LAMP_CODE).toContain("tsLgl");
     expect(LAMP_CODE).toContain(`tsLgn-${LAMP_SHOULDER_KNEE}`);
+  });
+});
+
+it("samples each active lamp's own colour only inside its range", () => {
+  const lamps = LAMP_CODE.split("if(material.townLamps>").slice(2);
+  expect(lamps).toHaveLength(MAX_LAMPS);
+  lamps.forEach((block, i) => {
+    expect(block).toContain(`${i}.5){let lp=material.lampP${i};`);
+    const inRange = block.indexOf("if(lr2<lp.w*lp.w)");
+    expect(inRange).toBeGreaterThan(0);
+    expect(block.indexOf(`let lc=material.lampC${i};`)).toBeGreaterThan(inRange);
   });
 });

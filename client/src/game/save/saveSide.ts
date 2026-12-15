@@ -19,6 +19,7 @@ import { PORTASHTON_IDENTITY } from "../../identity.js";
 import { putCar } from "../car/carPlaces.js";
 import { WAKE_ASK } from "../needs/sleepScene.js";
 import { SPORT } from "../car/sportMode.js";
+import { resumeWeather, weatherTicks } from "../weather/clock.js";
 import { CLOCK_ASK, wrapHour } from "../dayClock.js";
 import { HAND_SWITCH } from "../hand/handSwitch.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
@@ -102,7 +103,7 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
       sport: SPORT.on,
       map: { waypoints: [...nav.waypoints], dest: nav.dest, next: nav.next },
     };
-    return steady(frame) ? saveOf(frame, world, now()) : null;
+    return steady(frame) ? { ...saveOf(frame, world, now()), weatherTicks: weatherTicks(w, w.state) } : null;
   }
 
   function write(): void {
@@ -156,6 +157,7 @@ export function createSaveSide(host: WalkSessionHost, base: Side, store: SaveSto
           WAKE_ASK.on = restoreSave(hostWorld, mine, s);
           host.input.setLook(mine.yaw, 0);
           CLOCK_ASK.hour = s.hour;
+          resumeWeather(hostWorld, hostWorld.state, s.weatherTicks ?? 0);
           HAND_SWITCH.on = false;
           WATCH_SEEN.on = false;
           SPORT.on = false;

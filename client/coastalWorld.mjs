@@ -32,18 +32,103 @@ function engineModule(id) {
     code = change(code,"[61, LOD_RING_1]", "[51, LOD_RING_1]");
     return change(code,"[nearRadius - 20, nearRadius]", "[nearRadius - (nearRadius <= LOD_RING_1 ? 26 : 48), nearRadius]");
   }
+  if (id.endsWith("/engine/src/game/lite/groundTextures.ts")) {
+    return change(readFileSync(id,"utf8"), "bytes: map.byteLength,", "pixels: map, bytes: map.byteLength,");
+  }
   if (id.endsWith("/engine/src/game/lite/renderer.ts")) {
     code ??= readFileSync(id,"utf8");
     code = change(code,"standing.blades?.cull(cullPose);","standing.forest?.look(cullPose); standing.blades?.cull(cullPose);");
     code = change(code, "frameFit.frame(frame.dt);", "frameFit.frame(frame.dt); postView.grove = (postView.grove ?? 0) + (Math.min(1, (canopyRead?.value ?? 0)*1.6)*(1-(light.sky?.night ?? 0)) - (postView.grove ?? 0)) * (1-Math.exp(-3*frame.dt));");
+    code = 'import { immersion } from "/src/game/weather/immersion.ts";\n'+code;
+    code = change(code, "const stared = side.stare(", `
+        postView.immersion = postView.coast?.bank > 0.001 && standing.cloudGround
+          ? immersion(standing.cloudGround.pixels, CLOUD_GROUND_SIZE, cloudSteps > 0 ? cloud.ground : null,
+              CLOUD_GROUND_SPAN, pose, coverAt, postView.driftX, postView.driftZ, postView.immersion, dt)
+          : undefined;
+        const stared = side.stare(`);
+    // The integral of the rotating wind direction moves the deck smoothly
+    // (3.2 m/s). The offsets stay bounded even across a long-running world.
+    code = change(code, "setFoliageWind(wind, windPlayers);", `
+      setFoliageWind(wind, windPlayers);
+      postView.coast = weather.dread === 0 && weather.bank !== undefined ? weather : null;
+      postView.sunHeight = light.sky?.sunDir.y ?? -1;
+      postView.driftX = 611.15 * wind.dirZ;
+      postView.driftZ = -611.15 * wind.dirX;`);
+    // Keep the same height samples in overlapping parts of the ground map
+    // as it recentres. Leave the directed cloud pass on its original grid.
+    code = change(code, "const build = cloudGroundPlanStep(cloudGroundPlan, pose.x, pose.z, over, trailDistanceNow, cloudMarchSteps(next) > 0);", `
+          const coastalBank = postView.coast?.bank > 0.001;
+          const cell = CLOUD_GROUND_SPAN / CLOUD_GROUND_SIZE;
+          const groundX = coastalBank ? Math.round(pose.x / cell) * cell : pose.x;
+          const groundZ = coastalBank ? Math.round(pose.z / cell) * cell : pose.z;
+          const build = cloudGroundPlanStep(cloudGroundPlan, groundX, groundZ, over, trailDistanceNow, cloudMarchSteps(next) > 0 || coastalBank);`);
+    // Low only needs the surface close to the player. At the map's
+    // 8 m refresh boundary it still contains the full 10.8 m fade.
+    code = change(code, "const mapSize = splashCoverMap(",
+      "const nearRain = options.coastalRain && tier === 'low'; const mapSize = nearRain ? { texels: 192, extent: 40, step: 8, ahead: 0 } : splashCoverMap(");
+    code = change(code, "createLiteRainMap(engine, scene, tier, mapSize)",
+      "createLiteRainMap(engine, scene, nearRain ? 'medium' : tier, mapSize)");
+    // coverAt follows the player while the camera hangs back behind the car.
+    code = change(code, "standing.splash?.update(weather, splashFrame);",
+      "splashFrame.focus = coverAt; standing.splash?.update(weather, splashFrame);");
     // Simulation positions are capsule centres. Contact starts at the sole.
     return change(code, "windPlayers[bending * 3 + 1] = player.pos.y;",
       "windPlayers[bending * 3 + 1] = player.pos.y - PLAYER_HALF.y;");
   }
+  if (id.endsWith("/engine/src/game/lite/rainSplash.ts")) {
+    code ??= readFileSync(id,"utf8");
+    // The low tier has no splash instances by default. Use a bounded
+    // subset of the medium list on its compact map (240 at full rain).
+    code = change(code, "const gain = splashLookGain(reach, far);",
+      "const gain = tier === 'low' ? 0.4 : splashLookGain(reach, far); const splashTier = tier === 'low' ? 'medium' : tier;");
+    code = change(code, "splashInstances(tier, gain)", "splashInstances(splashTier, gain)");
+    code = change(code, "splashesDrawn(w, tier, true, gain)", "splashesDrawn(w, splashTier, true, gain)");
+    code = change(code, "const values = emptySplashStageUniforms();",
+      "const values = { ...emptySplashStageUniforms(), splashFocus: [0,0,0] };");
+    return change(code, "splashUniforms(frame.eye, w,", `
+      values.splashFocus[0] = frame.focus.x;
+      values.splashFocus[1] = frame.focus.z;
+      values.splashFocus[2] = w.dread === 0 && w.bank !== undefined ? 1 : 0;
+      splashUniforms(frame.eye, w,`);
+  }
+  if (id.endsWith("/engine/src/game/lite/lineOnly.ts")) {
+    // Low draws ink directly to the canvas without the volumetric pass.
+    code = change(readFileSync(id,"utf8"), "const layout = passLayout(record);",
+      "record.coastBank = [0]; record.coastLens = [0,0,0]; record.coastHorizon = [0,0,0,0]; const layout = passLayout(record);");
+    return change(code, "setLineWater(view, level, on, seconds) {",
+      `setLineWater(view, level, on, seconds) {
+      record.coastBank[0] = view.coast?.bank ?? 0;
+      record.coastLens[0] = view.immersion ?? 0;
+      record.coastLens[1] = (view.driftX ?? 0) * 0.14;
+      record.coastLens[2] = (view.driftZ ?? 0) * 0.14;
+      const horizon = record.coastHorizon;
+      const scale = Math.tan(view.fov / 2);
+      horizon[0] = view.forward.y;
+      horizon[1] = view.right.y * scale * view.aspect;
+      horizon[2] = view.up.y * scale;
+      horizon[3] = view.sunHeight ?? -1;`);
+  }
   if (id.endsWith("/engine/src/game/lite/postChain.ts")) {
     code ??= readFileSync(id,"utf8");
-    code = change(code,"...emptyFarSoftUniforms(),", "...emptyFarSoftUniforms(), grove: [0],");
-    return change(code,'write("farSoft", records.farSoft);','records.farSoft.grove[0] = view.grove ?? 0; write("farSoft", records.farSoft);');
+    code = change(code,"...emptyFarSoftUniforms(),", "...emptyFarSoftUniforms(), grove: [0], coast: [0,0,0,0], coastDrift: [0,0], coastEye: [0],");
+    // One scalar fits between shadeMonster and halfTexel in the existing
+    // 512-byte grade layout. Its clock already advances independently of input.
+    code = change(code,"...emptyGradeUniforms(),", "...emptyGradeUniforms(), coastLens: [0],");
+    code = change(code,'write("grade", records.grade);',`
+      const wetLens = Math.min(1, Math.max(0, ((view.immersion ?? 0) - 0.004) / 0.038));
+      records.grade.coastLens[0] = (view.coast?.bank ?? 0) * wetLens * wetLens * (3 - 2 * wetLens);
+      write("grade", records.grade);`);
+    return change(code,'write("farSoft", records.farSoft);',`
+      const f = records.farSoft, w = view.coast;
+      f.coast[0] = w?.bank ?? 0;
+      f.coast[1] = w?.opening ?? 0;
+      f.coast[2] = w?.rain ?? 0;
+      f.coast[3] = w ? view.sunHeight : 0;
+      f.coastEye[0] = view.immersion ?? 0;
+      f.coastDrift[0] = view.driftX ?? 0;
+      f.coastDrift[1] = view.driftZ ?? 0;
+      f.grove[0] = (view.grove ?? 0) * (1 - 0.64*f.coast[2] - 0.33*f.coast[0]);
+      write("farSoft", records.farSoft);`);
   }
   if (id.endsWith("/engine/src/game/frameSize.ts")) {
     code ??= readFileSync(id,"utf8");
@@ -265,8 +350,65 @@ export function coastalWorld() {
     name: "port-ashford-coast",
     enforce: "pre",
     load(id) {
-      if (id.endsWith(".ts") && id.includes("/engine/src/")) return engineModule(id);
-      if (!(id.endsWith("/engine/src/game/shaders/forest/moss.wgsl?raw") || id.endsWith("/engine/src/game/shaders/post/farSoft.fragment.wgsl?raw") || id.endsWith("/engine/src/game/shaders/forest/foliage.wgsl?raw") || id.includes("/engine/src/game/shaders/terrain/") || id.includes("/engine/src/game/shaders/sea/")) || !id.endsWith(".wgsl?raw")) return;
+      // Vite versions engine imports on a fresh dev checkout. Keep the
+      // shader slots and their TypeScript uniforms on the same build path.
+      const moduleId = id.replace(/\?v=[a-z0-9]+$/i, "");
+      if (moduleId.endsWith(".ts") && moduleId.includes("/engine/src/")) return engineModule(moduleId);
+      const weatherPiece = name => {
+        const path = resolve(src,"game/weather",name+".wgsl");
+        this.addWatchFile(path);
+        return readFileSync(path,"utf8");
+      };
+      // Distort the finished scene. Bending depth UVs would interpolate
+      // sky (zero) with treetops, pulling their ink back into the foreground.
+      if (id.endsWith("/engine/src/game/shaders/post/grade.fragment.wgsl?raw")) {
+        const source = readFileSync(id.split("?")[0],"utf8");
+        return "export default "+JSON.stringify(change(source,"let vUV=input.vUV;",weatherPiece("refraction")));
+      }
+      // The nearest point in the edge filter owns both halves of a stroke.
+      // Fade distant contrast even on Low, where there is no air composite.
+      const lowInk = id.endsWith("/engine/src/game/shaders/post/lineOnly.fragment.wgsl?raw");
+      if (lowInk || id.endsWith("/engine/src/game/shaders/post/finishLine.wgsl?raw")) {
+        let source = readFileSync(id.split("?")[0],"utf8");
+        if (lowInk) {
+          source = change(source,
+            "return vec4<f32>(mix(c.rgb,c.rgb*u.finishLine.xyz,${lineMeasure}*u.finishLine.w),c.a);",
+            weatherPiece("horizon"));
+        }
+        const bank = lowInk ? "u.coastBank" : "u.coast.x";
+        return "export default "+JSON.stringify(change(source,
+          "return vec2<f32>(pow(far.z,t),mix(1.0,far.w,t));", `
+  let metres=1.0/max(largest,1e-9);
+  let contrast=exp(-${bank}*max(metres-5.0,0.0)*${lowInk ? "0.049" : "0.030"});
+  return vec2<f32>(pow(far.z,t),mix(1.0,far.w,t)*contrast);`));
+      }
+      if (id.includes("/engine/src/game/shaders/rainSplash/") && id.endsWith(".wgsl?raw")) {
+        const file = id.split("?")[0];
+        let source = readFileSync(file,"utf8");
+        if (file.endsWith("/varyings.wgsl")) {
+          source = change(source,"@location(3)splashUv:vec2<f32>",
+            "@location(3)splashUv:vec2<f32>,@location(4)impact:vec4f");
+        } else if (file.endsWith("/disc.wgsl") || file.endsWith("/wedge.wgsl")) {
+          source = change(source,"let sXZ=", "var sXZ=");
+        } else if (file.endsWith("/rainSplash.vertex.wgsl")) {
+          source = change(source, "${place}", "${place}\n"+weatherPiece("impact.place"));
+          source = change(source, "let positionUpdated=sp+(sRight*input.position.x+sUp*input.position.y)*sSize;",
+            weatherPiece("impact.vertex"));
+          // Keep the engine's map/sea rejection, rain intensity, sun and lamp.
+          source = change(source, "out.splashPhase=sPhase;", `
+            if(u.splashFocus.z>0.5){
+              let through=select(1.0,sTex.g,sTex.b>0.0);
+              out.splashAlpha*=proximity*through*mix(1.42,2.33,splashSeed.w)*smoothstep(0.18,0.52,sDist);
+            }
+            out.splashPhase=sPhase;`);
+        } else if (file.endsWith("/rainSplash.fragment.wgsl")) {
+          source = change(source,"let emissiveColor=u.splashEmissive;",
+            "let emissiveColor=mix(u.splashEmissive,vec3f(0.86,0.93,1.0),select(0.0,0.65,input.impact.x>0.0));");
+          source = change(source,"color.a*=sRing*input.splashAlpha;",weatherPiece("impact.fragment"));
+        } else return;
+        return "export default "+JSON.stringify(source);
+      }
+      if (!(id.endsWith("/engine/src/game/shaders/rain/rain.vertex.wgsl?raw") || id.endsWith("/engine/src/game/shaders/forest/moss.wgsl?raw") || id.endsWith("/engine/src/game/shaders/post/farSoft.fragment.wgsl?raw") || id.endsWith("/engine/src/game/shaders/forest/foliage.wgsl?raw") || id.includes("/engine/src/game/shaders/terrain/") || id.includes("/engine/src/game/shaders/sea/")) || !id.endsWith(".wgsl?raw")) return;
       const file = id.split("?")[0];
       const piece = name => {
         const path = resolve(src,"highwayVerge",name+".wgsl");
@@ -274,8 +416,24 @@ export function coastalWorld() {
         return readFileSync(path,"utf8");
       };
       let shader = readFileSync(file,"utf8");
-      if (file.endsWith("/post/farSoft.fragment.wgsl")) {
-        shader = change(shader,"${airCall}${lineCall}",piece("forestAir")+"\n${airCall}${lineCall}");
+      if (file.endsWith("/rain/rain.vertex.wgsl")) {
+        // The same centre and fade limits apply to every corner of a drop.
+        // Skip the lamp, cover read and rasterization when its alpha is zero.
+        shader = change(shader, "let rView=rToCam/rDist;", [
+          "if(rDist<=${rainFadeNear0} || rDist>=${rainFadeFar1} || (drip && input.world1.y>=u.rainDripShown)){",
+          "  out.position=vec4f(2.0,2.0,2.0,1.0); return out;",
+          "}",
+          "let rView=rToCam/rDist;",
+        ].join("\n"));
+        shader = change(shader,
+          "out.position=select(scene.viewProjection*worldPos,vec4<f32>(2.0,2.0,2.0,1.0),drip&&input.world1.y>=u.rainDripShown);",
+          "out.position=scene.viewProjection*worldPos;");
+      } else if (file.endsWith("/post/farSoft.fragment.wgsl")) {
+        shader = change(shader,"@fragment fn postFragment",weatherPiece("marine")+"\n@fragment fn postFragment");
+        shader = change(shader,"${airCall}${lineCall}",[
+          piece("forestAir"), weatherPiece("front"), "${airCall}${lineCall}",
+          "col=mix(col,coastAir.rgb,coastAir.a);"
+        ].join("\n"));
       } else if (file.endsWith("/forest/moss.wgsl")) {
         shader=change(shader,"${contact}",piece("wood")+"\n${contact}");
       } else if (file.endsWith("/forest/foliage.wgsl")) {

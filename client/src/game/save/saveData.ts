@@ -49,6 +49,8 @@ export type SavedGame = {
   car: { x: number; z: number; hx: number; hz: number; lights: boolean };
   /** The hour of the day, 0 to 24. */
   hour: number;
+  /** Elapsed coastal weather ticks, absent on older saves. */
+  weatherTicks?: number;
   needs: NeedAges;
   torch: boolean;
   watch: boolean;
@@ -105,6 +107,7 @@ export function parseSave(raw: string | null): SavedGame | null {
   if (n === undefined || !isAge(n.drank) || !isAge(n.ate) || !isAge(n.slept) || !isAge(n.washed) || !isNum(n.drinks) || !isAge(n.drinksAge)) return null;
   if (m === undefined || !Array.isArray(m.waypoints) || !isNum(m.next)) return null;
   if (!isNum(g.hour) || typeof g.driving !== "boolean" || typeof g.torch !== "boolean" || typeof g.watch !== "boolean" || typeof g.sport !== "boolean") return null;
+  if (g.weatherTicks !== undefined && (!Number.isSafeInteger(g.weatherTicks) || g.weatherTicks < 0)) return null;
   if (g.key !== undefined && typeof g.key !== "boolean") return null;
   return g as SavedGame;
 }

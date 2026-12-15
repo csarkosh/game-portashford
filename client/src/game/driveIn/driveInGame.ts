@@ -7,8 +7,8 @@
  *   renderer (`startOf`), for the world's worker (`../../worldStart.ts`) and for the town's drawing (`from`, `../town/townParts.ts`).
  * - **The world and the rules** are the run's (`driveWorld.ts`), on play's wire.
  * - **The side** is the scene round the detective's (`driveInSide.ts`).
- * - **The day** is a clear late morning (`DRIVE_LOOK`), behind a switch of its own (`BRIGHT_FIRST_SESSION`). It is the whole session's, its
- *   clock running as in play: later sessions have play's.
+ * - **The day** is a clear late morning (`DRIVE_LOOK`), behind a switch of its own (`BRIGHT_FIRST_SESSION`). After handover the coast
+ *   takes over, with the clock running as in play.
  *
  * **A world with no run** has no drive in, and the rule is in one place: `driveInFor` gives the page the detective's game itself there,
  * so nothing of this one is in that session.
@@ -16,7 +16,7 @@
 import { createClientSession } from "@csarkosh/engine/net/client";
 import { createHostSession } from "@csarkosh/engine/net/host";
 import { gameLook, type GameLook } from "@csarkosh/engine/game/gameLook";
-import { WEATHER_PRESETS } from "@csarkosh/engine/game/weather";
+import { DRIVE_SKY } from "../weather/coast.js";
 import { EMPTY_GAME, walkRenderer, walkSide } from "../../game.js";
 import { PORTASHTON_LOOK } from "../../look.js";
 import { driveRun } from "../../sim/car/driveRun.js";
@@ -36,7 +36,7 @@ import { HANDOVER_S } from "./lines.js";
 export const BRIGHT_FIRST_SESSION = true;
 
 /** A clear, dry late morning, in play's look for all the rest. */
-export const DRIVE_LOOK: GameLook = gameLook({ ...PORTASHTON_LOOK, hour: 11, weather: WEATHER_PRESETS.clear, weatherName: "clear" });
+export const DRIVE_LOOK: GameLook = gameLook({ ...PORTASHTON_LOOK, hour: 11, weather: DRIVE_SKY, weatherName: "clear" });
 
 /** How far up the run the town's making is nearest to: the cells the car sees first (m). */
 const NEAR_M = 400;
@@ -56,7 +56,7 @@ export function driveInGame(hooks: DriveInHooks, bright: boolean = BRIGHT_FIRST_
     ...EMPTY_GAME,
     look,
     startOf,
-    renderer: walkRenderer(townPartsWith({ look, from: startOf, near })),
+    renderer: walkRenderer(townPartsWith({ look, from: startOf, near }), true),
     // The needs' half and the front desk's are the detective's, as in play's: the scene wraps them (their captions held until the wheel is handed over).
     // Kept and put back as the detective's game is (`../save/saveSide.ts`): a new game that began with the cold open is saved from the drive in on.
     side: (host) => createSaveSide(host, createDriveInSide(host, createCheckInSide(host, createNeedsSide(host, createCapeSide(host, walkSide(host)))), hooks, VIEW_SCRIPT, HANDOVER_S)),

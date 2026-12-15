@@ -3,7 +3,12 @@
 import { createServer } from "vite";
 import { resolve } from "node:path";
 const src = resolve("client/src");
-const start = 'import { vergeStart as townStart } from "./highwayVerge/start.js";';
+// Weather reviews can move between the highway and the town without
+// changing the seed, touching the player's save, or moving any buildings.
+const town = 'new URLSearchParams(globalThis.location?.search).has("town")';
+const start = `import { vergeStart } from "./highwayVerge/start.js";
+import { townStart as office } from "./sim/town/start.js";
+const townStart = ${town} ? office : vergeStart;`;
 function change(source, needle, replacement) {
   if (!source.includes(needle)) throw Error("Preview hook missing: " + needle);
   return source.replace(needle, replacement);
@@ -22,7 +27,16 @@ const preview = {
     // Use the normal grounded vehicle for both initial parking and recovery.
     if (id === src+"/sim/car/start.ts")
       return 'import { vergeCar } from "../../highwayVerge/start.js";\n' +
-        change(code, "const { spawn } = planFor(seed);\n  return curbNear(seed, spawn.x, spawn.z);", "return vergeCar(seed);");
+        change(code, "const { spawn } = planFor(seed);\n  return curbNear(seed, spawn.x, spawn.z);",
+          `if (!${town}) return vergeCar(seed);\n  const { spawn } = planFor(seed);\n  return curbNear(seed, spawn.x, spawn.z);`);
+    // The splash stop begins looking down the shoulder. Hand the mouse
+    // back immediately so the player can look up and check the falloff.
+    if (id === src+"/game.ts")
+      code = change(code, "if (!framed) playSound.framed();", `
+        if (!framed && new URLSearchParams(globalThis.location?.search).has("splash")) {
+          host.input.setLook(state.players.get(localId)?.yaw ?? 0, 0.61);
+        }
+        if (!framed) playSound.framed();`);
     // Change the player and initial worker location. Moving the actual
     // town clearing would also change the ground being reviewed.
     if (id === src+"/game.ts" || id === src+"/sim.ts")

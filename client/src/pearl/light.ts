@@ -48,8 +48,11 @@ export function playLook(enabled: boolean, tier: Tier): GameLook {
 
 export function skyBreak(base: WeatherParams, hour: number, enabled: boolean, tier: Tier = "high"): WeatherParams {
   const altitude = sunPositionAt(hour).y;
-  if (!enabled || altitude <= 0 || base.rain > 0) return base;
-  const weight = Math.min(1, altitude / 0.31);
+  // Ease Pearl out with the incoming front. A binary rain test here
+  // would jump the exposure as soon as the first drop reached the eye.
+  const pearl = "pearl" in base && typeof base.pearl === "number" ? base.pearl : base.rain > 0 ? 0 : 1;
+  if (!enabled || altitude <= 0 || pearl === 0) return base;
+  const weight = pearl * Math.min(1, altitude / 0.31);
   if (tier === "low") {
     // Diffuse noon skylight opens the shadow side. Leave late sun directional.
     const noon = Math.min(1, Math.max(0, (altitude - 0.32) / 0.5));

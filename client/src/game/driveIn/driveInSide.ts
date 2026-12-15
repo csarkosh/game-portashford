@@ -46,6 +46,7 @@
  * An ordinary frame from the cut on allocates nothing. Before it the music's slices allocate what they work in, a pause's two ends stop and make
  * the music's nodes, and the HUD's fade allocates its levels in the frames it runs.
  */
+import { resumeWeather } from "../weather/clock.js";
 import { TICK_DT } from "@csarkosh/engine/sim/constants";
 import type { WALK_SIDE, WalkSessionHost } from "../../game.js";
 import { driveRun } from "../../sim/car/driveRun.js";
@@ -522,6 +523,10 @@ export function createDriveInSide(host: WalkSessionHost, inner: Side, hooks: Dri
       inner.worldIn(next);
       // A joined session: its car is the host's.
       if (session === null && stage === "waiting") end(false);
+    },
+    beforeSync(w, state, localId, dt) {
+      if (stage === "waiting" || stage === "riding") resumeWeather(w, state, 0);
+      inner.beforeSync(w, state, localId, dt);
     },
     beforeTicks() {
       inner.beforeTicks();

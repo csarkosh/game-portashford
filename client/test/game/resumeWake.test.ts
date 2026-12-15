@@ -8,7 +8,8 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { addPlayer } from "@csarkosh/engine/sim/tick";
 import type { WalkSessionHost } from "../../src/game.js";
 import { createSaveSide, currentStamp, restoreSave, SAVE_PREFIX } from "../../src/game/save/saveSide.js";
-import { needAges, parseSave, saveOf, writeSave, type SaveFrame, type SavedGame, type SaveStore } from "../../src/game/save/saveData.js";
+import { weatherTicks } from "../../src/game/weather/clock.js";
+import { needAges, parseSave, readSave, saveOf, writeSave, type SaveFrame, type SavedGame, type SaveStore } from "../../src/game/save/saveData.js";
 import { CLOCK_ASK } from "../../src/game/dayClock.js";
 import { HAND_SWITCH } from "../../src/game/hand/handSwitch.js";
 import { WATCH_SEEN } from "../../src/game/hand/watchSeen.js";
@@ -108,7 +109,8 @@ describe("a resumed game", () => {
       const map = new Map<string, string>();
       return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) } as SaveStore;
     })();
-    writeSave(store, SAVE_PREFIX, farSave(w, { stamp: currentStamp(), levelId: w.forest.levelId, token: "abc", seed: SEED }));
+    const saved = farSave(w, { stamp: currentStamp(), levelId: w.forest.levelId, token: "abc", seed: SEED });
+    writeSave(store, SAVE_PREFIX, { ...saved, weatherTicks: 130000 });
     const input = { look: [NaN, NaN] as number[], setLook(yaw: number, pitch: number) { this.look = [yaw, pitch]; } };
     const base = { hostStarted: () => undefined, afterSync: () => undefined, dispose: () => undefined } as unknown as Parameters<typeof createSaveSide>[1];
     const side = createSaveSide({ seed: SEED, input } as unknown as WalkSessionHost, base, store, () => 123);
@@ -121,6 +123,8 @@ describe("a resumed game", () => {
     expectAtLodging(w, p);
     expect(input.look).toEqual([p.yaw, 0]);
     expect(CLOCK_ASK.hour).toBe(15.5);
+    expect(weatherTicks(w, w.state)).toBe(130000);
+    w.state.tick += 25;
     expect(nav.next).toBe(4);
     expect([HAND_SWITCH.on, WATCH_SEEN.on]).toEqual([false, false]);
     expect(WAKE_ASK.on).toBe(true);
@@ -128,5 +132,6 @@ describe("a resumed game", () => {
     side.afterSync(w, w.state, p.id, p, null);
     expect(WAKE_ASK.on).toBe(false);
     side.dispose();
+    expect(readSave(store, SAVE_PREFIX)?.weatherTicks).toBe(130025);
   });
 });
