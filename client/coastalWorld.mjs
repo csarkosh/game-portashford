@@ -239,15 +239,17 @@ function engineModule(id) {
       "groundCoverAt(seed, x, z, s, verge ? bladeDistance(seed,x,z,r) : r, rt, slopeSq, fm).grass * (verge ? vergeDensity(r,x,z,seed) : 1)");
     code = change(code,"const scale = cfg.scaleMin +", "const road = verge ? activeTerrainVariant().roadDistance?.(seed,x,z) ?? Infinity : Infinity; if (road < 5.65) return null; const scale = (1+0.23*(vergeDensity(road, x, z, seed)-1)) * (cfg.scaleMin +");
     code = change(code,"(cfg.scaleMax - cfg.scaleMin);","(cfg.scaleMax - cfg.scaleMin));");
-    const optional = change(code, "function groundCoverInto(seed: number, x: number, z: number, sample: TerrainSample)", "function groundCoverInto(seed: number, x: number, z: number, sample: TerrainSample, bladeR?: number)");
-    return 'import { bladeDistance, vergeDensity } from "/src/highwayVerge/cover.ts";\nimport { lotGrass } from "/src/highwayVerge/lotGrass.ts";\n' +
+    const optional = change(code, "function groundCoverInto(seed: number, x: number, z: number, sample: TerrainSample)", "function groundCoverInto(seed: number, x: number, z: number, sample: TerrainSample, bladeR?: number, bladeMask?: (mask: FeatureMask, seed: number, x: number, z: number) => FeatureMask)");
+    return 'import { bladeDistance, vergeDensity } from "/src/highwayVerge/cover.ts";\n' +
       change(optional, "groundCoverCore(seed, x, z, sample, r, rt, sample.dx * sample.dx + sample.dz * sample.dz, fm);",
-        "groundCoverCore(seed, x, z, sample, bladeR ?? r, rt, sample.dx * sample.dx + sample.dz * sample.dz, bladeR === undefined ? fm : lotGrass(fm, seed, x, z));");
+        "groundCoverCore(seed, x, z, sample, bladeR ?? r, rt, sample.dx * sample.dx + sample.dz * sample.dz, bladeMask?.(fm, seed, x, z) ?? fm);");
   }
+  // Pass the paved-lot mask in from rendering. A direct import in the
+  // shared sampler would close a cycle through the town and rail planner.
   if (id.endsWith("/engine/src/game/bladeField.ts")) {
     code ??= readFileSync(id,"utf8");
-    return 'import { bladeDistance } from "/src/highwayVerge/cover.ts";\n' +
-      change(code, "groundCoverInto(seed, x, z, s);", "groundCoverInto(seed, x, z, s, bladeDistance(seed, x, z, variant.roadDistance?.(seed, x, z) ?? Infinity));");
+    return 'import { bladeDistance } from "/src/highwayVerge/cover.ts";\nimport { lotGrass } from "/src/highwayVerge/lotGrass.ts";\n' +
+      change(code, "groundCoverInto(seed, x, z, s);", "groundCoverInto(seed, x, z, s, bladeDistance(seed, x, z, variant.roadDistance?.(seed, x, z) ?? Infinity), lotGrass);");
   }
   // Face patches can project up to four metres beyond the collision
   // surface. Keep the near-road cut inside the walker's 40 cm radius.
