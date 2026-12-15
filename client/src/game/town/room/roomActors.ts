@@ -178,6 +178,14 @@ const LINE_GAP = 0.95;
 export const BROWSE_GAP = 0.9;
 const PLAYER_GAP = HULL_RADIUS + 0.3;
 const PLAYER_SOFT = HULL_RADIUS + 0.5;
+/** How near the player a body on its way out comes: held a metre short of their hull's edge's reach (a body nearer than that fills the player's view), facing the door, until there is room. */
+const LEAVER_GAP = HULL_RADIUS + 0.6;
+/** How near the door (m) the player is for it to be the door they hold, and the larger gap to hold: a player farther in the room (parked at the till, in a narrow way) is passed at the ordinary one. */
+const LEAVER_DOOR_ZONE = 2.6;
+function playerGapOf(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
+  const leaving = a.state === "leaving" || (a.state === "aside" && a.resume === "leaving") || a.leg === "exit" || a.leg === "out";
+  return leaving && local !== null && dist(local.x, local.z, sim.door.x, sim.door.z) < LEAVER_DOOR_ZONE ? LEAVER_GAP : PLAYER_GAP;
+}
 /** How a body speeds up and slows down (m/s squared): from rest to a walking pace, or back, in about half a second. */
 const ACC = 2.4;
 const DEC = 2.4;
@@ -922,7 +930,8 @@ function blockerOf(sim: RoomSim, a: Actor, nx: number, nz: number, local: LocalF
   }
   if (local !== null) {
     const d2 = (nx - local.x) * (nx - local.x) + (nz - local.z) * (nz - local.z);
-    if (d2 < PLAYER_GAP * PLAYER_GAP) {
+    const pg = playerGapOf(sim, a, local);
+    if (d2 < pg * pg) {
       const c2 = (a.x - local.x) * (a.x - local.x) + (a.z - local.z) * (a.z - local.z);
       if (d2 < c2 - 1e-9) return PLAYER_BODY;
     }
@@ -950,7 +959,7 @@ function brakeSpeed(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
     }
   };
   for (const o of sim.actors) if (o !== a && !o.parked) look(o.x, o.z, inLine(a) && inLine(o) ? LINE_GAP : GAP, o);
-  if (local !== null) look(local.x, local.z, PLAYER_GAP, PLAYER_BODY);
+  if (local !== null) look(local.x, local.z, playerGapOf(sim, a, local), PLAYER_BODY);
   return v;
 }
 
