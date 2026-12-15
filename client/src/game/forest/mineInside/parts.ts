@@ -29,6 +29,7 @@ import type { Lamp } from "./dress.js";
 import { mineAirRoute } from "./mineAirRoute.js";
 import { EYE_FLOATS, LAMP_FLOATS, nearestLamps } from "./lampLight.js";
 import { createMineAir, type MineAir } from "./mineAir.js";
+import type { MineScare } from "../mineScare/mineScare.js";
 import { MINE_AIR_URLS } from "./mineAirFiles.js";
 import { CAVE_LAMPS_MOST, caveLampsOf, writeCaveLamps, type CaveLamps } from "../caveMaterial.js";
 import type { TownLayerName } from "../../town/townLayers.js";
@@ -74,6 +75,13 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   const air: MineAir = createMineAir({ ctx: route.ctx, out: route.out, urls: MINE_AIR_URLS });
   /** The mean level of the lamps written last, and how far overhead the nearest is (1 within a metre of the eye's place, 0 from four metres), for the air. */
   let litMean = 1;
+  /** The mine's scare, loaded by a dynamic import the first time a mine is drawn (`../mineScare/mineScare.ts`): the only way play reaches the creature, its clip and the scare system. */
+  let scare: MineScare | null = null;
+  let scareAsked = false;
+  /** Set when the part is let go, so a scare that loads after it is not made. */
+  let gone = false;
+  /** The last frame's time (ms), for the scare's seconds. */
+  let lastMs = 0;
   let underLamp = 0;
 
   const drop = (): void => {
@@ -98,6 +106,9 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     built = 0;
     missing = false;
     lamps = [];
+    // The scare is kept for the next mine (made once a page): only its run ends.
+    scare?.leave();
+    lastMs = 0;
   };
 
   /** Puts the lamps' light on the material for the eye's place, or out when `count` is 0. */
@@ -115,7 +126,18 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     at[1] = eye[13] as number;
     at[2] = eye[14] as number;
     at[3] = performance.now() / 1000;
-    const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST);
+    const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST, scare === null ? -1 : scare.litLamp());
+    if (scare !== null) {
+      // The scare's frame, from the camera's place and its facing in the ground's plane (the matrix's third column), and the lamps' master level it sets.
+      const now = performance.now();
+      const dt = lastMs === 0 ? 0 : Math.min(0.25, (now - lastMs) / 1000);
+      lastMs = now;
+      const fl = Math.sqrt((eye[8] as number) * (eye[8] as number) + (eye[10] as number) * (eye[10] as number)) || 1;
+      scare.frame(dt, at[0] as number, at[1] as number, at[2] as number, (eye[8] as number) / fl, (eye[10] as number) / fl);
+      const master = scare.levelMilli();
+      if (master !== 1000) for (let i = 0; i < count; i++) nearest[i * LAMP_FLOATS + 3] = ((nearest[i * LAMP_FLOATS + 3] as number) * master) / 1000;
+      air.quiet(scare.silent() ? 0 : 1);
+    }
     light(count);
     if (count === 0) {
       litMean = 1;
@@ -154,6 +176,13 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     host.uploads.made();
     mesh = m;
     lamps = made.lamps;
+    if (!scareAsked) {
+      scareAsked = true;
+      void import("../mineScare/mineScare.js").then((m) => {
+        if (gone) return;
+        scare = m.createMineScare({ engine: host.engine, scene: host.scene, material: host.material, order: host.order, sound: route, lamps: () => lamps });
+      }).catch(() => undefined);
+    }
     // The exit: one pane of the rooms' through glass (an opaque draw after the break that reads the kept frame out of focus) and, beyond it, a small forest lit by the scene on the rooms' indoor material.
     const g = made.through;
     if (lit && g !== null && host.through !== null) {
@@ -196,6 +225,10 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     lamps: () => Array.from(nearest),
     air: () => air.seen(),
     sound: () => ({ ctx: route.ctx(), out: route.out() }),
+    /** The scare's state (null until it has loaded), and a run started now where a stage lies ahead. */
+    scareState: () => scare?.readout() ?? null,
+    scare: () => scare?.force() ?? null,
+    picture: (on = true) => scare?.picture(on) ?? null,
   };
 
   return {
@@ -213,8 +246,11 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       return built;
     },
     dispose() {
+      gone = true;
       air.dispose();
       drop();
+      scare?.dispose();
+      scare = null;
       if (tried !== 0) {
         setRoomDrawn(true);
         light(0);

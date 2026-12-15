@@ -56,6 +56,18 @@ describe("the nearest lamps", () => {
     expect([out[0], out[4]]).toEqual([1, 2]);
   });
 
+  it("lists the one dead lamp that has come on, burning, among the lit ones", () => {
+    const out = new Float32Array(24);
+    // Lamps at 0, 1 (dead), 2, 3 (dead) along x from lampsAt's own lit-then-dead pairs: the dead lamp at index 1 is far off, so name a real dead one.
+    const list = [{ x: 1, y: 3, z: 0 }, { x: 2, y: 3, z: 0 }, { x: 9, y: 3, z: 0 }, { x: 10, y: 3, z: 0 }];
+    expect(nearestLamps(list, eyeAt(0, 3, 0, 0), out, 6)).toBe(2);
+    expect(nearestLamps(list, eyeAt(0, 3, 0, 0), out, 6, 1)).toBe(3);
+    expect([out[0], out[4], out[8]]).toEqual([1, 2, 9]);
+    expect(out[7]).toBe(1);
+    // A lit lamp named as the extra one is not listed twice.
+    expect(nearestLamps(list, eyeAt(0, 3, 0, 0), out, 6, 2)).toBe(2);
+  });
+
   it("counts height and depth in the distance", () => {
     const out = new Float32Array(24);
     const list = lit([{ x: 0, y: 10, z: 0 }, { x: 0, y: 3, z: 4 }, { x: 5, y: 3, z: 0 }]);

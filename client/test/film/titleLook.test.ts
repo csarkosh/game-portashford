@@ -41,7 +41,7 @@ describe("the title look", () => {
     expect(p.midtones).toMatchObject({ r: 0.05, g: 0.14, b: 0.38, density: 2.6 });
     expect(p.highlights.density).toBe(0.1);
     expect(p.contrast).toBe(1.6);
-    expect([p.keepWarm, p.warmSaturation]).toEqual([1, 3]);
+    expect([p.keepWarm, p.warmSaturation, p.keepRed]).toEqual([1, 3, 1]);
   });
   it("has no grade, so its glow gain is 1 at its hour (the film's own, not play's dusk grade)", () => {
     expect(litGainAt(TITLE_LOOK.hour, TITLE_LOOK)).toBe(1);
