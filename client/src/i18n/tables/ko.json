@@ -587,7 +587,24 @@
   "Eh, the check-in can wait till later.": "체크인은 나중에 해도 되겠지.",
   "Grocery": "식료품점",
   "The grocery": "식료품점",
-  "One moment.": "잠시만요."
+  "One moment.": "잠시만요.",
+  "Morning. Checking in?": "좋은 아침이에요. 체크인하세요?",
+  "Afternoon. You checking in?": "안녕하세요. 체크인하시게요?",
+  "Evening. Need a room?": "안녕하세요. 방 필요하세요?",
+  "Late one, huh. Checking in?": "늦은 시간이네요. 체크인하세요?",
+  "Here you go. Up the stairs, number's on the tag.": "여기요. 계단 올라가시면 돼요. 번호는 태그에 있어요.",
+  "Here you go. Down the walkway, number's on the tag.": "여기요. 바깥 통로 따라가세요. 번호는 태그에 있어요.",
+  "[Keys clink. The tag says {n}.]": "[열쇠 소리. 태그에 {n}.]",
+  "Coffee's on all night. Gonna need it, in this rain.": "커피는 밤새 있어요. 이 비에 필요하실 거예요.",
+  "Fog rolled in off the bar. Watch yourself on the docks.": "모래톱 쪽에서 안개가 들어왔어요. 부두에선 조심하세요.",
+  "Ice machine's out back. Checkout's at eleven.": "제빙기는 뒤쪽에 있어요. 체크아웃은 열한 시예요.",
+  "Ring the bell if you need me. I'm just in the back.": "필요하면 벨 누르세요. 바로 뒤에 있어요.",
+  "Thanks. I'll be careful.": "고마워요. 조심할게요.",
+  "Appreciate it.": "고마워요.",
+  "Welcome back.": "다시 오셨네요.",
+  "Still up, huh?": "아직 안 주무세요?",
+  "Still coming down out there?": "밖에 아직 쏟아져요?",
+  "Buckets.": "퍼붓네요."
  },
  "signPatterns": [
   [

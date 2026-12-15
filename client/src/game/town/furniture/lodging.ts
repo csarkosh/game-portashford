@@ -1,6 +1,6 @@
 /**
- * What the lodging is made of: the lobby (a reception desk of white stone with a timber shelf, the wall of vertical slats with the lodging's name in lit letters, a ceiling of timber
- * battens with strip lights, pendant lamps, carpet insets, a teal sofa, round pouffes, a low oval table, shell chairs, a wall of open shelving with a television, framed pictures), the corridor's
+ * What the lodging is made of (the office's counter, key board and stove are `motel.ts`): the lobby (the wall of vertical slats with a name in lit letters, a ceiling of timber
+ * battens with strip lights, pendant lamps, carpet insets, a sofa, round pouffes, a low oval table, shell chairs, a wall of open shelving with a television, framed pictures), the corridor's
  * fittings (the barrier across the closed flight and what stands at it, an ice machine) and the player's room (a king bed with its headboard, bedside tables, a dresser with a television, a desk, a footstool,
  * a window with its blind and heater, a closet front, a forest picture). Real sizes: the desk 1.1 m, a sofa's seat 0.45, a bed's top 0.62, a dresser 0.85, a desk 0.76.
  */
@@ -19,24 +19,6 @@ const fabric = (name: string | undefined, fallback: { tint: Rgb }): { tint: Rgb 
   const c = name === undefined ? undefined : SHELL[name] ?? (name === "mustard" ? ([0.7, 0.5, 0.1] as Rgb) : name === "orange" ? ([0.85, 0.36, 0.08] as Rgb) : undefined);
   return c === undefined ? fallback : cloth(c[0], c[1], c[2]);
 };
-
-/** The reception desk: a block of white stone 1.1 m high and 0.6 deep with a ledge, a lower timber shelf that wraps one end, a monitor and keyboard and a bell. It faces the customers. */
-export function receptionDesk(g: Geo, it: Item): void {
-  const L = g.at(it.s, it.d, it.face);
-  const len = it.p[0] ?? 3;
-  const h = len / 2;
-  L.box(-0.3, 0.3, -h, h, 0, 1.1, "marble_tile", { tint: [1.15, 1.15, 1.13] });
-  L.box(-0.3, 0.36, -h - 0.02, h + 0.02, 1.1, 1.13, "marble_tile", { tint: [1.2, 1.2, 1.17] });
-  // The timber shelf at the end, at table height, on two legs.
-  L.box(0.3, 0.95, h - 1.2, h + 0.02, 0.74, 0.78, "oak", { tint: [0.95, 0.85, 0.75] });
-  for (const r of [h - 1.15, h - 0.02]) L.box(0.88, 0.94, r - 0.025, r + 0.025, 0, 0.74, "dark_wood", { tint: [1.2, 1.2, 1.2] }, true, false);
-  // A monitor on its stand and a keyboard on the ledge, the clerk's side; a bell on the customers'.
-  L.box(-0.12, -0.08, -h + 0.6, -h + 1.15, 1.3, 1.58, "steel", { tint: [0.1, 0.1, 0.1] });
-  L.poly([[-0.075, -h + 0.62, 1.32], [-0.075, -h + 1.13, 1.32], [-0.075, -h + 1.13, 1.56], [-0.075, -h + 0.62, 1.56]], [1, 0, 0], "painted", { glow: 0.8, tint: [0.12, 0.2, 0.3] });
-  L.box(-0.14, -0.1, -h + 0.85, -h + 0.9, 1.13, 1.3, "steel", { tint: [0.15, 0.15, 0.15] });
-  L.box(-0.2, 0.0, -h + 0.7, -h + 1.05, 1.13, 1.15, "steel", { tint: [0.12, 0.12, 0.12] });
-  L.frustum(0.2, h - 1.6 + 0.9 - 0.9 + 0.0, 1.13, 1.17, 0.035, 0.03, 8, "brass", undefined, false);
-}
 
 /** A sofa facing its front: a base, a seat cushion, a back to 0.85 m, two arms, and loose cushions in black and white. `p0` its length. */
 export function sofa(g: Geo, it: Item): void {

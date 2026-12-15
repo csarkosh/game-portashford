@@ -2,9 +2,10 @@
  * The lodging: a hotel's lobby, the stair, the corridor over the lobby and the player's room off it; or, in a motel of one storey, the office and the corridor and room behind it. One design,
  * written against the unit's width, the building's depth and its storeys, and held from a 9.6 m inn to a 29.8 m hotel.
  *
- * The lobby is bright and warm-white: a white stone reception desk with a timber shelf before a wall of vertical timber slats that carries the lodging's own name in lit letters, a suspended ceiling of timber
- * battens with strip lights, hanging lamps, a floor of large pale tiles with carpet insets, a lounge by the front windows (a teal sofa, round pouffes, a low oval table), a few dining tables with shell chairs, a wall of open shelving
- * with a television and full-height curtains at the windows. A small lodging (under 12 m wide) keeps the desk, the slat wall, two armchairs with a low table and the stair.
+ * The lobby is a coast motel's office, worn and warm: a timber counter across the room facing the street door a few steps in (nothing stands between them), the clerk between its two returns, and behind the clerk a wall
+ * of knotty pine boards with the key board, an old photograph and the lodging's name painted on a board, and the shut door of a back office (a box of boards, where the building is deep enough). Round it: worn couches and
+ * armchairs round wooden tables by the front windows under ceiling fans, a wood stove on the back wall, the coffee and square breakfast tables, a brochure rack and the papers by the door, a tide table, notices,
+ * a king salmon, old photographs, glass floats in a net, a wainscot of boards and carpet. A small lodging (under 12 m wide) keeps the office, two armchairs, the coffee and the stair.
  *
  * A building of two storeys or more has a stair of two flights and a landing at the lobby's far end from the street door, rising through a slot in the floor slab to floor 2 (the lobby is not open to it: its ceiling is the corridor's floor).
  * Floor 2 is a corridor 1.8 m wide along `s` with shut numbered doors on both sides and the player's room, whose door is locked to a player without its key (`Design.lock`). At three storeys or more the corridor's other end has the flight above, eight steps built and a barrier across
@@ -19,7 +20,17 @@ import { arrivalOf } from "../convert.js";
 import { DesignBuilder, FRONT_WALL, cm, mirrorDesign, onWall, type Design, type DeskZone, type RoomLock, type Slab, type Spot, type Surface, type WallOpening } from "../design.js";
 import { footOf } from "../kinds.js";
 
-const { ceil, floor, max, min, round } = Math;
+const { abs, ceil, floor, max, min, round } = Math;
+
+/** The office: how far in from the street the wall behind the clerk stands in a deep lobby, how far before it the counter's middle is, and how deep the back office behind it is (m). */
+const OFFICE_BACK = 5.3;
+const OFFICE_DEEP = 1.35;
+const BOX_DEEP = 2.2;
+/** The lobby's knotty pine: the oak layer lightened and yellowed, and the boards' width. */
+const PINE: readonly [number, number, number] = [1.45, 1.2, 0.85];
+const BOARD = 0.14;
+/** The lobby's carpet: a worn brown-red. */
+const LOBBY_CARPET: readonly [number, number, number] = [1.15, 0.85, 0.7];
 
 /** The closed flight above the corridor: its steps and their tread, and how far its shaft goes up over the corridor's ceiling. */
 const CLOSED_STEPS = 19;
@@ -68,7 +79,7 @@ export function lodgingDesign(site: LodgingSite): Design {
   // The layout is held to a grid of half metres (its walls and doors stand on cells of the walking grid), so it is reflected about a width on it.
   const about = floor(site.width * 2) / 2;
   const strip = { slabs: [] as Slab[], surfaces: [] as Surface[] };
-  const laid = layout({ ...site, doorS: flipped ? cm(about - site.doorS) : site.doorS }, strip);
+  const laid = layout({ ...site, doorS: flipped ? cm(about - site.doorS) : site.doorS }, strip, flipped);
   const d = flipped ? mirrorDesign(laid, about) : laid;
   // What is left of the width past the grid of half metres is floor and ceiling and nothing else, at the right end: the ground floor's surface is carried out to it.
   const ground = d.surfaces[0];
@@ -76,7 +87,7 @@ export function lodgingDesign(site: LodgingSite): Design {
   return strip.slabs.length === 0 ? d : { ...d, slabs: [...d.slabs, ...strip.slabs], surfaces };
 }
 
-function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }): Design {
+function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }, flipped: boolean): Design {
   const W = site.width;
   const Wm = floor(site.width * 2) / 2;
   const H = site.height;
@@ -135,8 +146,25 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   b.reserve({ s0: site.doorS - 0.7, s1: site.doorS + 0.7, d0: 0, d1: min(3, D - 1) });
   if (multi) b.reserve({ s0: Ss - 1.3, s1: Wm, d0: Dc - 0.3, d1: Dc + 2 * LANE + 0.4 });
 
+  // ---- the office, as a coast motel has it: a timber counter across the room facing the street door a few steps in, the clerk behind it between two short returns, and behind the clerk a wall of
+  // upright boards with the key board on it and a shut door to the back office (a box of boards behind, where the building is deep enough; else the back wall or the corridor's wall is behind the clerk).
+  const CL = small ? 2.4 : 3.0;
+  const boxed = multi && D >= 8.5;
+  const officeBack = cm(multi ? (boxed ? OFFICE_BACK : D) : Fw - WALL / 2);
+  const cd = cm(officeBack - OFFICE_DEEP);
+  const counterFront = cm(cd - 0.35);
+  const csLo = CL / 2 + 0.75;
+  const csHi = (multi ? Ss - 1.6 : Wm - 0.6) - CL / 2 - 0.5;
+  const cs = cm(max(csLo, min(csHi, site.doorS)));
+  const x0 = cm(cs - CL / 2 - 0.5);
+  const x1 = cm(cs + CL / 2 + 0.5);
+  const officeTo = boxed ? cm(officeBack + BOX_DEEP + WALL) : officeBack;
+  // Nothing is put down on the office, and the way from the street door to the counter is kept clear: the guest walks straight to it.
+  b.reserve({ s0: cm(x0 - 0.3), s1: cm(x1 + 0.3), d0: cm(counterFront - 0.1), d1: boxed ? cm(officeTo + 0.3) : officeTo });
+  b.reserve({ s0: cm(min(site.doorS - 0.8, cs - CL / 2)), s1: cm(max(site.doorS + 0.8, cs + CL / 2)), d0: 0, d1: counterFront });
+
   // ---- floors and ceilings.
-  b.slab({ kind: "floor", s0: 0, s1: Wm, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "marble_tile", tint: [1.0, 0.98, 0.94] });
+  b.slab({ kind: "floor", s0: 0, s1: Wm, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "carpet", tint: LOBBY_CARPET });
   if (multi) {
     // The corridor's floor, which is the lobby's ceiling: a slab 0.3 m thick over the whole plan, open over the lane that the flight up rises through.
     const hole = { s0: Ss, s1: cm(Ss + run), d0: Dc, d1: cm(Dc + LANE) };
@@ -167,7 +195,7 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   if (multi) surf(0, Wm, 0, D, 0);
   else surf(0, Wm, 0, cm(Fw + 0.1), 0);
   if (W - Wm > 0.001) {
-    strip.slabs.push({ kind: "floor", s0: Wm, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "marble_tile", tint: [1.0, 0.98, 0.94] });
+    strip.slabs.push({ kind: "floor", s0: Wm, s1: W, d0: FRONT_WALL, d1: D, y: 0, thick: 0, mat: "carpet", tint: LOBBY_CARPET });
     strip.slabs.push({ kind: "ceiling", s0: Wm, s1: W, d0: FRONT_WALL, d1: D, y: top, thick: 0, mat: "painted", tint: [1.15, 1.1, 1.0] });
     if (multi) strip.slabs.push({ kind: "floor", s0: Wm, s1: W, d0: FRONT_WALL, d1: D, y: F, thick: 0.3, mat: "carpet", edge: "plaster", tint: [0.55, 0.45, 0.38] });
   }
@@ -194,7 +222,13 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     }
     for (const s of doorsFront) front.push(opening(s, Cs0, 1.0, true));
     if (niche > Cs0 + 1) front.push(opening(niche, Cs0, 1.2, false));
-  } else front.push(opening(cm(Wm * 0.5), Cs0, 2.0, false));
+  } else {
+    // A motel's way from the office to its corridor: in the middle, unless the clerk stands there, then past the office's end.
+    const mid = cm(Wm * 0.5);
+    const clear = CL / 2 + 1.6;
+    const way = abs(mid - cs) >= clear ? mid : cs + clear <= Wm - 1.3 ? cm(cs + clear) : cm(max(1.3, cs - clear));
+    front.push(opening(way, Cs0, 2.0, false));
+  }
   front.sort(byStart);
   b.wall({ s0: Cs0, d0: Fw, s1: cm(Wm - 0.15), d1: Fw, thick: WALL, y0: level, y1: wallTop, mat: "painted", tint: beige, matBack: "painted", tintBack: cream, openings: front, skirt: "dark_wood" });
   if (multi) b.item("ice_machine", niche, cm(Dc - 0.55), TOWARD_BACK, [], { anywhere: true, y: yc });
@@ -388,169 +422,161 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     b.light({ s: cm(Cs1 - 0.9), d: cm(Dc + 0.3), y: level + 2.45, kind: "glow", power: 0.12, reach: 1.2, tone: [1, 0.2, 0.15] });
   }
 
-  // ---- the lobby.
+  // ---- the lobby: a coast motel's office, worn and warm. Pine on the office's walls, a wainscot of boards round the room, carpet, bulbs and lamps, a ceiling fan.
   const lobbyBack = multi ? D : Fw - WALL;
-  const deskLen = cm(max(1.8, min(small ? 2.6 : 3.6, lobbyBack - 3.6)));
-  const deskD = cm(lobbyBack - 0.5 - deskLen / 2);
-  const deskS = 1.65;
-  b.item("reception_desk", deskS, deskD, TOWARD_RIGHT, [deskLen], { gap: 0.05 });
-  const slatLen = cm(deskLen + 1.0);
-  const slatH = cm(min(H - 0.15, 3.3));
-  b.decorate({ kind: "slat_wall", s: 0, d: deskD, y: cm(slatH / 2 + 0.05), face: TOWARD_RIGHT, w: slatLen, h: slatH });
-  b.decorate({ kind: "lit_letters", s: 0, d: deskD, y: min(2.35, H - 0.9), face: TOWARD_RIGHT, w: slatLen - 0.4, h: 0.5, text: shortName(site.name) });
-  b.light({ s: 0.6, d: deskD, y: 2.2, kind: "strip", power: 0.7, reach: 2.2, tone: [1, 0.9, 0.7] });
-  b.person({ s: 0.75, d: cm(deskD + 0.2), face: TOWARD_RIGHT, activity: "till", role: "staff", sits: null, family: "chair" });
-  const dsx = cm(deskS + 1.9);
-  b.item("carpet_inset", dsx, deskD, TOWARD_BACK, [cm(deskLen + 0.6), 1.8, 1], { anywhere: true });
-  const battenFrom = cm(deskD - deskLen / 2 - 0.6);
-  b.item("batten_ceiling", 2.2, battenFrom, TOWARD_BACK, [cm(min(deskLen + 1.2, lobbyBack - 0.15 - battenFrom)), 3.6, cm(H - 0.4)], { anywhere: true });
-  b.item("pendant_lamp", cm(deskS + 1.3), cm(deskD - deskLen * 0.25), TOWARD_RIGHT, [cm(H - 1.4)], { anywhere: true });
-  b.light({ s: cm(deskS + 1.3), d: cm(deskD - deskLen * 0.25), y: cm(H - 1.5), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.92, 0.78] });
-  b.item("floor_joints", 0, 0, TOWARD_RIGHT, [W, FRONT_WALL, D, 0.8], { anywhere: true });
+  const backD = multi ? D : cm(lobbyBack);
+  // The counter, its returns back to the wall behind the clerk (blocks of their own: the counter's footprint is its front), the clerk, and the counter's lamp.
+  const ret = cm(officeBack - counterFront - 0.7);
+  b.item("reception_desk", cs, cd, TOWARD_FRONT, [CL, ret], { gap: 0.05, anywhere: true });
+  for (const e of [-1, 1]) b.block({ s: cm(cs + e * (CL / 2 - 0.1)), d: cm(cd + 0.35 + ret / 2), ax: 1, ad: 0, ha: 0.1, hb: cm(ret / 2), y0: 0, y1: 1.1 });
+  b.person({ s: cm(cs - 0.3), d: cm(cd + 0.75), face: TOWARD_FRONT, activity: "till", role: "staff", sits: null, family: "chair" });
+  b.light({ s: cm(cs - CL / 2 + 0.35), d: cd, y: 1.45, kind: "lamp", power: 0.6, reach: 1.6, tone: [1, 0.82, 0.55] });
+  // A pendant over the guest's side of the counter: the brightest place on the floor, which the room's exposure is set by (`designLight.ts`), so the lobby's ceiling lights
+  // and the floors above are brought to the level they were made for.
+  b.item("pendant_lamp", cs, cm(cd - 0.4), TOWARD_RIGHT, [cm(H - 1.4)], { anywhere: true });
+  b.light({ s: cs, d: cm(cd - 0.4), y: cm(H - 1.5), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.88, 0.68] });
+  // The wall behind the clerk: the back office's boards in a deep lobby (its front with the shut door, its sides and back), else the room's back wall or the motel's corridor wall.
+  const officeDoor = cm(cs + CL / 2 - 0.55);
+  if (boxed) {
+    const pine = { mat: "oak", matBack: "oak", tint: PINE, tintBack: PINE, boards: BOARD, skirt: "dark_wood" } as const;
+    const fw = cm(officeBack + WALL / 2);
+    const bw = cm(officeBack + BOX_DEEP + WALL / 2);
+    b.wall({ s0: x0, d0: fw, s1: x1, d1: fw, thick: WALL, y0: 0, y1: H, ...pine, openings: [{ a0: cm(officeDoor - 0.45 - x0), a1: cm(officeDoor + 0.45 - x0), head: 2.05, shut: true }] });
+    b.wall({ s0: x0, d0: bw, s1: x1, d1: bw, thick: WALL, y0: 0, y1: H, ...pine, openings: [] });
+    for (const sx of [cm(x0 + WALL / 2), cm(x1 - WALL / 2)]) b.wall({ s0: sx, d0: cm(fw + WALL / 2), s1: sx, d1: cm(bw - WALL / 2), thick: WALL, y0: 0, y1: H, ...pine, openings: [] });
+    // The office's own light, so its walls' inner faces are lit (a face no light reaches has no colour to lay a picture under).
+    b.light({ s: cs, d: cm((fw + bw) / 2), y: cm(H - 0.3), kind: "bulb", power: 0.5, reach: 2.0, tone: [1, 0.88, 0.68] });
+    // Outside the box: the tide table on its back, the notices on one side, a king salmon on the other.
+    const backFace = cm(bw + WALL / 2);
+    b.decorate({ kind: "tide_chart", s: cs, d: backFace, y: 1.65, face: TOWARD_BACK, w: min(2.0, CL), h: 1.3 });
+    const sideMid = cm((fw + bw) / 2);
+    b.decorate({ kind: "notice_board", s: x0, d: sideMid, y: 1.5, face: TOWARD_LEFT, w: 0.9, h: 0.7 });
+    b.decorate({ kind: "mounted_fish", s: x1, d: sideMid, y: 1.7, face: TOWARD_RIGHT, w: 1.1, h: 0.44 });
+  } else if (multi) {
+    // The back wall is behind the clerk: boards on it the office's width.
+    b.decorate({ kind: "wall_panelling", s: cs, d: officeBack, y: cm(min(H - 0.2, 2.6) / 2), face: TOWARD_FRONT, w: cm(CL + 1.0), h: cm(min(H - 0.2, 2.6)), text: "1:0" });
+  }
+  // On the wall behind the clerk: the key board with its tags, a calendar, and the lodging's name painted on a board over it all.
+  const behind = boxed ? officeBack : cm(officeBack - 0.01);
+  b.decorate({ kind: "key_board", s: cm(cs - CL / 2 + 0.6), d: behind, y: 1.55, face: TOWARD_FRONT, w: 0.7, h: 0.55 });
+  b.decorate({ kind: "old_photo", s: cm(cs - CL / 2 + 1.35), d: behind, y: 1.6, face: TOWARD_FRONT, w: 0.4, h: 0.5 });
+  b.decorate({ kind: "sign", s: cs, d: behind, y: cm(min(2.45, H - 0.35)), face: TOWARD_FRONT, w: min(1.6, CL - 0.4), h: 0.3, text: shortName(site.name) });
+
+  // Walls round the room: a wainscot of boards to a metre on the side walls and the back, and a few things hung over it.
+  // (A layout that is reflected is reflected about the width on the half-metre grid, so its side walls stand, in its own frame, at `Wm - W` and `Wm`; else at 0 and `W`.)
+  const leftS = flipped ? cm(Wm - W) : 0;
+  const rightS = flipped ? Wm : W;
+  const wains = (wall: "left" | "right", a: number, z: number): void => {
+    if (z - a < 0.6) return;
+    b.decorate({ kind: "wall_panelling", s: wall === "left" ? leftS : rightS, d: cm((a + z) / 2), y: 0.5, face: wall === "left" ? TOWARD_RIGHT : TOWARD_LEFT, w: cm(z - a), h: 1.0, text: "1:0" });
+  };
+  wains("left", 0.4, cm(backD - 0.4));
+  if (!multi) wains("right", 0.4, cm(backD - 0.4));
+  else wains("right", 0.4, cm(Dc - 0.6));
 
   let loungeMark = cm(min(Ss - 3.5, max(4.5, Wm * 0.45)));
-  const backD = multi ? D : cm(lobbyBack);
-  const hang = H - 0.4;
-  /** A lamp or a strip of light of the ceiling's, with the item that draws it where there is one. */
-  const downlights = (s0: number, s1: number, d0: number, d1: number, step: number): void => {
-    for (let s = s0; s <= s1; s += step) for (let dd = d0; dd <= d1; dd += step) {
-      b.item("downlight", cm(s), cm(dd), TOWARD_RIGHT, [], { anywhere: true });
-      b.light({ s: cm(s), d: cm(dd), y: cm(H - 0.05), kind: "tube", beam: 80, power: 2.0, reach: 2.2, tone: [1, 0.93, 0.8] });
-    }
+  /** A ceiling bulb in a flush shade and its light. */
+  const bulb = (s: number, dd: number): void => {
+    b.item("downlight", cm(s), cm(dd), TOWARD_RIGHT, [], { anywhere: true });
+    b.light({ s: cm(s), d: cm(dd), y: cm(H - 0.1), kind: "bulb", beam: 80, power: 2.0, reach: 2.2, tone: [1, 0.92, 0.78] });
   };
-  if (!small) {
-    // ---- (a) reception: the desk and wall are above; two armchairs waiting by a side table, a luggage cart, a rack of brochures.
-    const roomy = lobbyBack >= 10;
-    const wait = cm(deskD - deskLen / 2 - 1.4);
-    if (roomy) b.item("armchair", 4.7, cm(wait - 0.9), TOWARD_LEFT, [], { gap: 0.1, mat: "grey" });
-    if (roomy) b.item("armchair", 4.7, cm(wait + 0.9), TOWARD_LEFT, [], { gap: 0.1, mat: "grey" });
-    if (roomy) b.item("side_table", 4.75, wait, TOWARD_LEFT, [], { gap: 0.1 });
-    if (roomy) b.light({ s: 4.75, d: wait, y: 1.45, kind: "lamp", power: 0.5, reach: 1.3, tone: [1, 0.85, 0.6] });
-    if (roomy) b.item("luggage_cart", 3.3, cm(deskD - deskLen / 2 - 0.6), TOWARD_RIGHT, [], { gap: 0.1 });
-    b.item("brochure_rack", 0.4, cm(deskD - deskLen / 2 - 1.2), TOWARD_RIGHT, [], { gap: 0.1 });
-    if (roomy) b.person({ s: 4.7, d: cm(wait - 0.9), face: TOWARD_LEFT, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
-
-    // ---- (b) the lounge by the front windows: the corner sofa, pouffes, the oval table on a carpet, and a second group beside it of a grey sofa and two yellow armchairs; floor lamps, side tables with lamps.
-    const group = (sx: number, grey: boolean, person: boolean): boolean => {
-      if (!b.fits("sofa", sx, 1.0, TOWARD_BACK, [3.2], { gap: 0.05 })) return false;
-      b.item("sofa", sx, 1.0, TOWARD_BACK, [grey ? 2.8 : 3.2], { gap: 0.05, ...(grey ? { mat: "grey" } : {}) });
-      if (!grey) {
-        loungeMark = cm(sx - 1.0);
-        b.item("sofa", cm(sx + 1.15), 2.5, TOWARD_LEFT, [2.0], { gap: 0.05 });
-        b.item("pouffe", cm(sx - 1.5), 2.3, TOWARD_BACK, [], { gap: 0.05 });
-        b.item("pouffe", cm(sx - 0.3), 3.5, TOWARD_BACK, [], { gap: 0.05 });
-        b.item("pouffe", cm(sx + 0.6), 3.6, TOWARD_BACK, [], { gap: 0.05 });
-        b.item("oval_table", cm(sx - 0.7), 2.6, TOWARD_BACK, [], { gap: 0.05 });
-        b.item("tabletop", cm(sx - 0.7), 2.6, TOWARD_BACK, [4], { anywhere: true, y: 0.42 });
-      } else {
-        b.item("armchair", cm(sx - 0.8), 3.3, TOWARD_FRONT, [], { gap: 0.05, mat: "yellow" });
-        b.item("armchair", cm(sx + 0.8), 3.3, TOWARD_FRONT, [], { gap: 0.05, mat: "yellow" });
-        b.item("oval_table", sx, 2.3, TOWARD_BACK, [], { gap: 0.05 });
-        b.item("tabletop", sx, 2.3, TOWARD_BACK, [3], { anywhere: true, y: 0.42 });
-      }
-      b.item("carpet_inset", cm(sx - 0.4), 2.3, TOWARD_BACK, [4.4, grey ? 3.6 : 4.4, grey ? 0 : 1], { anywhere: true });
-      b.item("floor_lamp", cm(sx + 1.9), 0.7, TOWARD_BACK, [], { gap: 0.05 });
-      b.light({ s: cm(sx + 1.9), d: 0.7, y: 1.4, kind: "lamp", power: 0.8, reach: 1.7, tone: [1, 0.85, 0.6] });
-      b.item("side_table", cm(sx - 1.9), 0.75, TOWARD_BACK, [], { gap: 0.05 });
-      b.light({ s: cm(sx - 1.9), d: 0.75, y: 1.0, kind: "lamp", power: 0.6, reach: 1.3, tone: [1, 0.85, 0.6] });
-      b.item("batten_ceiling", cm(sx - 2.3), 2.3, TOWARD_RIGHT, [4.8, 3.6, cm(hang)], { anywhere: true });
-      for (let k = 0; k < 3; k++) {
-        b.item("pendant_lamp", cm(sx - 1.1 + k * 0.9), cm(2.2 + (k % 2) * 0.7), TOWARD_RIGHT, [cm(H - 1.2 - k * 0.3)], { anywhere: true });
-        b.light({ s: cm(sx - 1.1 + k * 0.9), d: cm(2.2 + (k % 2) * 0.7), y: cm(H - 1.3 - k * 0.3), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.9, 0.7] });
-      }
-      b.light({ s: cm(sx - 0.5), d: 2.3, y: cm(hang), kind: "tube", beam: 40, power: 0.9, reach: 2.2, tone: [1, 0.96, 0.88] });
-      if (person) b.person({ s: cm(sx - 0.6), d: 0.95, face: TOWARD_BACK, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
-      return true;
-    };
-    let placed = 0;
-    for (let sx = cm(Ss - 3.2); sx >= 7.4 && placed < 2; sx = cm(sx - 1.0)) if (group(sx, placed === 1, placed === 0)) {
-      placed++;
-      sx = cm(sx - 5.2);
-    }
-    // Where a street door stands at the lounge's own end (a wide hall whose door is a long way in from the left) the lounge goes to the door's left instead, the room's own front windows over it: the front of such a hall is not left bare.
-    if (placed === 0) for (let sx = cm(Ss - 3.2); sx >= 3.8 && placed < 1; sx = cm(sx - 0.5)) if (group(sx, false, true)) placed++;
-    // ---- (c) the dining zone: a long table with stools, tables with shell chairs, a coffee station against the back wall.
-    // (The table's near end keeps over 0.9 m from the waiting armchair's sitter, who faces away from it: the long table stands no nearer the front than 7.1 m where the hall has the room.)
-    const mid = cm(max(min(Ss * 0.55, Ss - 4.5), min(7.1, Ss - 4.5)));
-    const longD = cm(D - 6.5);
-    if (roomy && b.item("long_table", mid, longD, TOWARD_BACK, [3.4], { gap: 0.1 })) {
-      for (let k = 0; k < 4; k++) for (const sg of [-1, 1]) b.item("stool", cm(mid - 1.2 + k * 0.8), cm(longD + sg * 0.75), TOWARD_BACK, [], { gap: 0.02 });
-      b.item("tabletop", mid, longD, TOWARD_BACK, [1], { anywhere: true, y: 1.05 });
-      b.item("batten_ceiling", cm(mid - 1.9), cm(longD - 0.5), TOWARD_RIGHT, [3.8, 3.4, cm(hang)], { anywhere: true });
-      for (let k = 0; k < 3; k++) {
-        b.item("pendant_lamp", cm(mid - 1.0 + k * 1.0), longD, TOWARD_RIGHT, [cm(H - 1.0 - 0.35 * (k % 2))], { anywhere: true });
-        b.light({ s: cm(mid - 1.0 + k * 1.0), d: longD, y: cm(H - 1.1 - 0.35 * (k % 2)), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.9, 0.7] });
-      }
-      b.person({ s: cm(mid - 0.4), d: cm(longD + 0.75), face: TOWARD_FRONT, activity: "sit_stool", role: "customer", sits: 0.76, family: "stool" });
-    }
-    const shades = ["yellow", "green", "grey"];
-    const nDin = max(0, min(5, floor((Ss - 6.0) / 2.3)));
-    for (let k = 0; k < nDin; k++) {
-      const s = cm(5.0 + ((k + 0.5) * (Ss - 7.0)) / nDin);
-      const dd = cm(D - 3.2);
-      if (!b.item("low_table", s, dd, TOWARD_BACK, [0.5], { gap: 0.05 })) continue;
-      b.item("tabletop", s, dd, TOWARD_BACK, [k % 5], { anywhere: true, y: 0.74 });
-      for (let j = 0; j < 3; j++) {
-        const ang: Spot[] = [TOWARD_BACK, TOWARD_FRONT, TOWARD_LEFT];
-        const f = ang[j] as Spot;
-        b.item("shell_chair", cm(s + f.s * 0.78), cm(dd + f.d * 0.78), { s: -f.s, d: -f.d }, [], { gap: 0, mat: shades[(k + j) % 3] as string });
-      }
-      b.item("pendant_lamp", s, dd, TOWARD_RIGHT, [cm(H - 1.3)], { anywhere: true });
-      b.light({ s, d: dd, y: cm(H - 1.4), kind: "pendant", beam: 80, power: 2.6, reach: 2.4, tone: [1, 0.9, 0.7] });
-    }
-    const coffeeLen = cm(min(4.2, Ss * 0.2));
-    const coffeeS = cm(min(Ss - 3.0, mid + 4.2));
-    b.item("coffee_station", coffeeS, cm(D - 0.38), TOWARD_FRONT, [coffeeLen], { gap: 0.05 });
-    b.light({ s: coffeeS, d: cm(D - 0.9), y: 2.4, kind: "strip", power: 0.15, reach: 1.6, tone: [1, 0.9, 0.7] });
-    // ---- (d) the media wall: shelving 4.6 m wide filled with a television, books, vases and plants, lit niches.
-    b.item("shelf_wall", cm(max(6.2, mid - 5.2)), cm(D - 0.24), TOWARD_FRONT, [4.6], { gap: 0.05 });
-    b.light({ s: cm(max(6.2, mid - 5.2)), d: cm(D - 0.7), y: 1.4, kind: "strip", power: 0.15, reach: 1.8, tone: [1, 0.9, 0.7] });
-    // ---- (e) the stair hall: a bench and a plant, and a notice by the foot of the stair.
-    b.item("window_bench", cm(Ss + 1.8), cm(D - 0.35), TOWARD_FRONT, [1.8], { gap: 0.05 });
-    b.item("plant", cm(Ss + 0.5), cm(D - 0.5), TOWARD_FRONT, [], { gap: 0.05 });
-    // ---- free-standing things in the middle of the floor: columns on a grid of 6 m, clad in timber, slat screens between the zones, long planters.
-    if (roomy) for (let s = 6; s < Ss - 2; s += 6) for (const dd of D >= 12.5 ? [5.4, 9.6] : []) b.item("column", cm(s), cm(dd), TOWARD_BACK, [cm(H), 1], { gap: 0.2 });
-    if (roomy) b.item("slat_screen", cm(Ss * 0.5), 4.5, TOWARD_BACK, [2.6], { gap: 0.2 });
-    if (roomy) b.item("planter", cm(Ss * 0.62), 0.55, TOWARD_RIGHT, [2.2], { gap: 0.2 });
-    if (roomy && D >= 12.5) b.item("planter", cm(Ss - 3.0), cm(D - 5.0), TOWARD_BACK, [2.4], { gap: 0.2 });
-    if (roomy) {
-      // Furnished to the edges: more planters along the front, benches along the back wall, a second row of columns' worth of plants.
-      b.item("planter", cm(Ss * 0.42), 0.55, TOWARD_RIGHT, [1.8], { gap: 0.2 });
-      b.item("planter", cm(Ss * 0.82), 0.55, TOWARD_RIGHT, [2.0], { gap: 0.2 });
-      for (let s = 3.2; s < Ss - 1; s += 3.4) if (!b.fits("window_bench", s, cm(D - 0.35), TOWARD_FRONT, [1.8], { gap: 0.05 }) || !b.item("window_bench", s, cm(D - 0.35), TOWARD_FRONT, [1.8], { gap: 0.05 })) continue;
-      if (D >= 12.5) for (let s = 5.0; s < Ss - 1; s += 4.6) b.item("planter", cm(s), cm(D * 0.5), TOWARD_RIGHT, [1.6], { gap: 0.9 });
-      if (D >= 12.5) for (let s = 4.0; s < Ss - 1; s += 5.2) b.item("plant", cm(s), cm(D * 0.38), TOWARD_BACK, [], { gap: 0.9 });
-    }
-    if (roomy) b.item("planter", cm(Ss * 0.2), 0.55, TOWARD_RIGHT, [2.0], { gap: 0.2 });
-    // ---- the ceiling: downlights in rows elsewhere, vents and sprinkler heads.
-    downlights(2.4, Ss - 1.2, 2.0, D - 1.0, 3.0);
-    for (let k = 0; k < 3; k++) b.item("vent", cm(3 + k * (Ss - 5) / 2), cm(k % 2 === 0 ? D * 0.35 : D * 0.7), TOWARD_RIGHT, [], { anywhere: true });
-    for (let s = 3.5; s < Ss - 1; s += 9) for (const dd of [cm(D * 0.3), cm(D * 0.72)]) b.item("sprinkler", cm(s), cm(dd), TOWARD_RIGHT, [], { anywhere: true });
-  } else {
-    // A small lodging: two armchairs and a low table at the right of the desk, a plant.
-    const sx = cm(min(Ss - 3.0, max(4.5, Wm * 0.45)));
-    b.item("armchair", cm(sx - 0.9), 2.4, TOWARD_RIGHT, [], { gap: 0.05 });
-    b.item("armchair", cm(sx + 0.9), 2.4, TOWARD_LEFT, [], { gap: 0.05 });
+  const seats = ["orange", "mustard", "grey", "green"];
+  /** A sitting group facing the front windows' light: a worn couch with its back to the street, two armchairs across a wooden table, a rug, a lamp; a ceiling fan over it. Answers whether it was put down. */
+  const group = (sx: number, k: number, person: boolean): boolean => {
+    if (!b.fits("sofa", sx, 1.0, TOWARD_BACK, [2.4], { gap: 0.05 }) || !b.fits("armchair", cm(sx - 0.8), 3.5, TOWARD_FRONT, [], { gap: 0.05 }) || !b.fits("armchair", cm(sx + 0.8), 3.5, TOWARD_FRONT, [], { gap: 0.05 })) return false;
+    b.item("sofa", sx, 1.0, TOWARD_BACK, [2.4], { gap: 0.05, mat: seats[k % seats.length] as string });
+    b.item("armchair", cm(sx - 0.8), 3.5, TOWARD_FRONT, [], { gap: 0.05, mat: seats[(k + 2) % seats.length] as string });
+    b.item("armchair", cm(sx + 0.8), 3.5, TOWARD_FRONT, [], { gap: 0.05, mat: seats[(k + 3) % seats.length] as string });
     b.item("oval_table", sx, 2.4, TOWARD_BACK, [], { gap: 0.05 });
-    b.light({ s: sx, d: 2.4, y: cm(H - 0.5), kind: "tube", beam: 40, power: 1.0, reach: 2.4, tone: [1, 0.96, 0.88] });
-    b.person({ s: cm(sx - 0.9), d: 2.4, face: TOWARD_RIGHT, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
-    downlights(2.4, Ss - 1.2, 1.5, backD - 1.0, 2.4);
+    b.item("carpet_inset", sx, 2.3, TOWARD_BACK, [3.6, 3.2, 1], { anywhere: true });
+    if (b.item("floor_lamp", cm(sx + 1.6), 0.6, TOWARD_BACK, [], { gap: 0.05 })) b.light({ s: cm(sx + 1.6), d: 0.6, y: 1.4, kind: "lamp", power: 0.7, reach: 1.7, tone: [1, 0.82, 0.55] });
+    if (b.item("side_table", cm(sx - 1.6), 0.7, TOWARD_BACK, [], { gap: 0.05 })) b.light({ s: cm(sx - 1.6), d: 0.7, y: 1.0, kind: "lamp", power: 0.5, reach: 1.3, tone: [1, 0.82, 0.55] });
+    b.item("ceiling_fan", sx, 2.2, TOWARD_RIGHT, [], { anywhere: true });
+    b.light({ s: sx, d: 2.2, y: cm(H - 0.45), kind: "bulb", beam: 80, power: 2.0, reach: 2.2, tone: [1, 0.92, 0.78] });
+    if (person) b.person({ s: cm(sx - 0.5), d: 0.95, face: TOWARD_BACK, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
+    loungeMark = cm(sx);
+    return true;
+  };
+  // By the street door: the brochure rack and the papers, a coat stand.
+  if (!b.item("brochure_rack", cm(zoneR + 0.45), 0.4, TOWARD_BACK, [], { gap: 0.1 })) b.item("brochure_rack", cm(zoneL - 0.45), 0.4, TOWARD_BACK, [], { gap: 0.1 });
+  if (!b.item("newspaper_rack", cm(zoneL - 0.45), 0.4, TOWARD_BACK, [], { gap: 0.1 })) b.item("newspaper_rack", cm(zoneR + 1.2), 0.4, TOWARD_BACK, [], { gap: 0.1 });
+  b.item("coat_stand", cm(zoneL - 1.2), 0.4, TOWARD_BACK, [], { gap: 0.1 });
+
+  if (!small) {
+    // ---- the lounge by the front windows, on the side away from the office first, then the other side where it has the room.
+    let placed = 0;
+    for (let sx = cm(Ss - 2.6); sx >= cm(x1 + 2.0) && placed < 3; sx = cm(sx - 0.5)) if (group(sx, placed, placed === 0)) {
+      placed++;
+      sx = cm(sx - 4.4);
+    }
+    for (let sx = cm(x0 - 2.0); sx >= 2.2 && placed < 4; sx = cm(sx - 0.5)) if (group(sx, placed, placed === 0)) {
+      placed++;
+      sx = cm(sx - 4.4);
+    }
+    // ---- the wood stove on the back wall, its firewood, two armchairs drawn up to it, a salmon over it; the warmest corner.
+    const stoveS = cm(min(Ss - 2.2, max(x1 + 2.2, Ss * 0.75)));
+    if (b.item("wood_stove", stoveS, cm(D - 0.55), TOWARD_FRONT, [cm(H - 1.6)], { gap: 0.1 })) {
+      b.light({ s: stoveS, d: cm(D - 0.9), y: 0.45, kind: "glow", power: 0.25, reach: 1.6, tone: [1, 0.45, 0.15] });
+      b.item("firewood_stack", cm(stoveS + 1.0), cm(D - 0.35), TOWARD_FRONT, [], { gap: 0.1 });
+      b.item("armchair", cm(stoveS - 0.75), cm(D - 2.2), TOWARD_BACK, [], { gap: 0.1, mat: "green" });
+      b.item("armchair", cm(stoveS + 0.75), cm(D - 2.2), TOWARD_BACK, [], { gap: 0.1, mat: "orange" });
+      b.item("carpet_inset", stoveS, cm(D - 1.9), TOWARD_BACK, [2.8, 2.4, 1], { anywhere: true });
+      b.person({ s: cm(stoveS + 0.75), d: cm(D - 2.2), face: TOWARD_BACK, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
+    }
+    // ---- breakfast: the coffee on a counter against the back wall, and square tables with wooden chairs before it.
+    const roomy = lobbyBack >= 10;
+    const coffeeS = cm(max(x1 + 1.6, min(stoveS - 3.4, Ss * 0.45)));
+    if (!b.item("coffee_station", coffeeS, cm(D - 0.38), TOWARD_FRONT, [1.8], { gap: 0.05 })) b.item("coffee_station", cm(x0 - 1.4), cm(D - 0.38), TOWARD_FRONT, [1.8], { gap: 0.05 });
+    b.light({ s: coffeeS, d: cm(D - 0.9), y: 2.3, kind: "strip", power: 0.15, reach: 1.6, tone: [1, 0.86, 0.64] });
+    // Two rows where the hall is deep (along the back, and a second row a table's room before it), on both sides of the office; each table with two wooden chairs and a bulb over it.
+    const rows = roomy ? [cm(D - 2.9), cm(D - 5.4)] : [cm(D - 2.9)];
+    const most = roomy ? 8 : 2;
+    let put = 0;
+    for (const tableD of rows) for (let s = 1.6; s <= Ss - 1.6 && put < most; s = cm(s + 0.5)) {
+      if (!b.fits("square_table", s, tableD, TOWARD_BACK, [0.4], { gap: 1.0 }) || !b.fits("chair", cm(s - 0.72), tableD, TOWARD_RIGHT, [], { gap: 0.05 }) || !b.fits("chair", cm(s + 0.72), tableD, TOWARD_LEFT, [], { gap: 0.05 })) continue;
+      b.item("square_table", s, tableD, TOWARD_BACK, [0.4], { gap: 1.0, mat: "oak" });
+      for (const f of [TOWARD_LEFT, TOWARD_RIGHT]) b.item("chair", cm(s + f.s * 0.72), tableD, { s: -f.s, d: 0 }, [], { gap: 0.05, mat: "oak" });
+      put++;
+      // A walkway of over a metre between one table's chairs and the next's.
+      s = cm(s + 2.6);
+    }
+    // ---- benches along the back wall where nothing else stands, plants, the stair hall's bench.
+    for (let s = 1.2; s < Ss - 1; s += 2.4) b.item("window_bench", cm(s), cm(D - 0.35), TOWARD_FRONT, [1.6], { gap: 0.3 });
+    b.item("plant", cm(Ss + 0.5), cm(D - 0.5), TOWARD_FRONT, [], { gap: 0.05 });
+    // ---- the room's old timber posts, on a grid of 6 m in a deep hall.
+    if (roomy) for (let s = 6; s < Ss - 2; s += 6) for (const dd of D >= 12.5 ? [9.6] : []) b.item("column", cm(s), cm(dd), TOWARD_BACK, [cm(H), 1], { gap: 0.6 });
+    // Glass floats in a net under the ceiling over the middle of the room.
+    if (H >= 2.9) b.item("float_net", cm((x1 + Ss) / 2), cm(min(D - 3.5, 6.0)), TOWARD_RIGHT, [1.2, 0.5], { anywhere: true });
+    // ---- the ceiling: bulbs in rows where nothing else lights it.
+    for (let s = 2.4; s <= Ss - 1.2; s += 3.0) for (let dd = 2.0; dd <= D - 1.0; dd += 3.0) if ((s < x0 - 0.5 || s > x1 + 0.5 || dd > officeTo + 0.5) && !b.items.some((i) => i.kind === "ceiling_fan" && abs(i.s - s) < 1.5 && abs(i.d - dd) < 1.5)) bulb(s, dd);
+  } else {
+    // ---- a small lodging: two armchairs and a low table in the room by the office, the coffee, a plant.
+    const sx = cm(min(Ss - 2.2, max(x1 + 1.6, Wm * 0.6)));
+    if (b.item("armchair", cm(sx - 0.8), 2.4, TOWARD_RIGHT, [], { gap: 0.05, mat: "orange" })) b.person({ s: cm(sx - 0.8), d: 2.4, face: TOWARD_RIGHT, activity: "sit_rest", role: "customer", sits: 0.45, family: "chair" });
+    b.item("armchair", cm(sx + 0.8), 2.4, TOWARD_LEFT, [], { gap: 0.05, mat: "green" });
+    b.item("oval_table", sx, 2.4, TOWARD_BACK, [], { gap: 0.05 });
+    b.item("carpet_inset", sx, 2.4, TOWARD_BACK, [2.8, 2.0, 1], { anywhere: true });
+    b.item("ceiling_fan", sx, 2.4, TOWARD_RIGHT, [], { anywhere: true });
+    loungeMark = sx;
+    b.item("coffee_station", cm(min(Ss - 1.4, sx + 0.2)), cm(backD - 0.38), TOWARD_FRONT, [1.6], { gap: 0.05 });
+    for (let s = 2.4; s <= Ss - 1.2; s += 3.0) for (let dd = 1.8; dd <= backD - 1.0; dd += 3.0) if (s < x0 - 0.5 || s > x1 + 0.5 || dd > officeTo + 0.5) bulb(s, dd);
   }
 
-  // ---- what fills the walls and the corners: plants, pictures hung in groups, a clock, an extinguisher.
-  const spots: readonly (readonly [number, number])[] = [[0.7, 0.7], [Wm - 0.7, 0.7], [Ss - 1.6, backD - 0.7], [cm(Ss * 0.5 - 3.6), backD - 0.7], [cm(Ss * 0.5 + 3.8), backD - 0.7], [0.7, backD - 0.7], [cm(Ss * 0.35), 3.0]];
-  const nPlants = small ? 2 : 4;
+  // ---- what fills the walls and the corners: plants, old photographs of the harbour hung in groups, a clock.
+  const spots: readonly (readonly [number, number])[] = [[0.7, 0.7], [Wm - 0.7, 0.7], [Ss - 1.6, backD - 0.7], [0.7, backD - 0.7], [cm(Ss * 0.35), 3.0]];
+  const nPlants = small ? 2 : 3;
   for (let k = 0, put = 0; k < spots.length && put < nPlants; k++) if (b.item("plant", (spots[k] as readonly [number, number])[0], (spots[k] as readonly [number, number])[1], TOWARD_BACK, [], { gap: 0.1 })) put++;
-  // Pictures in groups along the back wall between what stands against it, and on the left and right walls where nothing does.
-  const against = b.items.filter((i) => ["shelf_wall", "coffee_station"].includes(i.kind) && i.d > backD - 0.8).map((i) => [i.s - (i.p[0] ?? 2) / 2 - 0.5, i.s + (i.p[0] ?? 2) / 2 + 0.5] as const);
   let g = 0;
   for (let s = 1.6; s < Ss - 1.0; s += 3.0) {
-    if (against.some(([lo, hi]) => s > lo - 0.5 && s < hi + 0.5)) continue;
-    b.hang("back", cm(s) , cm(1.75 + 0.15 * (g % 3)), g++ + id);
+    if (b.items.some((i) => ["coffee_station", "wood_stove"].includes(i.kind) && abs(i.s - s) < 1.6 && i.d > backD - 0.8)) continue;
+    b.hang("back", cm(s), cm(1.9 + 0.1 * (g % 3)), g++ + id);
+  }
+  for (let k = 0; k < 3; k++) {
+    b.decorate({ kind: "old_photo", s: leftS, d: cm(1.6 + k * 1.1), y: cm(1.75 + 0.1 * (k % 2)), face: TOWARD_RIGHT, w: 0.5, h: 0.4 });
   }
   if (!small) {
     const cl = onWall("back", cm(Ss * 0.5 + 1), W, D);
-    b.decorate({ kind: "clock", s: cl.s, d: backD, y: min(H - 0.5, 3.2), face: cl.face, w: 0.35, h: 0.35 });
+    b.decorate({ kind: "clock", s: cl.s, d: backD, y: min(H - 0.5, 2.6), face: cl.face, w: 0.35, h: 0.35 });
   }
   if (multi) {
     // The corridor: pictures between the doors, an extinguisher by the stair.
@@ -561,8 +587,14 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
   }
 
   // ---- the people of the room: none; the room is the player's.
+  // The named place at the back of the lobby: the first stretch of open floor along it from a third of the way across.
+  let backMark = cm(max(2.5, Ss * 0.3));
+  for (let s = backMark; s < Ss - 1; s = cm(s + 0.5)) if (b.fits("plant", s, cm(backD - 1.6), TOWARD_BACK, [], { gap: 0.6, anywhere: true })) {
+    backMark = s;
+    break;
+  }
   const marks = [
-    { name: "back", s: cm(max(2.5, Ss * 0.3)), d: cm(backD - 1.6), y: 0 },
+    { name: "back", s: backMark, d: cm(backD - 1.6), y: 0 },
     { name: "corridor", s: cm(max(Cs0 + 1.2, min(Cs1 - 1.2, sDoor - 2.5))), d: cm(Dc + CORRIDOR / 2), y: yc },
     { name: "stair", s: cm(multi ? Ss - 0.9 : sDoor), d: cm(multi ? Dc + LANE + 1.0 : Fw - 1.0), y: 0 },
     { name: "lounge", s: loungeMark, d: cm(min(4.8, lobbyBack - 1.2)), y: 0 },
@@ -583,9 +615,11 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     number: backNo(sDoor),
     upstairs: multi,
   };
-  // Where a guest stands to check in: the floor before the reception desk on the guest's side (the desk is 0.35 m deep each side of `deskS`; its clerk stands at the smaller `s`).
-  const desk: DeskZone = { s0: cm(deskS + 0.35), s1: cm(deskS + 1.55), d0: cm(deskD - deskLen / 2), d1: cm(deskD + deskLen / 2), y: 0 };
-  const wallFinish = { mat: "painted", tint: [1.15, 1.1, 1.0] as [number, number, number], skirt: "dark_wood" };
+  // Where a guest stands to check in: the floor before the counter, its length less its ends, from a hand's breadth before its front back a metre.
+  // The zone runs up to the counter's face: a guest who walks into the counter (a hull's centre `HULL_RADIUS` off it) is in it, and so is one a step back.
+  const deskD1 = cm(counterFront - 0.2);
+  const desk: DeskZone = { s0: cm(cs - CL / 2 + 0.3), s1: cm(cs + CL / 2 - 0.3), d0: cm(deskD1 - 1.4), d1: deskD1, y: 0 };
+  const wallFinish = { mat: "painted", tint: [1.2, 1.08, 0.86] as [number, number, number], skirt: "dark_wood" };
   return b.build({
     name: "lodging",
     legacy: false,
@@ -593,8 +627,8 @@ function layout(site: LodgingSite, strip: { slabs: Slab[]; surfaces: Surface[] }
     doorWidth: site.doorWidth,
     doorHead: min(2.05, H - 0.2),
     arrive: arrivalOf(W, site.doorS),
-    shell: { front: wallFinish, left: wallFinish, right: wallFinish, back: wallFinish, floor: "marble_tile", ceiling: "painted" },
-    mood: { exposure: 2.1, ambient: [1, 0.95, 0.85], ambientK: 0.01, day: 0.75, bounce: 1.55, fill: 0.7 },
+    shell: { front: wallFinish, left: wallFinish, right: wallFinish, back: wallFinish, floor: "carpet", ceiling: "painted" },
+    mood: { exposure: 2.1, ambient: [1, 0.93, 0.8], ambientK: 0.01, day: 0.75, bounce: 1.55, fill: 0.7 },
     ...(multi ? { cuts: [cm(F - 0.15)] } : {}),
     frontCurtains: !small,
     marks,
