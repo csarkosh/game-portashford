@@ -87,11 +87,12 @@ describe("remarks in a grocery", () => {
     let closeFrom = -1;
     let lastKind = "";
     const log: { t: number; text: string }[] = [];
-    const seen = new Set<string>();
+    // A caption is one object: `say` makes a new one for each line said and the set only ages it, so identity (not a float time) tells one caption from the next.
+    const seen = new WeakSet<object>();
     for (; t < 2400 && closeSaid === null; t += DT) {
       frame(set, people, room, me, t);
-      for (const q of set.said) if (q.kind === "talk" && !seen.has(`${q.key}:${q.text}:${Math.floor(t - q.age)}`)) {
-        seen.add(`${q.key}:${q.text}:${Math.floor(t - q.age)}`);
+      for (const q of set.said) if (q.kind === "talk" && !seen.has(q)) {
+        seen.add(q);
         log.push({ t, text: q.text });
         if ((REMARK.cut as readonly string[]).includes(q.text)) {
           cutSaid = q.text;
