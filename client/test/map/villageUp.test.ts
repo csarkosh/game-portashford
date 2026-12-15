@@ -170,7 +170,12 @@ describe("the drawer's village layers", () => {
 
   it("costs a frame at most OPS_PER_VILLAGE operations more than the same view without it", () => {
     const a = drawerFor();
-    a.d.draw(scene(elk, 1, []));
+    // Compare steady frames with terrain tiles ready in both views.
+    const empty = scene(elk, 1, []);
+    a.d.draw(empty);
+    while (a.d.makeExtra()) a.d.draw(empty);
+    a.ctx.reset();
+    a.d.draw(empty);
     const base = a.ctx.ops;
     const b = drawerFor();
     const s = scene(elk, 1, [elk]);

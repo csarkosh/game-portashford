@@ -963,7 +963,7 @@ export class MapDrawer {
       const lake = f.kind === "lake", peak = f.kind === "peak";
       const water = lake || f.kind === "river";
       const colour = water ? blue : peak ? stone : ink;
-      if (lake && v.mpp >= 12) {
+      if (lake && v.mpp >= 12 && p.y >= (s.inset?.top ?? 0) + 4 && p.y <= v.h - (s.inset?.bottom ?? 0) - 4) {
         const l = ctx.newPath();
         l.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
         ctx.stroke(l, blue, 1.4);
@@ -1014,7 +1014,10 @@ export class MapDrawer {
     const mark = (x: number, z: number, label: string): void => {
       worldToScreen(v, x, z, point);
       const px = point.x, py = point.y;
-      if (px < 12 || px > v.w - 12 || py < 25 || py > v.h - 12 || used.length >= 12) return;
+      if (used.length >= 12 || py < Math.max(25, (s.inset?.top ?? 0) + 22) || py > v.h - Math.max(12, (s.inset?.bottom ?? 0) + 6)) return;
+      if (px < 12 || px > v.w - 12) return;
+      const half = ctx.measure(label, 11, true) / 2 + 4;
+      if (px < half || px > v.w - half) return;
       if (used.some(q => Math.abs(px - q.x) < 140 && Math.abs(py - q.y) < 28)) return;
       if (Math.hypot(px - v.markX, py - v.markY) < 36) return;
       used.push({ x: px, y: py });
