@@ -128,11 +128,32 @@ describe("a table sent to another thread", () => {
 });
 
 describe("the worker's side of the far windows", () => {
+  it("keeps a window for the sea's rings in hand beside the terrain's, each its own need", () => {
+    const held: [number, number][] = [];
+    const dropped: number[] = [];
+    const h = createFarHolder((_s, lo, hi) => void held.push([lo, hi]), (_s, w) => void dropped.push(w));
+    h.request("seaRings", SEED, { lo: 40000, hi: 50000 });
+    expect(held).toEqual([[40000, 50000]]);
+    // Window 5 (40,960 to 49,152) is read by the sea's rings in hand: the page's drop waits, through the terrain's rings asked elsewhere and a scene's.
+    h.drop(SEED, 5);
+    h.request("rings", SEED, { lo: 70000, hi: 80000 });
+    h.request("scene", SEED, { lo: 0, hi: 100 });
+    expect(dropped).toEqual([]);
+    // The sea's next set is elsewhere: the waiting drop goes.
+    h.request("seaRings", SEED, { lo: 70000, hi: 80000 });
+    expect(dropped).toEqual([5]);
+  });
+
   it("reads the span of z each request reads", () => {
     const start = (seed: number): number | null => (seed === SEED ? 60000 : null);
     expect(requestSpan({ id: 1, kind: "rings", seed: SEED, variant: "v", set: 1, camX: 5, camZ: 30000 }, start)).toEqual({ lo: 30000 - 8448, hi: 30000 + 8448 });
     expect(requestSpan({ id: 1, kind: "rings", seed: SEED, variant: "v", set: 1, camX: 5, camZ: 30000, stop: true }, start)).toBeNull();
     expect(requestSpan({ id: 2, kind: "scene", seed: SEED, variant: "v", tier: "high" }, start)).toEqual({ lo: 60000 - 8448, hi: 60000 + 8448 });
+    // The sea's rings that move are read round the camera's place, however far from the start: 8 km and 40 km from it here.
+    for (const camZ of [60000 - 8000, 60000 + 40000]) {
+      expect(requestSpan({ id: 5, kind: "seaRings", seed: SEED, variant: "v", set: 1, camX: 5, camZ, moves: [{ level: 6, fromX: 0, fromZ: 0 }] }, start)).toEqual({ lo: camZ - 8448, hi: camZ + 8448 });
+    }
+    expect(requestSpan({ id: 5, kind: "seaRings", seed: SEED, variant: "v", set: 2, camX: 0, camZ: 0, moves: [], stop: true }, start)).toBeNull();
     expect(requestSpan({ id: 3, seed: SEED, variant: "v" }, start)).toEqual({ lo: 60000 - 8448, hi: 60000 + 8448 });
     expect(requestSpan({ id: 3, seed: 5, variant: "v" }, start)).toBeNull();
     const patches = requestSpan({ id: 4, kind: "patches", seed: SEED, variant: "v", set: 1, cells: [{ ci: 3, cj: 1000, spacing: 1, stitch: 0 }, { ci: 3, cj: 1003, spacing: 1, stitch: 0 }] }, start);
