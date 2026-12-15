@@ -81,8 +81,16 @@ describe("the lodging's lock and desk", () => {
       const till = d.people.find((p) => p.activity === "till");
       expect(desk, `${label}: the reception desk`).toBeDefined();
       expect(till, `${label}: the till person`).toBeDefined();
-      expect((till!.s - desk!.s) * (centre.s - desk!.s), `${label}: the desk between the guest and the clerk`).toBeLessThan(0);
-      expect(Math.abs(centre.d - desk!.d), `${label}: before the desk`).toBeLessThan(0.5);
+      // The desk faces the guest: the zone is before its face, the clerk behind it, and the zone's middle within the desk's length.
+      const f = desk!.face;
+      const ahead = (p: { s: number; d: number }): number => (p.s - desk!.s) * f.s + (p.d - desk!.d) * f.d;
+      const across = (p: { s: number; d: number }): number => -(p.s - desk!.s) * f.d + (p.d - desk!.d) * f.s;
+      expect(ahead(centre), `${label}: the guest before the desk`).toBeGreaterThan(0);
+      expect(ahead(till!), `${label}: the clerk behind it`).toBeLessThan(0);
+      expect(Math.abs(across(centre)), `${label}: before the desk, not past its end`).toBeLessThan((desk!.p[0] ?? 3) / 2);
+      // A guest who walks straight into the counter stops in the zone: a hull's centre at the counter's face (its half depth, 0.35 m) plus the hull's radius.
+      const touch = { s: desk!.s + f.s * (0.35 + HULL_RADIUS + 0.02), d: desk!.d + f.d * (0.35 + HULL_RADIUS + 0.02) };
+      expect(touch.s >= z.s0 && touch.s <= z.s1 && touch.d >= z.d0 && touch.d <= z.d1, `${label}: a guest against the counter is at the desk`).toBe(true);
     }
   });
 

@@ -47,7 +47,10 @@ const KEPT = new Set(["TITLE_LEAD", "TITLE_NAME", "TITLE"]);
 const ARIA = new Set(["PAUSE_LABEL", "MAP_BUTTON_LABEL", "SPORT_LABEL", "HORN_LABEL", "MAP_ZOOM_IN", "MAP_ZOOM_OUT", "MAP_CENTRE", "MAP_OPEN"]);
 
 /** Which words of `words.ts` are lines a person says, shown as captions over a head. */
-const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID", "STORE_WAIT_SAID", "STORE_DONE_SAID", "ONE_MOMENT"]);
+const CAPTION_WORDS = new Set(["CLERK_HELLO", "DETECTIVE_RESERVATION", "CLERK_ROOM_UPSTAIRS", "CLERK_ROOM_CORRIDOR", "CLERK_ENJOY", "ARRIVAL_SAID", "WAIT_SAID", "STORE_WAIT_SAID", "STORE_DONE_SAID", "ONE_MOMENT", "CLERK_MORNING", "CLERK_AFTERNOON", "CLERK_EVENING", "CLERK_LATE", "CLERK_KEY_UPSTAIRS", "CLERK_KEY_WALKWAY", "CLERK_RAIN", "CLERK_FOG", "CLERK_DRY_DAY", "CLERK_DRY_NIGHT", "DETECTIVE_CAREFUL", "DETECTIVE_THANKS", "CLERK_BACK", "CLERK_STILL_UP", "CLERK_STILL_RAIN", "DETECTIVE_BUCKETS"]);
+
+/** Which words of `words.ts` are closed captions of a sound, at the foot of the screen. */
+const HEARD_WORDS = new Set(["KEY_TAG"]);
 
 const WORD_CONTEXT: Record<string, string> = {
   CHECK_IN: "Shown at a hotel's front desk; clicking checks the player in and gets the room's key. Short.",
@@ -57,6 +60,23 @@ const WORD_CONTEXT: Record<string, string> = {
   CLERK_ROOM_UPSTAIRS: "A hotel clerk (friendly) giving the detective his key. {n} is a three-digit room number: keep the slot. The room is up the stairs. A caption.",
   CLERK_ROOM_CORRIDOR: "A hotel clerk (friendly) giving the detective his key. {n} is a three-digit room number: keep the slot. The room is down the corridor. A caption.",
   CLERK_ENJOY: "A hotel clerk (friendly) wishing the detective a good stay as he leaves the desk. A caption.",
+  CLERK_MORNING: "Greeting the detective who walks up to the front desk in the morning. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_AFTERNOON: "Greeting the detective who walks up to the front desk in the afternoon. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_EVENING: "Greeting the detective who walks up to the front desk in the evening. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_LATE: "Greeting the detective who walks up to the front desk late at night (mildly surprised at the hour). The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_KEY_UPSTAIRS: "Handing the detective his room key; the room is up the stairs, and its number is written on the key's tag (not said). The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_KEY_WALKWAY: "Handing the detective his room key; the room is along the motel's outdoor walkway, and its number is written on the key's tag (not said). The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  KEY_TAG: "Closed caption at the foot of the screen as the clerk hands over a room key: the keys jingle and the tag shows the room's number. {n} is a three-digit number: keep the slot. Keep the square brackets.",
+  CLERK_RAIN: "Last word at check-in when it is raining hard outside: the lobby's coffee is on all night. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_FOG: "Last word at check-in in fog: the fog came in from the sandbar at the harbour mouth; be careful on the docks. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_DRY_DAY: "Last word at check-in by day: where the ice machine is, and that checkout is at eleven. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_DRY_NIGHT: "Last word at check-in at night: ring the desk bell if you need me, I'm in the back room. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  DETECTIVE_CAREFUL: "Thanking the clerk for a warning about the rain or the fog. The detective (a relaxed, plain-spoken man in his mid thirties) answering the clerk at the front desk. Masculine first-person forms are right here. A short spoken sentence. A caption.",
+  DETECTIVE_THANKS: "Thanking the clerk for a bit of practical information. The detective (a relaxed, plain-spoken man in his mid thirties) answering the clerk at the front desk. Masculine first-person forms are right here. A short spoken sentence. A caption.",
+  CLERK_BACK: "To the detective, a guest already checked in, walking up to the desk again by day. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_STILL_UP: "To the detective, a guest already checked in, walking up to the desk again late at night. The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  CLERK_STILL_RAIN: "To the detective, a guest already checked in, coming to the desk while it rains: is it still raining hard? The clerk of a small-town motel on the Washington coast: plain, friendly, casual, a local. A short spoken sentence. A caption.",
+  DETECTIVE_BUCKETS: "Answering the clerk: yes, it is pouring (an idiom for very heavy rain; use your language's own). One or two words. The detective (a relaxed, plain-spoken man in his mid thirties) answering the clerk at the front desk. Masculine first-person forms are right here. A short spoken sentence. A caption.",
   ARRIVAL_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, in his car, first person, on arriving in a small port town. Masculine first-person forms are right here. A caption.",
   WAIT_SAID: "The detective (a relaxed, plain-spoken man in his mid thirties) saying to himself, first person, that the hotel check-in can wait. Masculine first-person forms are right here. A caption.",
   NEW_GAME: "The title page's main button that starts a new game (a fresh start in the town).",
@@ -283,7 +303,7 @@ function wordEntries(): Entry[] {
   const out: Entry[] = [];
   for (const [name, value] of Object.entries(WORDS)) {
     if (typeof value !== "string" || KEPT.has(name)) continue;
-    out.push({ text: value, kind: ARIA.has(name) ? "aria" : CAPTION_WORDS.has(name) ? "caption" : "ui", context: WORD_CONTEXT[name] ?? name });
+    out.push({ text: value, kind: ARIA.has(name) ? "aria" : CAPTION_WORDS.has(name) ? "caption" : HEARD_WORDS.has(name) ? "heard" : "ui", context: WORD_CONTEXT[name] ?? name });
   }
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });

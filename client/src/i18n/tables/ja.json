@@ -587,7 +587,24 @@
   "Eh, the check-in can wait till later.": "まあ、チェックインは後でいいか。",
   "Grocery": "食料品店",
   "The grocery": "食料品店",
-  "One moment.": "少々お待ちください。"
+  "One moment.": "少々お待ちください。",
+  "Morning. Checking in?": "おはようございます。チェックインですか？",
+  "Afternoon. You checking in?": "こんにちは。チェックインですか？",
+  "Evening. Need a room?": "こんばんは。お部屋をお探しですか？",
+  "Late one, huh. Checking in?": "遅いですね。チェックインですか？",
+  "Here you go. Up the stairs, number's on the tag.": "どうぞ。階段を上がってください。番号はタグにあります。",
+  "Here you go. Down the walkway, number's on the tag.": "どうぞ。外の通路を進んでください。番号はタグにあります。",
+  "[Keys clink. The tag says {n}.]": "[鍵の音。タグには {n} と書いてある。]",
+  "Coffee's on all night. Gonna need it, in this rain.": "コーヒーは一晩中ありますよ。この雨じゃ要りますね。",
+  "Fog rolled in off the bar. Watch yourself on the docks.": "砂州のほうから霧が来ました。桟橋では気をつけて。",
+  "Ice machine's out back. Checkout's at eleven.": "製氷機は裏です。チェックアウトは十一時。",
+  "Ring the bell if you need me. I'm just in the back.": "何かあればベルを鳴らしてください。奥にいますから。",
+  "Thanks. I'll be careful.": "どうも。気をつけるよ。",
+  "Appreciate it.": "助かるよ。",
+  "Welcome back.": "またお越しくださいました。",
+  "Still up, huh?": "まだ起きてるんですか？",
+  "Still coming down out there?": "まだ降ってます？",
+  "Buckets.": "土砂降りだ。"
  },
  "signPatterns": [
   [

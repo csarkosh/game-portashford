@@ -157,6 +157,8 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
   dust_sheet: () => null,
   /** The salmon house's (`designs/restaurant.ts`): the host's stand at the door, 0.5 by 0.7 m, its sloped top to 1.12 m; glass floats in rope netting hung under the ceiling, `p0` long. */
   host_stand: () => ({ ha: 0.25, hb: 0.35, h: 1.15 }),
+  /** A wood stove on its hearth, facing the room (its pipe is above the hull). */
+  wood_stove: () => ({ ha: 0.5, hb: 0.6, h: 0.8 }),
   float_net: () => null,
   /** A low square table against a wall seat, top at 0.74 m: p0 its half side. */
   square_table: (p) => ({ ha: p[0] ?? 0.4, hb: p[0] ?? 0.4, h: 0.74 }),
@@ -196,7 +198,7 @@ export const ITEM_FOOT: Readonly<Record<string, (p: readonly number[]) => Foot |
 };
 
 /** The kinds that hang on a wall (`Decor`). */
-export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish", "notice_board", "old_photo", "enamel_sign", "butcher_paper", "tackle_board", "crab_gear", "pennant", "license_board", "wall_panelling", "wall_frieze", "ghost_sign", "bay_mural", "tide_chart", "wall_fitting", "wall_label", "wall_wear"];
+export const DECOR_KINDS: readonly string[] = ["television", "guitar", "poster", "sign", "board", "wall_lamp", "ac_unit", "picture", "panel", "tile_wall", "slat_wall", "lit_letters", "frame_art", "forest_picture", "lit_pane", "closet_front", "door_leaf", "clock", "extinguisher", "art", "glazing", "curtain_pair", "light_switch", "fire_plan", "coast_map", "pin_board", "certificate", "mural", "concrete_joints", "chalkboard", "neon_sign", "dartboard", "wall_shelf", "mirror", "coat_hooks", "bunting", "mounted_fish", "notice_board", "old_photo", "enamel_sign", "butcher_paper", "tackle_board", "crab_gear", "pennant", "license_board", "wall_panelling", "wall_frieze", "ghost_sign", "bay_mural", "tide_chart", "wall_fitting", "wall_label", "wall_wear", "key_board"];
 
 /** A kind's footprint as the builder of a design asks for it. A kind that is not named is a mistake, not a kind without one. */
 export function footOf(kind: string, p: readonly number[]): Foot | null {
