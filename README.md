@@ -1,8 +1,4 @@
-<h1 align="center">There’s something haunting Port Ashford</h1>
-
-<p align="center"><em>Nobody believed the reports. Then the windows lit up red.</em></p>
-
-[![Red light spills from upstairs windows along a deserted street in Port Ashford](client/assets/video/opening.still.webp)](https://games.csarko.sh/portashford/)
+[![There’s something haunting Port Ashford — play in your browser](screenshots/port-ashford.png)](https://games.csarko.sh/portashford/)
 
 <p align="center"><strong><a href="https://games.csarko.sh/portashford/">Play Port Ashford in your browser</a></strong></p>
 
