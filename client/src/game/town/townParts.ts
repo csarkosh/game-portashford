@@ -55,10 +55,12 @@ import { fleetOf } from "./props/vehicleFleet.js";
 import { createVehicleParts, type VehicleParts } from "./props/vehicleParts.js";
 import { drivenGround, spanOver } from "../car/drivenGround.js";
 import { spanBlocks } from "../car/spanSolids.js";
+import { carLightPlugin } from "../car/carLight.js";
 import { createCarParts, type CarParts } from "../car/carParts.js";
 import { carDebug, type CarDebug, type CarDebugSource, type LampSeen } from "../car/carDebug.js";
 import { heldStep } from "../car/carHeld.js";
-import { headlightsFor, litFor } from "../car/headlights.js";
+import { createBeamMist } from "../car/beamMist.js";
+import { HEADLIGHT_RANGE, headlightsFor, litFor, roadPitch, tailGain } from "../car/headlights.js";
 import { writeRetro } from "./retroLamp.js";
 import { promptShown, voiceShown } from "../car/side.js";
 import { FOOT, SEATED, type Car, type Ride } from "../../sim/car/types.js";
@@ -469,6 +471,7 @@ export const townPartsWith = (
   let townHidden = false;
   // The people standing in the open shops (`peopleParts.ts`): loaded with the vehicles, once the town is made, and drawn when near.
   let people: PeopleParts | null = null;
+  let beam: ReturnType<typeof createBeamMist> = null;
   // The light of the lamps and the lit fronts on the water (`waterStreaks.ts`): one draw, laid each frame toward the eye.
   let streaks: WaterStreaks | null = null;
   // The people who walk are made a slice at a time, the scheduler's idle work (`planWalks`), and shown when they are done.
@@ -694,6 +697,7 @@ export const townPartsWith = (
           if (ready !== null) {
             ready.townHour[0] = hour;
             ready.townGlow[0] = litGainAt(hour, look);
+            car?.lightingChanged();
             ready.townDay[0] = daylightAt(hour);
             for (const m of textured) markMaterialUboDirty(m);
           }
@@ -715,6 +719,7 @@ export const townPartsWith = (
             if (lampList.count > 0 || lampsLit) {
               lampsLit = lampList.count > 0;
               writeLamps(ready, lampList, otherGain);
+              car?.lightingChanged();
               people?.setLamps(lampList, litGainAt(hour, look) * otherGain);
               writePeopleLamps(armLamps, lampList, litGainAt(hour, look) * otherGain);
               for (const m of armMaterials) markMaterialUboDirty(m);
@@ -748,6 +753,7 @@ export const townPartsWith = (
       const wet = wetAt(WET_CAP.prop);
       const orders = createDrawOrders(DRAW_ORDER.scenery);
       const low = host.tier === "low";
+      lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       ready = emptyTownReady();
       ready.townWindowLight = windowLightUniform(opts.windowLight);
       ready.townOtherLight = otherLightUniform(opts.windowLight);
@@ -806,6 +812,7 @@ export const townPartsWith = (
         engine, scene, tier: host.tier, air, ahead, lamps: armLamps, signal: armLoads.signal, uploads: host.uploads, ready: () => ready,
         dressed: (m) => armMaterials.push(m), othersJoined: () => bodiesJoined,
         dirty: () => {
+          car?.lightingChanged();
           for (const m of flashReaders) markMaterialUboDirty(m);
         },
         blocked,
@@ -877,7 +884,8 @@ export const townPartsWith = (
       }
 
       // The car a session on the road starts in is waited for by the cut, and so for its own pipelines alone.
-      car = createCarParts({ joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks, behind, low });
+      car = createCarParts({ lighting: carLightPlugin(ready, lampMax), joined: opts.from === undefined ? joined : (meshes) => joins.own(meshes), engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4), groundAt: driven, overSpan: spanOver(ground), ahead, marks, behind, low });
+      beam = createBeamMist({ engine, scene, shared, air, behind }, low);
       damage = createDamageParts({ engine, scene, air, ahead });
       (globalThis as { __portAshtonCar?: CarDebug }).__portAshtonCar = carDebug({ state: () => (holding ? held : null), pose: (id) => car?.pose(id) ?? null, camera: () => (chasing ? chaseSeen : null), prompt: promptShown, sound: voiceShown, lamp: () => (lampWritten ? lampSeen : null), knocked: () => knocked.list.map((d) => ({ id: d.id, kind: d.kind, x: d.x, z: d.z, angle: fallenBy(d), age: d.age })), struck: () => ({ hits: struck.hits, marks: struck.marks.map((m) => ({ solid: m.solid, x: m.x, y: m.y, z: m.z, size: m.size, age: m.age })), shoves: struck.shoves.map((q) => ({ solid: q.solid, kind: struckSolids(worldSeed)[q.solid]?.kind ?? "", sx: q.sx, sz: q.sz, angle: rockOf(q), since: q.since })) }) });
       // What a measuring tool may read of the people: who is drawn (where their schedule has them), what is being said, and how far a person is moved off their schedule. Copies.
@@ -950,7 +958,6 @@ export const townPartsWith = (
       inside = createInsideParts({ engine, scene, material: indoor, order: orders.of(indoor) ?? DRAW_ORDER.scenery, textured: wearsTextures, ground, detail: low ? "low" : "full", uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, interior });
       mineInside = cave === null ? null : createMineInsideParts({ engine, scene, material: cave, order: orders.of(cave) ?? DRAW_ORDER.scenery, seed: worldSeed, uploads: host.uploads, through: roomsThrough === null ? null : { material: roomsThrough, order: orders.of(roomsThrough) ?? DRAW_ORDER.scenery }, outside: { material: town.solid, order: orders.of(town.solid) ?? DRAW_ORDER.scenery } }); // the forest beyond the exit is lit by the day alone: the solid material no torch reads
       lamps = lampsLitBy(lampSites(ground), opts.windowLight);
-      lampMax = low ? LOW_LAMPS : MAX_LAMPS;
       // The people and the walkers: none where the town is asked for none (the cold open's empty streets).
       if (opts.people !== false) {
         const roomers = peopleFor(plan);
@@ -1284,7 +1291,23 @@ export const townPartsWith = (
     lamp(lamp) {
       base.side.lamp(lamp);
       const ride = held.players.get(held.localId)?.ride;
-      headlightsFor(lamp, ride, ride === undefined || ride.phase !== SEATED ? null : (car?.pose(ride.car) ?? null));
+      const pose = ride?.phase === SEATED ? car?.pose(ride.car) ?? null : null;
+      headlightsFor(lamp, ride, pose);
+      beam?.frame(pose && lamp.lit.on ? lamp.at : null, 1 - daylightAt(shownHour));
+      if (ready !== null) {
+        const p = ready.carOrigin, axis = ready.carAxis;
+        const wasOn = p[3] !== 0 || axis[3] !== 0;
+        p[3] = 0;
+        axis[3] = 0;
+        if (pose !== null) {
+          const c = held.cars.find(c => c.id === pose.id);
+          p[0] = pose.x; p[1] = pose.y; p[2] = pose.z;
+          p[3] = lamp.lit.on ? HEADLIGHT_RANGE : 0;
+          axis[0] = pose.hx; axis[1] = pose.hz; axis[2] = roadPitch(pose);
+          axis[3] = tailGain(lamp.lit.on, pose.speed, c?.controls.throttle ?? 0);
+        }
+        if (wasOn || p[3] || axis[3]) for (const m of textured) markMaterialUboDirty(m);
+      }
       // (No arm either, while a scene holds the models.)
       if (handHost !== null && modelsFree()) {
         if (HAND_SWITCH.on || HAND_SWITCH.forced) handLoad.ask(true);
@@ -1502,6 +1525,8 @@ export const townPartsWith = (
       people?.dispose();
       splashes?.dispose();
       people = null;
+      beam?.dispose();
+      beam = null;
       streaks?.dispose();
       streaks = null;
       inside?.dispose();

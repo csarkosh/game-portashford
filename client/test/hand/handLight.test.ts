@@ -40,8 +40,8 @@ describe("the lamp the torch hands the engine, held against the car's, which is 
     expect(torch.at.dy).toBeLessThan(0);
   });
 
-  it("hands over a state of its own, with a brightness that is not nothing: the headlights' gain over the walker lamp's, at the same dark grade", () => {
-    expect(TORCH_GAIN).toBe(HEADLIGHT_GAIN);
+  it("keeps the hand torch below the headlights at the same dark grade", () => {
+    expect(TORCH_GAIN).toBeLessThan(HEADLIGHT_GAIN);
     expect(torch.lit.state).not.toBe(LAMP_DEFAULT);
     expect(torch.lit.state.intensity).toBeCloseTo(LAMP_INTENSITY * TORCH_GAIN, 6);
     expect(torch.lit.state.intensity).toBeGreaterThan(LAMP_INTENSITY * 3);

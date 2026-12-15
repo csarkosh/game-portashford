@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { LAMP_INTENSITY } from "@csarkosh/engine/game/lampParams";
-import { HEADLIGHT_AHEAD, HEADLIGHT_DROP, HEADLIGHT_GAIN, HEADLIGHT_RANGE, HEADLIGHT_STATE, HEADLIGHT_UP, headlightsFor, lightHeadlights, litFor, placeHeadlights } from "../../src/game/car/headlights.js";
+import { LAMP_ANGLE, LAMP_INTENSITY } from "@csarkosh/engine/game/lampParams";
+import { HEADLIGHT_AHEAD, HEADLIGHT_ANGLE, HEADLIGHT_DROP, HEADLIGHT_GAIN, HEADLIGHT_RANGE, HEADLIGHT_STATE, HEADLIGHT_UP, headlightsFor, lightHeadlights, litFor, placeHeadlights, tailGain } from "../../src/game/car/headlights.js";
+import { beamCode, beamOutput, placeBeam } from "../../src/game/car/beamMist.js";
 import { newCarPose } from "../../src/game/car/carPose.js";
 import { FOOT, LEAVING, SEATED } from "../../src/sim/car/types.js";
 
@@ -20,7 +21,7 @@ describe("where the headlights are", () => {
     expect(Math.hypot(at.dx, at.dy, at.dz)).toBeCloseTo(1, 12);
   });
 
-  it("follow a car heading -x, and the lamp's own angle is left as it was", () => {
+  it("follow a car heading -x, and spread wider than the walking lamp", () => {
     const at = lampAt();
     placeHeadlights(poseOf(-5, 1, 2, -1, 0), at);
     expect(at.x).toBeCloseTo(-5 - HEADLIGHT_AHEAD, 12);
@@ -28,14 +29,15 @@ describe("where the headlights are", () => {
     expect(at.dx).toBeLessThan(-0.99);
     expect(at.dz).toBeCloseTo(0, 12);
     expect(at.dy / -at.dx).toBeCloseTo(-HEADLIGHT_DROP, 12);
-    expect([at.range, at.angle]).toEqual([HEADLIGHT_RANGE, 0.7]);
+    expect([at.range, at.angle]).toEqual([HEADLIGHT_RANGE, HEADLIGHT_ANGLE]);
+    expect(at.angle).toBeGreaterThan(LAMP_ANGLE);
   });
 
   it("agree with the engine's camera: a yaw of 0 looks along +z and a heading of (sin yaw, cos yaw) looks as the camera does", () => {
     for (const yaw of [0, 0.7, 2.4, -1.9]) {
       const at = lampAt();
       placeHeadlights(poseOf(0, 0, 0, Math.sin(yaw), Math.cos(yaw)), at);
-      // The camera's forward at a pitch p is (sin yaw cos p, -sin p, cos yaw cos p), with p = atan(0.08).
+      // The camera's forward at a pitch p is (sin yaw cos p, -sin p, cos yaw cos p), with p = atan(HEADLIGHT_DROP).
       const p = Math.atan(HEADLIGHT_DROP);
       expect(at.dx).toBeCloseTo(Math.sin(yaw) * Math.cos(p), 12);
       expect(at.dy).toBeCloseTo(-Math.sin(p), 12);
@@ -109,4 +111,44 @@ describe("when the frame's lamp becomes the headlights", () => {
       expect(lamp.lit.on).toBe(on);
     }
   });
+});
+
+it("lights the grade ahead and brightens the tail pools only under opposing input", () => {
+  const at = lampAt(), pose = poseOf(0, 0, 0, 0, 1);
+  pose.matrix[1] = 0.09;
+  placeHeadlights(pose, at);
+  expect(at.dy).toBeGreaterThan(0);
+  expect(at.range).toBeGreaterThanOrEqual(100);
+  expect(tailGain(true, 18, 0)).toBeGreaterThan(0);
+  expect(tailGain(true, 18, -1)).toBeGreaterThan(tailGain(true, 18, -0.5));
+  expect(tailGain(true, -4, -1)).toBe(tailGain(true, 18, 0));
+  expect(tailGain(false, 18, -1)).toBeGreaterThan(0);
+  expect(tailGain(false, 18, 0)).toBe(0);
+});
+
+it("keeps the volume aligned with the pitched spotlight and resolves both shader variants", () => {
+  const at = lampAt(), pose = poseOf(4, 8, -7, -0.6, 0.8);
+  pose.matrix[1] = -0.07;
+  placeHeadlights(pose, at);
+  const m = new Float32Array(16);
+  placeBeam(m, at);
+  expect(m.slice(8, 11)).toEqual(new Float32Array([at.dx, at.dy, at.dz]));
+  expect(m.slice(12)).toEqual(new Float32Array([at.x, at.y, at.z, 1]));
+  for (const low of [false, true]) {
+    const code = beamCode(low);
+    expect(code).not.toMatch(/__[A-Z]+__/);
+    expect(code).toContain("textureLoad(beamDepth");
+  }
+});
+
+it("outputs only the integrated mist after grading, before the PBR surface reflection adds opacity", () => {
+  const output = beamOutput(900);
+  expect(output.priority).toBeGreaterThan(900);
+  const final = output.getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR;
+  expect(final).toContain("return vec4<f32>(color, bmOpacity)");
+  for (const low of [true, false]) {
+    const code = beamCode(low);
+    expect(code).toContain("let bmOpacity=alpha*bmPhase");
+    expect(code).toContain("dot(bmEdge,bmEdge)");
+  }
 });

@@ -68,6 +68,7 @@
  * **Tiers.** The low tier's arrays are 256 x 256 (a quarter of the memory and of the upload), its overlay takes only the
  * overlay's colour and roughness (no second normal), and its wear noise has two octaves.
  */
+import { BEAM_SPREAD } from "../car/headlights.js";
 import {
   ALWAYS_CODE, CODE_BASE, CODE_STRIDE, DAWN_HOUR, DUSK_HOUR, FADE_HOURS, HOURS_PER_DAY, NIGHT_BASE, NIGHT_FADE_HOURS, NIGHT_LEAD_HOURS, OFF_FIRST_HOUR, OFF_STEPS, OFF_STEP_HOURS, ON_STEPS, ON_STEP_HOURS, SIGN_NIGHT_BASE, SIGN_NIGHT_STRIDE, UNTIL_DAWN,
 } from "./hours.js";
@@ -794,6 +795,30 @@ export const LAMP_CODE = [
  */
 export const FLASH_SPILL = 0.9;
 export const FLASH_GAIN = 1.2;
+// Supplemental light reflected from road surfaces. Two overlapping low beams
+// fan out from the bumper. Limit them to the wheel plane so the fill cannot
+// climb the hillside or light another street below a bridge.
+export const CAR_ROAD_CODE = [
+  "if((material.carOrigin.w+material.carAxis.w)>0.001&&N.y>0.55){",
+  "let carDelta=input.worldPos-material.carOrigin.xyz;",
+  "let carDir=material.carAxis.xy;",
+  "let carAlong=dot(carDelta.xz,carDir);",
+  "let carSide=abs(dot(carDelta.xz,vec2<f32>(carDir.y,-carDir.x)));",
+  "let carHeight=abs(carDelta.y-carAlong*material.carAxis.z);",
+  "if(carAlong>2.0&&material.carOrigin.w>0.0){",
+  "let beamRun=carAlong-2.0;",
+  `let beamWidth=1.35+beamRun*${f(BEAM_SPREAD)};`,
+  "let beamEdge=1.0-smoothstep(beamWidth*0.38,beamWidth,abs(carSide-0.78));",
+  "let beamGrade=1.0-smoothstep(0.75,2.0+beamRun*0.032,carHeight);",
+  "let beamGain=smoothstep(2.0,13.0,beamRun)*(1.0-smoothstep(25.0,material.carOrigin.w,beamRun));",
+  "townGlowC+=tsBase0*vec3<f32>(1.0,0.95,0.84)*(0.32*beamEdge*beamGrade*beamGain);",
+  "}else if(carAlong< -1.9&&material.carAxis.w>0.0){",
+  "let tailOffset=vec3<f32>((carSide-0.79)*0.49,(carAlong+2.45)*0.19,carHeight*0.85);",
+  "let tailPool=(1.0-smoothstep(0.0,1.0,length(tailOffset)))*smoothstep(1.9,2.6,-carAlong);",
+  "townGlowC+=tsBase0*vec3<f32>(1.0,0.043,0.015)*(tailPool*material.carAxis.w);",
+  "}}",
+].join("");
+
 export const FLASH_CODE = [
   "if(material.flashC.w>0.001&&tsLayer>=0){",
   "let fd=material.flashP.xyz-input.worldPos;let fr=length(fd);let fl=fd/max(fr,0.001);",
@@ -942,6 +967,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     WIRE_CODE,
     sign ? "" : HOME_WASH_CODE,
     LAMP_CODE,
+    ...(sign || night ? [] : [CAR_ROAD_CODE]),
     RETRO_CODE,
     ...(night ? [FLASH_CODE] : []),
   ].join("");
@@ -1250,12 +1276,14 @@ export type TownTextureSet = { readonly color: Texture2DArray; readonly data: Te
  */
 export type TownReady = {
   townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[]; townKeepAt: number[];
+  carOrigin: number[]; carAxis: number[];
   townWashA: number[]; townWashB: number[]; townWashC: number[]; townWashD: number[]; townLamps: number[]; townDoors: number[]; townKnocked: number[];
 } & Record<string, number[]>;
 
 export function emptyTownReady(): TownReady {
   const r: TownReady = {
     townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0],
+    carOrigin: [0, 0, 0, 0], carAxis: [0, 0, 0, 0],
     townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],
   };
   for (let i = 0; i < MAX_FORCED; i++) for (const k of ["A", "B", "C"]) r[`townForce${k}${i}`] = [0, 0, 0, 0];

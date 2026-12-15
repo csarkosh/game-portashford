@@ -4,8 +4,8 @@
  *
  * **Brightness.** The engine's lamp is tuned for a hiker's head lamp at the engine's own exposure (`LAMP_INTENSITY`). This game grades its night dark (`look.ts`:
  * the night's exposure is 0.28), and the grade darkens everything the scene's lights light, which the town's own glows are lifted back from (`litGainAt`) and the
- * engine's lamp is not. So at the stock brightness the beam was lost in the dark. The headlights are raised by `HEADLIGHT_GAIN` (6) for the same reason, tuned by
- * eye; the torch takes the same gain, `TORCH_GAIN`, from a hand that is higher over the ground than the car's nose and so throws more steeply.
+ * engine's lamp is not. So at the stock brightness the beam was lost in the dark. The torch sits higher than the car lamps
+ * and hits the ground at a steeper angle, so its gain can stay lower.
  */
 import { LAMP_COLOUR, LAMP_INTENSITY, type LampState } from "@csarkosh/engine/game/lampParams";
 import type { RenderLamp } from "@csarkosh/engine/game/lite/renderGame";
@@ -15,7 +15,7 @@ export const TORCH_ANGLE = 1;
 export const TORCH_RANGE = 22;
 export const TORCH_COLOUR: readonly [number, number, number] = [1, 0.96, 0.86];
 /**
- * The torch's intensity as a multiple of the engine's walker lamp's (`LAMP_INTENSITY`) under the night's grade: the headlights' gain, for the same dark grade.
+ * The torch's intensity as a multiple of the engine's walker lamp's (`LAMP_INTENSITY`) under the night's grade.
  * By day the grade is not dark and the same gain whites out whatever is near (a face two metres off was blank), so the gain follows the hour as the town's
  * glows do: `TORCH_GAIN` times the hour's lit gain over the night's (`torchGainFor`), which is `TORCH_GAIN` at night and about a third of it at noon.
  */

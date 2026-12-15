@@ -17,7 +17,7 @@
  *   the ground, so `pose` serves the camera all the same.
  */
 import {
-  addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, setPbrEmissive, flushThinInstances, markThinInstancePluginData, removeFromScene, setMeshVisible,
+  addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, setPbrEmissive, flushThinInstances, markMaterialUboDirty, markThinInstancePluginData, removeFromScene, setMeshVisible,
   setThinInstanceCount, setThinInstances, type MaterialPlugin, type Mesh, type PbrMaterialProps,
 } from "@babylonjs/lite";
 import { modelUrl } from "@csarkosh/engine/game/assetUrls";
@@ -40,6 +40,8 @@ import { surfaceAt } from "../../sim/car/surface.js";
 import { heldStep } from "./carHeld.js";
 import { newWheelTrail, pushBody, stampWheels, type MarkCar, type MarkSink, type WheelTrail } from "./wheelMarks.js";
 import { carPose, halfTurnAboutY, newCarPose, rollAfter, splitWheels, wheelMatrix, type CarPose, type WheelPart } from "./carPose.js";
+import { tailGain } from "./headlights.js";
+import { receivesTailLight, tailLampPlugin, writeTailGain } from "./tailLamps.js";
 import { carGlassPlugin } from "./carGlass.js";
 import { CAR_RIDERS, DASH_GLOW, SEAT_COUNT, figureGeometry, occupied, placeRiders, withStandIns } from "./carRiders.js";
 import type { FrameBehind } from "../town/townBlur.js";
@@ -77,6 +79,7 @@ export type CarParts = {
    * seconds; `driven` the id of the car the local player drives (0 for none), whose record changes once a tick and is blended by `alpha`.
    */
   frame(cars: readonly Car[], tick: number, alpha: number, dt: number, driven?: number): void;
+  lightingChanged(): void;
   /** The car's pose as the last frame drew it, or null for a car not in it. It needs the ground, not the model. */
   pose(id: number): CarPose | null;
   /** How a car of the last frame moves on itself (how far its wheels have turned, its springs), or null for one not in it: for a test. */
@@ -101,6 +104,7 @@ type Entry = {
   span: number;
   tick: number;
   roll: number;
+  tail: number;
   /** The body on its springs (`bodySway.ts`). */
   sway: Sway;
   /** The body's matrix with its lean as the last frame wrote it, and the record's seats (a player's id, 0 for none): who is seen in it (`carRiders.ts`). */
@@ -115,7 +119,7 @@ type Entry = {
 const MARKER: { -readonly [K in keyof MarkCar]: MarkCar[K] } = { x: 0, z: 0, hx: 0, hz: 1, speed: 0, slip: 0, gear: 1, controls: { throttle: 0, handbrake: false, boost: false } };
 
 type Wheel = { mesh: Mesh; centre: [number, number, number]; front: boolean; matrices: Float32Array };
-type Body = { mesh: Mesh; matrices: Float32Array };
+type Body = { mesh: Mesh; matrices: Float32Array; tailData?: Float32Array };
 
 function copyCar(from: Car): Car {
   return { ...from, controls: { ...from.controls }, seats: [...from.seats] };
@@ -180,7 +184,7 @@ export function drawnOf(ids: readonly number[], capacity: number, driven: number
   return n;
 }
 
-export function createCarParts(host: VehiclePartsHost & { /** The frame the opaque draws left, where the renderer keeps it: the glass of a car someone is in reads its cabin out of focus (`carGlass.ts`). */ behind?: FrameBehind | undefined; /** Whether the tier is the low one (its blur's numbers). */ low?: boolean | undefined; groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin; /** Where the wheels' marks are stamped: the engine's ground marks, where the renderer keeps them. */ marks?: MarkSink | undefined; /** Whether a deck or a span stands over the land at a place: no marks and no pushed grass under a car there. */ overSpan?: ((x: number, z: number) => boolean) | undefined }): CarParts {
+export function createCarParts(host: VehiclePartsHost & { lighting: MaterialPlugin; /** The frame the opaque draws left, where the renderer keeps it: the glass of a car someone is in reads its cabin out of focus (`carGlass.ts`). */ behind?: FrameBehind | undefined; /** Whether the tier is the low one (its blur's numbers). */ low?: boolean | undefined; groundAt(x: number, z: number): number; ahead(units: number, slope?: number): MaterialPlugin; /** Where the wheels' marks are stamped: the engine's ground marks, where the renderer keeps them. */ marks?: MarkSink | undefined; /** Whether a deck or a span stands over the land at a place: no marks and no pushed grass under a car there. */ overSpan?: ((x: number, z: number) => boolean) | undefined }): CarParts {
   const entries = new Map<number, Entry>();
   let stamp = 0;
   const loads = new AbortController();
@@ -245,7 +249,10 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
       ...(src.ormTexture === undefined ? {} : { ormTexture: src.ormTexture }),
       ...(src.normalTexture === undefined ? {} : { normalTexture: src.normalTexture }),
     });
-    made.plugins = [baseColourPlugin(), ...(plugin === null ? [] : [plugin]), ...(after === null ? [] : [after]), surfaceWetPlugin(host.wet, host.shared), host.air()];
+    const plugins = [baseColourPlugin(), ...(plugin === null ? [] : [plugin]), ...(after === null ? [] : [after]), surfaceWetPlugin(host.wet, host.shared)];
+    if (role !== "interior") plugins.push(host.lighting);
+    if (receivesTailLight(role)) plugins.push(tailLampPlugin(role, after !== null));
+    made.plugins = [...plugins, host.air()];
     materials.push(made);
     if (!glass) orders.put(made, OWN_PLACE + materials.length);
     return made;
@@ -285,6 +292,14 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
     const look = new Float32Array([PAINT[0], PAINT[1], PAINT[2], 0, 0, 0, 0.37, 0, 0, 0, 0, 0]);
     const data = new Float32Array(CAPACITY * FLEET_DATA_FLOATS);
     for (let i = 0; i < CAPACITY; i++) data.set(look, i * FLEET_DATA_FLOATS);
+    // Empty and occupied glass use different instance orders. Keep the lens
+    // strength beside each mesh's own matrices so a seat change follows it.
+    function addBody(batch: Body[], mesh: Mesh, lit: boolean): void {
+      const matrices = instanced(mesh);
+      const values = lit ? data.slice() : data;
+      if (mesh.thinInstances) mesh.thinInstances.pluginData = values;
+      batch.push(lit ? { mesh, matrices, tailData: values } : { mesh, matrices });
+    }
     try {
       for (const [k, part] of parts.entries()) {
         if (disposed) return;
@@ -304,9 +319,7 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
           const material = partMaterial(part, role, vehiclePlugin(role, geom));
           mesh.material = material;
           mesh.renderOrder = role === "glass" ? SEE_THROUGH_ORDER.glass + 1 : (orders.of(material) ?? DRAW_ORDER.bodies);
-          const matrices = instanced(mesh);
-          if (mesh.thinInstances !== undefined && mesh.thinInstances !== null) mesh.thinInstances.pluginData = data;
-          (role === "glass" ? glass : bodies).push({ mesh, matrices });
+          addBody(role === "glass" ? glass : bodies, mesh, receivesTailLight(role));
           // The same glass over a cabin someone is in, where the frame behind it is kept: an opaque draw after the break that reads the cabin out of focus (`carGlass.ts`).
           if (role === "glass" && host.behind !== undefined) {
             const own = meshOf(`car.${role}.through.${k}`, part, part.positions.slice(), part.indices.slice(), null);
@@ -314,9 +327,7 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
             own.material = ownMaterial;
             own.renderOrder = orders.of(ownMaterial) ?? DRAW_ORDER.bodies;
             own.afterBreak = true;
-            const ownMatrices = instanced(own);
-            if (own.thinInstances !== undefined && own.thinInstances !== null) own.thinInstances.pluginData = data;
-            through.push({ mesh: own, matrices: ownMatrices });
+            addBody(through, own, true);
           }
         }
         host.uploaded?.(part.positions.byteLength + part.normals.byteLength + part.uvs.byteLength + part.indices.byteLength);
@@ -402,6 +413,15 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
     if (data !== undefined && data !== null && n !== was) markThinInstancePluginData(mesh, 0, n * FLEET_DATA_FLOATS);
   }
 
+  function writeBody(batch: Body[], slot: number, gain: number): void {
+    for (const b of batch) {
+      b.matrices.set(leaned, slot * 16);
+      if (b.tailData && writeTailGain(b.tailData, slot, gain)) {
+        markThinInstancePluginData(b.mesh, slot * FLEET_DATA_FLOATS, (slot + 1) * FLEET_DATA_FLOATS);
+      }
+    }
+  }
+
   /** The cars the frame draws are written into every mesh, and the instances told they changed. */
   function write(n: number): void {
     // The glass over an empty cabin draws the empty cars, and the glass that reads the cabin out of focus those someone is in; with no such glass, the first draws them all.
@@ -412,14 +432,14 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
       // The body leans, dips and rides on its springs; the wheels and the patch stay on the ground.
       swayMatrix(m, entry.sway, leaned, 0);
       entry.matrix.set(leaned);
-      for (const b of bodies) b.matrices.set(leaned, i * 16);
+      writeBody(bodies, i, entry.tail);
       if (patch !== null) patch.matrices.set(m, i * 16);
       for (const w of wheels) wheelMatrix(m, w.centre, w.front ? entry.pose.steer : 0, entry.roll, w.matrices, i * 16);
       if (through.length > 0 && occupied(entry.seats)) {
-        for (const b of through) b.matrices.set(leaned, t * 16);
+        writeBody(through, t, entry.tail);
         t++;
       } else {
-        for (const b of glass) b.matrices.set(leaned, g * 16);
+        writeBody(glass, g, entry.tail);
         g++;
       }
     }
@@ -450,7 +470,7 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
     for (const c of cars) {
       let e = entries.get(c.id);
       if (e === undefined) {
-        e = { id: c.id, pose: newCarPose(), prev: copyCar(c), cur: copyCar(c), has: false, blend: false, span: 1, tick, roll: 0, sway: newSway(), matrix: new Float32Array(16), seats: [0, 0, 0, 0], trail: newWheelTrail(), stamp };
+        e = { id: c.id, pose: newCarPose(), prev: copyCar(c), cur: copyCar(c), has: false, blend: false, span: 1, tick, roll: 0, tail: 0, sway: newSway(), matrix: new Float32Array(16), seats: [0, 0, 0, 0], trail: newWheelTrail(), stamp };
         entries.set(c.id, e);
       }
       e.stamp = stamp;
@@ -484,6 +504,7 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
       const wasX = e.pose.x;
       const wasZ = e.pose.z;
       carPose(before, c, a, host.groundAt, e.pose, e.span * TICK_DT);
+      e.tail = tailGain(e.pose.lights, e.pose.speed, c.controls.throttle);
       // A car a scene holds keeps its speed and stands: its wheels and its springs stand with it (`carHeld.ts`).
       const step = heldStep(dt, e.pose.x === wasX && e.pose.z === wasZ);
       e.roll = rollAfter(e.roll, e.pose.speed, step);
@@ -515,6 +536,9 @@ export function createCarParts(host: VehiclePartsHost & { /** The frame the opaq
 
   return {
     begin,
+    lightingChanged() {
+      for (const material of materials) markMaterialUboDirty(material);
+    },
     made: () => patch !== null || failed,
     stands: () => ready || failed,
     frame,
