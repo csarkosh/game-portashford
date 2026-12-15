@@ -3,7 +3,9 @@
  * (`coldOpen/creature.ts`), the catch clip (`coldOpen/catchClipFile.ts`) and the scare system (`game/scare/`) are reached from play: play's start,
  * the title page and the drive-in reach none of them (`test/film/streetFilm.test.ts`).
  *
- * - **Made once a page**, the first time a mine is drawn, and kept from one mine to the next (`leave`): the clip's frames are decoded and the sounds rendered only then.
+ * - **Made once a page**, the first time a mine is drawn, and kept from one mine to the next (`leave`): the sounds rendered and the figure. The clip's
+ *   decoded frames (about 48 MB) are let go on leaving a mine and decoded again, a frame a frame, in the next mine's first seconds (well inside
+ *   `ARM_SECONDS`), so that nothing of them is held while the player drives.
  * - **When.** Once the player has been in the mine `ARM_SECONDS` and three lit lamps lie in a straight run ahead (`stage.ts`), a run starts
  *   (`sequence.ts`); after one ends the next waits `REST_SECONDS`. Each player's own: nothing of it is on the wire or saved.
  * - **What is seen.** The lamps' level is the sequence's: the mine's part multiplies every lamp it writes by it (`level`). The creature
@@ -81,7 +83,7 @@ export type MineScare = {
   readout(): { eye: number[]; figureAt: number[] | null; phase: number; figure: number; level: number; stage: number[] | null; ready: number; clip: boolean; scare: unknown };
   /** The game's picture with the scare's layers drawn over it as the screen blends them, at 30 a second, for recording (the scare system's own: `Scare.picture`); null where there is no scare. */
   picture(on: boolean): MediaStream | null;
-  /** Ends any run on leaving a mine, keeping what was loaded (the clip's frames, the sounds, the figure) for the next mine: these are made once a page. */
+  /** Ends any run on leaving a mine, keeping the sounds and the figure for the next mine (made once a page) and letting the clip's decoded frames go (made again in the next mine). */
   leave(): void;
   /** Lets everything go, with the mine's part. */
   dispose(): void;
@@ -96,13 +98,18 @@ export function createMineScare(host: MineScareHost): MineScare {
   const url = catchClipUrl();
   const canvas = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
   let scare: Scare | null = null;
-  if (url !== null) {
+  // Whether this stay in a mine has tried to make the scare: once a stay, so that one that cannot be made is not tried every frame.
+  let tried = false;
+  const makeScare = (): void => {
+    tried = true;
+    if (url === null) return;
     try {
       scare = createScare({ url, doc: document, win: window, score: mineScore, calm: () => calm, game: canvas, split: splitsHere() });
     } catch {
       scare = null;
     }
-  }
+  };
+  makeScare();
   const stage = new Int32Array(3);
   let staged = false;
   let inMine = 0;
@@ -218,6 +225,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       lastEye[2] = ez;
       lastEye[3] = fx;
       lastEye[4] = fz;
+      if (!tried) makeScare();
       const ctx = host.sound.ctx();
       if (ctx !== null && rate === 0) queue(ctx);
       if (ctx !== null) work(ctx);
@@ -284,6 +292,9 @@ export function createMineScare(host: MineScareHost): MineScare {
       hitBus = null;
       staged = false;
       inMine = 0;
+      scare?.dispose();
+      scare = null;
+      tried = false;
     },
     dispose() {
       seq.reset();
