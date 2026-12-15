@@ -50,10 +50,10 @@ const BEST = new Float64Array(6);
 export const EYE_FLOATS = 4;
 
 /**
- * Writes the `most` (at most 6) lit lamps nearest the eye into `out` as x, y, z, level (the level at the eye's time, by the lamp's place in `lamps`), nearest first, and returns how many were written. The eye is an array (x, y, z, seconds) and
+ * Writes the `most` (at most 6) lit lamps nearest the eye (and the dead lamp `extra`, burning, where it is given) into `out` as x, y, z, level (the level at the eye's time, by the lamp's place in `lamps`), nearest first, and returns how many were written. The eye is an array (x, y, z, seconds) and
  * not four numbers, for the reason `failingCent` gives.
  */
-export function nearestLamps(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], eye: Float64Array, out: Float32Array, most: number): number {
+export function nearestLamps(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], eye: Float64Array, out: Float32Array, most: number, extra = -1): number {
   const x = eye[0] as number;
   const y = eye[1] as number;
   const z = eye[2] as number;
@@ -64,8 +64,15 @@ export function nearestLamps(lamps: readonly { readonly x: number; readonly y: n
   const slowTick = Math.floor(seconds * 2.3) | 0;
   const limit = most < 6 ? most : 6;
   let n = 0;
-  // The lit lamps alone: a dead one (every second) lights nothing and takes no place among the six.
-  for (let i = 0; i < lamps.length; i += 2) {
+  // The lit lamps alone, and the one dead lamp that has come on (`extra`, the one the scare's creature stands under, or -1): any other dead lamp lights nothing and takes no place among the six.
+  let tookExtra = extra < 0 || extra >= lamps.length || extra % 2 === 0;
+  for (let j = 0; ; j += 2) {
+    let i = j;
+    if (j >= lamps.length) {
+      if (tookExtra) break;
+      tookExtra = true;
+      i = extra;
+    }
     const l = lamps[i] as { readonly x: number; readonly y: number; readonly z: number };
     const dx = l.x - x;
     const dy = l.y - y;
@@ -86,7 +93,7 @@ export function nearestLamps(lamps: readonly { readonly x: number; readonly y: n
     out[at * LAMP_FLOATS] = l.x;
     out[at * LAMP_FLOATS + 1] = l.y;
     out[at * LAMP_FLOATS + 2] = l.z;
-    out[at * LAMP_FLOATS + 3] = failingCent(i, whole, tick, slowTick) / 100;
+    out[at * LAMP_FLOATS + 3] = i === extra ? 1 : failingCent(i, whole, tick, slowTick) / 100;
     if (n < limit) n++;
   }
   return n;
