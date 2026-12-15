@@ -119,8 +119,8 @@ describe("a grocery's actors, headless", () => {
           for (const o of sim.actors) {
             if (o === a || o.parked || o.slot < a.slot) continue;
             const d = Math.hypot(a.x - o.x, a.z - o.z);
-            expect(d, `room ${room.id}: slots ${a.slot} and ${o.slot} ${a.state}/${o.state}`).toBeGreaterThanOrEqual(0.62 - 1e-6);
-            if ((a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d).toBeGreaterThanOrEqual(0.8 - 1e-6);
+            expect(d, `room ${room.id}: slots ${a.slot} and ${o.slot} ${a.state}/${o.state}`).toBeGreaterThanOrEqual(0.75 - 1e-6);
+            if ((a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d).toBeGreaterThanOrEqual(0.95 - 1e-6);
           }
           if (a.slot === 4 || before.has(a.serial)) continue;
           let tr = traces.get(a.serial);
@@ -347,8 +347,14 @@ describe("a grocery's actors, headless", () => {
   it("lets the player leave and come back and finds the room mid-script, not from the door", () => {
     const room = sample()[1] as InsideRoom;
     const sim = newRoomSim(room);
-    const T = HOUR(10) + 20;
+    // (A moment when somebody is in the room and on the move: the day's quiet stretches have nobody to find moved on.)
+    let T = HOUR(10) + 20;
     advanceTo(sim, T, null);
+    for (let k = 0; k < 60 && !sim.actors.some((a) => !a.parked && a.moving); k++) {
+      T += 10;
+      advanceTo(sim, T, null);
+    }
+    expect(sim.actors.some((a) => !a.parked && a.moving)).toBe(true);
     const before = sim.actors.map((a) => [a.parked, Math.round(a.x * 100), Math.round(a.z * 100)]);
     // Gone for 8 s (a gap under 20 s: the room is not re-warmed, the actors simply have moved on); nobody was reset to the door.
     advanceTo(sim, T + 8, null);

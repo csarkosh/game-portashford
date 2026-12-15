@@ -45,8 +45,9 @@ function checkRoom(room: InsideRoom, label: string): void {
     // Each looks toward the one before it (the first toward the counter's place).
     const prev = i === 0 ? all.find((m) => m.name === "counter")! : queue[i - 1]!;
     const dist = Math.hypot(q.s - prev.s, q.d - prev.d);
-    expect(dist, `${label} ${q.name} pitch`).toBeGreaterThan(0.85);
-    expect(dist).toBeLessThan(0.95);
+    // The line's pitch keeps two waiting people at least the room's line spacing (0.95 m) apart, and no further than a metre.
+    expect(dist, `${label} ${q.name} pitch`).toBeGreaterThanOrEqual(0.95);
+    expect(dist).toBeLessThan(1.0);
     expect((prev.s - q.s) * q.face!.s + (prev.d - q.d) * q.face!.d, `${label} ${q.name} faces the one before`).toBeGreaterThan(0.5);
     for (let j = 0; j < i; j++) expect(Math.hypot(q.s - queue[j]!.s, q.d - queue[j]!.d), `${label} ${q.name} apart`).toBeGreaterThanOrEqual(0.8);
   });

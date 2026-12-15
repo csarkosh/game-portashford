@@ -9,7 +9,7 @@ import { acts, fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { inRoom, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { HULL_RADIUS } from "../../src/sim/town/hull.js";
 import { hashN } from "../../src/game/town/groundNoise.js";
-import { LIFE_S, REST_S, STEP, advanceTo, newRoomSim, suitsSlot, type Actor, type LocalFeed, type RoomSim } from "../../src/game/town/room/roomActors.js";
+import { LIFE_S, REST_S, STEP, TURN, advanceTo, newRoomSim, place, suitsSlot, type Actor, type LocalFeed, type RoomSim } from "../../src/game/town/room/roomActors.js";
 import { lengthOf } from "../../src/game/town/room/roomQueue.js";
 import { arrivalAt, slotsPerDay } from "../../src/game/town/room/visits.js";
 import { HEAVY_SEEDS } from "../inside/seeds.js";
@@ -229,10 +229,10 @@ describe("every grocery over two game days", () => {
           for (const o of sim.actors) {
             if (o.slot <= a.slot || o.parked) continue;
             const d = Math.hypot(a.x - o.x, a.z - o.z);
-            expect(d, `${tag}: slots ${a.slot}/${o.slot} at ${t} (${a.state}/${o.state}) ${dump(sim)} off ${a.ox.toFixed(2)},${a.oz.toFixed(2)} / ${o.ox.toFixed(2)},${o.oz.toFixed(2)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)}`).toBeGreaterThanOrEqual(0.6);
-            // (a body the player stands on is pushed out of its place in the line, and nearer the next one than the line's 0.8 m, while the player stays there.)
+            expect(d, `${tag}: slots ${a.slot}/${o.slot} at ${t} (${a.state}/${o.state}) ${dump(sim)} off ${a.ox.toFixed(2)},${a.oz.toFixed(2)} / ${o.ox.toFixed(2)},${o.oz.toFixed(2)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)}`).toBeGreaterThanOrEqual(0.75);
+            // (a body the player stands on is pushed out of its place in the line, and nearer the next one than the line's 0.95 m, while the player stays there.)
             const playerNear = me !== null && (Math.hypot(a.x - me.x, a.z - me.z) < 1.0 || Math.hypot(o.x - me.x, o.z - me.z) < 1.0);
-            if (!playerNear && (a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d, `${tag}: line, slots ${a.slot}/${o.slot} at ${t} ${dump(sim)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)} marks ${sim.marks.map((m) => m.x.toFixed(2) + "," + m.z.toFixed(2)).join(" ")} q ${sim.queue.members.map((m) => m.who).join(",")}`).toBeGreaterThanOrEqual(0.8 - 1e-6);
+            if (!playerNear && (a.state === "queue" || a.state === "served") && (o.state === "queue" || o.state === "served") && !a.moving && !o.moving && a.route === null && o.route === null) expect(d, `${tag}: line, slots ${a.slot}/${o.slot} at ${t} ${dump(sim)} me ${me === null ? "none" : me.x.toFixed(2) + "," + me.z.toFixed(2)} marks ${sim.marks.map((m) => m.x.toFixed(2) + "," + m.z.toFixed(2)).join(" ")} q ${sim.queue.members.map((m) => m.who).join(",")}`).toBeGreaterThanOrEqual(0.95 - 1e-6);
           }
           // (To within 3 cm: a body that the player and the line have pinned in a corner is moved as far as the floor lets it be.)
           // A player who stands is kept out of nobody's hull (a body's width more, in the room where the plan asks it, is held by roomActors.test.ts: with three bodies pinned round the till there is no room for more); one who walks onto a body that has nowhere to go (pinned in the lane against the furniture) is not held off it, only kept off its middle.
@@ -348,7 +348,7 @@ describe("every grocery over two game days", () => {
           }
           expect(seen.includes(a.serial), `${tag}: an actor twice`).toBe(false);
           seen.push(a.serial);
-          for (const o of sim.actors) if (o.slot > a.slot && !o.parked) expect(Math.hypot(a.x - o.x, a.z - o.z), `${tag}: spacing`).toBeGreaterThanOrEqual(0.6);
+          for (const o of sim.actors) if (o.slot > a.slot && !o.parked) expect(Math.hypot(a.x - o.x, a.z - o.z), `${tag}: spacing`).toBeGreaterThanOrEqual(0.75);
         }
         const visitIds = sim.actors.filter((a) => !a.parked && a.slot < 4).map((a) => a.visit);
         expect(new Set(visitIds).size, `${tag}: a visit twice`).toBe(visitIds.length);
@@ -441,4 +441,65 @@ describe("every grocery over two game days", () => {
       }
     }
   }, timeLimit(300_000));
+});
+
+describe("how the bodies are drawn moving", () => {
+  it("never draws a body further than its speed carries it between frames, never turns it faster than it can turn, and never walks it sideways or back", () => {
+    let checked = 0;
+    let turned = 0;
+    let walked = 0;
+    for (const room of groceries().slice(0, 5)) {
+      const sim = newRoomSim(room);
+      const t0 = 11 * HOUR_S;
+      advanceTo(sim, t0, null);
+      const dt = 1 / 60;
+      const last = new Map<number, { x: number; z: number; yaw: number; speed: number; step: number }>();
+      const lastStepYaw = new Map<number, number>();
+      const sides = new Map<number, number[]>();
+      for (let f = 1; f <= 60 * 900; f++) {
+        advanceTo(sim, t0 + f * dt, null);
+        for (const a of sim.actors) {
+          const at = place(sim, a.slot, sim.alpha);
+          const was = last.get(a.slot);
+          if (!a.parked && was !== undefined && was.step === a.serial) {
+            const d = Math.hypot(at.x - was.x, at.z - was.z);
+            const v = Math.max(a.speed, was.speed, a.aside !== 0 ? 1 : 0);
+            expect(d, `room ${room.id} slot ${a.slot} (${a.state}) jumped at frame ${f}`).toBeLessThanOrEqual(v * dt + 0.05);
+            let dy = at.yaw - was.yaw;
+            dy -= Math.PI * 2 * Math.round(dy / (Math.PI * 2));
+            expect(Math.abs(dy), `room ${room.id} slot ${a.slot} turned at frame ${f}`).toBeLessThanOrEqual(TURN * dt * 1.02 + 1e-6);
+            checked++;
+          }
+          last.set(a.slot, { x: at.x, z: at.z, yaw: at.yaw, speed: a.speed, step: a.parked ? -1 : a.serial });
+        }
+        // Per step (the sim's own): the way a body went against the way it faces after the step.
+        if (f % 6 === 0) {
+          for (const a of sim.actors) {
+            if (a.parked) continue;
+            const dx = a.x - a.px;
+            const dz = a.z - a.pz;
+            const d = Math.hypot(dx, dz);
+            const was = lastStepYaw.get(a.slot);
+            lastStepYaw.set(a.slot, a.yaw);
+            if (was === undefined || a.state === "landing" || d < 1e-4 || (a.leg === "in" || a.leg === "out")) continue;
+            const along = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw);
+            const side = Math.abs(dx * Math.cos(a.yaw) - dz * Math.sin(a.yaw));
+            walked++;
+            // (Sideways: a little in any step, and in all, over any half second, no more than 0.15 m; backwards, none to speak of.)
+            const win = sides.get(a.slot) ?? [];
+            win.push(side);
+            if (win.length > 5) win.shift();
+            sides.set(a.slot, win);
+            expect(side, `room ${room.id} slot ${a.slot} sideways in ${a.state}/${a.aside}`).toBeLessThanOrEqual(0.1);
+            expect(win.reduce((x, y) => x + y, 0), `room ${room.id} slot ${a.slot} sideways over half a second in ${a.state}/${a.aside}`).toBeLessThanOrEqual(0.2);
+            expect(along, `room ${room.id} slot ${a.slot} backwards in ${a.state}/${a.aside}`).toBeGreaterThanOrEqual(-0.05);
+            if (Math.abs(a.yaw - a.pyaw) > 1e-6) turned++;
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(walked).toBeGreaterThan(100);
+    expect(turned).toBeGreaterThan(10);
+  }, timeLimit(600_000));
 });

@@ -9,7 +9,8 @@ import type { Mark } from "../../../sim/inside/design.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { groceryHoursOf } from "../../../sim/inside/storeHours.js";
 import { hashN } from "../groundNoise.js";
-import { REFERENCE_UNITS, walkCeilingAt } from "../walkers.js";
+import { REFERENCE_UNITS } from "../outdoorPeople.js";
+import { walkCeilingAt } from "../walkCeiling.js";
 import type { Job } from "./roomClips.js";
 
 /** Real seconds between the chances of an arrival, and how long before closing the last may come. */

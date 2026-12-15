@@ -8,20 +8,20 @@
 import type { WalkSessionHost, WALK_SIDE } from "../../../game.js";
 import { INTERACT_BIT } from "../../../sim/car/tuning.js";
 import { FOOT } from "../../../sim/car/types.js";
-import { BUYING, INSIDE, isInRoom } from "../../../sim/inside/rooms.js";
+import { BUYING, INSIDE, isInRoom, roomDoorAt, roomOf } from "../../../sim/inside/rooms.js";
 import { drinksNow } from "../../../sim/needs/needs.js";
 import { loadTalkTable } from "../../../i18n/talkTable.js";
 import { doorLine } from "../../doors.js";
 import { HAND_SWITCH } from "../../hand/handSwitch.js";
 import { TALK } from "../../words.js";
 import { soakOf, stepSoak, type Soak } from "./soak.js";
-import { resetTalkFeed, TALK_FEED } from "./talkFeed.js";
+import { REPLY_AFTER, REPLY_FOR, resetTalkFeed, TALK_FEED } from "./talkFeed.js";
+
+export { REPLY_AFTER };
 import { TALK_RANGE } from "./talkTarget.js";
 
 /** The rain the weather must have for it to count as raining, the seconds after the person's line the answer shows and how long it shows, the lockout between exchanges, and the longest a frame's step counts (s). */
 const RAIN_AT = 0.35;
-export const REPLY_AFTER = 2.0;
-const REPLY_FOR = 2.4;
 const LOCKOUT = 1.0;
 const DT_MAX = 0.25;
 /** The seconds of play on foot after which the talk table of the player's language is fetched in the background (the cold open and the drive-in are done by then). */
@@ -33,6 +33,8 @@ const REPLY_NEAR = TALK_RANGE + 1;
 export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, now: () => number = () => performance.now() / 1000): typeof WALK_SIDE {
   const soak: Soak = { wet: 0 };
   let wasDown = false;
+  // Whether the last command's press was taken by the talk (and so not sent on to the host).
+  let takenByTalk = false;
   let lastT = -1;
   let playedFor = 0;
   let tableAsked = false;
@@ -55,6 +57,17 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
   };
   return {
     ...inner,
+    /** At a room's door with a person within reach aimed at, the click is the talk's: the interact bit is not sent on, so the host's press does not take the player out. */
+    command(sample, me, world) {
+      const out = inner.command(sample, me, world);
+      takenByTalk = false;
+      if ((out.buttons & INTERACT_BIT) === 0 || me === undefined || world === undefined || me.ride.phase !== FOOT || me.inside.phase !== INSIDE) return out;
+      if (TALK_FEED.target < 0 || TALK_FEED.line !== TALK) return out;
+      const room = roomOf(world.forest.seed, me.inside.place);
+      if (room === undefined || !roomDoorAt(room, me.pos) || doorLine(me, world.forest.seed) !== TALK) return out;
+      takenByTalk = true;
+      return { ...out, buttons: out.buttons & ~INTERACT_BIT };
+    },
     worldIn(...args) {
       inner.worldIn(...args);
       reset();
@@ -104,7 +117,7 @@ export function createTalkSide(host: WalkSessionHost, inner: typeof WALK_SIDE, n
       TALK_FEED.seed = world.forest.seed;
 
       // The click: the interact button's rising edge while the line says "Click to talk" (and not within a second of the last).
-      const down = cmd === null ? wasDown : (cmd.buttons & INTERACT_BIT) !== 0;
+      const down = cmd === null ? wasDown : takenByTalk || (cmd.buttons & INTERACT_BIT) !== 0;
       const pressed = down && !wasDown;
       wasDown = down;
       if (pressed && t >= lockedUntil && TALK_FEED.target >= 0 && TALK_FEED.line === TALK && doorLine(self, world.forest.seed, state.players.values()) === TALK) {

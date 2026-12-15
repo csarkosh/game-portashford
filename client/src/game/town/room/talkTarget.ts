@@ -236,6 +236,7 @@ export function stepTalk(set: ReactSet, people: readonly Seen[], room: InsideRoo
   noteSaid(ROOM_FEED.hour * HOUR_S, speakerOf(slot, AIM.who, AIM.key), picked.text);
   TALK_FEED.reply = pickReply(mem, ctx);
   TALK_FEED.replyKey = AIM.key;
+  TALK_FEED.heard = TALK_FEED.reply === null ? -1 : AIM.key;
   TALK_FEED.replyX = AIM.x;
   TALK_FEED.replyZ = AIM.z;
   // Three in a row is being pestered (the remarks).
