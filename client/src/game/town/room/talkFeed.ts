@@ -22,6 +22,8 @@ export type TalkFeed = {
   reply: string | null;
   /** The key the reply belongs to, and where the person stood (plan). */
   replyKey: number;
+  /** The key of the person whose line has a detective's answer coming (the room's life reads it to have them listen for it, then clears it), or -1. */
+  heard: number;
   replyX: number;
   replyZ: number;
   /** The key of a person the detective has talked to three times in a row (the remarks read it), or -1. */
@@ -41,12 +43,17 @@ export const TALK_FEED: TalkFeed = {
   request: -1,
   reply: null,
   replyKey: -1,
+  heard: -1,
   replyX: 0,
   replyZ: 0,
   pestered: -1,
   seed: 0,
   force: null,
 };
+
+/** The seconds after a person's line the detective's answer shows, and how long it shows. */
+export const REPLY_AFTER = 2.0;
+export const REPLY_FOR = 2.4;
 
 /** The line the door's line may fall back on. */
 export const talkLineNow = (): string | null => TALK_FEED.line;
@@ -82,6 +89,7 @@ export function resetTalkFeed(): void {
   TALK_FEED.request = -1;
   TALK_FEED.reply = null;
   TALK_FEED.replyKey = -1;
+  TALK_FEED.heard = -1;
   TALK_FEED.replyX = 0;
   TALK_FEED.replyZ = 0;
   TALK_FEED.pestered = -1;

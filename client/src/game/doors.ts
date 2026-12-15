@@ -14,8 +14,8 @@ import { roomOpenAt } from "../sim/inside/storeHours.js";
 import { STORE_CLOCK } from "./needs/storeClock.js";
 import type { Walker } from "../sim.js";
 import { roomDrawn } from "./insideReady.js";
-import { talkLineNow } from "./town/room/talkFeed.js";
-import { BUY, CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP } from "./words.js";
+import { TALK_FEED, talkLineNow } from "./town/room/talkFeed.js";
+import { BUY, CHECK_IN, GET_UP, GO_IN, GO_OUT, ROOM_LOCKED, SHOWER, SIT, SLEEP, TALK } from "./words.js";
 
 /**
  * What the line at a door says to a player on foot: to go in at a street door; in a room, in the order the host's press asks (`net.ts`), to check in at the lodging's
@@ -38,12 +38,17 @@ export function doorLine(self: Walker | undefined, seed: number | null, others: 
   // At a seat, the bed or the shower the spot's line comes before the door's (the host's press asks `spotAt` next).
   const spot = spotAt(room, self.pos.x, self.pos.z, self.pos.y - PLAYER_HALF.y);
   // A store that has shut has no counter to press: no line (the host refuses the press too).
-  if (spot !== undefined && spot.kind === "counter" && !Number.isNaN(STORE_CLOCK.hour) && !roomOpenAt(seed, room, STORE_CLOCK.hour)) return roomDoorAt(room, self.pos) ? GO_OUT : talkLineNow();
+  if (spot !== undefined && spot.kind === "counter" && !Number.isNaN(STORE_CLOCK.hour) && !roomOpenAt(seed, room, STORE_CLOCK.hour)) return roomDoorAt(room, self.pos) ? doorOrTalk() : talkLineNow();
   if (spot !== undefined && spot.kind !== "seat") return spot.kind === "bed" ? SLEEP : spot.kind === "counter" ? BUY : SHOWER;
   if (spot !== undefined && !heldByOther(self, room, spot.id, others)) return SIT;
   // At the player's room's shut door, without the key: why it does not open.
   if (!self.key && lockLineAt(room, self.pos)) return ROOM_LOCKED;
-  return roomDoorAt(room, self.pos) ? GO_OUT : talkLineNow();
+  return roomDoorAt(room, self.pos) ? doorOrTalk() : talkLineNow();
+}
+
+/** At a room's door: the line for a person aimed at within reach (`TALK_FEED.target`, set only then) wins over "Click to go out"; the door's is shown only where no one is aimed at. */
+function doorOrTalk(): string {
+  return TALK_FEED.target >= 0 && TALK_FEED.line === TALK ? TALK : GO_OUT;
 }
 
 /** Whether another player the screen knows sits on seat `spot` of `room`. */

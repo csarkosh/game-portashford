@@ -2,6 +2,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
+import { HULL_RADIUS } from "../../src/sim/town/hull.js";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
 import { STEP, advanceTo, forceVisit, newRoomSim, setCap, type Actor, type LocalFeed, type RoomSim } from "../../src/game/town/room/roomActors.js";
@@ -107,6 +108,52 @@ describe("the door with the player in it", () => {
       expect(a.parked, `room ${room.id}: it left once the way was clear`).toBe(true);
     }
   }, timeLimit(120_000));
+
+  it("keeps a leaver a metre from the player, and lets it go once there is room, wherever the player stands at the door", () => {
+    // A leaver held by the player at the door stops a metre short of them (their hull and 0.6 m), not at arm's length: in the camera a body that near fills the view.
+    const margin = HULL_RADIUS + 0.6 - 0.05;
+    for (const room of groceries().slice(0, 3)) {
+      for (const [m, side] of [-1, -0.4, 0, 0.3, 0.7, 1.2, 1.8, 2.0].flatMap((q) => [-0.8, -0.4, 0, 0.4, 0.8].map((l): [number, number] => [q, l]))) {
+        const sim = empty(room);
+        let t = sim.step * STEP;
+        forceVisit(sim, "solo");
+        for (let i = 0; i < 25 / STEP; i++) {
+          t += STEP;
+          advanceTo(sim, t, null);
+        }
+        const a = sim.actors.find((x) => !x.parked) as Actor;
+        expect(a, "the shopper is in").toBeDefined();
+        a.abandon = true;
+        const me = { ...at(sim, m) };
+        me.x += -sim.door.fz * side;
+        me.z += sim.door.fx * side;
+        let nearest = 1e9;
+        let still = 0;
+        let why = "";
+        let first = -1;
+        for (let i = 0; i < 40 / STEP && !a.parked; i++) {
+          t += STEP;
+          advanceTo(sim, t, me);
+          if (a.parked) break;
+          // (From the second the player has stood there: a player who appears beside a body is not the body's doing.)
+          const going = a.state === "leaving" || (a.state === "aside" && a.resume === "leaving");
+          if (going && i * STEP >= 2 && first < 0) first = Math.hypot(a.x - me.x, a.z - me.z);
+          if (going && i * STEP >= 2 && Math.hypot(a.x - me.x, a.z - me.z) < nearest) { nearest = Math.hypot(a.x - me.x, a.z - me.z); why = `${a.state}/${a.leg}/${a.aside}/${a.resume} sp ${a.speed.toFixed(2)} t ${(i * STEP).toFixed(1)} blk ${a.blocked}`; }
+          if (a.speed < 0.05) still++;
+        }
+        // (A leaver that was already nearer than that when the player came stays where it is, and goes no nearer.)
+        expect(nearest, `room ${room.id}, player ${m} m in, ${side} aside: the leaver came too near (${why})`).toBeGreaterThanOrEqual(Math.min(margin, first < 0 ? margin : first - 0.01));
+        // Away from the player, it goes.
+        const away = at(sim, 6);
+        for (let i = 0; i < 240 / STEP && !a.parked; i++) {
+          t += STEP;
+          advanceTo(sim, t, away);
+        }
+        expect(a.parked, `room ${room.id}, player ${m} m in, ${side} aside: it left once the way was clear ${a.state} ${a.leg} ${a.aside} ${a.x.toFixed(2)},${a.z.toFixed(2)} door ${sim.door.x.toFixed(2)},${sim.door.z.toFixed(2)} gave ${a.gaveUp} nearest ${nearest.toFixed(2)} route ${a.route === null ? "none" : a.route.len.toFixed(2)} at ${a.at === sim.door} noProg ${a.noProgT.toFixed(1)} fail ${a.failT.toFixed(1)} blockT ${a.blockT.toFixed(1)} gate ${a.gateT.toFixed(1)} out ${sim.out !== null}`).toBe(true);
+        void still;
+      }
+    }
+  }, timeLimit(240_000));
 
   it("places nobody within 1.5 m of the player or in the doorway lane when the room's catch-up is over and the player is at the door", () => {
     let exercised = 0;

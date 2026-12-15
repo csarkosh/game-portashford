@@ -5,7 +5,7 @@ import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { HOUR_S } from "../../src/game/dayClock.js";
 import { ONE_MOMENT } from "../../src/game/words.js";
 import { arriveIn, insideRooms, type InsideRoom } from "../../src/sim/inside/rooms.js";
-import { newReact, stepReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
+import { newReact, say, stepReact, type ReactSet, type Seen } from "../../src/game/town/peopleReact.js";
 import { currentRoomLife, forgetRoomLife, grocerySlots, stepRoomLife, SLOT_ACTIVITY } from "../../src/game/town/room/roomLife.js";
 import { clearSaid } from "../../src/game/town/room/roomLifeDebug.js";
 import { setFeedPlayer } from "../../src/game/town/room/roomFeed.js";
@@ -70,7 +70,7 @@ describe("the room's slots", () => {
 });
 
 describe("the hook", () => {
-  it("writes finite offsets, parks the idle slots under the floor, walks the moving ones and never lets stepReact send one home", () => {
+  it("writes finite offsets, hides the idle slots, walks the moving ones and never lets stepReact send one home", () => {
     const room = groceries()[1] as InsideRoom;
     const set = newReact();
     const people = peopleOf(room, 100);
@@ -84,8 +84,9 @@ describe("the hook", () => {
         expect(Number.isFinite(m.ox + m.oz), `slot ${i}`).toBe(true);
         expect(m.stay, "stay never runs out").toBeGreaterThan(1e8);
         expect(m.dur).toBeGreaterThan(0);
-        if (Number.isFinite(m.wy)) {
-          expect(m.wy).toBeLessThan(room.floorY);
+        if (m.hide === true) {
+          // (Hidden where it is, drawn at no size: nothing is put under the floor.)
+          expect(Number.isFinite(m.wy)).toBe(false);
           expect(m.walk).toBe(false);
           parkedSeen++;
         } else if (m.walk) moving++;
@@ -251,5 +252,59 @@ describe("the hook", () => {
       if (set.said.some((s) => s.text === ONE_MOMENT)) said++;
     });
     expect(said).toBe(0);
+  }, timeLimit(120_000));
+});
+
+describe("smooth time and speech", () => {
+  it("draws no body further on in a frame than it walks, though the hour is given in steps of a hundredth", () => {
+    const room = groceries()[1] as InsideRoom;
+    const set = newReact();
+    const people = peopleOf(room, 400);
+    let worst = 0;
+    const last = new Map<number, { x: number; z: number }>();
+    for (let f = 0; f < 240 * FPS; f++) {
+      const t = f / FPS;
+      // (The hour as the town gives it: moved only when it is a hundredth off.)
+      const h = 12 + Math.floor(t / HOUR_S / 0.01) * 0.01;
+      setFeedPlayer(null);
+      stepReact(set, people, [], null, 1 / FPS, h, () => false);
+      stepRoomLife(set, people, room, () => false);
+      for (let i = 0; i < 4; i++) {
+        const m = set.minds.get(400 + i);
+        if (m === undefined || m.hide === true) {
+          last.delete(i);
+          continue;
+        }
+        const was = last.get(i);
+        if (was !== undefined) worst = Math.max(worst, Math.hypot(m.ox - was.x, m.oz - was.z));
+        last.set(i, { x: m.ox, z: m.oz });
+      }
+    }
+    expect(worst, "the most a body moved in a frame").toBeLessThan(1.5 / FPS + 0.05);
+  }, timeLimit(120_000));
+
+  it("stops, faces the detective and talks while a line of its own is up, then listens to the answer", () => {
+    const room = groceries()[1] as InsideRoom;
+    const set = newReact();
+    const people = peopleOf(room, 500);
+    let key = -1;
+    run(set, people, room, 400, () => {
+      if (key < 0) for (let i = 0; i < 4; i++) if (set.minds.get(500 + i)?.hide === false && set.minds.get(500 + i)?.pace !== undefined) key = 500 + i;
+    });
+    expect(key, "somebody was in the room").toBeGreaterThanOrEqual(0);
+    const sim = currentRoomLife()!.sim;
+    const slot = key - 500;
+    const player = { x: sim.counter.x, z: sim.counter.z, vx: 0, vz: 0 };
+    const p = people[slot] as Seen;
+    say(set, p, "Good morning.", "talk");
+    const stands = new Set<string>();
+    let held = 0;
+    run(set, people, room, 2.5, () => {
+      stands.add(set.minds.get(key)?.stand ?? "");
+      if ((sim.actors[slot]?.hold ?? 0) > 0) held++;
+    }, player, 400);
+    expect(stands.has("talk")).toBe(true);
+    expect(held).toBeGreaterThan(0);
+    expect(Number.isFinite(sim.actors[slot]?.faceTo ?? NaN)).toBe(true);
   }, timeLimit(120_000));
 });

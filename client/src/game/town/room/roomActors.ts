@@ -53,6 +53,10 @@ export type Actor = {
   serial: number;
   state: ActorState;
   x: number; z: number; px: number; pz: number; yaw: number;
+  /** The heading at the step before (for the drawn heading, which is `alpha` of the way from it), the yaw the body is asked to face over its errand (not a number: none, as when the detective talks to it), and the seconds more it is held where it stands to talk. */
+  pyaw: number; faceTo: number; hold: number;
+  /** The yaw a body that is about to go sideways or back (a step aside, a backing off) turns to first, not a number: none. */
+  turnWant: number;
   speed: number;
   job: Job;
   moving: boolean;
@@ -168,13 +172,34 @@ const SLOT_STEPS = Math.round(ARRIVAL_SLOT / STEP);
 const WARM_STEPS = Math.round((WARM_S + MEMORY_S) / STEP);
 const REST_STEPS = Math.round(REST_S / STEP);
 /** The least between two bodies, in a line, and from the player's hull; and how near the player a body begins to step away. */
-const GAP = 0.62;
-const LINE_GAP = 0.82;
+const GAP = 0.75;
+const LINE_GAP = 0.95;
+/** The nearest two browsers may stand at the same shelf (m): a stop is not taken while another browser stands or is bound for one nearer than this. */
+export const BROWSE_GAP = 0.9;
 const PLAYER_GAP = HULL_RADIUS + 0.3;
 const PLAYER_SOFT = HULL_RADIUS + 0.5;
-const ACC = 1.0;
-const DEC = 1.5;
-const TURN = 6;
+/** How near the player a body on its way out comes: held a metre short of their hull's edge's reach (a body nearer than that fills the player's view), facing the door, until there is room. */
+const LEAVER_GAP = HULL_RADIUS + 0.6;
+/** How near the door (m) the player is for it to be the door they hold, and the larger gap to hold: a player farther in the room (parked at the till, in a narrow way) is passed at the ordinary one. */
+const LEAVER_DOOR_ZONE = 2.6;
+function playerGapOf(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
+  const leaving = a.state === "leaving" || (a.state === "aside" && a.resume === "leaving") || a.leg === "exit" || a.leg === "out";
+  return leaving && local !== null && dist(local.x, local.z, sim.door.x, sim.door.z) < LEAVER_DOOR_ZONE ? LEAVER_GAP : PLAYER_GAP;
+}
+/** How a body speeds up and slows down (m/s squared): from rest to a walking pace, or back, in about half a second. */
+const ACC = 2.4;
+const DEC = 2.4;
+/** How fast a body turns (rad/s: 240 degrees a second), and fast it turns to face the detective who is talking to it (180 degrees in half a second). */
+export const TURN = (240 * Math.PI) / 180;
+export const TALK_TURN = Math.PI / 0.5;
+/** The cruising speeds a body walks at (m/s). */
+export const CRUISE_MIN = 1.1;
+export const CRUISE_MAX = 1.35;
+/** A body turned further than this from the way it is going (rad) stands and turns first; and the most it may go sideways or back in a step (m), which holds it to a sine of the angle at its speed. */
+export const TURN_FIRST = 1.0;
+export const SIDE_STEP = 0.03;
+/** How far from the way it is about to step (rad) a body that steps aside or backs off is let go: a sine of this at its speed is within `SIDE_STEP`. */
+const ALIGNED = 0.4;
 const ASIDE_SPEED = 1.0;
 const ASIDE_DIST = 0.55;
 const SEEN_RANGE = 9;
@@ -184,8 +209,8 @@ const LANE_R = 1.0;
 const PLACE_CLEAR = 1.5;
 const IN_HOLD = OUTSIDE_M - 0.3;
 const GATE_MAX = 6;
-const CLOSE_DROP = 24;
-const CLOSE_FORCE = 16;
+const CLOSE_DROP = 36;
+const CLOSE_FORCE = 28;
 /** How long a body that gave its visit up and cannot reach the door is kept before it may be taken away unseen (s), and how far and in what cone the player sees. */
 const VANISH_S = 20;
 const VIEW_COS = 0.3;
@@ -229,13 +254,59 @@ function posAt(r: Route, s: number): void {
   PX.z = pts[1] as number;
 }
 
+/** How far ahead of `s` along a route its next corner of more than `MIN_CORNER` radians is (m, within `CORNER_LOOK`), and how sharp: Infinity for none. */
+const CORNER = { d: Infinity, angle: 0 };
+const MIN_CORNER = 0.6;
+const CORNER_LOOK = 2;
+/** The speed a body goes round a sharp corner at (m/s). */
+const CORNER_SPEED = 0.45;
+function cornerAhead(r: Route, s: number): void {
+  const pts = r.pts;
+  const n = pts.length / 2;
+  CORNER.d = Infinity;
+  CORNER.angle = 0;
+  let acc = 0;
+  for (let i = 0; i < n - 2; i++) {
+    const x0 = pts[2 * i] as number;
+    const z0 = pts[2 * i + 1] as number;
+    const x1 = pts[2 * i + 2] as number;
+    const z1 = pts[2 * i + 3] as number;
+    const l = Math.sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
+    acc += l;
+    if (acc <= s || l < 1e-6) continue;
+    if (acc - s > CORNER_LOOK) return;
+    const x2 = pts[2 * i + 4] as number;
+    const z2 = pts[2 * i + 5] as number;
+    const l2 = Math.sqrt((x2 - x1) * (x2 - x1) + (z2 - z1) * (z2 - z1));
+    if (l2 < 1e-6) continue;
+    const turn = Math.abs(angleTo(Math.atan2(x1 - x0, z1 - z0), Math.atan2(x2 - x1, z2 - z1)));
+    if (turn >= MIN_CORNER) {
+      CORNER.d = acc - s;
+      CORNER.angle = turn;
+      return;
+    }
+  }
+}
+
+/** A route that begins where the body is: the grid's first point may be a cell's centre a little way off (a body standing against the furniture), and a walk that began there would be a jump. */
+function anchored(r: Route | null, x: number, z: number): Route | null {
+  if (r === null) return null;
+  const d = dist(r.pts[0] as number, r.pts[1] as number, x, z);
+  if (d < 0.02) return r;
+  const pts = new Float32Array(r.pts.length + 2);
+  pts[0] = x;
+  pts[1] = z;
+  pts.set(r.pts, 2);
+  return { pts, len: r.len + d };
+}
+
 const dist = (ax: number, az: number, bx: number, bz: number): number => Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
 const faceYaw = (n: NavNode): number => Math.atan2(n.fx, n.fz);
 const mod = (a: number, m: number): number => a - Math.floor(a / m) * m;
 
 function newActor(slot: number): Actor {
   return {
-    slot, visit: 0, serial: 0, state: "parked", x: 0, z: 0, px: 0, pz: 0, yaw: 0, speed: 0, job: "wait", moving: false, parked: true, stateT: 0, standT: 0, blocked: false, age: 0, stopsLeft: 0,
+    slot, visit: 0, serial: 0, state: "parked", x: 0, z: 0, px: 0, pz: 0, yaw: 0, pyaw: 0, faceTo: NaN, hold: 0, turnWant: NaN, speed: 0, job: "wait", moving: false, parked: true, stateT: 0, standT: 0, blocked: false, age: 0, stopsLeft: 0,
     spec: null, stops: [], idx: 0, at: null, to: null, route: null, prog: 0, leg: "none", bx: 0, bz: 0, ox: 0, oz: 0, tox: 0, toz: 0, aside: 0, home: null, homeTo: null, homeLeg: "none", resume: "walk", asideT: 0, clearT: 0, blockT: 0, gateT: 0,
     abandon: false, vmul: 1, hx: 0, hz: 1, sx: 0, sz: 0, paid: false, drop: false, rerouted: false, replanT: 0, replans: 0, retT: 0, noWayT: 0, noLatT: 0, bestProg: 0, noProgT: 0, legs: 0, block: "", gaveUp: false, failT: 0,
   };
@@ -357,7 +428,9 @@ export function place(sim: RoomSim, slot: number, alpha: number): { x: number; z
   const a = sim.actors[slot];
   if (a === undefined) return { x: 0, z: 0, yaw: 0, parked: true };
   const t = Math.min(1, Math.max(0, alpha));
-  return { x: a.px + (a.x - a.px) * t, z: a.pz + (a.z - a.pz) * t, yaw: a.yaw, parked: a.parked };
+  // (The heading goes the short way round between the two steps' too: a turn is drawn as it is made, not in tenths of a second.)
+  const dy = a.yaw - a.pyaw;
+  return { x: a.px + (a.x - a.px) * t, z: a.pz + (a.z - a.pz) * t, yaw: a.pyaw + (dy - Math.PI * 2 * Math.round(dy / (Math.PI * 2))) * t, parked: a.parked };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------- one step
@@ -473,7 +546,7 @@ function planWork(room: InsideRoom, keyed: number, count: number): DayPlan | nul
       for (const s of order) {
         if ((freeAt[s] as number) > v.start || (pass === 0 && s === b.last)) continue;
         let kept = 0;
-        for (const st of v.stops) if (v.kind === "regular" ? s === WAIT_SLOT && st.job === "chat" : suitsSlot(s, st.job)) kept++;
+        for (const st of v.stops) if (suitsSlot(s, st.job)) kept++;
         if (kept > bestKept) {
           best = s;
           bestKept = kept;
@@ -501,8 +574,12 @@ function planWork(room: InsideRoom, keyed: number, count: number): DayPlan | nul
 
 const planOf = (room: InsideRoom, keyed: number): DayPlan => planWork(room, keyed, PLAN_SLOTS) as DayPlan;
 
-/** Whether a stop of that job suits what a slot's one standing clip shows (the wait slot reads the board, stands at the coffee table and leans at the counter; the others browse). */
-export const suitsSlot = (slot: number, job: Job): boolean => (slot === WAIT_SLOT ? job === "read" || job === "coffee" || job === "chat" : job === "browse");
+/** Whether a stop of that job suits a slot: every shopper's slot does every job (the clip is chosen for what the body is doing each frame, `roomClips.ts`, not once for the slot). */
+export const suitsSlot = (slot: number, job: Job): boolean => {
+  void slot;
+  void job;
+  return true;
+};
 
 function doorSeen(sim: RoomSim, local: LocalFeed | null): boolean {
   if (local === null || sim.out !== null) return false;
@@ -533,7 +610,6 @@ function pickSlot(sim: RoomSim, stops: readonly Stop[], regular: boolean, avoid:
       if (pass === 0 && s === sim.lastSlot) continue;
       let kept = 0;
       for (const st of stops) if (suitsSlot(s, st.job)) kept++;
-      if (regular && s !== WAIT_SLOT) kept = 0;
       if (kept > bestKept) {
         best = s;
         bestKept = kept;
@@ -638,7 +714,7 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   let first = -1;
   for (let k = 0; k < kept.length; k++) {
     const st = kept[k] as AStop;
-    if ((sim.reserved[st.node.id] as number) === 0 && sim.nav.route(sim.door, st.node) !== null) {
+    if (stopFree(sim, st, null, p.forced === true) && sim.nav.route(sim.door, st.node) !== null) {
       first = k;
       break;
     }
@@ -657,7 +733,7 @@ function trySpawn(sim: RoomSim, p: Pending, local: LocalFeed | null, untilClose:
   const from = sim.out ?? sim.door;
   a.x = a.px = a.bx = from.x;
   a.z = a.pz = a.bz = from.z;
-  a.yaw = faceYaw(sim.door);
+  a.yaw = a.pyaw = faceYaw(sim.door);
   a.vmul = 0.94 + 0.12 * hashN(sim.keyed, a.visit, 1, 90);
   a.sx = a.x;
   a.sz = a.z;
@@ -805,7 +881,7 @@ function spawnStaff(sim: RoomSim, local: LocalFeed | null): void {
   const from = sim.out ?? sim.door;
   a.x = a.px = a.bx = from.x;
   a.z = a.pz = a.bz = from.z;
-  a.yaw = faceYaw(sim.door);
+  a.yaw = a.pyaw = faceYaw(sim.door);
   a.vmul = 1.0 + 0.3 * hashN(sim.keyed, 5000, 1, 91);
   a.sx = a.x;
   a.sz = a.z;
@@ -854,7 +930,8 @@ function blockerOf(sim: RoomSim, a: Actor, nx: number, nz: number, local: LocalF
   }
   if (local !== null) {
     const d2 = (nx - local.x) * (nx - local.x) + (nz - local.z) * (nz - local.z);
-    if (d2 < PLAYER_GAP * PLAYER_GAP) {
+    const pg = playerGapOf(sim, a, local);
+    if (d2 < pg * pg) {
       const c2 = (a.x - local.x) * (a.x - local.x) + (a.z - local.z) * (a.z - local.z);
       if (d2 < c2 - 1e-9) return PLAYER_BODY;
     }
@@ -874,14 +951,15 @@ function brakeSpeed(sim: RoomSim, a: Actor, local: LocalFeed | null): number {
     if (along <= 0 || along > 1.8) return;
     const lat = Math.abs(rx * a.hz - rz * a.hx);
     if (lat > 0.55) return;
-    const g = (along - thr) * 1.3;
+    // In the line the way in to a mark is slanted to the body ahead: its nearness is the straight distance, as the hold on a move is (the way ahead alone would stop it short of its mark).
+    const g = ((thr === LINE_GAP ? Math.hypot(rx, rz) : along) - thr) * 1.3;
     if (g < v) {
       v = Math.max(0, g);
       BRAKE_BY = by;
     }
   };
   for (const o of sim.actors) if (o !== a && !o.parked) look(o.x, o.z, inLine(a) && inLine(o) ? LINE_GAP : GAP, o);
-  if (local !== null) look(local.x, local.z, PLAYER_GAP, PLAYER_BODY);
+  if (local !== null) look(local.x, local.z, playerGapOf(sim, a, local), PLAYER_BODY);
   return v;
 }
 
@@ -905,40 +983,50 @@ function pushOut(sim: RoomSim, local: LocalFeed): void {
     const ring: [number, number, number][] = [];
     for (const r of PUSH_RINGS) for (let i = 0; i < PUSH_DIRS; i++) ring.push([Math.cos((i * 2 * Math.PI) / PUSH_DIRS), Math.sin((i * 2 * Math.PI) / PUSH_DIRS), r]);
     const all: [number, number, number][] = [...tries.map(([tx, tz]): [number, number, number] => [tx, tz, need]), ...ring];
+    // The first place that puts the body out of the player's reach (their hull and the gap); where none does (a walker bearing down on a body in a narrow lane, the furniture on one side and another body on the other), the place that
+    // frees the most, so the body keeps ahead of the player a step at a time rather than only just clear of where they are (which a walker at a pace gains on every step).
+    let nx = NaN;
+    let nz = NaN;
+    let bestD = d + 0.02 - 1e-9;
     for (const [tx, tz, len] of all) {
-      const nx = a.x + tx * len;
-      const nz = a.z + tz * len;
-      if (!sim.nav.free(nx, nz) || dist(nx, nz, local.x, local.z) < d + 0.02) continue;
+      const cx = a.x + tx * len;
+      const cz = a.z + tz * len;
+      const dp = dist(cx, cz, local.x, local.z);
+      if (dp <= bestD || !sim.nav.free(cx, cz)) continue;
       let ok = true;
-      for (const o of sim.actors) if (o !== a && !o.parked && dist(nx, nz, o.x, o.z) < dist(a.x, a.z, o.x, o.z) && dist(nx, nz, o.x, o.z) < GAP) ok = false;
+      for (const o of sim.actors) if (o !== a && !o.parked && dist(cx, cz, o.x, o.z) < dist(a.x, a.z, o.x, o.z) && dist(cx, cz, o.x, o.z) < GAP) ok = false;
       if (!ok) continue;
-      a.x = nx;
-      a.z = nz;
-      if (a.route !== null && (a.aside === 0 || a.aside >= 5) && a.to !== null) {
-        // Walking: the new place is where the walk goes on from.
-        a.bx = nx;
-        a.bz = nz;
-        a.ox = a.oz = 0;
-        const r = sim.nav.detour(nx, nz, a.to, []);
-        if (r !== null) {
-          a.route = r;
-          a.prog = 0;
-          a.bestProg = 0;
-          a.rerouted = true;
-          if (a.state === "landing") a.state = "look";
-        }
-        break;
+      bestD = dp;
+      nx = cx;
+      nz = cz;
+      if (dp >= PLAYER_GAP) break;
+    }
+    if (Number.isNaN(nx)) continue;
+    a.x = nx;
+    a.z = nz;
+    if (a.route !== null && (a.aside === 0 || a.aside >= 5) && a.to !== null) {
+      // Walking: the new place is where the walk goes on from.
+      a.bx = nx;
+      a.bz = nz;
+      a.ox = a.oz = 0;
+      const r = anchored(sim.nav.detour(nx, nz, a.to, []), nx, nz);
+      if (r !== null) {
+        a.route = r;
+        a.prog = 0;
+        a.bestProg = 0;
+        a.rerouted = true;
+        if (a.state === "landing") a.state = "look";
       }
-      a.ox = a.x - a.bx;
-      a.oz = a.z - a.bz;
-      if (a.aside === 0) {
-        a.resume = a.state;
-        a.state = "aside";
-        a.aside = 2;
-        a.asideT = 0;
-        a.clearT = 0;
-      }
-      break;
+      continue;
+    }
+    a.ox = a.x - a.bx;
+    a.oz = a.z - a.bz;
+    if (a.aside === 0) {
+      a.resume = a.state;
+      a.state = "aside";
+      a.aside = 2;
+      a.asideT = 0;
+      a.clearT = 0;
     }
   }
 }
@@ -948,6 +1036,9 @@ function pushOut(sim: RoomSim, local: LocalFeed): void {
 function stepActor(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: number): void {
   a.px = a.x;
   a.pz = a.z;
+  a.pyaw = a.yaw;
+  a.turnWant = NaN;
+  if (a.hold > 0) a.hold = Math.max(0, a.hold - STEP);
   a.age += STEP;
   if (a.replanT > 0) a.replanT -= STEP;
   if (a.noWayT > 0) a.noWayT -= STEP;
@@ -999,11 +1090,7 @@ function stepActor(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: 
     if (waited > VANISH_S && a.route !== null && Math.floor(waited / 5) !== Math.floor((waited - STEP) / 5)) giveUpRoute(sim, a);
   }
   // Heading and bookkeeping.
-  const want = desiredYaw(sim, a);
-  let dy = want - a.yaw;
-  dy = dy - Math.PI * 2 * Math.round(dy / (Math.PI * 2));
-  const lim = TURN * STEP;
-  a.yaw += Math.abs(dy) <= lim ? dy : dy > 0 ? lim : -lim;
+  turnToward(a, desiredYaw(sim, a));
   a.moving = a.speed > 0.08 || (a.aside !== 0 && a.aside !== 2);
   if (dist(a.x, a.z, a.sx, a.sz) > 0.3) {
     a.sx = a.x;
@@ -1090,7 +1177,7 @@ function giveUpRoute(sim: RoomSim, a: Actor): void {
     a.route = null;
     return;
   }
-  const r = sim.nav.detour(a.x, a.z, sim.door, []) ?? (a.at === null ? null : viaNode(sim, a, a.at, sim.door)) ?? escape(sim, a, sim.door);
+  const r = anchored(sim.nav.detour(a.x, a.z, sim.door, []), a.x, a.z) ?? (a.at === null ? null : viaNode(sim, a, a.at, sim.door)) ?? escape(sim, a, sim.door);
   if (r === null) {
     a.route = null;
     return;
@@ -1108,11 +1195,39 @@ function giveUpRoute(sim: RoomSim, a: Actor): void {
   a.state = "leaving";
 }
 
+/** The angle from `from` to `to`, the short way round (-pi to pi). */
+const angleTo = (from: number, to: number): number => {
+  const d = to - from;
+  return d - Math.PI * 2 * Math.round(d / (Math.PI * 2));
+};
+
+/** Turns a body toward `want` by at most its turn rate in a step: that of a person walking, or, toward the detective who talks to it, the faster one. */
+function turnToward(a: Actor, want: number): void {
+  const dy = angleTo(a.yaw, want);
+  const lim = (Number.isNaN(a.faceTo) ? TURN : TALK_TURN) * STEP;
+  a.yaw += Math.abs(dy) <= lim ? dy : dy > 0 ? lim : -lim;
+}
+
+/** The heading a body at `yaw` will have after this step if it is asked to turn toward `want`. */
+const turnedBy = (a: Actor, want: number): number => {
+  const dy = angleTo(a.yaw, want);
+  const lim = (Number.isNaN(a.faceTo) ? TURN : TALK_TURN) * STEP;
+  return a.yaw + (Math.abs(dy) <= lim ? dy : dy > 0 ? lim : -lim);
+};
+
 function desiredYaw(sim: RoomSim, a: Actor): number {
-  if (a.moving && a.aside === 0 && a.route !== null) return Math.atan2(a.hx, a.hz);
+  // Asked to face the detective who talks to it (once it has slowed to a stop).
+  if (!Number.isNaN(a.faceTo) && a.speed < 0.3) return a.faceTo;
+  // Turned where it is, before it goes (or sidesteps, or backs): the way it is about to go.
+  if (!Number.isNaN(a.turnWant)) return a.turnWant;
   // One leaving who waits (for the player in the doorway, or stepped aside for them) faces the door.
-  const waitsToLeave = !a.moving && (a.state === "leaving" || (a.state === "aside" && a.resume === "leaving"));
-  if (waitsToLeave && dist(a.x, a.z, sim.door.x, sim.door.z) > 0.3) return Math.atan2(sim.door.x - a.x, sim.door.z - a.z);
+  const waitsToLeave = !a.moving && (a.state === "leaving" || (a.state === "aside" && a.resume === "leaving")) && (a.aside !== 0 || a.blocked || a.route === null || a.speed < 0.05 && a.blockT > 0);
+  // (Not while the way it goes leads from the door at first, as an escape route does: turned to the door it would stand to turn first and never go.)
+  const toDoor = Math.atan2(sim.door.x - a.x, sim.door.z - a.z);
+  if (waitsToLeave && dist(a.x, a.z, sim.door.x, sim.door.z) > 0.3 && (a.route === null || a.aside !== 0 && a.aside < 5 || !a.gaveUp || Math.abs(angleTo(toDoor, Math.atan2(a.hx, a.hz))) < TURN_FIRST)) return toDoor;
+  // On a route, a body faces the way it goes (standing to turn at a corner or before its first step, it turns to it all the same).
+  if ((a.aside === 0 || a.aside >= 5) && a.route !== null) return Math.atan2(a.hx, a.hz);
+
   if (a.aside !== 0) return a.yaw;
   switch (a.state) {
     case "look": return a.stateT < (a.spec === null ? 0.5 : a.spec.landing.pause / 2) ? Math.atan2(-sim.door.fx, -sim.door.fz) : Math.atan2(sim.counter.x - a.x, sim.counter.z - a.z);
@@ -1132,7 +1247,7 @@ function startLeg(sim: RoomSim, a: Actor, to: NavNode, leg: Leg): boolean {
   const from = a.at as NavNode;
   // A body that is not at its node (it stepped aside and stayed) starts from where it stands.
   const displaced = dist(a.x, a.z, from.x, from.z) > 0.05;
-  const r = displaced ? sim.nav.detour(a.x, a.z, to, []) ?? viaNode(sim, a, from, to) ?? escape(sim, a, to) : from === to ? { pts: new Float32Array([from.x, from.z, to.x, to.z]), len: 0 } : sim.nav.route(from, to);
+  const r = displaced ? anchored(sim.nav.detour(a.x, a.z, to, []), a.x, a.z) ?? viaNode(sim, a, from, to) ?? escape(sim, a, to) : from === to ? { pts: new Float32Array([from.x, from.z, to.x, to.z]), len: 0 } : sim.nav.route(from, to);
   if (r === null) return false;
   if (displaced) {
     a.bx = a.x;
@@ -1171,25 +1286,36 @@ function stepWalk(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: n
     a.speed = Math.max(0, (newProg - a.prog) / STEP);
   } else {
     const remaining = total - a.prog;
-    let vmax = (a.slot === STAFF_SLOT ? a.vmul : (spec === null ? 1.2 : spec.speed) * a.vmul);
+    let vmax = Math.min(CRUISE_MAX, Math.max(CRUISE_MIN, a.slot === STAFF_SLOT ? a.vmul : (spec === null ? 1.2 : spec.speed) * a.vmul));
     if (dist(a.x, a.z, sim.door.x, sim.door.z) < 1.5) vmax *= 0.65;
     const to = a.to as NavNode;
     const dTo = dist(a.x, a.z, to.x, to.z);
     if (a.leg === "stop" || a.leg === "post") vmax *= dTo < 1.5 ? 0.5 + 0.5 * (dTo / 1.5) : 1;
     else if (a.leg === "queue") vmax *= 1.1;
     const vstop = Math.sqrt(2 * DEC * Math.max(0, remaining)) + 0.12;
-    const free = Math.min(vmax, vstop);
+    // Slows for a sharp corner ahead, and goes round it slowly.
+    cornerAhead(r, a.prog);
+    const vcorner = CORNER.d < Infinity ? CORNER_SPEED + Math.sqrt(2 * DEC * CORNER.d) : 9;
+    const free = Math.min(vmax, vstop, vcorner);
     const braked = brakeSpeed(sim, a, local);
-    const vt = Math.min(free, braked);
+    // Held where it stands to talk to the detective: it brakes to a stop and waits. Turned away from the way it goes (a corner, a start from standing, a talk): it slows to the speed at which what it still goes sideways in a step is small,
+    // and stands to turn when it is turned far (so a body is never seen walking sideways or backwards).
+    const aim = Math.atan2(a.hx, a.hz);
+    const off = Math.abs(angleTo(turnedBy(a, desiredYaw(sim, a)), aim));
+    const side = off > TURN_FIRST ? 0 : off < 1e-3 ? 9 : SIDE_STEP / (STEP * Math.sin(off));
+    const vt = a.hold > 0 ? 0 : Math.min(free, braked, side);
     if (braked < 0.12 && free > 0.25 && remaining > 0.35 && BRAKE_BY !== null && BRAKE_BY.speed < 0.3) {
       // Stopped short of a body in the way: that is being held up as much as a hard stop is.
       a.blocked = true;
       a.blockT += STEP;
       const was = a.aside;
       onBlocked(sim, a, BRAKE_BY, local);
-      if (a.aside !== was || a.parked) return;
+      // (A new route taken in the call is the one to walk on from the next step: this step's numbers are the old route's.)
+      if (a.aside !== was || a.parked || a.route !== r) return;
     }
     a.speed = a.speed < vt ? Math.min(vt, a.speed + ACC * STEP) : Math.max(vt, a.speed - DEC * STEP);
+    // (No faster than the sideways limit: that is the one thing not brought down by a gentle brake.)
+    if (side < a.speed) a.speed = side;
     newProg = Math.min(total, a.prog + a.speed * STEP);
     // A body coming in from the street waits short of the door's plane (out where the street side's blur hides it) while the player stands in the doorway, and walks in once the way is clear.
     if (a.leg === "in" && a.prog <= IN_HOLD + 1e-6 && doorwayBlocked(sim, local)) {
@@ -1233,8 +1359,9 @@ function stepWalk(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: n
 }
 
 function stepLook(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
-  a.stateT += STEP;
   a.speed = Math.max(0, a.speed - DEC * STEP);
+  if (a.hold > 0) return;
+  a.stateT += STEP;
   void sim;
   void local;
   const spec = a.spec as VisitSpec;
@@ -1351,19 +1478,41 @@ function toExit(sim: RoomSim, a: Actor): void {
   if (!startLeg(sim, a, sim.door, "exit")) stuck(sim, a);
 }
 
+/**
+ * Whether a body may take a stop: no other holds it, and, for a browser, no other browser stands at or is bound for a stop nearer than `BROWSE_GAP` to it (two at one shelf stand a body's breadth and more apart).
+ * `self` is the body asking, if it is one of the room's (its own stop is not in its way).
+ */
+function stopFree(sim: RoomSim, st: AStop, self: Actor | null, forced = false): boolean {
+  if ((sim.reserved[st.node.id] as number) !== 0) return false;
+  // Not where the rounds-staff stands or is bound for (a post is also a place at the stock): two bodies there would be a body's breadth and no more apart.
+  const staff = sim.actors[STAFF_SLOT];
+  if (staff !== undefined && staff !== self && !staff.parked) {
+    const at = staff.to ?? staff.at;
+    if (at !== null && dist(at.x, at.z, st.node.x, st.node.z) < 0.6) return false;
+  }
+  if (st.job !== "browse" || forced) return true;
+  for (const o of sim.actors) {
+    if (o === self || o.parked) continue;
+    const held = o.stops[o.idx];
+    if (held === undefined || held.job !== "browse" || (sim.reserved[held.node.id] as number) !== o.serial) continue;
+    if (dist(held.node.x, held.node.z, st.node.x, st.node.z) < BROWSE_GAP) return false;
+  }
+  return true;
+}
+
 /** Moves on to the next stop that is free, or to the line. */
 function nextStop(sim: RoomSim, a: Actor): void {
   releaseStop(sim, a);
   for (let k = a.idx + 1; k < a.stops.length; k++) {
     const st = a.stops[k] as AStop;
-    if ((sim.reserved[st.node.id] as number) !== 0 || sim.nav.route(a.at as NavNode, st.node) === null) continue;
+    if (!stopFree(sim, st, a) || sim.nav.route(a.at as NavNode, st.node) === null) continue;
     a.idx = k;
     sim.reserved[st.node.id] = a.serial;
     if (startLeg(sim, a, st.node, "stop")) return;
   }
   a.idx = a.stops.length;
   if (a.spec !== null && a.spec.kind === "regular") return void toExit(sim, a);
-  const p = join(sim.queue, a.slot, sim.abs * STEP, a.spec === null ? 30 : a.spec.patience);
+  const p = join(sim.queue, a.slot, sim.abs * STEP, a.spec === null ? 30 : a.spec.patience, true);
   if (p < 0) return void toExit(sim, a);
   const pl = placeOf(sim.queue, a.slot) as { node: NavNode; index: number };
   if (!startLeg(sim, a, pl.node, "queue")) toExit(sim, a);
@@ -1371,6 +1520,8 @@ function nextStop(sim: RoomSim, a: Actor): void {
 
 function stepStanding(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClose: number): void {
   a.speed = 0;
+  // Held where it stands to talk to the detective: its errand waits (the line goes on without it: it is paid for where it stands).
+  if (a.hold > 0 && a.state !== "leaving") return;
   if (a.slot === STAFF_SLOT) return stepStaff(sim, a, local, untilClose);
   if (a.abandon && a.state !== "leaving") return void toExit(sim, a);
   if ((a.state === "dwell" || a.state === "chat" || a.state === "queue" || a.state === "served") && a.at !== null && dist(a.x, a.z, a.at.x, a.at.z) > 0.12) {
@@ -1417,6 +1568,10 @@ function stepStanding(sim: RoomSim, a: Actor, local: LocalFeed | null, untilClos
       park(sim, a, false);
       break;
     }
+    case "walk":
+      // On its feet with nowhere it is going (a way aside ended there): on to its next stop, or the line.
+      nextStop(sim, a);
+      break;
     default:
       break;
   }
@@ -1465,6 +1620,8 @@ function maybeYieldToPlayer(sim: RoomSim, a: Actor, local: LocalFeed): void {
     if ((local.x - a.x) * a.hx + (local.z - a.z) * a.hz <= 0) return;
   }
   if (a.state === "served" || a.state === "landing") return;
+  // One who is leaving and is not under the player waits where it stands, turned to the door (a step aside would turn it from the door and back again).
+  if (a.state === "leaving" && d >= PLAYER_GAP - 0.1) return;
   const ux = d > 1e-6 ? (a.x - local.x) / d : -a.hx;
   const uz = d > 1e-6 ? (a.z - local.z) / d : -a.hz;
   startAside(sim, a, ux, uz, local, null);
@@ -1481,7 +1638,7 @@ function startAside(sim: RoomSim, a: Actor, ux: number, uz: number, local: Local
     for (const o of sim.actors) if (o !== a && o !== except && !o.parked && dist(nx, nz, o.x, o.z) < (inLine(a) && inLine(o) ? LINE_GAP + 0.05 : GAP + 0.08)) ok = false;
     if (local !== null && dist(nx, nz, local.x, local.z) < PLAYER_GAP + 0.15) ok = false;
     if (!ok) continue;
-    a.resume = a.state;
+    if (a.state !== "aside") a.resume = a.state;
     a.state = "aside";
     a.aside = 1;
     a.tox = nx - a.bx;
@@ -1511,6 +1668,17 @@ function onBlocked(sim: RoomSim, a: Actor, hit: Actor, local: LocalFeed | null):
     // Someone standing in the way who has less right to the place: they make way.
     makeWay(sim, hit, a, local);
     return;
+  }
+  // Held for long by a body that has stepped aside and holds there (the room is small, and bodies keep their distance): it is asked to make way further, on whichever side has room.
+  if (hit !== PLAYER_BODY && hit.aside === 2 && hit.noWayT <= 0 && a.blockT > 3 && !lane) {
+    makeWay(sim, hit, a, local);
+    hit.noWayT = 6;
+    return;
+  }
+  // Two bodies each held up by the other, one of them on its way to a place out of the way: that one stands off to the side while the other goes by.
+  if (hit !== PLAYER_BODY && hit.aside >= 5 && hit.speed < 0.1 && hit.noWayT <= 0 && a.blockT > 4 && !lane) {
+    hit.noWayT = 6;
+    if (startAside(sim, hit, -a.hz, a.hx, local, a) || startAside(sim, hit, a.hz, -a.hx, local, a)) return;
   }
   // (On the lane to the street a body waits: a lane has no room to back along or to go round.)
   if (lane) return;
@@ -1559,12 +1727,16 @@ export function wayRound(nav: Pick<Nav, "detour">, x: number, z: number, to: Nav
 /** A route round the bodies near, from where the body stands to where it is going; true if there is one (the old route is dropped for it). */
 function replan(sim: RoomSim, a: Actor, local: LocalFeed | null): boolean {
   const avoid: number[] = [];
-  for (const o of sim.actors) if (o !== a && !o.parked && dist(o.x, o.z, a.x, a.z) < 6) avoid.push(o.x, o.z, 0.75);
+  for (const o of sim.actors) if (o !== a && !o.parked && dist(o.x, o.z, a.x, a.z) < 6) avoid.push(o.x, o.z, GAP);
   if (local !== null && dist(local.x, local.z, a.x, a.z) < 6) avoid.push(local.x, local.z, PLAYER_GAP + 0.1);
-  const r = sim.nav.detour(a.x, a.z, a.to as NavNode, avoid);
+  const r = anchored(sim.nav.detour(a.x, a.z, a.to as NavNode, avoid), a.x, a.z);
   if (r === null) return false;
   a.route = r;
   a.prog = 0;
+  // (The new route begins where the body is, offset and all: its base is the body's place, so the offset is not laid on a second time.)
+  a.bx = a.x;
+  a.bz = a.z;
+  a.ox = a.oz = 0;
   a.rerouted = true;
   a.replans++;
   a.blockT = 0;
@@ -1581,7 +1753,7 @@ function makeWay(sim: RoomSim, b: Actor, a: Actor, local: LocalFeed | null): voi
   let bd = 1e9;
   for (const n of sim.nav.nodes) {
     if (!n.name.startsWith("aside:")) continue;
-    if (dist(n.x, n.z, a.x, a.z) < 1.0 || bodyNear(sim, n.x, n.z, 0.9, local, b)) continue;
+    if (dist(n.x, n.z, a.x, a.z) < 1.2 || bodyNear(sim, n.x, n.z, 1.1, local, b)) continue;
     const d = dist(n.x, n.z, b.x, b.z);
     if (d < bd && sim.nav.route(from, n) !== null) {
       bd = d;
@@ -1589,7 +1761,7 @@ function makeWay(sim: RoomSim, b: Actor, a: Actor, local: LocalFeed | null): voi
     }
   }
   if (best === null) return;
-  const resume = b.state;
+  const resume = b.state === "aside" ? b.resume : b.state;
   b.home = from;
   const backTo = b.route !== null ? b.to : null;
   const backLeg = b.route !== null ? b.leg : "none";
@@ -1612,6 +1784,12 @@ function stepAside(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
     const dz = tz - a.oz;
     const d = Math.sqrt(dx * dx + dz * dz);
     if (d < 1e-6) return true;
+    // Goes the way it faces: turned first, to the way it is about to step (a body is not seen to step sideways).
+    const aim = Math.atan2(dx, dz);
+    a.turnWant = aim;
+    // (Not where the player is on top of it: that one gets out of their way at once.)
+    const pressed = local !== null && dist(a.x, a.z, local.x, local.z) < PLAYER_GAP + 0.25;
+    if (!pressed && Math.abs(angleTo(turnedBy(a, aim), aim)) > ALIGNED) return false;
     const s = Math.min(d, ASIDE_SPEED * STEP);
     const nx = a.bx + a.ox + (dx / d) * s;
     const nz = a.bz + a.oz + (dz / d) * s;
@@ -1639,8 +1817,13 @@ function stepAside(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
     for (const o of sim.actors) if (o !== a && !o.parked) near = Math.min(near, dist(a.x, a.z, o.x, o.z));
     if (r !== null && a.prog > 0 && (near < 1.6 || a.drop)) {
       const np = Math.max(0, a.prog - 0.8 * STEP);
+      // It backs by turning to go the way it came, and walking that way.
+      posAt(r, a.prog);
+      const back = Math.atan2(-PX.dx, -PX.dz);
+      a.turnWant = back;
+      const turned = Math.abs(angleTo(turnedBy(a, back), back)) <= ALIGNED;
       posAt(r, np);
-      if (blockerOf(sim, a, PX.x + a.ox, PX.z + a.oz, local) === null && sim.nav.free(PX.x + a.ox, PX.z + a.oz)) {
+      if (turned && blockerOf(sim, a, PX.x + a.ox, PX.z + a.oz, local) === null && sim.nav.free(PX.x + a.ox, PX.z + a.oz)) {
         a.prog = np;
         a.bx = PX.x;
         a.bz = PX.z;
@@ -1700,7 +1883,7 @@ function stepAside(sim: RoomSim, a: Actor, local: LocalFeed | null): void {
       a.state = a.resume === "landing" ? "look" : a.resume;
       if (a.resume === "landing") a.stateT = 0;
       if (a.route !== null && a.to !== null && !replan(sim, a, local)) {
-        const r = sim.nav.detour(a.x, a.z, a.to, []);
+        const r = anchored(sim.nav.detour(a.x, a.z, a.to, []), a.x, a.z);
         if (r === null) stuck(sim, a);
         else {
           a.route = r;
@@ -1749,7 +1932,11 @@ export function forceVisit(sim: RoomSim, kind: "solo" | "pair" | "regular"): num
 export function forceQueue(sim: RoomSim, n: number): number {
   const marks = sim.room.design.marks ?? [];
   const counter = marks.find((m) => m.name === "counter");
-  const stops = marks.filter((m) => m.name.startsWith("stop:"));
+  // (Stops that stand in the line's way are left out: a browser there and a body in the line would be less than a body's breadth and a half apart, and neither could move.)
+  const all = marks.filter((m) => m.name.startsWith("stop:"));
+  const queued = marks.filter((m) => m.name.startsWith("queue"));
+  const clear = all.filter((m) => !queued.some((q) => Math.hypot(q.s - m.s, q.d - m.d) < LINE_GAP + 0.2));
+  const stops = clear.length >= 2 ? clear : all;
   if (stops.length === 0) return 0;
   if (counter !== undefined) stops.sort((a, b) => (a.s - counter.s) ** 2 + (a.d - counter.d) ** 2 - ((b.s - counter.s) ** 2 + (b.d - counter.d) ** 2));
   const count = Math.max(0, Math.min(4, Math.floor(n), stops.length));

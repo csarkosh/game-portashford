@@ -171,6 +171,12 @@ export type Nudge = {
   held?: boolean;
   /** The height in the world the body's feet are at, where something other than the ground holds it (the water), or not a number: on the ground. */
   wy?: number;
+  /**
+   * Extras a room's people may carry (`room/roomLife.ts`); all left out for everyone else, and then a body is drawn exactly as before. `pace`: the ground speed they walk at now (m/s), which the walk clip is played
+   * to match (below `MIN_WALK_PACE` they stand). `stand`: the name of the standing clip they play (`peopleClips.ts`, `STAND_CLIPS`), which may change from frame to frame. `phase`: where in that clip they are, as a start offset in
+   * seconds. `hide`: draw nothing. `look`: the number their look is made from for this visit, in place of their own key's.
+   */
+  pace?: number; stand?: string; phase?: number; hide?: boolean; look?: number;
 };
 
 /** A line being said: by whom, the words, where their head is, and how long it has been shown of how long. */
@@ -198,6 +204,8 @@ export type Mind = {
   hold: number;
   /** The height in the world their feet are at, where the ground does not hold them (`Nudge.wy`), or not a number. */
   wy: number;
+  /** What a room's people carry over their own clip and look, left out for all others (`Nudge.pace` and the rest). */
+  pace?: number; stand?: string; phase?: number; hide?: boolean; look?: number;
   /** When (the set's clock, seconds) they last jumped, were bumped, greeted and talked; and how many lines they have said. */
   leapt: number; bumped: number; greeted: number; talked: number; lines: number;
   /** How many times they have been walked into, in all. */
@@ -621,12 +629,24 @@ export function stepReact(set: ReactSet, people: readonly Seen[], cars: readonly
   }
 }
 
+/** Copies a mind's extras into a nudge, leaving out those it does not have. */
+function putExtras(m: Mind, out: Nudge): void {
+  if (m.pace !== undefined) out.pace = m.pace; else delete out.pace;
+  if (m.stand !== undefined) out.stand = m.stand; else delete out.stand;
+  if (m.phase !== undefined) out.phase = m.phase; else delete out.phase;
+  if (m.hide === true) out.hide = true; else delete out.hide;
+  if (m.look !== undefined) out.look = m.look; else delete out.look;
+}
+
 /** What a person's body is moved by this frame, into `out`; false (and `out` untouched) for one who is as their schedule has them. `yaw` is the yaw the schedule gives them. */
 export function nudgeOf(set: ReactSet, key: number, yaw: number, out: Nudge): boolean {
   const m = set.minds.get(key);
   if (m === undefined) return false;
   const moving = m.dur > 0;
-  if (!moving && m.ox === 0 && m.oz === 0 && m.turned === 0 && m.dive < 0 && !Number.isFinite(m.wy)) return false;
+  const extra = m.pace !== undefined || m.stand !== undefined || m.hide === true || m.look !== undefined;
+  if (!moving && m.ox === 0 && m.oz === 0 && m.turned === 0 && m.dive < 0 && !Number.isFinite(m.wy) && !extra) return false;
+  // (The extras are copied only where they are set, and taken off a record that still has them from another body: a body without them is written as it always was.)
+  if (extra || out.pace !== undefined || out.stand !== undefined || out.phase !== undefined || out.hide !== undefined || out.look !== undefined) putExtras(m, out);
   const s = moving ? Math.min(1, Math.max(0, m.t / m.dur)) : 0;
   out.dx = m.ox;
   out.dz = m.oz;
