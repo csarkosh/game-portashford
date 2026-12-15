@@ -126,7 +126,7 @@ function lettered(m: MeshBuilder, c: Plane, w: number, h: number, pixel: number,
  * The sign: a post and a slab plate on it, its faces looking along the road (along (ux, uz), the record's axis): the plate is wide across the road and thin along it, so a driver of either direction reads a face (each lettered to
  * read left to right from its own side), both sheeted. All under `withKnock`.
  */
-function sign(m: MeshBuilder, x: number, z: number, y0: number, ux: number, uz: number, name: string, lod: TurnoutLod): void {
+export function turnoutSign(m: MeshBuilder, x: number, z: number, y0: number, ux: number, uz: number, name: string, lod: TurnoutLod): void {
   const { pixel, w, h, lines } = plateSize(name);
   const cy = y0 + SIGN.centre;
   withKnock(() => {
@@ -161,7 +161,7 @@ export function turnoutThings(m: MeshBuilder, t: Turnout, lod: TurnoutLod): void
     } else if (kind === ITEM_BIN) {
       binAt(m, x, z, y0, lod);
     } else if (kind === ITEM_SIGN) {
-      sign(m, x, z, y0, t.items[o + 6] as number, t.items[o + 7] as number, t.name, lod);
+      turnoutSign(m, x, z, y0, t.items[o + 6] as number, t.items[o + 7] as number, t.name, lod);
     }
   }
 }

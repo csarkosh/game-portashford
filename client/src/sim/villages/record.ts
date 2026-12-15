@@ -5,14 +5,14 @@
  * The frame is the road's own, as the turnouts': `a` metres of world x from the village's centre, `b` metres out from the bed's edge (`ROAD_BED_HALF`) on a side (+1 the road's +z side, -1 its -z side), the point at world z
  * `cz(x) + side * (ROAD_BED_HALF + b) / q(x)`. The road's centre z, lean, `1 / sqrt(1 + lean^2)` and grade are tabled at every metre over `VG_HALF` either way (`NODES`), so a ground sample calls no engine function.
  *
- * - **Which valleys and where.** Valley k other than 0 has a village when a hash is under `VG_SHARE`. Its centre is the best of `VG_CANDIDATES` hashed x in `VG_FROM` to `VG_TO` past the road's start: the one whose worst deviation of
+ * - **Which valleys and where.** Pass routes have a higher settlement probability. Nearby served valleys always try to settle, except the port itself. The centre is the best of `VG_CANDIDATES` hashed x in `VG_FROM` to `VG_TO` past the road's start: the one whose worst deviation of
  *   the engine's ground (before the place's shape, `valleyGroundAt`) from the road's grade is least over a grid, both sides, out to 40 m (`fit`); none fits, no village.
  * - **Layout.** Lots on each side from `-VG_SPAN` to `VG_SPAN`; one store, one cafe, one bar and houses on the lots; one or two lots empty. Each building: a record of `BUILDING_STRIDE` numbers (see `B_*`).
  * - **Ground and walls.** `rects` (`RECT_STRIDE` numbers each): every building's footprint, its parking strip (store, cafe, bar) and its front path as an oriented rectangle: the ground is graded to the road's plane under them
  *   (`ground.ts`), the mask shut over them, the cars and walkers held out of the footprints (`things.ts`).
  * - **Signs and lamps.** `items` (`ITEM_STRIDE`): the two end signs and the lamps, knockable; the junction sign's place and its distance in `junction*`.
  *
- * Making one asks the engine for the road and ground (`valleyGroundAt`, before the place's shape) at up to `VG_CANDIDATES` x 31 x 6 points, stopping a candidate at its first miss; it never reads the place's shape, so what it reads is
+ * Making one asks the engine for the road and ground (`valleyGroundAt`, before the place's shape) at up to (`VG_CANDIDATES` + `VG_RETRIES`) x 31 x 6 points, stopping a candidate at its first miss; it never reads the place's shape, so what it reads is
  * the same whatever the place has laid; `villageMaking()` is true while it runs, and the hooks (the turnouts' too) answer nothing then.
  *
  * Simulation code: `+ - * /`, `floor`, `round`, `abs`, `min`, `max`, `sqrt`, `imul` only.
@@ -24,12 +24,13 @@ import { readingSite } from "../town/reading.js";
 import type { Bar, Steps } from "../town/steps/field.js";
 import { HULL_RADIUS } from "../town/hull.js";
 import { VS_CELL } from "../town/valleyStopTuning.js";
+import { PASS, served, passJunction } from "../town/passSites.js";
 import { INLAND_FAR, roadStartX } from "../town/valleyRoad.js";
 import {
   VG_BACK0, VG_BACK_D, VG_BACK_SHOP, VG_CANDIDATES, VG_FROM, VG_HALF, VG_BAR_DL, VG_BAR_DW, VG_BAR_L0, VG_BAR_W0, VG_HOUSE_DL, VG_HOUSE_DW, VG_HOUSE_L0, VG_HOUSE_W0, VG_ID_BASE, VG_JUNCTION_A,
   VG_JUNCTION_OUT, VG_K_BIAS, VG_LAMP_OUT, VG_LAMP_R, VG_LAMP_SPAN, VG_LAMPS0, VG_LOT_DEEP, VG_LOT_DW, VG_LOT_W0, VG_LOTS0, VG_MAX_CURVE, VG_MAX_SLOPE, VG_OUT0, VG_OUT1, VG_OUT2, VG_PARK, VG_PATH_W, VG_REACH,
   VG_RIVER_CLEAR, VG_DRY, VG_SALT_LAYOUT, VG_SALT_PLACE, VG_SALT_STREET, VG_MAX_BUILDINGS, VG_STREET_BACK0, VG_STREET_BACK_D, VG_STREET_CLEAR, VG_STREET_FIRST, VG_STREET_FLARE, VG_STREET_FLARE_L, VG_STREET_L0,
-  VG_STREET_LAMP_IN, VG_STREET_LAMP_OUT, VG_STREET_LD, VG_STREET_PAST, VG_STREET_PER0, VG_STREET_STEP, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W, VG_STREET_WIN, VG_STREET_YARD, VG_APRON, VG_PATH_PAD, VG_SHARE, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0, VG_SIDE_GAP, VG_SIGN_A, VG_SIGN_HU, VG_SIGN_HV, VG_SIGN_OUT, VG_SPAN, VG_STEP, VG_TO, VG_TOL,
+  VG_STREET_LAMP_IN, VG_STREET_LAMP_OUT, VG_STREET_LD, VG_STREET_PAST, VG_STREET_PER0, VG_STREET_STEP, VG_STREET_TURN_HU, VG_STREET_TURN_HV, VG_STREET_W, VG_STREET_WIN, VG_STREET_YARD, VG_APRON, VG_PATH_PAD, VG_SHARE, VG_SERVED_SHARE, VG_RETRIES, VG_SHOP_DL, VG_SHOP_DW, VG_SHOP_L0, VG_SHOP_W0, VG_SIDE_GAP, VG_SIGN_A, VG_SIGN_HU, VG_SIGN_HV, VG_SIGN_OUT, VG_SPAN, VG_STEP, VG_TO, VG_TOL,
 } from "../town/villageTuning.js";
 import { villageEnter, villageLeave, villageMaking } from "./guard.js";
 import { villageNameFor } from "./names.js";
@@ -198,7 +199,9 @@ export function villageHash(seed: number, k: number, salt: number, n: number): n
 
 /** Whether valley `k` has a village at all (its draw), before the ground is read. */
 export function wantsVillage(seed: number, k: number): boolean {
-  return k !== 0 && villageHash(seed, k, VG_SALT_PLACE, 0) / 4294967296 < VG_SHARE;
+  if (k === 0) return false;
+  if (abs(k) <= 2 && served(seed, k)) return true;
+  return villageHash(seed, k, VG_SALT_PLACE, 0) / 4294967296 < (served(seed, k) ? VG_SERVED_SHARE : VG_SHARE);
 }
 
 /** The tables' value of `arr` at world x (linear between nodes). */
@@ -912,8 +915,11 @@ export function makeVillage(seed: number, k: number): Village | null | undefined
     let bestCut = 0;
     let bestFill = 0;
     const span = VG_TO - VG_FROM + 1;
-    for (let i = 0; i < VG_CANDIDATES; i++) {
+    const junction = served(seed, k) ? passJunction(seed, k) : -Infinity;
+    for (let i = 0; i < VG_CANDIDATES + VG_RETRIES; i++) {
+      if (i >= VG_CANDIDATES && best >= 0) break;
       const cx = start + VG_FROM + floor((villageHash(seed, k, VG_SALT_PLACE, 1 + i) / 4294967296) * span);
+      if (abs(cx - junction) < PASS.PASS_JUNCTION_CLEAR) continue;
       if (cx + VG_HALF + 8 >= INLAND_FAR) continue;
       if (!fits(seed, k, cx)) continue;
       if ((ACC[2] as number) < bestWorst) {

@@ -11,8 +11,9 @@
  * side, -1 at its -z side). The street is the road itself; lots stand on both sides of it.
  * - `VILLAGE_GEN` 3: a valley village's side street (`VG_STREET_*` below, `villages/record.ts` `sideStreet`): a dead-end gravel street off the road with 4 to 6 houses and two lamps, where the ground allows it.
  * - `VILLAGE_GEN` 4: the mixed coast (`foothill.ts`): a highway village's site reads the ground and the stops' tables, which change in a foothill stretch, so a window gains a village, loses one or has one standing elsewhere or laid differently. A valley village is as it was.
+ * - `VILLAGE_GEN` 5 adds settlements along the pass routes and reserves their junctions.
  */
-export const VILLAGE_GEN = 4;
+export const VILLAGE_GEN = 5;
 
 /** The beach crossing adds a walking surface, handrails and a gap in
  * the guardrail. Keep that choice in the world identity on every thread.
@@ -22,7 +23,9 @@ export function villageBeachEnabled(): boolean {
 }
 
 /** Which valleys: a valley other than the cove's (0) has a village when its hash is under `VG_SHARE`. */
-export const VG_SHARE = 0.5;
+export const VG_SHARE = 0.54;
+export const VG_SERVED_SHARE = 0.85;
+export const VG_RETRIES = 32;
 /** Where: up to `VG_CANDIDATES` hashed centres, each `VG_FROM` to `VG_TO` m of x past the road's start. */
 export const VG_CANDIDATES = 12;
 export const VG_FROM = 3000;
@@ -214,6 +217,8 @@ export const VILLAGE_TUNABLES: Readonly<Record<string, number>> = {
   VILLAGE_GEN,
   ...(villageBeachEnabled() ? { VH_BEACH_ACCESS: 1 } : {}),
   VG_SHARE,
+  VG_SERVED_SHARE,
+  VG_RETRIES,
   VG_CANDIDATES,
   VG_FROM,
   VG_TO,

@@ -9,5 +9,6 @@
  * - 5: a gravel turnout beside the road inland of a valley reads GRAVEL (`valleyStops/ground.ts`, `valleyStopSurfaceAt`).
  * - 6: a valley village's parking strips read GRAVEL (`villages/ground.ts`, `villageSurfaceAt`).
  * - 7: a valley village's side street (its mouth, length and turnaround) reads GRAVEL too (`villages/ground.ts`).
+ * - 8: Pass roads and their pullouts use gravel.
  */
-export const CAR_SURFACE_TUNABLES: Readonly<Record<string, number>> = { CAR_SURFACE_RULE: 7 };
+export const CAR_SURFACE_TUNABLES: Readonly<Record<string, number>> = { CAR_SURFACE_RULE: 8 };

@@ -11,6 +11,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { reservedSite } from "../town/passGround.js";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { forestDensity } from "@csarkosh/engine/sim/vegetation";
@@ -145,7 +146,7 @@ function siteWhy(seed: number, x: number, z: number, g: number, xl: number, xh: 
   if (x <= xl || x >= xh || z <= zl || z >= zh) return TOWER_EDGE;
   if (x > FOREST_MAX_X) return TOWER_FAR;
   if (!clearOfTown(seed, x, z)) return TOWER_TOWN;
-  if (x < roadCenterX(seed, z) + ROAD_KEEP) return TOWER_ROAD;
+  if (x < roadCenterX(seed, z) + ROAD_KEEP || reservedSite(seed, x, z)) return TOWER_ROAD;
   if (g < SEA_MIN) return TOWER_LOW;
   if (onValleyFloor(seed, x, z, g)) return TOWER_VALLEY;
   let slope = 0;

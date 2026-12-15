@@ -3,6 +3,7 @@
  * engine's ground, the highway's centre line, the valley roads and the town's reach (all pure, so every thread agrees), and kept in a small pool of typed arrays per thread. A record made again after
  * the pool evicted it is the same to the bit. Nothing reads it yet.
  */
+import { reservedSite } from "../town/passGround.js";
 import { inlandRoadAt, inlandRoadValley, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
 import { beyondTown } from "../town/clearing.js";
@@ -111,7 +112,7 @@ function make(seed: number, i: number, j: number): number {
     PLACE_WHY[s] = WHY_TOWN;
     return s;
   }
-  if (x < roadCenterX(seed, z) + ROAD_KEEP) {
+  if (x < roadCenterX(seed, z) + ROAD_KEEP || reservedSite(seed, x, z)) {
     PLACE_WHY[s] = WHY_ROAD;
     return s;
   }

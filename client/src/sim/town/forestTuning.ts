@@ -4,7 +4,8 @@
  */
 
 /** Raised whenever the same world gives different glades, a different mask, or different solids. At 6 every cabin's doorway is open to a walker, a shut door's too, and the large things of its room (`sim/forest/cabinRoom.ts`) are solid. At 7 one in four of the cells that were camps is a table (`sim/forest/table.ts`): a bar over its top, and the cabins stand as they did. At 8 a highway pull-off with a usable trail has a worn strip to a log shelter 150 to 300 m in (`sim/forest/trailhead.ts`, `shelter.ts`): the feature mask shuts the trees along the trail and about the shelter, and the shelter's floor, walls and bench are walked ground and solids. At 10 a mine's cell is 3 m, so the passages of its maze are 3 m wide and the room is 120 m square (`sim/forest/mineMaze.ts`). */
-export const FOREST_GEN = 10;
+// Generation 11 keeps settlements and structures clear of passes and lake banks.
+export const FOREST_GEN = 11;
 
 /** A cell's side, in metres. */
 export const FOREST_CELL = 512;

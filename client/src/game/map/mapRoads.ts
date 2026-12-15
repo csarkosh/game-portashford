@@ -4,6 +4,7 @@
  *
  * - **the highway**, sampled by the world's own line for it (`roadCenterX`) every `HW_STEP` metres (wider where the stretch is so long that it would be more than `SAMPLES_MAX` samples: past 130 km),
  * - **a valley's road** inland from where it leaves the highway (the bridge's end), by `inlandRoadAt` every `VALLEY_STEP` metres, valley 0's from the town's data's end (its port, `PORT_V0`),
+ * - **a pass** over the divide between two valleys, meeting their roads at the surveyed junctions and sampled on the same spline as the gravel,
  * - **a village's way to a door**: the shop's own tail (`mapVillageGeo.ts`: from the door across the lane or the path to the road) when the village's record is at hand, and a village's side street,
  * - **straight** from a point that is on no road to the nearest point of one (a waypoint dropped in a field), and
  * - **the town's graph**, by `planRoute`, from and to the town's three ports: the highway's two ends and valley 0's road.
@@ -16,6 +17,8 @@
  */
 import { bridgeSpanFor, inlandRoadAt, roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
+import { passOf, passNear, passRow, type PassRoad } from "../../sim/town/passRoad.js";
+import { passLine } from "./mapRegion.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { SITE_HIGHWAY, SITE_VALLEY, villageCentreAt, type Village } from "../../sim/villages/record.js";
@@ -137,9 +140,10 @@ function valleyLine(t: Town, k: number, a: number, b: number, c: Counter): numbe
   return out;
 }
 
+type PassJoint = { kind: "pass"; road: PassRoad; z: number };
 type Attach =
   | { readonly kind: "town"; readonly x: number; readonly z: number }
-  | { readonly kind: "road"; readonly joint: Joint; readonly tail: readonly number[] };
+  | { readonly kind: "road"; readonly joint: Joint | PassJoint; readonly tail: readonly number[] };
 
 /** The nearest point of the highway to (x, z) within 400 m of z along it (the ternary search of a convex distance), kept out of the town's own stretch. */
 function nearestHw(t: Town, x: number, z: number, c: Counter): { z: number; d: number } {
@@ -227,6 +231,24 @@ function attach(w: RoadWorld, t: Town, x: number, z: number, c: Counter): Attach
       best = { kind: "road", joint: { kind: "valley", k, x: v.x }, tail: [x, z, v.x, v.z] };
     }
   }
+  const road = passNear(t.seed, x, z);
+  if (road) {
+    // Project on the curving pass. Start from the best short interval so
+    // that two consecutive hairpins cannot trap the local search.
+    let bz = z;
+    const distance = (v: number): number => Math.hypot(x - passRow(road, v)[0], z - v);
+    for (let v = Math.max(road.z0, z - bestD); v <= Math.min(road.z1, z + bestD); v += 80) {
+      if (distance(v) < distance(bz)) bz = v;
+    }
+    let lo = Math.max(road.z0, bz - 80), hi = Math.min(road.z1, bz + 80);
+    for (let j = 0; j < 24; j++) {
+      const a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+      if (distance(a) < distance(b)) hi = b;
+      else lo = a;
+    }
+    const at = (hi + lo) / 2;
+    if (distance(at) < bestD) return { kind: "road", joint: { kind: "pass", road, z: at }, tail: [x, z, passRow(road, at)[0], at] };
+  }
   return best ?? { kind: "town", x, z };
 }
 
@@ -286,7 +308,16 @@ function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: 
     return id;
   };
   const roots = new Set<number>();
-  const jointNode = (j: Joint): string => {
+  const stops = new Map<PassRoad, { id: string; z: number }[]>();
+  const jointNode = (j: Joint | PassJoint): string => {
+    if (j.kind === "pass") {
+      const id = `p${j.road.k}:${j.z.toFixed(3)}`;
+      addNode(id, passRow(j.road, j.z)[0], j.z);
+      const list = stops.get(j.road) ?? [];
+      list.push({ id, z: j.z });
+      stops.set(j.road, list);
+      return id;
+    }
     if (j.kind === "hw") return spineNode(j.z);
     roots.add(j.k);
     return valleyNode(j.k, j.x);
@@ -307,6 +338,32 @@ function coastRoute(w: RoadWorld, profile: Profile, sx: number, sz: number, gx: 
   };
   attachNode(A, "A");
   attachNode(B, "B");
+  // Only the divides between the endpoints can shorten the trip. A
+  // junction shared by two passes is one node on its valley road.
+  const valleyIndex = (a: Attach): number => a.kind === "town" ? 0
+    : a.joint.kind === "hw" ? Math.round(a.joint.z / VALLEY_SPACING)
+    : a.joint.kind === "pass" ? a.joint.road.k : a.joint.k;
+  const aK = valleyIndex(A), bK = valleyIndex(B);
+  // A distant destination can span hundreds of valleys. Outside the local
+  // network use the highway, retaining both ends' own pass approaches.
+  if ((roots.size || stops.size) && Math.abs(aK - bK) <= 10) {
+    for (let k = Math.min(aK, bK); k < Math.max(aK, bK); k++) {
+      const p = passOf(t.seed, k);
+      if (p && !stops.has(p)) stops.set(p, []);
+    }
+  }
+  for (const [p, list] of stops) {
+    roots.add(p.k);
+    roots.add(p.k + 1);
+    list.push({ id: valleyNode(p.k, p.xs[0]!), z: p.z0 },
+      { id: valleyNode(p.k + 1, p.xs[p.xs.length - 1]!), z: p.z1 });
+    list.sort((a, b) => a.z - b.z);
+    for (let i = 1; i < list.length; i++) {
+      const a = list[i - 1]!, b = list[i]!;
+      edges.push({ a: a.id, b: b.id, make: () => lineOf(passLine(p, a.z, b.z, 24), p.name) });
+    }
+  }
+  if (!ports.length && (roots.has(0) || Math.min(aK, bK) < 0 && Math.max(aK, bK) > 0)) townEnds();
   // A road branch's root joins the spine (valley k's start is the highway's point at its z).
   for (const k of roots) {
     const s = valleyStart(t, k);
@@ -519,6 +576,8 @@ export function coastStreetName(data: MapData, villages: readonly VillageRow[], 
     }
   }
   if (onHighway) return t.hwName;
+  const pass = passNear(t.seed, x, z);
+  if (pass && Math.abs(x - passRow(pass, z)[0]) <= 18) return pass.name;
   if (x > t.x0 - 100) {
     for (let k = Math.round(z / VALLEY_SPACING) - 1; k <= Math.round(z / VALLEY_SPACING) + 1; k++) {
       const s = valleyStart(t, k);

@@ -25,6 +25,7 @@ import { BUILD_REACH, LOW_BUILD_REACH, LOW_NEAR_REACH, LOW_RELEASE_REACH, MAX_PE
 import { inlandRoadValley } from "@csarkosh/engine/sim/olympic";
 import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorldOf, type InlandLod, type InlandWorld } from "./inlandRoadCells.js";
 import type { RailDraw } from "./railParts.js";
+import { createPassStream } from "./passParts.js";
 import { createTurnoutStream, type TurnoutStream } from "./turnoutParts.js";
 import { createVillageStream, type VillageStream } from "./villageParts.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
@@ -65,6 +66,7 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
   const keyOf = (valley: number, k: number): number => valley * 16384 + k + 8192;
   let disposed = false;
   // The gravel turnouts beside each valley's road (`turnoutParts.ts`), streamed with it: the same camera, planes and life.
+  const passes = createPassStream(host, draw, seed, low);
   const turnouts: TurnoutStream = createTurnoutStream(host, draw, seed, low);
   // The valleys' villages (`villageParts.ts`), streamed with it as well.
   const villages: VillageStream = createVillageStream(host, draw, seed, low);
@@ -178,6 +180,7 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     seen(planes) {
       if (disposed) return;
       stream(host.pose.x, host.pose.z);
+      passes.seen(planes);
       turnouts.seen(planes);
       villages.seen(planes);
       for (const cell of cells.values()) {
@@ -207,6 +210,7 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     },
     dispose() {
       disposed = true;
+      passes.dispose();
       turnouts.dispose();
       villages.dispose();
       for (const c of cells.values()) drop(c);

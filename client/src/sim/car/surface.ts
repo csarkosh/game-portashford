@@ -15,6 +15,7 @@
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
 import { onSpan } from "../town/bridgeDeck.js";
+import { passDistance } from "../town/passGround.js";
 import { onValleyRoad } from "../town/valleyRoad.js";
 import { valleyStopSurfaceAt } from "../valleyStops/ground.js";
 import { villageSurfaceAt } from "../villages/ground.js";
@@ -203,6 +204,7 @@ export function surfaceAt(worldSeed: number, x: number, z: number): Surface {
   // The road inland's bed, in the town and out, of every valley (the engine's road, which the game paves: `inlandRoadCells.ts`): within `ROAD_BED_HALF` of its centre; valley `k`'s starts at its bridge's end (`CAR_SURFACE_RULE` 4).
   if (onValleyRoad(worldSeed, x, z)) return PAVED;
   // A turnout's lot beside it: gravel (`valleyStops/ground.ts`; `CAR_SURFACE_RULE` 5).
+  if (passDistance(worldSeed, x, z) <= 0) return GRAVEL;
   if (valleyStopSurfaceAt(worldSeed, x, z)) return GRAVEL;
   // A village's parking strip: gravel too (`villages/ground.ts`).
   if (villageSurfaceAt(worldSeed, x, z)) return GRAVEL;

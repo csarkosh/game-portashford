@@ -16,6 +16,7 @@
  *
  * Simulation code: `+ - * /`, `floor`, `abs`, `min`, `max`, `sqrt` only.
  */
+import { reservedSite } from "../town/passGround.js";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { CLUTTER_BOULDER, CLUTTER_BOULDER_CELL, clutterInCell } from "@csarkosh/engine/sim/clutter";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
@@ -190,7 +191,7 @@ function pathIn(seed: number, px: number, pz: number, fx: number, fz: number): b
 function candidateWhy(seed: number, mi: number, mj: number, x: number, z: number): number {
   if (x > FOREST_MAX_X) return MINE_FAR;
   if (!clearOfTown(seed, x, z)) return MINE_TOWN;
-  if (x < roadCenterX(seed, z) + ROAD_KEEP) return MINE_ROAD;
+  if (x < roadCenterX(seed, z) + ROAD_KEEP || reservedSite(seed, x, z)) return MINE_ROAD;
   const g = ground(seed, x, z);
   if (g < SEA_MIN) return MINE_LOW;
   if (onValleyFloor(seed, x, z, g)) return MINE_VALLEY;

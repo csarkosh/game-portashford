@@ -9,6 +9,9 @@
  */
 import type { CoastOverlay } from "@csarkosh/engine/sim/olympic";
 import type { TerrainSample } from "@csarkosh/engine/sim/terrain";
+import { SOUND, soundGround } from "./sound.js";
+import { PASS, passLakes } from "./passSites.js";
+import { passDistance, passGround, passMask } from "./passGround.js";
 import { FOOT_GROUND_R, FOOT_TUNABLES, footGroundInto } from "./foothill.js";
 import { townBlendEnd, townBlendWindowD, TOWN_BLEND_TUNABLES } from "./blend.js";
 import { CLEARING_TUNABLES, YARD_LIFT, beyondTown, townClutterStands, townFeatureMask, townKeepD, townStripWeight } from "./clearing.js";
@@ -44,7 +47,8 @@ import { townWildlifeGround } from "./wildlifeGround.js";
  * one record made is the one returned; where no stage changes the ground it is `base` itself.
  */
 export function shapeD(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample): TerrainSample {
-  return shapeDOf(seed, x, z, u, uDz, base, true);
+  const placed = shapeDOf(seed, x, z, u, uDz, base, true);
+  return u < 0 ? soundGround(seed, x, z, u, uDz, placed) : passGround(seed, x, z, placed);
 }
 
 /** `shapeD` with the foothill stage asked or not (`foot`): the coast as it was without it, for the tests and the measuring script that compare the two. The game asks `shapeD`, which is always `foot = true`. */
@@ -97,7 +101,8 @@ export function shapeDOf(seed: number, x: number, z: number, u: number, uDz: num
 
 /** `shapeD` with no early answer: every stage asked at every point. */
 export function shapeDFull(seed: number, x: number, z: number, u: number, uDz: number, base: TerrainSample): TerrainSample {
-  return shapeDFullOf(seed, x, z, u, uDz, base, true);
+  const placed = shapeDFullOf(seed, x, z, u, uDz, base, true);
+  return u < 0 ? soundGround(seed, x, z, u, uDz, placed) : passGround(seed, x, z, placed);
 }
 
 /** `shapeDFull` with the foothill stage asked or not. */
@@ -190,6 +195,8 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     ...VILLAGE_TUNABLES,
     ...FOREST_TUNABLES,
     ...FOOT_TUNABLES,
+    ...SOUND,
+    ...PASS,
     SHORE_SCAN_STEP,
     SHORE_SCAN_REACH,
     SHORE_BISECT_STEPS,
@@ -200,6 +207,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
   },
   // Valleys: a river comes down to the sea at the cove, with a mouth the coast highway crosses on a bridge and an estuary inside it (the engine's `valleys`; valley 0 is the cove's, with a harbour).
   valleys: {},
+  lakes: passLakes,
   blend: { end: townBlendEnd, windowD: townBlendWindowD },
   // The town's keep, and the cliff bands kept off a gas station's far side (`roadside/groundStop.ts`, `stopKeepD`): the stops stand outside the town's reach, where the town's keep is all kept.
   cliffKeepD: (u: number, uDz: number, z: number, seed: number) => cliffKeepOf(u, uDz, z, seed),
@@ -220,7 +228,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     const mask = villages === null ? turned : villages.mask(seed, x, z, turned);
     // And a forest glade's clearing, beyond the town (`forest/gladeMask.ts`), before the verge's.
     const forest = forestHooks();
-    const glade = forest === null ? mask : forest.mask(seed, x, z, mask);
+    const glade = passMask(seed, x, z, forest === null ? mask : forest.mask(seed, x, z, mask));
     const w = vergeWeightAt(seed, x, z, h);
     // And no tree round the highway's bridge at a valley other than the town's (`verge.ts`, `bridgeMask`).
     return bridgeMask(seed, x, z, w === 0 ? glade : vergeMask(seed, x, z, h, w, townStripWeight(seed, x, z), glade));
@@ -250,7 +258,7 @@ export const PORTASHTON_PLACE: CoastOverlay = {
     const bed = townHighwayBedGround(seed, x, z);
     const stops = roadsideHooks();
     const pad = stops === null ? Infinity : stops.paved(seed, x, z);
-    return pad < bed ? pad : bed;
+    return Math.min(bed, pad, passDistance(seed, x, z));
   },
   // The stops' table, made once for a world outside any terrain sample, on the engine's prep worker, taken by the page and held by every world worker (`roadside/prepare.ts`).
   prepare: (seed: number): unknown => roadsideHooks()?.prepare(seed),

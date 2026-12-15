@@ -7,6 +7,15 @@
  *
  * Drawing operations are counted (`ops`), so that what a frame costs can be read.
  */
+import { roadCenterX } from "@csarkosh/engine/sim/olympic";
+import { windowsOf } from "../../sim/roadside/windows.js";
+import { BEACH, GAS } from "../../sim/town/roadsideTuning.js";
+import { stationName } from "../../sim/roadside/names.js";
+import { turnoutsNear } from "../../sim/valleyStops/lookup.js";
+import { turnoutCentreAt, type Turnout } from "../../sim/valleyStops/record.js";
+import { PASS } from "../../sim/town/passSites.js";
+import { regionalEnd, type StopMark } from "./mapRegion.js";
+import { TERRAIN_DAY, TERRAIN_NIGHT, TerrainSurvey, type Relief } from "./mapTerrain.js";
 import { TextGate, type MapCtx, type PathLike } from "./mapCtx.js";
 import { AVENUE, CELL, HIGHWAY, NAME_STEP, cellKey, type Label, type MapCell, type MapData, type MapPlace, type Poly, type Seg } from "./mapData.js";
 import { HIGHWAY_W, LAND_EAST, coastFor, levelFor, overviewOf, realShore, type CoastChunk, type Overview } from "./mapCoast.js";
@@ -65,7 +74,7 @@ type TilePaths = {
 };
 
 /** A chunk of the coast layer as paths: what a tile has, and the land. */
-type CoastPaths = TilePaths & { land: PathLike | null };
+type CoastPaths = TilePaths & { islands: PathLike | null; land: PathLike | null; stops: StopMark[]; inland: boolean; offshore: boolean; ends: number[] };
 
 /** Beyond this many metres a pixel the town is drawn as its overview (the water, the built-up ground, the long streets, the railroad), not tile by tile: a tile of 256 m is then under 32 px. */
 export const OVERVIEW_MPP = 8;
@@ -339,7 +348,7 @@ export class MapDrawer {
   private readonly wantVillages: Village[] = [];
   /** The paths of the villages the last frame drew. */
   private readonly drawnVillages: TilePaths[] = [];
-  /** Whether the last frame left out a village whose geometry was not made yet. */
+  /** Whether a visible village or terrain tile is waiting for background work. */
   pending = false;
   /** The shop pins the last frame drew. */
   shopPins: ShopPin[] = [];
@@ -512,9 +521,11 @@ export class MapDrawer {
   }
 
   /** A coast chunk as paths, made on its first showing. */
-  private coastPathsOf(data: MapData, c: CoastChunk): CoastPaths {
+  private coastPathsOf(scene: Scene, c: CoastChunk, inland: boolean, offshore: boolean): CoastPaths {
+    const data = scene.data;
+    const ends = c.level < 2 ? [] : c.roads.map(r => regionalEnd(data.seed, r, scene.villages, scene.player));
     let p = this.coastPaths.get(c);
-    if (p === undefined) {
+    if (!p || p.inland !== inland || p.offshore !== offshore || ends.some((n, i) => p!.ends[i] !== n)) {
       const ctx = this.ctx;
       const style = coastFor(data).town.inland;
       const streets: StreetGroup[] = [];
@@ -522,9 +533,15 @@ export class MapDrawer {
       if (hw !== null) streets.push({ cls: HIGHWAY, w: HIGHWAY_W, bridge: false, path: hw });
       const br = this.linesPath(c.bridges);
       if (br !== null) streets.push({ cls: HIGHWAY, w: HIGHWAY_W, bridge: true, path: br });
-      const rd = this.linesPath(c.roads);
+      const roads = inland ? (ends.length ? c.roads.map((r, i) => r.slice(0, ends[i])).filter(r => r.length >= 4) : c.roads)
+        : c.roads.map(r => {
+          const cut = r.findIndex((x, i) => !(i & 1) && x > PASS.PASS_LOWER);
+          return cut < 0 ? r : r.slice(0, cut + 2);
+        });
+      const rd = this.linesPath(inland ? [...roads, ...c.passes] : roads);
       if (rd !== null && style !== null) streets.push({ cls: style.cls, w: style.w, bridge: false, path: rd });
-      p = { ...this.emptyPaths(), land: c.land.length === 0 ? null : polyPath(ctx, [c.land]), water: polyPath(ctx, c.water), streets, rails: this.linesPath(c.rails), trestles: this.linesPath(c.trestles) };
+      const islands = offshore ? c.islands : c.islands.filter(poly => poly.some((x, i) => !(i & 1) && x >= -1000));
+      p = { ...this.emptyPaths(), ends, inland, offshore, stops: c.stops, land: polyPath(ctx, c.land.length ? [c.land] : []), islands: polyPath(ctx, islands), water: polyPath(ctx, inland ? [...c.water, ...c.lakes] : c.water), streets, rails: this.linesPath(c.rails), trestles: this.linesPath(c.trestles) };
       this.coastPaths.set(c, p);
     }
     return p;
@@ -542,6 +559,10 @@ export class MapDrawer {
         return true;
       }
     }
+    // Interleave visible terrain with the road network so an expensive
+    // chunk on the edge cannot hold up the centre during a drag.
+    this.terrainTurn = !this.terrainTurn;
+    if (this.terrainTurn && this.terrain.advance(budget, true)) return true;
     // A chunk is made a step a call (at most `STEP_BUDGET` samples of the ground), so no frame is stalled by one; it stays asked for until its last step.
     const layer = this.layerOf;
     while (layer !== null && this.wanted.length > 0) {
@@ -560,7 +581,7 @@ export class MapDrawer {
       this.stepVillage(v, l, budget);
       return true;
     }
-    return false;
+    return this.terrain.advance(budget);
   }
 
   private layerOf: ReturnType<typeof coastFor> | null = null;
@@ -646,7 +667,8 @@ export class MapDrawer {
   /**
    * The coast chunks the view shows (made ones as paths; with `onlyMade` the others are left for `makeExtra`), and those just beyond it in z, which are asked for beforehand. Answers the paths and whether some shown chunk is missing.
    */
-  private coastIn(data: MapData, v: MapView, out: CoastPaths[]): boolean {
+  private coastIn(scene: Scene, out: CoastPaths[]): boolean {
+    const { data, view: v } = scene;
     out.length = 0;
     const layer = coastFor(data);
     this.layerOf = layer;
@@ -664,10 +686,11 @@ export class MapDrawer {
         }
         c = layer.get(level, index);
       }
-      out.push(this.coastPathsOf(data, c));
+      out.push(this.coastPathsOf(scene, c, box.x1 >= PASS.PASS_LOWER, box.x0 <= -1000));
     }
     if (this.onlyMade) {
-      for (const index of layer.indicesIn(level, box.z0 - COAST_AHEAD, box.z1 + COAST_AHEAD, box.x1)) {
+      const ahead = scene.large ? Math.max(COAST_AHEAD, (box.z1 - box.z0) / 3) : COAST_AHEAD;
+      for (const index of layer.indicesIn(level, box.z0 - ahead, box.z1 + ahead, box.x1)) {
         if (!near.includes(index) && layer.peek(level, index) === undefined) this.wanted.push({ level, index });
       }
     }
@@ -675,6 +698,8 @@ export class MapDrawer {
     return missing;
   }
 
+  private readonly terrain = new TerrainSurvey();
+  private terrainTurn = false;
   private readonly coastList: CoastPaths[] = [];
 
   /**
@@ -724,7 +749,7 @@ export class MapDrawer {
     const mpp = v.mpp;
     this.wanted.length = 0;
     this.wantOverview = null;
-    const coastMissing = this.coastIn(data, v, this.coastList);
+    const coastMissing = this.coastIn(s, this.coastList);
     const coast = this.coastList;
 
     // The sea, then the land over it, under the view's transform.
@@ -734,11 +759,35 @@ export class MapDrawer {
     const a = (k * v.cos) / mpp;
     const b = (k * v.sin) / mpp;
     ctx.setTransform(a, b, b, -a, k * v.markX - a * v.cx - b * v.cz, k * v.markY - b * v.cx + a * v.cz);
+    if (coastMissing && s.large) {
+      // A quiet land base behind incoming road chunks, never a screen of sea.
+      const box = this.worldBox(v);
+      ctx.fillRect(180, box.z0, LAND_EAST, box.z1 - box.z0, pal.land);
+      this.ops++;
+    }
     ctx.fill(this.landPath(data), pal.land);
     this.ops++;
     for (const c of coast) {
+      if (c.islands !== null) {
+        ctx.fill(c.islands, s.large ? pal.green : pal.land);
+        this.ops++;
+      }
       if (c.land !== null) {
         ctx.fill(c.land, pal.land);
+        this.ops++;
+      }
+    }
+    if (!s.large) this.terrain.pause();
+    const relief = s.large ? this.terrain.request(ctx, data.seed, this.worldBox(v), mpp, this.onlyMade) : null;
+    if (relief) {
+      const inks = s.night >= 0.5 ? TERRAIN_NIGHT : TERRAIN_DAY;
+      const water = mixColour(pal.water, pal.shore, 0.5);
+      for (const t of relief.tiles) {
+        ctx.raster?.(t, t.x0, t.z0, (t.x1 - t.x0) / t.width, inks);
+        this.ops++;
+      }
+      for (const t of relief.tiles) if (t.streams) {
+        ctx.stroke(t.streams, water, Math.max(12, mpp * 1.45), { cap: "round" });
         this.ops++;
       }
     }
@@ -767,8 +816,9 @@ export class MapDrawer {
     }
     for (const c of coast) list.push(c);
     this.nearVillagesIn(s, list);
+    if (relief?.pending) this.pending = true;
     this.partial = tilesMade < tiles.length || coastMissing || overviewMissing;
-    if (this.partial) this.surveyGrid(v, pal);
+    if (this.partial && !s.large) this.surveyGrid(v, pal);
     const detail = s.large && mpp <= DETAIL_MPP;
     const fillAll = (field: "water" | "made" | "green" | "block" | "deck" | "deckDetail" | "pavement" | "building" | "landmark" | "enterable", colour: string): void => {
       for (const c of list) {
@@ -871,8 +921,11 @@ export class MapDrawer {
     ctx.setTransform(k, 0, 0, k, 0, 0);
     this.labels(s, pal, shown);
     this.pinLayout(s);
+    this.vBlock.length = 0;
     this.villageMarks(s, pal);
+    this.roadsideMarks(s, pal);
     if (detail) this.namedPlaces(s, pal);
+    if (relief) this.geography(s, pal, relief);
     if (s.route !== null) this.route(s, pal);
     this.marks(s, pal);
     if (s.slim !== null) this.slim(s, pal, s.slim);
@@ -882,6 +935,109 @@ export class MapDrawer {
       this.ops += 2;
     }
     this.textPending = this.gate.deferred;
+  }
+
+  /** Towns, pins and roadside places have first claim on the lettering. */
+  private geography(s: Scene, pal: Palette, r: Relief): void {
+    const v = s.view, ctx = this.ctx, p = { x: 0, y: 0 };
+    const ink = mixColour("#236343", "#ade2b6", s.night);
+    const blue = mixColour("#1b6499", "#89c9fa", s.night);
+    const stone = mixColour("#635953", "#e0cfc4", s.night);
+    const used = new Set<string>();
+    const gap = v.mpp > 60 ? 12 : 6;
+    // Give the largest summits and the woods near the centre first choice.
+    // Water labels keep their own space even on the regional overview.
+    const limit = v.mpp >= 96 ? 2 : v.mpp >= 48 ? 3 : v.mpp >= 24 ? 5 : Infinity;
+    let forests = 0, peaks = 0, rivers = 0;
+    const rank = (f: Relief["names"][number]): number => {
+      if (f.kind === "lake") return -10000;
+      const distance = Math.hypot(f.x - v.cx, f.z - v.cz) / v.mpp;
+      return distance - (f.height ?? 0) * 0.4;
+    };
+    r.names.sort((a, b) => rank(a) - rank(b));
+    for (const f of r.names) {
+      if (f.kind === "river" && rivers >= 2 * limit) continue;
+      if ((f.kind === "peak" && peaks >= limit) || (f.kind === "forest" && forests >= limit)) continue;
+      worldToScreen(v, f.x, f.z, p);
+      if (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) continue;
+      const lake = f.kind === "lake", peak = f.kind === "peak";
+      const water = lake || f.kind === "river";
+      const colour = water ? blue : peak ? stone : ink;
+      if (lake && v.mpp >= 12) {
+        const l = ctx.newPath();
+        l.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.stroke(l, blue, 1.4);
+        ctx.fill(l, pal.water);
+        this.ops += 2;
+      }
+      if (used.has(f.name)) continue;
+      const size = v.mpp > 60 ? 10 : f.kind === "forest" ? 12 : 11;
+      const name = peak && v.mpp <= 24 ? f.name + " · " + f.height + " m" : f.name;
+      const half = ctx.measure(name, size, !water) / 2 + 4;
+      const area = f.kind === "forest";
+      const x = area ? Math.max(half + 5, Math.min(v.w - half - 5, p.x)) : p.x;
+      const y = p.y - (water || peak ? 12 : 0);
+      const box = { x0: x - half, x1: x + half, y0: y - 8, y1: y + (water || peak ? 16 : 8) };
+      if (box.x0 < 4 || box.x1 > v.w - 4 || box.y0 < (s.inset?.top ?? 0) || box.y1 > v.h - (s.inset?.bottom ?? 0)) continue;
+      if (this.vBlock.some(q => q.x0 < box.x1 + 4 && q.x1 > box.x0 - 4 && q.y0 < box.y1 + gap && q.y1 > box.y0 - gap)) continue;
+      if (peak) {
+        const summit = ctx.newPath();
+        summit.moveTo(x - 4.5, p.y + 3);
+        summit.lineTo(x, p.y - 4);
+        summit.lineTo(x + 4.5, p.y + 3);
+        summit.closePath();
+        ctx.stroke(summit, pal.halo, 2);
+        ctx.fill(summit, stone);
+        this.ops += 2;
+      }
+      ctx.text(name, x, y, { size, bold: !water, colour, halo: pal.halo });
+      this.ops++;
+      this.vBlock.push(box);
+      used.add(f.name);
+      if (f.kind === "river") rivers++;
+      if (peak) peaks++;
+      if (area) forests++;
+    }
+  }
+
+  private readonly turnouts: Turnout[] = [];
+
+  /** Close-up labels are drawn from the records that placed the objects.
+   * A distant map never asks a worker to survey a highway window for a pin. */
+  private roadsideMarks(s: Scene, pal: Palette): void {
+    const v = s.view;
+    if (!s.large || v.mpp > 6) return;
+    const seed = s.data.seed, ctx = this.ctx;
+    const point = { x: 0, y: 0 };
+    const reach = Math.hypot(v.w, v.h) * v.mpp / 2;
+    const used: { x: number; y: number }[] = [];
+    const mark = (x: number, z: number, label: string): void => {
+      worldToScreen(v, x, z, point);
+      const px = point.x, py = point.y;
+      if (px < 12 || px > v.w - 12 || py < 25 || py > v.h - 12 || used.length >= 12) return;
+      if (used.some(q => Math.abs(px - q.x) < 140 && Math.abs(py - q.y) < 28)) return;
+      if (Math.hypot(px - v.markX, py - v.markY) < 36) return;
+      used.push({ x: px, y: py });
+      this.vBlock.push({ x0: px - 76, y0: py - 22, x1: px + 76, y1: py + 6 });
+      const dot = ctx.newPath();
+      dot.arc(px, py, 3.5, 0, Math.PI * 2);
+      ctx.stroke(dot, pal.halo, 3);
+      ctx.fill(dot, pal.grocery);
+      ctx.text(label, px, py - 12, { size: 11, colour: pal.text, halo: pal.halo, align: "center", bold: true });
+      this.ops += 3;
+    };
+    for (const c of this.coastList) for (const p of c.stops) mark(p.x, p.z, p.label);
+    for (const { table } of windowsOf(seed)) {
+      for (let i = 0; i < table.n; i++) {
+        const z = table.z[i]!;
+        if (Math.abs(v.cz - z) > reach) continue;
+        const label = table.kind[i] === GAS ? stationName(table.hash[i]!) : table.kind[i] === BEACH ? "Beach Access" : "Viewpoint";
+        mark(roadCenterX(seed, z) + table.near[i]! * table.side[i]!, z, label);
+      }
+    }
+    if (v.mpp > 2 || v.cx + reach < 1400) return;
+    turnoutsNear(seed, v.cx, v.cz, Math.min(3600, reach), this.turnouts);
+    for (const t of this.turnouts) mark(t.x0 + 16, turnoutCentreAt(t, t.x0 + 16) + t.side * 11, t.name);
   }
 
   /** Where the village pins stand this frame: each village's drawn pins, or its one pin where they would meet, and the screen box of its buildings. */
@@ -986,8 +1142,8 @@ export class MapDrawer {
       ctx.fill(big, pal.text);
       this.ops += 2;
     }
-    const list = s.villages;
-    if (list === undefined || list.length === 0) return;
+    const list = s.villages ?? [];
+    if (!list.length && !s.large) return;
     const { view: v } = s;
     const cand = this.vCand;
     cand.length = 0;
@@ -997,13 +1153,13 @@ export class MapDrawer {
       if (p.x < 4 || p.x > v.w - 4 || p.y < 4 || p.y > v.h - 4) continue;
       cand.push({ row, x: p.x, y: p.y, d: Math.hypot(p.x - v.w / 2, p.y - v.h / 2) });
     }
-    if (cand.length === 0) return;
+    if (cand.length === 0 && !s.large) return;
     cand.sort((a, b) => a.d - b.d);
     if (cand.length > 48) cand.length = 48;
     const dots = !s.large || v.mpp >= VILLAGE_DOT_MPP;
     // The plain dot of a village whose pins meet is its one pin (drawn above).
     const groupOf = (row: VillageRow): PinGroup | undefined => this.groups.find((g) => g.village.k === row.k && g.village.site === row.site);
-    if (dots) {
+    if (dots && cand.length) {
       const path = ctx.newPath();
       for (const c of cand) {
         if (groupOf(c.row)?.merged === true) continue;

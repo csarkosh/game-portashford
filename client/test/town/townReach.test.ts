@@ -19,7 +19,8 @@ import { ROAD_KEEP_HALF, ROAD_KEEP_RAMP, clearAt, townClutterStandsFull, townFea
 import { COVER_FADE, COVER_HOLD, coverD } from "../../src/sim/town/cover.js";
 import { QUAY_BANK } from "../../src/sim/town/fill.js";
 import { segDist } from "../../src/sim/town/geom.js";
-import { PORTASHTON_PLACE, shapeDFull } from "../../src/sim/town/place.js";
+import { passMask } from "../../src/sim/town/passGround.js";
+import { PORTASHTON_PLACE, shapeDFull, shapeDFullOf } from "../../src/sim/town/place.js";
 import { planFor } from "../../src/sim/town/planFor.js";
 import { railFeatureMask } from "../../src/sim/town/railClearing.js";
 import { RAIL_GROUND, railGroundInto } from "../../src/sim/town/railGround.js";
@@ -171,7 +172,7 @@ function compare(seed: number, pts: readonly Pt[]): { bad: string[]; out: number
     const ma = mask(seed, p.x, p.z, p.base.h);
     // The place lays the verge (`verge.ts`: the made ground's rest and the highway's and railroad's corridor, the whole coast long) over the
     // town's own mask and strip, so the oracle does too, from the town's full stages: what is held to the bit is still the town's early answer.
-    const townMask = railFeatureMask(seed, p.x, p.z, townFeatureMaskFull(seed, p.x, p.z));
+    const townMask = passMask(seed, p.x, p.z, railFeatureMask(seed, p.x, p.z, townFeatureMaskFull(seed, p.x, p.z)));
     const vw = vergeWeightAtFull(seed, p.x, p.z, p.base.h);
     // And the forest shut round a far valley's bridge (`bridgeMask`), which has no early answer of its own to compare.
     const mb = bridgeMask(seed, p.x, p.z, vw === 0 ? townMask : vergeMask(seed, p.x, p.z, p.base.h, vw, townStripWeightFull(seed, p.x, p.z), townMask));
@@ -277,7 +278,7 @@ describe("the reach holds every stage's own reach", () => {
         if (!Object.is(townStripWeightFull(seed, p.x, p.z), 0)) miss("townStripWeightFull", p);
         // The made ground and the streets leave the ground as it is: only the railroad's bed is laid, if it is there at all.
         const base = { ...p.base };
-        const s = shapeDFull(seed, p.x, p.z, p.u, p.uDz, base);
+        const s = shapeDFullOf(seed, p.x, p.z, p.u, p.uDz, base, true);
         const railed = railGroundInto(seed, p.z, p.u, p.uDz, base.h, base.dx, base.dz);
         // ...and, in a foothill stretch, the mixed coast's stage over it (`foothill.ts`).
         const rh = railed ? RAIL_GROUND.h : base.h;

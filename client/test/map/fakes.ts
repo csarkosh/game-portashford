@@ -6,18 +6,18 @@ export type Drawn = { kind: "fill" | "stroke"; colour: string; alpha: number; wi
 /** A word as it was drawn: where, and as what (`o.angle` is there for a street's name only). */
 export type Word = { s: string; x: number; y: number; o: TextOptions };
 
-export type Rec = { drawn: Drawn[]; fillsDrawn: { colour: string; alpha: number }[]; rectColours: string[]; fills: number; strokes: number; rects: number; texts: string[]; words: Word[]; transforms: number; paths: number };
+export type Rec = { rasters: number; drawn: Drawn[]; fillsDrawn: { colour: string; alpha: number }[]; rectColours: string[]; fills: number; strokes: number; rects: number; texts: string[]; words: Word[]; transforms: number; paths: number };
 
 /** A recording `MapCtx`: it counts the drawing operations (`ops`) and keeps the words drawn. */
 export class RecordingCtx implements MapCtx {
-  rec: Rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
+  rec: Rec = { rasters: 0, drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
   /** Throws on the next drawing operation (a fault in the map). */
   failNext = false;
   get ops(): number {
-    return this.rec.fills + this.rec.strokes + this.rec.rects + this.rec.texts.length;
+    return this.rec.rasters + this.rec.fills + this.rec.strokes + this.rec.rects + this.rec.texts.length;
   }
   reset(): void {
-    this.rec = { drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
+    this.rec = { rasters: 0, drawn: [], fillsDrawn: [], rectColours: [], fills: 0, strokes: 0, rects: 0, texts: [], words: [], transforms: 0, paths: 0 };
   }
   private check(): void {
     if (this.failNext) throw new Error("the context failed");
@@ -33,6 +33,10 @@ export class RecordingCtx implements MapCtx {
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void {
     this.matrix = [a, b, c, d, e, f];
     this.rec.transforms++;
+  }
+  raster(): void {
+    this.check();
+    this.rec.rasters++;
   }
   fillRect(x: number, y: number, w: number, h: number, colour: string): void {
     void [x, y, w, h];

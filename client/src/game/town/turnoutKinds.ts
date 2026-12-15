@@ -39,12 +39,12 @@ const CROSS_HALF = 0.9;
 const CROSS_THICK = 0.03;
 
 /** One leg board of a trestle at (`lx`, `lz`): from its foot at `foot` across the table (on the plane at its own x, each corner) up to `apex` at height `top` over the plane's height at the table's middle. */
-function legBoard(m: MeshBuilder, t: Turnout, lx: number, lz: number, ux: number, uz: number, ax: number, az: number, foot: number, apex: number, top: number, side: Rgb): void {
+function legBoard(m: MeshBuilder, ground: (x: number, z: number) => number, lx: number, lz: number, ux: number, uz: number, ax: number, az: number, foot: number, apex: number, top: number, side: Rgb): void {
   const corner = (su: number, sa: number, high: boolean): Vec3 => {
     const a = (high ? apex : foot) + sa * LEG_THICK;
     const x = lx + ux * su * LEG_WIDTH + ax * a;
     const z = lz + uz * su * LEG_WIDTH + az * a;
-    return [x, high ? top : turnoutPlaneAt(t, x), z];
+    return [x, high ? top : ground(x, z), z];
   };
   for (const sa of [-1, 1]) {
     m.quad(corner(-1, sa, false), corner(1, sa, false), corner(1, sa, true), corner(-1, sa, true), [ax * sa, 0, az * sa], side);
@@ -71,10 +71,15 @@ export function tableAt(m: MeshBuilder, t: Turnout, n: number, lod: PadLod): voi
   const z = t.tables[o + 1] as number;
   const ux = t.tables[o + 2] as number;
   const uz = t.tables[o + 3] as number;
+  picnicAt(m, x, z, ux, uz, (px) => turnoutPlaneAt(t, px), ((t.k + 1024) * 128 + t.c) * 8 + n, lod);
+}
+
+/** The same timber table on a turnout plane or a pass's curved grade. */
+export function picnicAt(m: MeshBuilder, x: number, z: number, ux: number, uz: number, ground: (x: number, z: number) => number, key: number, lod: PadLod): void {
   const ax = -uz;
   const az = ux;
-  const y0 = turnoutPlaneAt(t, x);
-  const c = scaled(BOARDS, 0.85 + 0.3 * hash01(((t.k + 1024) * 128 + t.c) * 8 + n, 7));
+  const y0 = ground(x, z);
+  const c = scaled(BOARDS, 0.85 + 0.3 * hash01(key, 7));
   const top = scaled(c, 1.1);
   withMat("wood", () => {
     m.box(x, z, y0 + 0.72, ux, uz, TABLE_HALF_ALONG, TOP_HALF, 0.05, c, top);
@@ -84,7 +89,7 @@ export function tableAt(m: MeshBuilder, t: Turnout, n: number, lod: PadLod): voi
     for (const end of [-1, 1]) {
       const lx = x + ux * end * LEG_AT;
       const lz = z + uz * end * LEG_AT;
-      for (const side of [-1, 1]) legBoard(m, t, lx, lz, ux, uz, ax, az, side * LEG_FOOT, side * LEG_APEX, y0 + TOP_BASE, c);
+      for (const side of [-1, 1]) legBoard(m, ground, lx, lz, ux, uz, ax, az, side * LEG_FOOT, side * LEG_APEX, y0 + TOP_BASE, c);
       m.box(lx, lz, y0 + CROSS_LOW, ax, az, CROSS_HALF, CROSS_THICK, CROSS_HIGH - CROSS_LOW, c, top, false);
     }
   });

@@ -25,7 +25,10 @@ export type TextOptions = {
   readonly angle?: number;
 };
 
+export type Raster = { width: number; height: number; pixels: Uint8Array };
+
 export interface MapCtx {
+  raster?(r: Raster, x: number, z: number, step: number, palette: readonly number[]): void;
   newPath(): PathLike;
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   fillRect(x: number, y: number, w: number, h: number, colour: string): void;
@@ -39,9 +42,43 @@ const FONT = "ui-sans-serif, system-ui, 'Segoe UI', sans-serif";
 
 /** A canvas as the map's context. `dpr` is the device pixels to a unit of the screen transform the drawer sets (text turns about its anchor and returns to it). */
 export function canvasCtx(ctx: CanvasRenderingContext2D, dpr: () => number): MapCtx {
+  const images = new WeakMap<Raster, { image: HTMLCanvasElement; palette: readonly number[] }>();
   const font = (size: number, bold: boolean | undefined): string => `${bold === true ? "600 " : ""}${size}px ${FONT}`;
   return {
     newPath: () => new Path2D(),
+    raster(r, x, z, step, palette) {
+      const cached = images.get(r);
+      const image = cached?.image ?? document.createElement("canvas");
+      if (cached?.palette !== palette) {
+        image.width = r.width;
+        image.height = r.height;
+        const surface = image.getContext("2d");
+        if (!surface) return;
+        const data = surface.createImageData(r.width, r.height);
+        const rgba = data.data;
+        for (let i = 0; i < r.pixels.length; i++) {
+          const ink = r.pixels[i]!;
+          if (!ink) continue;
+          const rgb = palette[ink]!;
+          rgba[4 * i] = rgb >> 16;
+          rgba[4 * i + 1] = (rgb >> 8) & 255;
+          rgba[4 * i + 2] = rgb & 255;
+          rgba[4 * i + 3] = 255;
+        }
+        surface.putImageData(data, 0, 0);
+        images.set(r, { image, palette });
+      }
+      const smoothing = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      // The pause map is north-up. Adjacent tiles share the same rounded
+      // device pixel at each edge, even during a fractional-pixel pan.
+      const m = ctx.getTransform();
+      const X = (u: number): number => (Math.round(m.a * u + m.e) - m.e) / m.a;
+      const Z = (v: number): number => (Math.round(m.d * v + m.f) - m.f) / m.d;
+      const sx = X(x), sz = Z(z);
+      ctx.drawImage(image, sx, sz, X(x + r.width * step) - sx, Z(z + r.height * step) - sz);
+      ctx.imageSmoothingEnabled = smoothing;
+    },
     setTransform: (a, b, c, d, e, f) => ctx.setTransform(a, b, c, d, e, f),
     fillRect(x, y, w, h, colour) {
       ctx.fillStyle = colour;
@@ -114,6 +151,9 @@ export class TextGate implements MapCtx {
     this.deferred = false;
   }
 
+  raster(r: Raster, x: number, z: number, step: number, palette: readonly number[]): void {
+    this.inner.raster?.(r, x, z, step, palette);
+  }
   newPath(): PathLike {
     return this.inner.newPath();
   }

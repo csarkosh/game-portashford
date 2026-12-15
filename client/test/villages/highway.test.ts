@@ -50,21 +50,21 @@ const rectOf = (v: Village, i: number): Rect => {
 };
 
 describe("the versions", () => {
-  it("VILLAGE_GEN is 4 and ROADSIDE_FURNITURE_GEN 4; no other version constant moved", () => {
-    expect(VILLAGE_GEN).toBe(4);
+  it("includes the pass junctions in the village and road versions", () => {
+    expect(VILLAGE_GEN).toBe(5);
     expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(4);
     expect(ROADSIDE_GEN).toBe(5);
     expect(ROADSIDE_FAR_GEN).toBe(2);
     expect(ROADSIDE_GROUND).toBe(4);
     expect(VALLEY_STOP_GEN).toBe(3);
-    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(7);
+    expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(8);
     expect(WALK_PROTOCOL).toBe(15);
     expect(TOWN_GEN).toBe(44);
     expect(VERGE_GEN).toBe(5);
   });
 });
 
-describe("what was there before is as it was (pins taken before highway villages)", () => {
+describe("generation 5 valley records and the original highway fixtures", () => {
   it("every valley village of seeds 20261121, 1 and 7, valleys -6 to 6, is bit for bit", () => {
     let n = 0;
     for (const seed of SEEDS) {

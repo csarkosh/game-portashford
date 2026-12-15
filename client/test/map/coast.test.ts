@@ -31,6 +31,7 @@ class CountingCtx implements MapCtx {
   texts: string[] = [];
   newPath(): PathLike { return new CountPath(); }
   setTransform(): void { /* none */ }
+  raster(): void { this.ops++; }
   fillRect(): void { this.ops++; }
   fill(path: PathLike, colour: string): void { this.ops++; this.segments += (path as CountPath).n; this.fills.push(colour); }
   dashed = 0;
@@ -285,6 +286,11 @@ describe("what the coast costs to draw", () => {
       expect(ctx.ops, `${name} ops`).toBeLessThanOrEqual(170);
       expect(ctx.segments, `${name} segments`).toBeLessThanOrEqual(5500);
       expect(drawer.coastDrawn).toBeGreaterThan(0);
+      for (const suffix of [" Peak", " Forest"]) {
+        const labels = ctx.texts.filter(name => name.endsWith(suffix));
+        expect(labels.length).toBeGreaterThan(0);
+        expect(labels.length).toBeLessThanOrEqual(2);
+      }
     }
     const ctx = new CountingCtx();
     new MapDrawer(ctx).draw(sceneAt(MAX_MPP, office.x, office.z));

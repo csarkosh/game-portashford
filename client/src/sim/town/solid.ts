@@ -29,6 +29,7 @@ import { constrainTrestle } from "./railDeck.js";
 import { HULL_RADIUS } from "./hull.js";
 import { planFor } from "./planFor.js";
 import { siteFor } from "./siteFor.js";
+import { passNear } from "./passRoad.js";
 import { carPropSolids, constrainProps, propSolids } from "./propSolid.js";
 
 const abs = Math.abs;
@@ -170,7 +171,7 @@ type Point = { x: number; y: number; z: number };
  * Moves a hull out of the building `i` it overlaps and takes the velocity's part into it away. Returns whether
  * it acted; a hull that touches nothing is left exactly as it was. `radius` is the circle's (the player's hull by default).
  */
-export function pushOut(solids: TownSolids, i: number, pos: Point, vel: Point, radius: number = HULL_RADIUS): boolean {
+export function pushOut(solids: Pick<TownSolids, "rects">, i: number, pos: Point, vel: Point, radius: number = HULL_RADIUS): boolean {
   const r = solids.rects;
   const o = i * STRIDE;
   const ux = r[o + 2] as number;
@@ -224,6 +225,20 @@ export function pushOut(solids: TownSolids, i: number, pos: Point, vel: Point, r
   return true;
 }
 
+/** Tables and seats beside a pass, shared by walking and driving. */
+export function constrainPass(seed: number, pos: Point, vel: Point, radius: number): boolean {
+  const p = passNear(seed, pos.x, pos.z);
+  if (!p) return false;
+  let moved = false;
+  for (let i = 0; i < 2; i++) if (pushOut(p, i, pos, vel, radius)) moved = true;
+  for (let i = 0; i < p.stops.length; i++) {
+    const s = p.stops[i]!;
+    if (Math.abs(s.z - pos.z) > 8 + radius) continue;
+    for (let j = 0; j < s.rects.length / STRIDE; j++) if (pushOut(s, j, pos, vel, radius)) moved = true;
+  }
+  return moved;
+}
+
 /**
  * The rule: the hull at `pos` may not stand in a building. Called by the engine's tick after a player's move,
  * on the host and on every client alike.
@@ -243,6 +258,7 @@ export function townConstrain(world: { readonly forest: { readonly seed: number 
       }
     }
     // The harbour's rails, after the walls: a hull on a deck is held to it (`decks.ts`).
+    if (constrainPass(world.forest.seed, pos, vel, HULL_RADIUS)) moved = true;
     if (constrainRails(world.forest.seed, pos, vel)) moved = true;
     // And a trestle's guard rails (`railDeck.ts`).
     if (constrainTrestle(world.forest.seed, pos, vel)) moved = true;

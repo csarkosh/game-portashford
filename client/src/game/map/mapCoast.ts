@@ -13,6 +13,8 @@
  */
 import { SEA_LEVEL, bridgeSpanFor, bridgeSpansIn, estuaryProfileAt, inlandRoadAt, roadCenterX, valleyZAt, type BridgeSpan } from "@csarkosh/engine/sim/olympic";
 import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
+import { SOUND } from "../../sim/town/sound.js";
+import { regionJob, roadReach, type Region } from "./mapRegion.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { RAIL_OFFSET } from "../../sim/town/rail.js";
 import { railSpansIn } from "../../sim/town/railSpans.js";
@@ -68,7 +70,7 @@ export function levelFor(mpp: number): number {
 /** What making a chunk asked of the simulation: ground samples, road centres, inland road samples, and the valleys' and the railroad's records. */
 export type CoastCalls = { ground: number; road: number; inland: number; estuary: number; spans: number };
 
-export type CoastChunk = {
+export type CoastChunk = Region & {
   readonly level: number;
   readonly index: number;
   /** The z the chunk covers, south to north. */
@@ -222,7 +224,7 @@ export class CoastLayer {
   indicesIn(level: number, lo: number, hi: number, xHi: number, out: number[] = []): number[] {
     const { z0, z1, ax } = this.town;
     const size = (COAST_LEVELS[level] as CoastLevel).size;
-    if (hi > z0 && lo < z1 && xHi > ax + z1 - 100) out.push(0);
+    if (hi > z0 && lo < z1 && (xHi > ax + z1 - 100 || lo < -SOUND.SOUND_TOWN || hi > SOUND.SOUND_TOWN)) out.push(0);
     if (hi > z1) {
       const first = Math.floor((Math.max(lo, z1) - z1) / size) + 1;
       const last = Math.max(first, Math.ceil((hi - z1) / size));
@@ -331,12 +333,13 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
   const seed = town.seed;
   const anchor = index > 0 ? town.z1 : town.z0;
   const centre = index === 0;
+  const region = yield* regionJob(seed, z0, z1, level, calls.ground);
   const empty: number[][] = [];
   if (centre) {
     const roads: number[][] = [];
     const road = yield* valleyRoadSteps(town, lv, 0, calls, z0, z1, true);
     if (road !== null) roads.push(road);
-    return { level, index, z0, z1, shore: [], land: [], highway: empty, bridges: empty, rails: empty, trestles: empty, roads, water: [], calls, used: 0 };
+    return { ...region, level, index, z0, z1, shore: [], land: [], highway: empty, bridges: empty, rails: empty, trestles: empty, roads, water: [], calls, used: 0 };
   }
 
   const spans = bridgeSpansIn(seed, z0 - lv.step, z1 + lv.step);
@@ -439,7 +442,7 @@ export function* chunkJob(town: CoastTown, level: number, index: number): Genera
     yield calls.ground;
   }
 
-  return { level, index, z0, z1, shore: sh, land, highway: hr.plain, bridges: hr.inside, rails: rr.plain.concat(rr.inside), trestles: rr.inside, roads, water, calls, used: 0 };
+  return { ...region, level, index, z0, z1, shore: sh, land, highway: hr.plain, bridges: hr.inside, rails: rr.plain.concat(rr.inside), trestles: rr.inside, roads, water, calls, used: 0 };
 }
 
 /** The parts of a polyline (x, z pairs) whose points lie in z from `lo` to `hi`, each with one point beyond at either end. */
@@ -480,13 +483,15 @@ function* valleyRoadSteps(town: CoastTown, lv: CoastLevel, k: number, calls: Coa
     x0 = r0.startX;
   }
   const out: number[] = [];
-  const end = past ? x0 + 40 + lv.inland : x0 + lv.inland;
+  const end = x0 + (past ? 40 : 0) + lv.inland;
+  const gate = roadReach(seed, k);
   if (!past) {
     const r0 = inlandRoadAt(seed, k, x0);
     calls.inland++;
     if (r0 !== null) out.push(x0, r0.startZ);
   }
-  for (let x = x0 + (past ? 0 : lv.roadStep); x <= end; x += lv.roadStep) {
+  for (const x of zGrid(x0, lv.roadStep, x0, end, [gate])) {
+    if (x === x0 && !past) continue;
     const r = inlandRoadAt(seed, k, x);
     calls.inland++;
     if ((calls.inland & 3) === 0) yield calls.ground;

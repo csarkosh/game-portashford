@@ -29,6 +29,9 @@ import { PLAYER_HALF, GROUND_NORMAL_Y } from "@csarkosh/engine/sim/constants";
 import type { GroundField } from "@csarkosh/engine/sim/ground";
 import { bridgeSpanFor, estuaryProfileAt, inlandRoadValley, roadCenterX, roadGradeAt } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
+import { passNear, passRow, onCrossing } from "./passRoad.js";
+import { PASS } from "./passSites.js";
+import { passDeck } from "./passGround.js";
 import { HULL_RADIUS } from "./hull.js";
 import { mouthOf, valleyCrossOf, valleyMouthOf, type Mouth } from "./bridgeMouth.js";
 import { joinOf, joinTopAt, type Join } from "./roadJoin.js";
@@ -226,6 +229,10 @@ function topOn(b: Bridge, x: number, z: number): number | null {
 
 /** The top of the deck over (x, z), or null where none stands. */
 export function bridgeTopAt(seed: number, x: number, z: number, spans: SpanSource = worldSpans): number | null {
+  if (spans === worldSpans) {
+    const deck = passDeck(seed, x, z);
+    if (deck !== null) return deck;
+  }
   const at = spans.at;
   if (at !== undefined) {
     const b = at(seed, z);
@@ -292,6 +299,13 @@ type Point = { x: number; y: number; z: number };
  * The distances are taken across in x, as the deck's width is, and a push along x puts the hull a `radius` from the rail's line however the road bends.
  */
 export function constrainBridge(seed: number, pos: Point, vel: Point, spans: SpanSource = worldSpans, radius: number = HULL_RADIUS): boolean {
+  if (spans === worldSpans) {
+    const pass = passNear(seed, pos.x, pos.z);
+    if (pass && onCrossing(pass, pos.z)) {
+      const row = passRow(pass, pos.z);
+      if (holdAt(pos, vel, radius, row[0], row[1], row[3], PASS.PASS_HALF)) return true;
+    }
+  }
   const at = spans.at;
   if (at !== undefined) {
     const b = at(seed, pos.z);
@@ -307,19 +321,23 @@ function holdOn(b: Bridge, pos: Point, vel: Point, radius: number): boolean {
   if (pos.z < b.zA || pos.z > b.zB) return false;
   const centre = b.centreX(pos.z);
   const off = pos.x - centre;
-  const a = off < 0 ? -off : off;
   // The road's slope across z and so the cosine between a step in x and the distance from the rail's line: c = 1 / sqrt(1 + m * m).
   const m = b.centreX(pos.z + 0.5) - b.centreX(pos.z - 0.5);
+  if (off >= 0 && inMouth(b, pos.z)) return false;
+  return holdAt(pos, vel, radius, centre, m, b.gradeAt(pos.z), BRIDGE_HALF);
+}
+
+function holdAt(pos: Point, vel: Point, radius: number, centre: number, m: number, grade: number, half: number): boolean {
+  const off = pos.x - centre;
+  const a = abs(off);
   const c = 1 / sqrt(1 + m * m);
   const sign = off < 0 ? -1 : 1;
-  // The road inland's side of the deck is open where the road meets the highway: no rail, and no rule that keeps a hull below the deck's level out of its footprint.
-  if (sign > 0 && inMouth(b, pos.z)) return false;
   // The rail's two sides: a hull's centre stands `radius` from its line, inboard of the parapet or outside the deck's side (where the ground beside a deck on the land may stand as high as the deck).
-  const inner = BRIDGE_PARAPET - radius / c;
-  const outer = BRIDGE_HALF + radius / c;
+  const inner = half - 0.15 - radius / c;
+  const outer = half + radius / c;
   if (a >= outer) return false;
   // On the deck, a hull is held to the nearer side; below the deck's level the deck's field would lift it on to the deck, so it is held outside.
-  const onDeck = pos.y - PLAYER_HALF.y >= b.gradeAt(pos.z) - BRIDGE_STAND;
+  const onDeck = pos.y - PLAYER_HALF.y >= grade - BRIDGE_STAND;
   let inside = false;
   if (onDeck) {
     if (a <= inner) return false;

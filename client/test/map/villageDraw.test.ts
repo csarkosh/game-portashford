@@ -48,9 +48,13 @@ describe("the villages the map knows, drawn", () => {
       for (const w of named) expect(w.s).toBe(w.s.toUpperCase());
       const boxes = words.filter((w) => rows.some((r) => r.name === w.s) || w.s === "PORT ASHFORD").map(box);
       for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) expect(overlap(boxes[i] as ReturnType<typeof box>, boxes[j] as ReturnType<typeof box>), `${i} ${j}`).toBe(false);
-      // One stroke and one fill for the dots of them all.
-      const without = draw(scene(mpp, town.x, town.z + 4000, []));
-      expect(ctx.ops - without.ops).toBe(2 + named.length);
+      // Adding villages can displace a peak and its marker. Count the
+      // two shared dot passes directly, regardless of other label changes.
+      const dots = ctx.rec.drawn.filter(p => p.arcs.some(a => a.r === 3.4));
+      expect(dots.map(p => p.kind)).toEqual(["stroke", "fill"]);
+      for (const p of dots) expect(p.arcs).toHaveLength(inView.length);
+      const terrain = words.filter(w => / (Peak|River|Forest|Lake)( · .*m)?$/.test(w.s)).map(box);
+      for (const b of boxes) for (const t of terrain) expect(overlap(b, t)).toBe(false);
     });
   }
 
