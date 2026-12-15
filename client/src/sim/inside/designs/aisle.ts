@@ -20,6 +20,7 @@
 import { DesignBuilder, FRONT_WALL, cm, hash01, onWall, type Design, type Item, type Spot } from "../design.js";
 import { occupancy, planeOf, rectOf, samePlane, settleHangings, type Plane, type Rect, type Space } from "../wallSpace.js";
 import { arrivalOf } from "../convert.js";
+import { groceryMarks } from "../designMarks.js";
 import { footOf } from "../kinds.js";
 import { groceryFits } from "../townShops.js";
 
@@ -898,25 +899,16 @@ export function aisleDesign(site: AisleSite): Design {
     cornerWall: (corner.wall === "back" ? "back" : (corner.wall === "left") === left ? "left" : "right") as WallName, cornerAt: corner.u0,
   });
 
-  // ---- the people: the clerk at the till, and up to two who browse (a third of the groceries have none, two in five one, the rest two).
+  // ---- the people: the clerk at the till. The customers walk (`game/town/room/`), so none stands in the design.
   b.person({ s: X(layout.keeper.s), d: layout.keeper.d, face: F(layout.keeper.face), activity: "till", role: "staff", sits: null, family: "chair" });
-  const heard = roll(15);
-  const customers = heard < 0.3 ? 0 : heard < 0.7 ? 1 : 2;
-  const u = roll(16);
-  const browse = stands.length > 0 ? stands : layout.browse;
-  const count = browse.length;
-  const first = min(count - 1, floor(u * count));
-  const second = (first + 1 + floor((u * count - floor(u * count)) * max(1, count - 1))) % count;
-  for (let c = 0; c < min(customers, count); c++) {
-    const at = browse[c === 0 ? first : second] as Place;
-    b.person({ s: X(at.s), d: at.d, face: F(at.face), activity: "browse", role: "customer", sits: null, family: "chair" });
-  }
 
   // The panelling's own board under the decor's joints and rail (`wall_panelling`): old stained boards (mercantile), the palette's paint (market); the walls over it a little different from one to the next: the front a shade lighter, the back a shade darker.
   const wainscot = { h: min(1.0, H - 1.2), mat: merc ? "dark_wood" : "painted", tint: merc ? ([1.5, 1.2, 1.0] as Rgb) : look.wainscot };
   const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
-  return b.build({
+  const design = b.build({
     name: "grocery",
+    // A shop stands open in its hours: the street door is drawn propped open (the mesh is static, so it is so at every hour; no one is in the room outside them).
+    doorPropped: true,
     dressing: { arrangement, character, palette, goods },
     legacy: false,
     doorS: site.doorS,
@@ -934,4 +926,13 @@ export function aisleDesign(site: AisleSite): Design {
     mood: merc ? { exposure: 1.2, ambient: [1, 0.88, 0.7], ambientK: 0.08, day: 1.0, bounce: 1.4 } : { exposure: 1.25, ambient: [1, 0.94, 0.84], ambientK: 0.08, day: 1.05, bounce: 1.5 },
     marks: [{ name: "counter", s: X(layout.spot.s), d: layout.spot.d, y: 0 }],
   });
+  // The places the room's people use (`designMarks.ts`), made from the built design: the line and the stops, the sidesteps and the staff's posts.
+  const kf = F(layout.keeper.face);
+  return {
+    ...design,
+    marks: groceryMarks({
+      design, spot: { s: X(layout.spot.s), d: layout.spot.d }, counterFace: { s: kf.s === 0 ? 0 : -kf.s, d: kf.d === 0 ? 0 : -kf.d }, board,
+      stands: stands.map((p) => ({ s: X(p.s), d: p.d, face: F(p.face) })),
+    }),
+  };
 }

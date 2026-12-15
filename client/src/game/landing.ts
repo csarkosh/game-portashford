@@ -295,6 +295,37 @@ export const OPENING_STYLE = `
     position: fixed; inset: 0; z-index: 40; overflow: hidden; background: #000;
   }
   .opening .opening-layer { position: absolute; inset: 0; opacity: 0; }
+  /* The loading screen's two buttons, in Material Design's motion: each comes in decelerating (300 ms) and goes accelerating (200 ms).
+     Back stands at the top left, above the page's mute, which moves down for it (chrome.ts). */
+  .opening-back {
+    position: absolute; z-index: 1; pointer-events: auto; touch-action: manipulation;
+    top: calc(14px + env(safe-area-inset-top, 0px)); left: calc(14px + env(safe-area-inset-left, 0px));
+    display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+    color: #fff; background: rgba(16, 16, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 50%;
+    backdrop-filter: blur(4px); cursor: pointer;
+    animation: opening-back-in 300ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    transition: opacity 200ms cubic-bezier(0.3, 0, 0.8, 0.15), transform 200ms cubic-bezier(0.3, 0, 0.8, 0.15), background 80ms ease-out;
+  }
+  .opening-back .chevron { width: 9px; height: 9px; margin-left: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: rotate(45deg); }
+  .opening-back:hover { background: rgba(48, 48, 56, 0.85); }
+  .opening.started .opening-back { animation: none; opacity: 0; transform: translateY(-12px); }
+  .opening-start {
+    position: absolute; z-index: 1; left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; cursor: pointer;
+    padding: 0.85rem 1.9rem; border: 2px solid ${TITLE_RED}; border-radius: 3px; background: rgba(10, 8, 8, 0.78); color: ${TITLE_CREAM};
+    font: 900 italic 1.25rem/1 "Arial Black", "Helvetica Neue", Arial, sans-serif; letter-spacing: 0.02em; text-transform: uppercase;
+    animation: opening-start-in 300ms cubic-bezier(0.05, 0.7, 0.1, 1) both;
+    transition: background 100ms cubic-bezier(0.2, 0, 0, 1), box-shadow 100ms cubic-bezier(0.2, 0, 0, 1), opacity 200ms cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+  .opening-start:hover, .opening-start:focus-visible { background: ${TITLE_RED}; box-shadow: 0 0 24px rgba(188, 7, 8, 0.6); }
+  .opening-start:focus-visible, .opening-back:focus-visible { outline: 2px solid ${TITLE_CREAM}; outline-offset: 3px; }
+  .opening.started .opening-start { animation: none; opacity: 0; }
+  @keyframes opening-back-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+  @keyframes opening-start-in { from { opacity: 0; scale: 0.92; } to { opacity: 1; scale: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    @keyframes opening-back-in { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes opening-start-in { from { opacity: 0; } to { opacity: 1; } }
+    .opening.started .opening-back { transform: none; }
+  }
   .opening .opening-layer > video, .opening .opening-layer > img {
     position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0;
     object-fit: cover; object-position: center; pointer-events: none;

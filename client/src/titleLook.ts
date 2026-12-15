@@ -33,7 +33,8 @@ const RAIN: LookRain = { speed: 1, light: 0.25, near: 3, lens: 1.5, length: 3, w
  * The palette: everything pulled hard to a deep blue (a band's pull is its density times 0.35 of the way, so 2.6 is about 90 %), the shadows to
  * a near-black blue and the midtones to the sky's, the highlights left alone; contrast high. A saturated warm colour is kept out of the
  * pull (`keepWarm`) and taken back to its hue after it (`warmSaturation`: the glass over a lit window reflects the blue sky and pales its
- * red to pink), so the lit windows are the frame's one red.
+ * red to pink), so the lit windows are the frame's one red. Where the windows' red light fades into the blue air round them, its red is
+ * graded as red over the air's blue (`keepRed`), so a glow dims to the navy through a darker red, not through magenta (2026-12-14).
  */
 const PALETTE: PaintPalette = {
   shadows: { r: 0.006, g: 0.014, b: 0.05, density: 2.6, saturation: 0 },
@@ -45,6 +46,7 @@ const PALETTE: PaintPalette = {
   lift: { r: 0.003, g: 0.004, b: 0.005 },
   keepWarm: 1,
   warmSaturation: 3,
+  keepRed: 1,
 };
 
 /**
@@ -87,8 +89,8 @@ export const TITLE_LOOK: GameLook = gameLook({
 /**
  * The windows' light in the film: a pure red, the one warm colour. The night lights are lit as at 21:00 while the sky stays at 19:30;
  * the storefronts are dark (`shops` 0: no room behind a shop's glass, no lit sign, no light thrown on the sidewalk or the wall over a
- * front), so the frame is dark navy with red windows and nothing else (2026-12-11); 20 % of the windows never lit in play (above the
+ * front), so the frame is dark navy with red windows and nothing else (2026-12-11); 70 % (20 % until 2026-12-12, then 40 %: too few) of the windows never lit in play (above the
  * shops and offices) are lit, each window whole, a scatter; every other night light (a lamp, a porch light, a boat's cabin) is out
  * (`others` 0, 2026-12-11).
  */
-export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.2, shops: 0 };
+export const TITLE_WINDOWS: WindowLight = { colour: [1, 0.015, 0.01], gain: 2.1, others: 0, lightsHour: 21, rooms: 1, darkWindows: 0.7, shops: 0 };

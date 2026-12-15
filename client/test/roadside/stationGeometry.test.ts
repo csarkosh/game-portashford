@@ -1,7 +1,7 @@
 /**
  * A gas station drawn (`game/town/padStation.ts`): the vertices of a station near, low and far, in each of its three states, are held between a floor and a cap; a station built twice is the same arrays, in any order; the
  * faces of one kind that look the same way stand 2 cm apart or more; the level change is where the far form differs from the near by under two pixels (what is hidden inside the store's walls is not seen); the sign ahead
- * is the fuel pump on a blue plate, sheeted as the other stops' are; and the three states differ as they should (the shut and the dead show no light, the dead no pump and half a roof).
+ * is the fuel pump on a blue plate, sheeted as the other stops' are; and the three states differ as they should (the shut and the dead show no light, the dead stripped of equipment and missing roof panels).
  */
 import "../../src/terrain.js";
 import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
@@ -217,7 +217,7 @@ describe("the three states", () => {
   const table = walked(SEED).table;
   const large = (): PadStation => stationsOf(SEED).find((s) => s.large) as PadStation;
 
-  it("draws every column in every state (all of them stand, a dead station's too), and no pump where it is dead; a shut one's pumps stand", () => {
+  it("draws every column in every state (all of them stand, a dead station's too), with stripped islands at abandoned stations and intact pumps at shut ones", () => {
     for (const st of stationsOf(SEED)) {
       for (const state of STATES) {
         const { a, at } = vertices(st, state, table);
@@ -238,14 +238,19 @@ describe("the three states", () => {
             expect(column, `a column at z ${(z - st.zc).toFixed(1)} of stop ${st.stop}, state ${state}`).toBeGreaterThanOrEqual(8);
           }
         }
-        for (const p of st.pumps) {
+        for (const [index, p] of st.pumps.entries()) {
+          const stripped = state === STATE_LONG_DEAD;
+          const islandY = stripped ? elevationSampleAt(SEED,padX(table,p.u,st.zc),st.zc).h : 0;
           let body = 0;
           for (let i = 0; i < n; i++) {
             const v = at(i);
-            if (Math.abs(v.u - p.u) < 0.35 && Math.abs(v.z - p.z) < 0.45 && v.y > 0.5 && v.y < 1.3) body++;
+            const h = stripped ? (a.positions[i*3+1] as number)-islandY : v.y;
+            if (Math.abs(v.u - p.u) < 0.35 && Math.abs(v.z - p.z) < 0.45 && h > 0.5 && h < 1.3) body++;
           }
-          if (state === STATE_LONG_DEAD) expect(body, `a pump of a dead station`).toBe(0);
-          else expect(body, `a pump of state ${state}`).toBeGreaterThan(8);
+          if (stripped) {
+            if (index % 3 === 1) expect(body, "cleared mounting plate").toBe(0);
+            else expect(body, "stripped dispenser frame").toBeGreaterThan(0);
+          } else expect(body, `a pump of state ${state}`).toBeGreaterThan(8);
         }
       }
     }

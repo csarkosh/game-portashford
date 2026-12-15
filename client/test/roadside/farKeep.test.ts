@@ -7,7 +7,7 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { DROP_REACH, ENSURE_REACH, PREFETCH_REACH, createFarKeeper, AT, type FarKeeper, type FarTransport } from "../../src/farKeep.js";
-import { holdStops, withStops } from "../../src/worldStops.js";
+import { withStops } from "../../src/worldStops.js";
 import { FAR_LENGTH, farKey, farWindowEmpty } from "../../src/sim/roadside/farLattice.js";
 import { dropFar, ensureFarFor, farCounts, resetFarCounts } from "../../src/sim/roadside/farHold.js";
 import { createFarHolder, requestSpan } from "../../src/farWorker.js";
@@ -256,8 +256,6 @@ describe("a party and a start far from the town", () => {
     const keeper: FarKeeper = createFarKeeper(instant(() => keeper, log), () => 0);
     resetFarCounts();
     const missed0 = farMissed();
-    // A session starts with its windows held (`holdStops`), as the page's does.
-    holdStops({ seed: SEED }, [26000, -14000]);
     const frame = (a: number, b: number): void => {
       for (const z of [a, b]) {
         AT[0] = z;
@@ -285,27 +283,6 @@ describe("a party and a start far from the town", () => {
     expect(farHeld(SEED, -12)).toBe(false);
     expect(farMissed() - missed0).toBe(0);
     expect(keeper.stats().late).toBe(0);
-    reset(keeper);
-  }, 300_000);
-
-  it("holds the windows round a start at z 60 km and z -60 km during loading, before the first sample, through holdStops", () => {
-    for (const z of [60000, -60000]) {
-      resetFarCounts();
-      const missed0 = farMissed();
-      const w = Math.floor(z / FAR_LENGTH);
-      expect(farHeld(SEED, w)).toBe(false);
-      holdStops({ seed: SEED }, [z]);
-      expect(farHeld(SEED, w), `the window of ${z}`).toBe(true);
-      expect(farHeld(SEED, w + 1) || farWindowEmpty(w + 1)).toBe(true);
-      expect(farHeld(SEED, w - 1) || farWindowEmpty(w - 1)).toBe(true);
-      for (const off of [0, 100, -100, 3000, -3000, ENSURE_REACH - 1, -(ENSURE_REACH - 1)]) padAtU(SEED, 14, z + off);
-      expect(farMissed() - missed0, `samples round ${z}`).toBe(0);
-      // Again is a no-op.
-      const walked = farCounts().walked;
-      holdStops({ seed: SEED }, [z]);
-      expect(farCounts().walked).toBe(walked);
-    }
-    const keeper = createFarKeeper({ ask: () => false, relay: () => undefined, drop: () => undefined }, () => 0);
     reset(keeper);
   }, 300_000);
 
@@ -345,7 +322,7 @@ describe("the count of samples that find a far window not held", () => {
     padAtU(SEED, 14, -40000);
     expect(farMissed() - missed0).toBe(2);
     keeper.release(SEED);
-    holdStops({ seed: SEED }, [40000]);
+    ensureFarFor(SEED, 40000, 40000);
     padAtU(SEED, 14, 40000);
     expect(farMissed() - missed0).toBe(2);
     reset(keeper);

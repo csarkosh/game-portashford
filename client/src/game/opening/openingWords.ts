@@ -13,4 +13,10 @@ export const OPENING_WORDS = {
   waiting: "waiting",
   /** The step the screen shows while it waits past the engine's ready for the cold open's own loading (`loadHold.ts`). */
   settling: "Preparing the first scene",
+  /** The button that stands over the loading screen once the game is ready: its click starts it, and takes the mouse. */
+  start: "Click to start",
+  /** The same, where the main pointer is a finger. */
+  tapStart: "Tap to start",
+  /** The loading screen's way out, the button's name. */
+  back: "Back",
 } as const;

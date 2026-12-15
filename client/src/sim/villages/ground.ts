@@ -214,6 +214,20 @@ export function villageFeatureMask(seed: number, x: number, z: number, mask: Fea
     } else if (d < (VG_PATH_BAND - VG_PATH_W) / 2 + VG_PATH_RAMP) clutter *= ease(d, (VG_PATH_BAND - VG_PATH_W) / 2, VG_PATH_RAMP);
   }
   if (v.site === SITE_HIGHWAY) {
+    const way = v.access?.way;
+    if (way) {
+      const dx = x - way.hx, dz = z - way.hz;
+      const along = Math.max(0, Math.min(way.length, dx * way.ux + dz * way.uz));
+      const ax = dx - along * way.ux, az = dz - along * way.uz;
+      const distance2 = ax * ax + az * az;
+      // Outside the six-metre band, avoid both the square root and
+      // passing a fractional distance to the easing function.
+      if (distance2 < 36) {
+        const d = sqrt(distance2);
+        tree *= ease(d, 3, 3);
+        if (d < 2.6) clutter *= ease(d, 1.6, 1);
+      }
+    }
     highwayBlendShares(v, x, z);
     tree *= BLEND[0] as number;
     clutter *= BLEND[1] as number;

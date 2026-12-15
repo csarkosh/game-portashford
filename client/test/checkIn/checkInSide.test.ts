@@ -8,7 +8,7 @@ import { createCheckInSide } from "../../src/game/checkIn/checkInSide.js";
 import { clerkPoint, DESK_LEAVE_M } from "../../src/game/checkIn/deskTalk.js";
 import { KEYS_PEAK, KEYS_SECONDS, keySound } from "../../src/game/checkIn/keySound.js";
 import { SIDE_SAID } from "../../src/game/town/speech.js";
-import { CLERK_ENJOY, CLERK_HELLO, DETECTIVE_RESERVATION } from "../../src/game/words.js";
+import { CLERK_AFTERNOON, CLERK_BACK, CLERK_DRY_DAY, CLERK_KEY_UPSTAIRS, CLERK_KEY_WALKWAY, CLERK_STILL_RAIN, DETECTIVE_BUCKETS, DETECTIVE_RESERVATION, DETECTIVE_THANKS } from "../../src/game/words.js";
 import type { WalkState, Walker } from "../../src/sim.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { INTERACT_BIT } from "../../src/sim/car/tuning.js";
@@ -22,12 +22,15 @@ const WORLD = { forest: { seed: SEED } } as never;
 
 type Log = { heard: (string | null)[]; keys: number };
 
-function setup(): { host: never; log: Log; time: { now: number } } {
+function setup(rain = 0): { host: never; log: Log; time: { now: number } } {
   const log: Log = { heard: [], keys: 0 };
   const time = { now: 100 };
   const host = {
     ambient: { keys: () => log.keys++ },
     hud: { setHeard: (l: string | null) => log.heard.push(l) },
+    // Two in the afternoon, dry unless given rain.
+    appliedHour: 14,
+    appliedWeather: { cloudCover: 0, mist: 0, rain, wetness: 0, dread: 0 },
   };
   return { host: host as never, log, time };
 }
@@ -65,7 +68,7 @@ describe("the front desk on the screen", () => {
     me.key = true;
     frame(side, time, 100.1, me, true);
     const at = clerkPoint(lodging());
-    expect(SIDE_SAID).toEqual([{ key: expect.any(Number), text: CLERK_HELLO, x: at.x, y: at.y, z: at.z, age: 0, life: 1.6, kind: "greeting" }]);
+    expect(SIDE_SAID).toEqual([{ key: expect.any(Number), text: CLERK_AFTERNOON, x: at.x, y: at.y, z: at.z, age: 0, life: 1.6, kind: "greeting" }]);
     expect(log.heard).toEqual([]);
     frame(side, time, 101.1, me, true);
     expect(SIDE_SAID[0]?.age).toBeCloseTo(1, 9);
@@ -74,20 +77,26 @@ describe("the front desk on the screen", () => {
     expect(log.heard.at(-1)).toBe(DETECTIVE_RESERVATION);
     frame(side, time, 103.4, me, false);
     const lock = lodging().design.lock!;
-    expect(SIDE_SAID[0]?.text).toBe(`Got it. Room ${lock.number}, ${lock.upstairs ? "up the stairs" : "down the corridor"}. Here's your key.`);
+    expect(SIDE_SAID[0]?.text).toBe(lock.upstairs ? CLERK_KEY_UPSTAIRS : CLERK_KEY_WALKWAY);
     expect(log.keys).toBe(0);
-    frame(side, time, 104.8, me, false);
+    frame(side, time, 104.6, me, false);
     expect(log.keys).toBe(1);
+    // The keys' closed caption, with the room's number on the tag.
+    expect(log.heard.at(-1)).toBe(`[Keys clink. The tag says ${lock.number}.]`);
     frame(side, time, 105.2, me, false);
     expect(log.keys).toBe(1);
+    frame(side, time, 106.2, me, false);
+    expect(SIDE_SAID[0]?.text).toBe(CLERK_DRY_DAY);
+    frame(side, time, 108.8, me, false);
+    expect(log.heard.at(-1)).toBe(DETECTIVE_THANKS);
     const heard = log.heard.length;
-    frame(side, time, 105.6, me, false);
+    frame(side, time, 109.8, me, false);
     expect(SIDE_SAID).toHaveLength(0);
     expect(log.keys).toBe(1);
     expect(log.heard).toHaveLength(heard);
   }, timeLimit(60_000));
 
-  it("does nothing on a press while it plays, and with the key says only enjoy your stay", () => {
+  it("does nothing on a press while it plays, and with the key says only welcome back", () => {
     const { host, log, time } = setup();
     const side = createCheckInSide(host, WALK_SIDE, () => time.now);
     const me = walker(atDesk());
@@ -98,19 +107,32 @@ describe("the front desk on the screen", () => {
     // Still the first exchange, at its second line.
     expect(log.heard.at(-1)).toBe(DETECTIVE_RESERVATION);
     expect(SIDE_SAID).toHaveLength(0);
-    frame(side, time, 106, me, false);
+    frame(side, time, 110, me, false);
     expect(log.keys).toBe(1);
     // With the key (the host's word has come since): the short line alone.
     me.key = true;
-    frame(side, time, 106.5, me, false);
-    frame(side, time, 107, me, true);
-    expect(SIDE_SAID.map((s) => s.text)).toEqual([CLERK_ENJOY]);
+    frame(side, time, 110.5, me, false);
+    frame(side, time, 111, me, true);
+    expect(SIDE_SAID.map((s) => s.text)).toEqual([CLERK_BACK]);
     expect(SIDE_SAID[0]?.life).toBe(1.8);
-    frame(side, time, 108, me, false);
-    expect(SIDE_SAID.map((s) => s.text)).toEqual([CLERK_ENJOY]);
-    frame(side, time, 108.9, me, false);
+    frame(side, time, 112, me, false);
+    expect(SIDE_SAID.map((s) => s.text)).toEqual([CLERK_BACK]);
+    frame(side, time, 112.9, me, false);
     expect(SIDE_SAID).toHaveLength(0);
     expect(log.keys).toBe(1);
+  }, timeLimit(60_000));
+
+  it("asks a guest with the key about the rain when it rains, and hears the detective's answer", () => {
+    const { host, log, time } = setup(0.8);
+    const side = createCheckInSide(host, WALK_SIDE, () => time.now);
+    const me = walker(atDesk(), true);
+    frame(side, time, 100, me, false);
+    frame(side, time, 100.1, me, true);
+    expect(SIDE_SAID.map((s) => s.text)).toEqual([CLERK_STILL_RAIN]);
+    frame(side, time, 102.3, me, false);
+    expect(SIDE_SAID).toHaveLength(0);
+    expect(log.heard.at(-1)).toBe(DETECTIVE_BUCKETS);
+    expect(log.keys).toBe(0);
   }, timeLimit(60_000));
 
   it("cuts the captions when the player walks off, and never sounds the keys after", () => {
@@ -129,7 +151,7 @@ describe("the front desk on the screen", () => {
       expect(SIDE_SAID).toHaveLength(0);
       expect(log.heard).toHaveLength(heard);
       // Back at the desk with no press: nothing comes back.
-      for (const t of [103.4, 104.8, 106]) frame(side, time, t, me, false);
+      for (const t of [103.4, 104.8, 106, 109]) frame(side, time, t, me, false);
       expect(SIDE_SAID).toHaveLength(0);
       expect(log.keys).toBe(0);
       expect(log.heard).toHaveLength(heard);

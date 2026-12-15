@@ -18,10 +18,31 @@ export const FILE_SECONDS: Readonly<Record<string, number>> = {
   "test/inside/groceryHours.test.ts": 30,
   "test/inside/groceryBuy.test.ts": 15,
   "test/inside/groceryFamily.test.ts": 40,
+  "test/inside/groceryMarks.test.ts": 20,
   "test/inside/groceryArrangements.test.ts": 45,
   "test/townWorld/groceryMesh.test.ts": 40,
   "test/townWorld/insideBuild.test.ts": 45,
   "test/townWorld/insideBuildImports.test.ts": 1,
+  "test/townWorld/roomVisits.test.ts": 15,
+  "test/townWorld/roomNav.test.ts": 15,
+  "test/townWorld/roomClips.test.ts": 2,
+  "test/townWorld/roomQueue.test.ts": 2,
+  "test/townWorld/roomStaff.test.ts": 1,
+  "test/townWorld/roomActors.test.ts": 10,
+  "test/townWorld/roomLife.test.ts": 100,
+  "test/townWorld/roomLifeGlue.test.ts": 20,
+  "test/townWorld/roomLamps.test.ts": 5,
+  "test/townWorld/roomLifeDebug.test.ts": 3,
+  "test/game/doorsTalk.test.ts": 3,
+  "test/townWorld/talkPick.test.ts": 4,
+  "test/i18n/talkTable.test.ts": 3,
+  "test/townWorld/talkTarget.test.ts": 5,
+  "test/townWorld/soak.test.ts": 2,
+  "test/townWorld/remarks.test.ts": 3,
+  "test/townWorld/remarkGlue.test.ts": 4,
+  "test/townWorld/talkExchange.test.ts": 4,
+  "test/townWorld/roomWarm.test.ts": 15,
+  "test/townWorld/roomPeopleOthers.test.ts": 5,
   "test/roadside/pullOffGround.test.ts": 757,
   "test/townWorld/openFaces.test.ts": 563,
   "test/townWorld/geometry.test.ts": 533,
@@ -153,7 +174,11 @@ export class ShardSequencer extends BaseSequencer {
 
   override async shard(files: TestSpecification[]): Promise<TestSpecification[]> {
     const { index, count } = this.ctx.config.shard!;
-    return this.byPath(files, dealShards(files.map((f) => this.pathOf(f)), count)[index - 1]!);
+    // Only skip explicitly verified paths. Anything Vitest discovers beyond
+    // the planner's inventory still runs. Local and full runs omit nothing.
+    const reused = new Set<string>(JSON.parse(process.env.PORT_REUSED_TESTS || "[]"));
+    const paths = files.map((f) => this.pathOf(f)).filter((path) => !reused.has(path));
+    return this.byPath(files, dealShards(paths, count)[index - 1]!);
   }
 
   override async sort(files: TestSpecification[]): Promise<TestSpecification[]> {

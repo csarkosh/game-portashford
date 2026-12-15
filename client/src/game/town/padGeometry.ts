@@ -11,6 +11,7 @@
  *
  * Faces of one kind stand 2 cm or more apart (`depthSeparation.test.ts`'s rule). Built from the world's own ground (the engine's, with the pad in it), nothing of it kept once the arrays are made.
  */
+import { lotEdge } from "../../highwayVerge/lotEdge.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
@@ -23,6 +24,8 @@ import {
 import { heldWindows } from "../../sim/roadside/lookup.js";
 import { homeWindow, type StopWindow } from "../../sim/roadside/windows.js";
 import { WAY_NONE, WAY_PATH, WAY_STAIR, WAY_STRIDE, W_CX, W_CY, W_CZ, W_DX, W_DZ, W_FX, W_FZ, W_HX, W_HY, W_HZ, W_UX, W_UZ } from "../../sim/roadside/stair.js";
+import type { Access } from "../../sim/highwayTown/survey.js";
+import type { PublicStair } from "../../sim/town/steps/entries.js";
 import { flightOf } from "../../sim/roadside/wayStops.js";
 import type { StopTable } from "../../sim/roadside/stops.js";
 import { APRON_LOT_HALF, APRON_ROAD_HALF, APRON_ROAD_U, BEACH, GAS, CROSS_HALF, CROSS_RAMP, CROSS_TOP, CROSS_WIDE, LOT_INSET, SHED_HALF_ACROSS, SHED_HALF_ALONG, SHED_HEIGHT, WAY_HALF } from "../../sim/roadside/tunables.js";
@@ -359,7 +362,7 @@ function pump(m: MeshBuilder, c: Plane): void {
  * lie over nothing). The wave's points are the sine's at every eighth of its period, written out (no trigonometry in the file's rules, and a pictogram does not show the fourth decimal).
  */
 const WAVE_Y: readonly number[] = [0, 0.7071, 1, 0.7071, 0, -0.7071, -1, -0.7071];
-function wave(m: MeshBuilder, c: Plane): void {
+export function wave(m: MeshBuilder, c: Plane): void {
   const K = PICTO_SCALE;
   const h = SIGN.half;
   const w = 0.025 * K;
@@ -621,6 +624,10 @@ function crossing(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: 
   const f: Frame = { ax: (t.wayAt[o + W_CX] as number) - (t.wayAt[o + W_DX] as number) * CROSS_HALF, az: (t.wayAt[o + W_CZ] as number) - (t.wayAt[o + W_DZ] as number) * CROSS_HALF, dx: t.wayAt[o + W_DX] as number, dz: t.wayAt[o + W_DZ] as number };
   const y0 = t.wayAt[o + W_CY] as number;
   const y1 = t.wayAt[o + W_HY] as number;
+  crossingDeck(m, f, y0, y1, lod, ground);
+}
+
+function crossingDeck(m: MeshBuilder, f: Frame, y0: number, y1: number, lod: PadLod, ground: (x: number, z: number) => number): void {
   const len = 2 * CROSS_HALF;
   // The top's height `a` along the line: the stand's own profile.
   const topAt = (a: number): number => {
@@ -663,7 +670,10 @@ function crossing(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: 
 /** The stair: its treads as timber blocks standing on the bank (a block under 0.35 m clear of the ground goes down to it; a higher one stands on posts), a post under each end of a landing and under every sixth tread, and a handrail each side. */
 function stair(m: MeshBuilder, t: StopTable, i: number, lod: PadLod, ground: (x: number, z: number) => number): void {
   const flight = flightOf(t, i);
-  if (flight === null) return;
+  if (flight !== null) stairFlight(m, flight, lod, ground);
+}
+
+function stairFlight(m: MeshBuilder, flight: PublicStair, lod: PadLod, ground: (x: number, z: number) => number): void {
   const { ax, az, ux, uz, half, treads, length } = flight;
   const vx = uz;
   const vz = -ux;
@@ -757,12 +767,33 @@ function pathStrip(surf: Surface, t: StopTable, i: number): void {
   const ux = t.wayAt[o + W_UX] as number;
   const uz = t.wayAt[o + W_UZ] as number;
   const len = Math.hypot((t.wayAt[o + W_FX] as number) - hx, (t.wayAt[o + W_FZ] as number) - hz);
+  gravelWay(surf, hx, hz, ux, uz, len);
+}
+
+function gravelWay(surf: Surface, hx: number, hz: number, ux: number, uz: number, len: number): void {
   const n = Math.max(1, Math.ceil(len / 2));
   for (let k = 0; k < n; k++) {
     const a = (len * k) / n;
     const b = (len * (k + 1)) / n;
     const q = (s: number, c: number): [number, number] => [hx + ux * s + uz * WAY_HALF * c, hz + uz * s - ux * WAY_HALF * c];
     surf.pave([q(a, -1), q(a, 1), q(b, 1), q(b, -1)], GRAVEL_LIFT, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
+  }
+}
+
+/** The same railway clearance, stair posts and gravel as a roadside stop.
+ * Append to the village batches so the existing upload budget and release
+ * job cover both the lane and its way down to the sea. */
+export function villageBeachInto(access: Access, flat: MeshBuilder, solid: MeshBuilder, lod: PadLod): void {
+  const { seed, way, boards } = access;
+  const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+  const { hx, hz, ux, uz, length, treads } = way;
+  const frame = { ax: boards.x, az: boards.z, dx: way.dx, dz: way.dz };
+  crossingDeck(solid, frame, way.cy, way.hy, lod, ground);
+  if (way.form === WAY_STAIR) {
+    stairFlight(solid, { ax: hx, az: hz, ux, uz, half: WAY_HALF, length, treads }, lod, ground);
+  } else {
+    const g: TownGround = { ...townGround(seed), heightAt: ground, roadX: z => roadCenterX(seed, z) };
+    gravelWay(new Surface(g, () => flat), hx, hz, ux, uz, length);
   }
 }
 
@@ -778,7 +809,11 @@ export function* padSlices(seed: number, stop: number, lod: PadLod, win: StopWin
   const flat = new MeshBuilder();
   const g: TownGround = { ...townGround(seed), heightAt: ground, roadX: (z: number): number => roadCenterX(seed, z) };
   const surf = new Surface(g, () => flat);
-  paveAll(surf, [apronQuad(t, l), ...lotPieces(t, l)]);
+  paveAll(surf, [apronQuad(t, l)]);
+  for (const piece of lotPieces(t, l)) {
+    const lay = () => paveAll(surf, [piece]);
+    flat.withShade(lotEdge(piece, t.z[stop]!, t.length[stop]! / 2 - LOT_INSET), lay);
+  }
   if (sliceDue()) yield;
   // ---- What stands.
   const solid = new MeshBuilder();

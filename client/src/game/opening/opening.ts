@@ -17,9 +17,10 @@
  *   estimate (`PIPELINE_ESTIMATE`), which is never shown.
  * - **The building**: the world's parts, with no count until the engine fixes its total.
  *
- * The mouse is captured inside the Play click (a browser gives the pointer's lock only to a gesture) and held into the
- * game: at the arrival the engine's controls take it (`engage`). Let go meanwhile (Escape, a tab switch), the next
- * click on the page takes it again; the arrival goes on without it all the same.
+ * The mouse stays free while the screen loads, under a Back button (top left, above the page's mute, which moves down
+ * for it: `../chrome.ts`) that goes back to the title. Once the game is ready the readout gives way to one button,
+ * "Click to start", in the middle: its click is the gesture the pointer's lock is asked for in, so the engine's
+ * controls take the mouse inside it (`engage`) and everything dissolves into the game.
  */
 import type { FilmFrames, FilmFramesProbe } from "@csarkosh/engine/game/filmFrames";
 import type { GameWorkerLink } from "@csarkosh/engine/game/gameWorkerLink";
@@ -42,8 +43,9 @@ import type { Opening } from "@csarkosh/engine/game/pageGame";
 import type { QualityTier } from "@csarkosh/engine/game/quality";
 import { filmTurn, type FilmTurn, type Turnable } from "../filmTurn.js";
 import { OPENING_STYLE } from "../landing.js";
+import { LOADING_CLASS } from "../chrome.js";
 import { notPlaying, type Footage } from "./footage.js";
-import { openingNextTick, openingStart, openingStep, openingWantsMouse, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
+import { openingAwaitsStart, openingNextTick, openingStart, openingStep, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
 import { createReadoutView, type ShownLine } from "./readoutView.js";
 
 /** While the screen holds past the engine's ready, the bar stands short of its end: the load is not done. */
@@ -180,7 +182,7 @@ export type OpeningDeps = {
    * The game's words: the download step's label, the short name for the building step, the word for a step yet to start, and the step shown
    * while the screen holds past the engine's ready (`hold`).
    */
-  words: { downloadLabel: string; name: string; waiting: string; settling: string };
+  words: { downloadLabel: string; name: string; waiting: string; settling: string; start: string; tapStart: string; back: string };
   /** The load list and the worker, as the title page started them. */
   check: LoadCheck;
   footage: Footage | null;
@@ -192,7 +194,10 @@ export type OpeningDeps = {
   /** Where an earlier visit's compile is remembered; null where there is none. */
   storage: Pick<Storage, "getItem" | "setItem"> | null;
   resources: ResourceFeed;
-  pointer: PointerHold;
+  /** The Back button's way out: the title page. */
+  back(): void;
+  /** Told inside the start button's click, before the controls are asked for, with how long the button stood (ms): the player's wait, which no load time counts. */
+  onStart?: (waitMs: number) => void;
   /** The clock every fade is on (ms). */
   now: () => number;
   doc?: Document;
@@ -222,12 +227,8 @@ export type PortAshtonOpening = Opening & {
    * a start back by many seconds.
    */
   readonly deferClipmap: false;
-  /**
-   * Play: the opening starts over `from`, the frame the title loop handed over (null where there was none). `gesture`
-   * says Play's click is running, so the pointer's lock may be asked for; a session no click started asks for it at
-   * the next click instead.
-   */
-  play(from: HTMLVideoElement | HTMLImageElement | null, gesture?: boolean): void;
+  /** Play: the opening starts over `from`, the frame the title loop handed over (null where there was none). */
+  play(from: HTMLVideoElement | HTMLImageElement | null): void;
   /** Ends the opening at once, leaving nothing of it on the page. */
   end(): void;
   /** Whether it is still on the page. */
@@ -259,6 +260,16 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   if (footage?.drift) layers.drift.append(...footage.drift);
   const painter = createReadoutView(deps.words, doc);
   root.append(style, layers.title, layers.move, layers.still, layers.drift, painter.root);
+  const backButton = doc.createElement("button");
+  backButton.type = "button";
+  backButton.className = "opening-back";
+  backButton.setAttribute("aria-label", deps.words.back);
+  const chevron = doc.createElement("span");
+  chevron.className = "chevron";
+  chevron.setAttribute("aria-hidden", "true");
+  backButton.append(chevron);
+  /** The start button, made once the game is ready. */
+  let startButton: HTMLButtonElement | null = null;
   // The footage turns on from where the title page's film stood; the readout over it does not.
   const turn = deps.turn ?? filmTurn;
   const letTurn = Object.values(layers).map((el) => turn.add(el as unknown as Turnable));
@@ -307,8 +318,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     if (checkTimer !== null) clearInterval(checkTimer);
     if (titlePause !== null) clearTimeout(titlePause);
     for (const off of unsubs.splice(0)) off();
-    root.removeEventListener("click", onClick);
-    if (deps.pointer.held(root)) deps.pointer.release(root);
+    doc.body.classList.remove(LOADING_CLASS);
     footage?.stop();
     // The title's film handed over at Play lets its media go, as the footage's do.
     if (titleVideo !== null) {
@@ -355,9 +365,14 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
           video.pause();
         }, Math.max(0, state.fades.title.start - deps.now()));
       }
+      if (!openingAwaitsStart(before) && openingAwaitsStart(state)) showStart();
       if (before.phase !== "arrival" && state.phase === "arrival") {
         // The page is the game's again: clicks go through to it, and its controls take the mouse.
         root.style.pointerEvents = "none";
+        root.classList.add("started");
+        backButton.disabled = true;
+        if (startButton !== null) startButton.disabled = true;
+        doc.body.classList.remove(LOADING_CLASS);
         const h = handle;
         if (h !== null) void h.engage().then(releaseCover, releaseCover);
         else releaseCover();
@@ -367,12 +382,28 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     schedule();
   };
 
-  /** A click on the page takes the mouse again, where it was let go before the game arrived. */
-  const onClick = (): void => {
-    if (!openingWantsMouse(state)) return;
-    deps.pointer.request(root);
-    send("click");
+  /** The start button, in the middle of the screen, with the keyboard's focus. */
+  const showStart = (): void => {
+    const shownAt = deps.now();
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "opening-start";
+    button.textContent = deps.finger === true ? deps.words.tapStart : deps.words.start;
+    button.addEventListener("click", () => {
+      if (ended || !openingAwaitsStart(state)) return;
+      deps.onStart?.(Math.round(deps.now() - shownAt));
+      send("start");
+    });
+    startButton = button;
+    root.append(button);
+    button.focus?.();
   };
+
+  backButton.addEventListener("click", () => {
+    if (ended || backButton.disabled) return;
+    backButton.disabled = true;
+    deps.back();
+  });
 
   // ---- what this visit loads
   const checkStart = deps.now();
@@ -611,7 +642,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
         () => undefined,
       );
     },
-    play(from, gesture = true) {
+    play(from) {
       if (ended || state.phase !== "idle") return;
       state = openingStart(footage?.ready() ?? NO_FOOTAGE, deps.stillOnly);
       if (from !== null) {
@@ -623,7 +654,9 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
           void titleVideo.play().catch(() => undefined);
         }
       }
+      root.append(backButton);
       container.append(root);
+      doc.body.classList.add(LOADING_CLASS);
       // A style read of the overlay as it now stands in the page, so the fades Play sets start from it: an element's
       // first style in the page takes its values at once, and a transition set with them would be a cut.
       try {
@@ -634,15 +667,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       } catch {
         // No style to read (no window): there is nothing to fade either.
       }
-      if (gesture) deps.pointer.request(root);
-      unsubs.push(
-        deps.pointer.onChange(() => {
-          if (!deps.pointer.held(root)) send("mouseLost");
-        }),
-      );
-      root.addEventListener("click", onClick);
       send("play");
-      if (!gesture) send("mouseLost");
       // A move not in at Play has the still (or the title's frame) stand in until its first frame is, or until its file
       // fails, when the drift takes over as if there were no move; a drift that comes late takes over from what waits for it.
       if (footage !== null) {

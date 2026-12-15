@@ -41,7 +41,7 @@ describe("the title look", () => {
     expect(p.midtones).toMatchObject({ r: 0.05, g: 0.14, b: 0.38, density: 2.6 });
     expect(p.highlights.density).toBe(0.1);
     expect(p.contrast).toBe(1.6);
-    expect([p.keepWarm, p.warmSaturation]).toEqual([1, 3]);
+    expect([p.keepWarm, p.warmSaturation, p.keepRed]).toEqual([1, 3, 1]);
   });
   it("has no grade, so its glow gain is 1 at its hour (the film's own, not play's dusk grade)", () => {
     expect(litGainAt(TITLE_LOOK.hour, TITLE_LOOK)).toBe(1);
@@ -54,6 +54,6 @@ describe("the title look", () => {
   });
   it("lights the windows a pure red, as at 21:00, the rooms' and a scatter of a fifth of the never-lit ones too", () => {
     expect(TITLE_WINDOWS.colour[0]).toBeGreaterThan(TITLE_WINDOWS.colour[1] * 50);
-    expect(TITLE_WINDOWS).toMatchObject({ gain: 2.1, lightsHour: 21, rooms: 1, darkWindows: 0.2 });
+    expect(TITLE_WINDOWS).toMatchObject({ gain: 2.1, lightsHour: 21, rooms: 1, darkWindows: 0.7 });
   });
 });

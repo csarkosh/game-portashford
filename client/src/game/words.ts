@@ -48,6 +48,8 @@ export const BUY = "Click to buy";
 /** What the clerk says while an order at the counter is being got, and what the detective says when it is eaten or drunk: captions. */
 export const STORE_WAIT_SAID = "Coming right up.";
 export const STORE_DONE_SAID = "That hit the spot.";
+/** What a grocery's keeper says to a player who waits at the till while a shopper is being served: a caption. */
+export const ONE_MOMENT = "One moment.";
 
 /** What a sleeper sees while others in the game are still awake: `{n}` is how many, filled where it is shown. */
 export const WAITING_FOR = "Waiting for players: {n}";
@@ -106,6 +108,8 @@ export const HOST_RETURNS_CAR = "Only the host can bring the car back.";
 /** The line at the door of a bar, a cafe or a lodging: to go in from the street, and to go out from the room. */
 export const GO_IN = "Click to go in";
 export const GO_OUT = "Click to go out";
+/** The line at a person of a room the player aims at: clicking makes them answer. */
+export const TALK = "Click to talk";
 
 /** What `goin` says when it is not the host's to do, and when the room is not one of the town's. */
 export const HOST_PUTS_IN = "Only the host can put you in a room.";
@@ -212,6 +216,40 @@ export const CLERK_ROOM_UPSTAIRS = "Got it. Room {n}, up the stairs. Here's your
 export const CLERK_ROOM_CORRIDOR = "Got it. Room {n}, down the corridor. Here's your key.";
 /** The clerk's parting line. */
 export const CLERK_ENJOY = "Enjoy your stay!";
+/** The clerk's greeting at the desk, by the hour: 5 am to noon. */
+export const CLERK_MORNING = "Morning. Checking in?";
+/** The clerk's greeting, noon to 6 pm. */
+export const CLERK_AFTERNOON = "Afternoon. You checking in?";
+/** The clerk's greeting, 6 pm to 11 pm. */
+export const CLERK_EVENING = "Evening. Need a room?";
+/** The clerk's greeting, 11 pm to 5 am. */
+export const CLERK_LATE = "Late one, huh. Checking in?";
+/** The clerk hands over the key to a room up the stairs (the number is never said: it is on the key's tag, `KEY_TAG`). */
+export const CLERK_KEY_UPSTAIRS = "Here you go. Up the stairs, number's on the tag.";
+/** The clerk hands over the key to a room along the motel's walkway. */
+export const CLERK_KEY_WALKWAY = "Here you go. Down the walkway, number's on the tag.";
+/** The closed caption of the keys handed over, with the room's number on the tag; `{n}` is the number. */
+export const KEY_TAG = "[Keys clink. The tag says {n}.]";
+/** The clerk's last word at a first check-in, when it is raining. */
+export const CLERK_RAIN = "Coffee's on all night. Gonna need it, in this rain.";
+/** The clerk's last word at a first check-in, in fog. */
+export const CLERK_FOG = "Fog rolled in off the bar. Watch yourself on the docks.";
+/** The clerk's last word at a first check-in, dry, by day. */
+export const CLERK_DRY_DAY = "Ice machine's out back. Checkout's at eleven.";
+/** The clerk's last word at a first check-in, dry, at night. */
+export const CLERK_DRY_NIGHT = "Ring the bell if you need me. I'm just in the back.";
+/** The detective's answer to the clerk's word about the rain or the fog. */
+export const DETECTIVE_CAREFUL = "Thanks. I'll be careful.";
+/** The detective's answer to the clerk's dry-weather word. */
+export const DETECTIVE_THANKS = "Appreciate it.";
+/** The clerk to a guest who has the key already, by day. */
+export const CLERK_BACK = "Welcome back.";
+/** The clerk to a guest who has the key already, at night. */
+export const CLERK_STILL_UP = "Still up, huh?";
+/** The clerk to a guest who has the key already, when it is raining. */
+export const CLERK_STILL_RAIN = "Still coming down out there?";
+/** The detective's answer to the clerk's word about the rain. */
+export const DETECTIVE_BUCKETS = "Buckets.";
 /** What the detective says to himself on arriving in town. */
 export const ARRIVAL_SAID = "Alright. First thing, get checked in and drop my bag.";
 /** What the detective says to himself when he passes the check-in by. */

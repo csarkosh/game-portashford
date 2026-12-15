@@ -4,11 +4,12 @@ import {
   DRIFT_DISSOLVE_MS,
   READOUT_FADE_MS,
   READOUT_IN_MS,
+  READOUT_OUT_MS,
   TITLE_CROSSFADE_MS,
   openingNextTick,
   openingStart,
   openingStep,
-  openingWantsMouse,
+  openingAwaitsStart,
   type OpeningEvent,
   type OpeningState,
 } from "../../src/game/opening/openingModel.js";
@@ -76,12 +77,12 @@ describe("the opening's phases and fades", () => {
     expect(later.phase).toBe("drift");
     expect(later.shown).toBe("drift");
     expect(later.fades).toEqual(drifting.fades);
-    const arrived = run(later, ["ready", 700_000]);
+    const arrived = run(later, ["ready", 700_000], ["start", 700_000]);
     expect(arrived.phase).toBe("arrival");
     expect(arrived.fades.overlay).toEqual({ to: 0, start: 700_000, ms: ARRIVAL_MS });
     // Ready inside the crossfade waits for its end.
     expect(run(s, ["ready", 1200]).phase).toBe("title");
-    expect(run(s, ["ready", 1200], ["tick", 1000 + TITLE_CROSSFADE_MS]).phase).toBe("arrival");
+    expect(run(s, ["ready", 1200], ["tick", 1000 + TITLE_CROSSFADE_MS], ["start", 1700]).phase).toBe("arrival");
     // A state from before `moveFile` was told reads as no move file too.
     expect(run(openingStart({ move: false, drift: true, still: true }, false), ["play", 0]).shown).toBe("drift");
     // A visitor who gets the still still gets the still.
@@ -93,7 +94,7 @@ describe("the opening's phases and fades", () => {
   it("arrives as soon as the game is ready, dissolving 1.5 s from whatever is showing", () => {
     expect(ARRIVAL_MS).toBe(1500);
     // Ready during the move: no minimum time on screen.
-    const inMove = run(openingStart(ALL, false), ["play", 0], ["tick", 600], ["ready", 2500]);
+    const inMove = run(openingStart(ALL, false), ["play", 0], ["tick", 600], ["ready", 2500], ["start", 2500]);
     expect(inMove.phase).toBe("arrival");
     expect(inMove.fades.overlay).toEqual({ to: 0, start: 2500, ms: 1500 });
     // What was showing stays as it was under the dissolve.
@@ -102,7 +103,7 @@ describe("the opening's phases and fades", () => {
     expect(run(inMove, ["tick", 3999]).phase).toBe("arrival");
     expect(run(inMove, ["tick", 4000]).phase).toBe("gone");
     // Ready anywhere in the drift, and during the drift's own dissolve.
-    const inDrift = run(openingStart(ALL, false), ["play", 0], ["tick", 600], ["moveEnded", 9000], ["ready", 9300]);
+    const inDrift = run(openingStart(ALL, false), ["play", 0], ["tick", 600], ["moveEnded", 9000], ["ready", 9300], ["start", 9300]);
     expect(inDrift.phase).toBe("arrival");
     expect(inDrift.fades.overlay).toEqual({ to: 0, start: 9300, ms: 1500 });
     expect(inDrift.fades.drift).toEqual({ to: 1, start: 9000, ms: DRIFT_DISSOLVE_MS });
@@ -116,7 +117,8 @@ describe("the opening's phases and fades", () => {
     expect(s.ready).toBe(true);
     expect(s.fades.overlay.to).toBe(1);
     expect(openingNextTick(s)).toBe(600);
-    const arriving = run(s, ["tick", 600]);
+    expect(openingAwaitsStart(run(s, ["tick", 600]))).toBe(true);
+    const arriving = run(s, ["tick", 600], ["start", 600]);
     expect(arriving.phase).toBe("arrival");
     expect(arriving.fades.overlay).toEqual({ to: 0, start: 600, ms: 1500 });
     expect(arriving.fades.move).toEqual({ to: 1, start: 0, ms: 600 });
@@ -132,7 +134,7 @@ describe("the opening's phases and fades", () => {
     const waited = run(s, ["tick", 600], ["moveEnded", 9000], ["driftLoaded", 9500]);
     expect(waited.phase).toBe("move");
     expect(waited.fades.drift.to).toBe(0);
-    const arriving = run(waited, ["ready", 12_000]);
+    const arriving = run(waited, ["ready", 12_000], ["start", 12_000]);
     expect(arriving.fades.overlay).toEqual({ to: 0, start: 12_000, ms: ARRIVAL_MS });
     // With no still recorded, the title's frame stays.
     const bare = run(openingStart(NONE, true), ["play", 0]);
@@ -152,7 +154,7 @@ describe("the opening's phases and fades", () => {
     const bare = run(openingStart(NONE, false), ["play", 0]);
     expect(bare.shown).toBe("title");
     expect(bare.fades.title).toEqual({ to: 1, start: 0, ms: 0 });
-    expect(run(bare, ["tick", 0], ["ready", 10]).phase).toBe("arrival");
+    expect(run(bare, ["tick", 0], ["ready", 10], ["start", 10]).phase).toBe("arrival");
   });
 
   it("starts a move whose file comes in after Play, from whatever stands in, and the drift waits for it", () => {
@@ -182,7 +184,7 @@ describe("the opening's phases and fades", () => {
     expect(bare.fades.move).toEqual({ to: 1, start: 300, ms: TITLE_CROSSFADE_MS });
     expect(bare.fades.title).toEqual({ to: 0, start: 300 + TITLE_CROSSFADE_MS, ms: 0 });
     // Never once the arrival has begun, and never for a visitor who gets the still.
-    expect(run(s, ["tick", 600], ["ready", 900], ["moveLoaded", 1000]).shown).toBe("still");
+    expect(run(s, ["tick", 600], ["ready", 900], ["start", 900], ["moveLoaded", 1000]).shown).toBe("still");
     expect(run(openingStart(late, true), ["play", 0], ["moveLoaded", 1000]).shown).toBe("still");
   });
 
@@ -207,31 +209,39 @@ describe("the opening's phases and fades", () => {
     const s = run(openingStart({ move: false, drift: false, still: true }, false), ["play", 0], ["driftLoaded", 200], ["ready", 300]);
     expect(s.phase).toBe("title");
     expect(s.fades.overlay.to).toBe(1);
-    expect(run(s, ["tick", 600]).fades.overlay).toEqual({ to: 0, start: 600, ms: ARRIVAL_MS });
+    expect(run(s, ["tick", 600], ["start", 600]).fades.overlay).toEqual({ to: 0, start: 600, ms: ARRIVAL_MS });
   });
 
   it("fades the readout in a second into the move and out with the arrival", () => {
     const s = run(openingStart(ALL, false), ["play", 500]);
     expect(s.fades.readout).toEqual({ to: 1, start: 500 + READOUT_IN_MS, ms: READOUT_FADE_MS });
     expect(READOUT_IN_MS).toBe(1000);
-    const out = run(s, ["tick", 1100], ["ready", 7000]);
-    expect(out.fades.readout).toEqual({ to: 0, start: 7000, ms: ARRIVAL_MS });
-    expect(out.fades.overlay).toEqual({ to: 0, start: 7000, ms: ARRIVAL_MS });
+    const asked = run(s, ["tick", 1100], ["ready", 7000]);
+    expect(asked.fades.readout).toEqual({ to: 0, start: 7000, ms: READOUT_OUT_MS });
+    const out = run(asked, ["start", 8000]);
+    expect(out.fades.overlay).toEqual({ to: 0, start: 8000, ms: ARRIVAL_MS });
   });
 
-  it("holds the mouse from Play, frees it on Escape, and takes it again on a click until the arrival", () => {
-    const start = openingStart(ALL, false);
-    expect(start.mouse).toBe("free");
-    const s = run(start, ["play", 0]);
-    expect(s.mouse).toBe("held");
-    expect(openingWantsMouse(s)).toBe(false);
-    const lost = run(s, ["tick", 600], ["mouseLost", 2000]);
-    expect(lost.mouse).toBe("free");
-    expect(openingWantsMouse(lost)).toBe(true);
-    expect(run(lost, ["click", 2500]).mouse).toBe("held");
-    // Once the game arrives, the game's own controls take the mouse: a click is not the opening's.
-    const arrived = run(lost, ["ready", 3000]);
-    expect(openingWantsMouse(arrived)).toBe(false);
-    expect(run(arrived, ["click", 3100]).mouse).toBe("free");
+  it("asks for a start when the game is ready, and arrives only on the click, however long that takes", () => {
+    const moving = run(openingStart(ALL, false), ["play", 0], ["tick", 600]);
+    const ready = run(moving, ["ready", 3000]);
+    expect(ready.phase).toBe("move");
+    expect(openingAwaitsStart(ready)).toBe(true);
+    expect(ready.fades.readout).toEqual({ to: 0, start: 3000, ms: READOUT_OUT_MS });
+    expect(ready.fades.overlay.to).toBe(1);
+    // The footage goes on under the button: the move still hands over to the drift.
+    const later = run(ready, ["moveEnded", 9000], ["tick", 600_000]);
+    expect(later.phase).toBe("drift");
+    expect(openingAwaitsStart(later)).toBe(true);
+    const clicked = run(later, ["start", 700_000]);
+    expect(clicked.phase).toBe("arrival");
+    expect(clicked.fades.overlay).toEqual({ to: 0, start: 700_000, ms: ARRIVAL_MS });
+    expect(openingAwaitsStart(clicked)).toBe(false);
+    expect(run(clicked, ["start", 700_100])).toBe(clicked);
+  });
+
+  it("hears no start before the game is ready", () => {
+    const moving = run(openingStart(ALL, false), ["play", 0], ["tick", 600]);
+    expect(run(moving, ["start", 1000])).toBe(moving);
   });
 });

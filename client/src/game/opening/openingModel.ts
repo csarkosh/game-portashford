@@ -1,7 +1,9 @@
 /**
  * The opening, as data: what plays between Play and the live game, and how each piece fades.
  *
- * The phases run `title → move → drift → arrival → gone`. At Play the title film (the frame the title loop hands over)
+ * The phases run `title → move → drift → arrival → gone`, and the arrival waits for the player: once the game is ready the
+ * page asks for a start (`askedAt`, the "Click to start" button), with the footage going on under it, and the click
+ * (`start`) begins the arrival; it is the gesture the pointer's lock is asked for in. At Play the title film (the frame the title loop hands over)
  * crossfades into the move's first frame (`TITLE_CROSSFADE_MS`); the move plays to its end and dissolves into the
  * drift (`DRIFT_DISSOLVE_MS`), which loops until the game is ready; then everything dissolves into the live game
  * (`ARRIVAL_MS`) from whatever is showing. Ready during the title's crossfade waits for the crossfade to finish. There is
@@ -30,6 +32,8 @@ export const ARRIVAL_MS = 1500;
 export const READOUT_IN_MS = 1000;
 /** How long the readout's fade in takes (ms). */
 export const READOUT_FADE_MS = 600;
+/** How long the readout takes to go as the start is asked for (ms): Material's fade-through exit. */
+export const READOUT_OUT_MS = 200;
 
 export type OpeningPhase = "idle" | "title" | "move" | "drift" | "arrival" | "gone";
 
@@ -47,10 +51,9 @@ export type OpeningFootage = { move: boolean; drift: boolean; still: boolean; mo
 
 /**
  * What the opening hears: Play; the move's first frame in after Play, or its file failing; the move's end; the drift's file come in late;
- * the game ready; the mouse let go (Escape, a tab switch) and a click on the page; and a tick, the clock reaching a
- * time `openingNextTick` named.
+ * the game ready; the player's click on the start button; and a tick, the clock reaching a time `openingNextTick` named.
  */
-export type OpeningEvent = "play" | "moveLoaded" | "moveFailed" | "moveEnded" | "driftLoaded" | "ready" | "mouseLost" | "click" | "tick";
+export type OpeningEvent = "play" | "moveLoaded" | "moveFailed" | "moveEnded" | "driftLoaded" | "ready" | "start" | "tick";
 
 /** The footage in front: the title's frame, the move, the street's still or the drift. */
 export type OpeningShown = "title" | "move" | "still" | "drift";
@@ -67,10 +70,10 @@ export type OpeningState = {
   readonly crossfadeEnd: number | null;
   /** The game said it is ready. */
   readonly ready: boolean;
+  /** When the start was asked for, the game ready and the title's crossfade done; null before. */
+  readonly askedAt: number | null;
   /** When the arrival began; null before it. */
   readonly arriveAt: number | null;
-  /** Whether the page holds the mouse: asked for at Play and on a click after it was let go. */
-  readonly mouse: "held" | "free";
   readonly fades: Readonly<Record<OpeningLayer, Fade>>;
 };
 
@@ -87,8 +90,8 @@ export function openingStart(footage: OpeningFootage, stillOnly: boolean): Openi
     moveDone: false,
     crossfadeEnd: null,
     ready: false,
+    askedAt: null,
     arriveAt: null,
-    mouse: "free",
     fades: { title: SHOWN, move: HIDDEN, still: HIDDEN, drift: HIDDEN, readout: HIDDEN, overlay: SHOWN },
   };
 }
@@ -126,6 +129,11 @@ const intoDrift = (s: OpeningState, at: number): OpeningState => into(s, "drift"
 /** A move whose file exists but whose first frame was not in at Play, and has not come since. */
 const moveComing = (s: OpeningState): boolean => !s.stillOnly && !s.footage.move && (s.footage.moveFile ?? false);
 
+/** The start asked for from `at`: the readout goes, the footage stays. */
+function ask(s: OpeningState, at: number): OpeningState {
+  return { ...withFades(s, { readout: { to: 0, start: at, ms: READOUT_OUT_MS } }), askedAt: at };
+}
+
 /** The arrival from `at`: the whole overlay, and the readout in it, dissolve into the game. */
 function arrive(s: OpeningState, at: number): OpeningState {
   return {
@@ -148,7 +156,7 @@ export function openingStep(s: OpeningState, event: OpeningEvent, now: number): 
         // The title's frame is let go once the crossfade has covered it.
         fades.title = { to: 0, start: end, ms: 0 };
       }
-      return { ...withFades(s, fades), phase: "title", shown, crossfadeEnd: end, mouse: "held" };
+      return { ...withFades(s, fades), phase: "title", shown, crossfadeEnd: end };
     }
     case "moveEnded": {
       if ((s.phase !== "title" && s.phase !== "move") || s.shown !== "move" || s.moveDone) return s;
@@ -187,17 +195,15 @@ export function openingStep(s: OpeningState, event: OpeningEvent, now: number): 
       const heard = { ...s, ready: true };
       // Before Play, or during the title's crossfade, the arrival waits for the crossfade to finish (a tick).
       if (s.phase === "idle" || (s.phase === "title" && s.crossfadeEnd !== null && now < s.crossfadeEnd)) return heard;
-      return arrive({ ...heard, phase: s.phase === "title" ? "move" : s.phase }, now);
+      return ask({ ...heard, phase: s.phase === "title" ? "move" : s.phase }, now);
     }
-    case "mouseLost":
-      return s.phase === "arrival" || s.phase === "gone" ? s : { ...s, mouse: "free" };
-    case "click":
-      return openingWantsMouse(s) ? { ...s, mouse: "held" } : s;
+    case "start":
+      return openingAwaitsStart(s) ? arrive(s, now) : s;
     case "tick": {
       let next = s;
       if (next.phase === "title" && next.crossfadeEnd !== null && now >= next.crossfadeEnd) {
         next = { ...next, phase: next.shown === "drift" ? "drift" : "move" };
-        if (next.ready) next = arrive(next, now);
+        if (next.ready) next = ask(next, now);
       }
       if (next.phase === "arrival" && next.arriveAt !== null && now >= next.arriveAt + ARRIVAL_MS) next = { ...next, phase: "gone" };
       return next;
@@ -212,8 +218,7 @@ export function openingNextTick(s: OpeningState): number | null {
   return null;
 }
 
-/** Whether a click on the page should take the mouse again: it was let go, and the game has not yet arrived. */
-export function openingWantsMouse(s: OpeningState): boolean {
-  return s.mouse === "free" && (s.phase === "title" || s.phase === "move" || s.phase === "drift");
+/** Whether the start button is up: the game is ready and the player has not yet pressed it. */
+export function openingAwaitsStart(s: OpeningState): boolean {
+  return s.askedAt !== null && s.phase !== "arrival" && s.phase !== "gone";
 }
-

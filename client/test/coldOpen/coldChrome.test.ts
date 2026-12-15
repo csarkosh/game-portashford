@@ -8,9 +8,10 @@ import { COLD_BARE_CLASS, COLD_BARE_STYLE, createColdChrome } from "../../src/ga
 /** The scene's own style rule, scoped to a class on the body while the cold open or its card is up. */
 
 describe("the cold open's style rule", () => {
-  it("hides the engine's sound and pause buttons only where a mouse can hover, and only under the scene's class", () => {
+  it("hides the game's pause button only where a mouse can hover, and only under the scene's class; never the mute", () => {
     expect(COLD_BARE_STYLE).toContain("@media (hover: hover) and (pointer: fine)");
-    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .mute`);
+    // The mute button is on every page and state.
+    expect(COLD_BARE_STYLE).not.toContain(".mute");
     expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .walk-hud .pause`);
     expect(COLD_BARE_STYLE).toContain("display: none");
     // Nothing else is hidden: not the touch layer's own pause, the pause panel, the map or the lamp.
@@ -33,15 +34,6 @@ const engineSource = (path: string): string => readFileSync(engineFile(path), "u
 const gameSource = (path: string): string => readFileSync(fileURLToPath(new URL(`../../src/${path}`, import.meta.url)), "utf8");
 
 describe("the buttons the rule names, each by whose it is", () => {
-  it("the sound button is the engine's: it still has the class `mute`, and the rule names it", () => {
-    const engine = engineSource("src/game/muteButton.ts");
-    expect(engine).toContain('button.className = "mute"');
-    expect(engine).toMatch(/\n  \.mute \{/);
-    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .mute`);
-    // The key still presses it from the window, so hiding it leaves M working.
-    expect(engine).toContain('window.addEventListener("keydown", onKeyDown)');
-  });
-
   it("the pause button is the game's own (`hud.ts`): it still has the class `pause` under `walk-hud`, and the rule names it", () => {
     const hud = gameSource("hud.ts");
     expect(hud).toContain('pause.className = "pause"');

@@ -5,10 +5,10 @@
  * reads that list and never makes a record.
  */
 import { VALLEY_SPACING } from "@csarkosh/engine/sim/valleys";
-import { VG_FROM, VH_WINDOW } from "../../sim/town/villageTuning.js";
+import { VG_FROM, VH_WINDOW, villageBeachEnabled } from "../../sim/town/villageTuning.js";
 import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { INLAND_FAR } from "../../sim/town/valleyRoad.js";
-import { highwayVillageOf, villageOf } from "../../sim/villages/lookup.js";
+import { highwayHeld, highwayVillageOf, villageOf } from "../../sim/villages/lookup.js";
 import { wantsVillage, type Village } from "../../sim/villages/record.js";
 
 /** How far from the camera the warm-up reaches: the villages of the valleys within this much of the camera's z are made. */
@@ -56,8 +56,12 @@ export function* warmSlices(seed: number, x: number, z: number): Slices {
     }
     if (known.village !== null || known.tries > RETRIES) continue;
     const v = highwayVillageOf(seed, w);
-    if (v === null) known.tries++;
-    else {
+    // A missing table can arrive after several passes. Only a completed
+    // negative result can retire a highway request.
+    if (v === null) {
+      if (!villageBeachEnabled()) known.tries++;
+      else if (highwayHeld(seed, w)) known.tries = RETRIES + 1;
+    } else {
       known.village = v;
       FOUND.push({ seed, village: v });
       WARM_VERSION.n++;

@@ -80,13 +80,17 @@ import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engin
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS, RETRO_BASE, RETRO_SPAN } from "./meshBuilder.js";
 import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
-import { DARK_BASE, DARK_RANKS, NEVER_CODE, WINDOW_GLOW_MAX } from "./windowNight.js";
+import { DARK_BASE, DARK_RANKS, NEVER_CODE, RED_LIT_KEYS, WINDOW_GLOW_MAX } from "./windowNight.js";
+import { RED_FILM_PANE, RED_PANE_COVER, RANKED_SEED } from "./playRed.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
 import retroSource from "./shaders/townRetro.wgsl?raw";
+import lipSource from "../../highwayVerge/lip.wgsl?raw";
+import incandescentSource from "./shaders/townIncandescent.wgsl?raw";
+import redPaneSource from "./shaders/townRedPane.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
@@ -297,6 +301,7 @@ export const DARK_WINDOWS_CODE = darkWindowsSource
   .replace("__KEEP_TAPER__", f(KEEP_TAPER))
   .replace(/\s*\n\s*/g, "")
   .trim();
+const incandescent = incandescentSource.replace(/\/\*[\s\S]*?\*\//g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
@@ -318,6 +323,21 @@ export const FORCED_RED_CODE = forcedRedSource
   .replace("__FORCED_GLOW__", f(FORCED_GLOW))
   .replaceAll("__FORCED_OUT__", f(-FORCED_OUT))
   .replace("__TINT__", TOWN_TINT_VARYING)
+  .replace(/\s*\n\s*/g, "")
+  .trim();
+
+/** The cold open and film scenes supply their own window light. */
+export const RED_PANE_CODE = redPaneSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replaceAll("__RANKED_SEED__", f(RANKED_SEED))
+  .replaceAll("__RANKED_TOP__", f(RANKED_SEED + (DARK_RANKS + RED_LIT_KEYS + 0.5) / SEED_STEPS))
+  .replaceAll("__SEED_STEPS__", f(SEED_STEPS))
+  .replaceAll("__DARK_RANKS__", f(DARK_RANKS))
+  .replaceAll("__LIT_KEYS__", f(RED_LIT_KEYS))
+  .replaceAll("__LIT_SPREAD__", f(LIT_SPREAD))
+  .replaceAll("__KEEP_TAPER__", f(KEEP_TAPER))
+  .replaceAll("__FILM_PANE__", f(RED_FILM_PANE))
+  .replaceAll("__PANE_COVER__", f(RED_PANE_COVER))
   .replace(/\s*\n\s*/g, "")
   .trim();
 
@@ -649,7 +669,7 @@ export function hoursCodeFor(sign: boolean, walkIn = false): string {
         ]
       : walkIn
         ? [`let hown=townGlowC;townGlowC=hown*hsh;${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]
-        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${incandescent}${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
     "}",
     "}",
     // A lit sign with no unit's hours glows at every hour: a scene's dark storefronts darken it by the same share, its face lit by the scene.
@@ -895,6 +915,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "var tsWm=0.0;",
     wearSlot("tsSurf.y", "tsSurf.z", low, "1"),
     wearSlot("tsWearV.x", "tsWearV.y", low, "2"),
+    ...(set === TOWN_SET && !sign ? [lipSource.replaceAll("__GRAVEL__", String(layerIndex("gravel"))).replaceAll("__PAVING__", String(layerIndex("asphalt"))).replace("__DARK__", String(layerIndex("asphalt_dark")))] : []),
     `tsN*=${f(NORMAL_STRENGTH)};`,
     "let tsNz=sqrt(max(1.0-dot(tsN,tsN),0.0));",
     "let tsDp2=cross(tsPy,N);let tsDp1=cross(N,tsPx);",
@@ -1209,6 +1230,7 @@ export function townAlphaCode(low = false): string {
     `townGlassC=(tsRc*tsRk+vec3<f32>(${GLASS_FILM.map((c) => c.toFixed(3)).join(",")})*tsDay*tsAb+tsDirtC*tsGk*(1.0-tsRk))/max(tsAt,0.001);`,
     "townGlassA=1.0;",
     "alpha=tsAt;",
+    RED_PANE_CODE,
     "}",
     "}",
   ].join("");

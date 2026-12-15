@@ -1,5 +1,5 @@
 /**
- * The mine as a design: a box 80 m by 80 m and 2.4 m high, flat floor, whose inside is the rock of a maze (`sim/forest/mineMaze.ts`) laid in blocks. The front wall is the plane across the mine's portal and the mouth is the cell
+ * The mine as a design: a box 120 m by 120 m and 2.4 m high, flat floor, whose inside is the rock of a maze (`sim/forest/mineMaze.ts`) laid in blocks. The front wall is the plane across the mine's portal and the mouth is the cell
  * (`MOUTH_COL`, 0). Every rock or caved cell that touches an open cell (by a side or a corner) is a block 3 m high, the cells of a row merged into one rectangle, so the hull is held to the passages by the cells' own faces.
  * Nothing in it is drawn by the rooms' drawer: its walls, slabs, stairs, rails, items, decor, lights and people are empty, and its `shell` and `mood` hold the cheapest valid values (they are never drawn).
  *
@@ -68,6 +68,23 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
     { name: "mouth", s: cellS(MOUTH_COL), d: MINE_ARRIVE_D, y: 0 },
     { name: "deep", s: cellS(maze.deepest.c), d: cellS(maze.deepest.r), y: 0 },
   ];
+  // `haul`: the first cell of the haulage's longest straight stretch, for a measuring tool's `goin mine haul` (the way along it is one of the four faces).
+  let bestStart = 0;
+  let bestLen = 0;
+  let runStart = 0;
+  for (let i = 1; i < maze.haulage.length; i++) {
+    const a0 = maze.haulage[i - 1] as number;
+    const a1 = maze.haulage[i] as number;
+    const step = a1 - a0;
+    const prev = i >= 2 ? a0 - (maze.haulage[i - 2] as number) : step;
+    if (step !== prev) runStart = i - 1;
+    if (i - runStart > bestLen) {
+      bestLen = i - runStart;
+      bestStart = runStart;
+    }
+  }
+  const haul = maze.haulage[bestStart] ?? MOUTH_COL;
+  marks.push({ name: "haul", s: cellS(haul % MAZE_COLS), d: cellS(floor(haul / MAZE_COLS)), y: 0 });
   for (let i = 0; i < maze.chambers.length; i++) {
     const ch = maze.chambers[i] as MineMaze["chambers"][number];
     marks.push({ name: "chamber" + i, s: cellS(floor((ch.c0 + ch.c1) / 2)), d: cellS(floor((ch.r0 + ch.r1) / 2)), y: 0 });

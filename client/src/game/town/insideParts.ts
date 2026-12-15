@@ -47,6 +47,8 @@ import { spotOfRoom } from "../needs/seatedView.js";
 import { PERSON_MODELS, roomPeople, type Activity, type PersonModel } from "./people.js";
 import type { PlacedPerson } from "./peopleParts.js";
 import { xd, xp } from "./roomKit.js";
+import { grocerySlots, holdWarm, stepWarm, warmNear } from "./room/roomLife.js";
+import { primeNav } from "./room/roomNav.js";
 import { packSurface } from "./surfacePack.js";
 import type { TownTextureSet } from "./townMaterial.js";
 import type { Detail, TownGround } from "./townTypes.js";
@@ -199,6 +201,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
   const cache = new Map<string, Made>();
   const failed = new Set<string>();
   let inflight: string | null = null;
+  let inflightRoom: InsideRoom | null = null;
   let worker: BuildWorker | null = null;
   let workerOff = host.worker === undefined && typeof Worker !== "function";
   let closed = false;
@@ -221,6 +224,8 @@ export function createInsideParts(host: InsideHost): InsideParts {
     }
     if (reply.key !== inflight) return;
     inflight = null;
+    const asked = inflightRoom;
+    inflightRoom = null;
     if (reply.op === "failed") {
       console.warn("a room's arrays could not be made ahead; the page makes them:", reply.why);
       failed.add(reply.key);
@@ -228,6 +233,8 @@ export function createInsideParts(host: InsideHost): InsideParts {
     }
     if (cache.has(reply.key)) return;
     cache.set(reply.key, { arrays: reply.arrays, ms: reply.ms });
+    // A grocery's nav came with them: kept for its first `navOf`, so that entering it builds none.
+    if (reply.nav !== undefined && reply.nav !== null && asked !== null) primeNav(asked, reply.nav);
     while (cache.size > PREBUILD_KEEP) cache.delete(cache.keys().next().value as string);
     // A room the player is waiting for goes next (what was in flight has finished into the cache, and is kept while there is room for it).
     if (wantedNow !== null) ask(wantedNow);
@@ -271,13 +278,14 @@ export function createInsideParts(host: InsideHost): InsideParts {
     }
     try {
       if (!start()) return false;
-      (worker as BuildWorker).post({ op: "build", key, work });
+      (worker as BuildWorker).post({ op: "build", key, work, nav: r.name === "grocery" && r.site === undefined ? r : null });
     } catch (error) {
       console.warn("the room worker could not be used; the page makes the rooms:", error);
       workerOff = true;
       return false;
     }
     inflight = key;
+    inflightRoom = r;
     return true;
   };
 
@@ -498,15 +506,23 @@ export function createInsideParts(host: InsideHost): InsideParts {
       }
       // The rooms' arrays are asked for as the player starts to walk into a designed room, or finds themselves in one.
       const going = inside !== undefined && inside.phase === GOING_IN ? inside.place : here;
+      // A grocery's people are where the schedule has them before it is shown: its warm-up, if it was not done ahead, goes on here in slices (`roomLife.ts`).
+      let lifeOk = true;
       if (going !== 0) {
         const target = roomOf(host.ground.seed, going);
         if (target !== undefined && !target.design.legacy) fetchTextures();
+        if (target !== undefined) lifeOk = holdWarm(target);
       }
       // On foot in the street, near a room's street door: its arrays are made ahead (a look every `PREBUILD_EVERY` frames).
       if (x !== undefined && z !== undefined && (inside === undefined || inside.phase === OUTSIDE) && frames % PREBUILD_EVERY === 0) {
         const near = nearestDoor(x, z);
-        if (near !== undefined) ask(near);
+        if (near !== undefined) {
+          ask(near);
+          // A grocery near whose door the player is gets its people found where the schedule has them, a little each frame (its nav came with its arrays).
+          warmNear(near);
+        }
       }
+      if (x !== undefined && z !== undefined && (inside === undefined || inside.phase === OUTSIDE || inside.phase === GOING_IN)) stepWarm(x, z, here);
       // The click came: a room not made ahead is asked for now (the hold's first frames are lit and the build waits for the screen to go dark).
       if (inside !== undefined && inside.phase === GOING_IN) {
         const target = roomOf(host.ground.seed, inside.place);
@@ -547,7 +563,7 @@ export function createInsideParts(host: InsideHost): InsideParts {
         showLeaf(keyed);
       }
       // Drawn: the player is in no room, or the room they are in is built, or there is no such room to build.
-      setRoomDrawn(here === 0 || room === here ? true : roomShown(here, room, roomOf(host.ground.seed, here)));
+      setRoomDrawn(here === 0 ? true : room === here ? lifeOk : roomShown(here, room, roomOf(host.ground.seed, here)));
     },
     serve(served, sip) {
       if (served === null || room === 0) {
@@ -669,6 +685,8 @@ export function insidePeople(g: TownGround): PlacedPerson[] {
     if (room.site !== undefined) continue;
     if (room.design.people.length > 0) {
       out.push(...designPeople(g, room));
+      // A grocery's shoppers and second staff member are slots that the room's life moves (`room/roomLife.ts`).
+      if (room.name === "grocery") out.push(...grocerySlots(g, room));
       continue;
     }
     const b = g.plan.buildings[room.building];

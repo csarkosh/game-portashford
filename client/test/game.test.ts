@@ -108,13 +108,15 @@ describe("the empty game as the page's shell is handed it", () => {
   it("plays the opening from Play, carrying the title film's frame into the session", () => {
     const page = code("page.ts");
     for (const line of [
-      "    played() {\n\n      startOpening(!cold.played());\n    },",
-      // Play's start and Resume's are one: the sound inside the press (none for the cold open, whose session has its own bus), and the title film's frame handed to the opening.
+      "    played() {\n\n      cold.played();\n      startOpening();\n    },",
+      // Play's start and Resume's are one: the sound inside the press, and the title film's frame handed to the opening.
       // Play's moment is told first, for the opening's rows (`game/opening/openingRows.ts`).
-      "  function startOpening(sound: boolean): void {\n    tell.played();\n\n\n    if (sound) playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    else playSound.drop();\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
+      "  function startOpening(): void {\n    tell.played();\n\n\n    playSound.pressed(readMuted(pageStorage()), PORTASHTON_LOOK.weather!);\n    const from = titleLoop?.handOver() ?? null;\n    opening?.end();\n    opening = makeOpening();\n    handed = false;\n    opening.play(from);\n  }",
+      // The loading screen's start click fades Play's sound out: the scene that follows has its own.
+      "        restore = null;\n        playSound.hush();\n      },",
       "carriesToGame: () => opening !== null && opening.live() && !handed,",
       "keepOpening: () => undefined,",
-      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) opening?.end();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null, false);\n      return fresh;\n    },",
+      "    openingFor() {\n      const handOff = cold.opening();\n      if (handOff !== null) opening?.end();\n      if (handOff !== null) return handOff;\n      if (opening !== null && opening.live() && !handed) {\n        handed = true;\n        return opening;\n      }\n      opening?.end();\n      const fresh = makeOpening();\n      opening = fresh;\n      handed = true;\n      fresh.play(null);\n      return fresh;\n    },",
       "muteChanged: () => playSound.muted(readMuted(pageStorage())),",
     ]) {
       expect(page, line).toContain(line);
@@ -143,9 +145,29 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(JSON.stringify(view)).not.toMatch(/Day Hike|hike/i);
   });
 
+  it("keeps the shell and follows the current game through both handoffs",async()=>{
+    const {pearlPage}=await import("../src/pearl/play.js");
+    const cold={...EMPTY_GAME},drive={...EMPTY_GAME};
+    let current=cold;
+    const original={...PORTASHTON_PAGE,get game(){return current;}};
+    const enabled=pearlPage(original);
+    expect(enabled.game).toBe(cold);
+    current=drive;
+    expect(enabled.game).toBe(drive);
+    current=EMPTY_GAME;
+    expect(enabled.game.renderer).not.toBe(EMPTY_GAME.renderer);
+    expect(enabled.game.side).toBe(EMPTY_GAME.side);
+    expect(enabled.game.host).toBe(EMPTY_GAME.host);
+    expect(enabled.game.join).toBe(EMPTY_GAME.join);
+    expect(enabled.side).toBe(original.side);
+    expect(original.game).toBe(EMPTY_GAME);
+    current=cold;
+    expect(enabled.game).toBe(cold);
+  });
+
   it("is started by an entry that registers the shipped files and the terrain first", () => {
     expect(code("main.ts").trim()).toBe(
-      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
+      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", 'const pearl = import.meta.env.VITE_PEARL === "1" || (import.meta.env.DEV && new URLSearchParams(location.search).get("pearl") === "1");', 'const page = pearl ? (await import("./pearl/play.js")).pearlPage(PORTASHTON_PAGE) : PORTASHTON_PAGE;', "startShell(page);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
     );
     // The worker registers the terrain for itself, before it serves the world's work.
     expect(code("world.worker.ts").trim().startsWith('import "./terrain.js";')).toBe(true);
