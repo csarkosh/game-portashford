@@ -302,7 +302,9 @@ export function streetInto(surf: Surface, v: Village, gravel: Over): void {
   const s0 = len - VG_STREET_TURN_HU;
   const s3 = len + VG_STREET_TURN_HU;
   // The shape as breakpoints (s, half width): the street, then the turnaround widening, full, and narrowing to the street's width at its end.
-  const marks: [number, number][] = [[-STREET_UNDER, half], [s0, half], [s0 + TURN_CHAMFER, wide], [s3 - TURN_CHAMFER, wide], [s3, half]];
+  // Float32 world positions can round the first edge out by millimetres in distant valleys.
+  const start = -STREET_UNDER - 0.005;
+  const marks: [number, number][] = [[start, half], [s0, half], [s0 + TURN_CHAMFER, wide], [s3 - TURN_CHAMFER, wide], [s3, half]];
   for (let m = 0; m + 1 < marks.length; m++) {
     const [a0, h0] = marks[m] as [number, number];
     const [a1, h1] = marks[m + 1] as [number, number];
@@ -315,7 +317,7 @@ export function streetInto(surf: Surface, v: Village, gravel: Over): void {
       surf.pave([at(sa, -ha), at(sb, -hb), at(sb, hb), at(sa, ha)], STRIP_LIFT, GRAVEL, gravel);
     }
   }
-  for (const side of [-1, 1]) surf.pave([at(-STREET_UNDER, side * half), at(-STREET_UNDER, side * (half + VG_STREET_FLARE)), at(VG_STREET_FLARE_L, side * half)], STRIP_LIFT, GRAVEL, gravel);
+  for (const side of [-1, 1]) surf.pave([at(start, side * half), at(start, side * (half + VG_STREET_FLARE)), at(VG_STREET_FLARE_L, side * half)], STRIP_LIFT, GRAVEL, gravel);
 }
 
 /** The flat layer of a village: the parking gravel and the paths, on the plane. */
