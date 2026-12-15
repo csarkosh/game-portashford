@@ -42,7 +42,8 @@ describe("a stop with no site", () => {
     process.stderr.write(`stops with no record ${none.length} (no site ${noSite}, rock ${rocky}), with one ${some.length}\n`);
     // History: 13 and 30 before the mixed coast (`ROADSIDE_GEN` 5), then 11 and 38, until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 28 eligible stops, 25 records.
     expect(none.length).toBe(3);
-    expect(some.length).toBe(25);
+    // ROADSIDE_GEN 6 leaves 27 eligible stops, three without a route.
+    expect(some.length).toBe(24);
     const mean = (a: number[]): number => a.reduce((s, v) => s + v, 0) / a.length;
     const lab = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
     mkdirSync(lab, { recursive: true });

@@ -177,4 +177,4 @@ describe("the shelters' solids", () => {
 
 // History: "1ecbbfda" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
 // History: "78c6b943" until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
-const PINNED = "3f48ccbb";
+const PINNED = "47e94743";

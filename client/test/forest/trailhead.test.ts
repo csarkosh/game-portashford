@@ -26,8 +26,8 @@ import { ALL_SEEDS } from "../town/estuaryZones.js";
 const SEEDS: readonly number[] = [-140166046, ...ALL_SEEDS.slice(0, 3)];
 const LAB = "/Volumes/CyrusExtSSD/capesorrow-lab/forest-places/trailheads/";
 /** Eligible stops per world, as the lab measured them (its grid was 3 m; the made counts differ a little). */
-const ELIGIBLE = [7, 5, 7, 9]; // ([11, 14, 10, 14] on the mixed coast and [10, 14, 12, 7] before it, until trailheads reopened on the foothill ground (`FOREST_GEN` 9): the foothill weight at the stop is 0.6 or more)
-const MADE_AT_LEAST = 24; // (30 until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 25 records of 28 stops are made)
+const ELIGIBLE = [7, 5, 6, 9]; // ([11, 14, 10, 14] on the mixed coast and [10, 14, 12, 7] before it, until trailheads reopened on the foothill ground (`FOREST_GEN` 9): the foothill weight at the stop is 0.6 or more)
+const MADE_AT_LEAST = 24; // (30 until trailheads reopened on the foothill ground (`FOREST_GEN` 9): 24 records of 27 stops are made)
 
 const ground = (seed: number, x: number, z: number): number => elevationSampleAt(seed, x, z).h;
 
@@ -268,4 +268,4 @@ describe("trailhead records", () => {
 /** The digest of every record of the four worlds (FNV-1a, to the millimetre). */
 // History: "5d606082" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
 // History: "94d8af9b" until trailheads reopened on the foothill ground (`FOREST_GEN` 9).
-const PINNED = "63681ed7";
+const PINNED = "ef5d00ac";

@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { cellHash, GLADE_R, gladeInto } from "../../src/sim/forest/cells.js";
 import { KIND_CABIN, KIND_CAMP, KIND_NONE, KIND_TABLE, WHY_FAR, WHY_LOW, WHY_NO_GLADE, WHY_PLACE, WHY_ROAD, WHY_STEEP, WHY_TOWN, WHY_VALLEY } from "../../src/sim/forest/kinds.js";
 import { FOREST_MAX_X, PLACE_FACING, PLACE_H, PLACE_KIND, PLACE_VARIANT, PLACE_WHY, PLACE_X, PLACE_Z, ROAD_KEEP, SEA_MIN, SLOPE_MAX, SLOPE_REACH, TOWN_MARGIN, VALLEY_NEAR, VALLEY_OVER, forestPlace } from "../../src/sim/forest/record.js";
+import { passDistance } from "../../src/sim/town/passGround.js";
+import { PASS, passLakes } from "../../src/sim/town/passSites.js";
 import { beyondTown } from "../../src/sim/town/clearing.js";
 import { ALL_SEEDS } from "../town/estuaryZones.js";
 
@@ -23,6 +25,10 @@ function expected(seed: number, i: number, j: number): [number, number, number, 
   if (x > FOREST_MAX_X) return [WHY_FAR, KIND_NONE, 0, 0];
   for (const [dx, dz] of [[0, 0], [TOWN_MARGIN, 0], [-TOWN_MARGIN, 0], [0, TOWN_MARGIN], [0, -TOWN_MARGIN]]) if (!beyondTown(seed, x + (dx as number), z + (dz as number))) return [WHY_TOWN, KIND_NONE, 0, 0];
   if (x < roadCenterX(seed, z) + ROAD_KEEP) return [WHY_ROAD, KIND_NONE, 0, 0];
+  if (passDistance(seed, x, z) < PASS.PASS_SITE_CLEAR) return [WHY_ROAD, KIND_NONE, 0, 0];
+  for (const lake of passLakes(seed)) {
+    if (Math.max(Math.abs(x - lake.x), Math.abs(z - lake.z)) < lake.bound) return [WHY_ROAD, KIND_NONE, 0, 0];
+  }
   const g = h(seed, x, z);
   if (g < SEA_MIN) return [WHY_LOW, KIND_NONE, 0, 0];
   const k0 = inlandRoadValley(seed, z);

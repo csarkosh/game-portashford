@@ -17,10 +17,11 @@ const SEEDS = ALL_SEEDS.slice(0, 6);
 
 /** The digest of all cabin plans over the first six worlds, cells i 0..15, j -16..15, as computed BEFORE `record.ts` turned any camp into a table (FNV-1a over each plan's JSON). */
 // History: 357 plans, digest "2e3ce6f8" until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
-export const CABIN_DIGEST = "4be46845";
-export const CABIN_COUNT = 355;
+// FOREST_GEN 11 reserves six cabin sites for the new passes. Three tables and one camp also lose their sites.
+export const CABIN_DIGEST = "713402da";
+export const CABIN_COUNT = 349;
 /** How many cells were camps over the same cells before any became a table (tables and camps now add up to it). */
-export const CAMP_COUNT_BEFORE = 317;
+export const CAMP_COUNT_BEFORE = 313;
 
 const FOUND: { seed: number; i: number; j: number; plan: TablePlan }[] = [];
 let camps = 0;

@@ -10,7 +10,7 @@ import { installStops } from "../../src/sim/roadside/prepare.js";
 import { LOT_KIND_MASK } from "../../src/sim/roadside/tunables.js";
 import { walked } from "./worlds.js";
 
-const DIGEST = "825c6cbf";
+const DIGEST = "8d718d9b";
 
 describe("the ground over a pad at the grade line", () => {
   it("is what it was", () => {

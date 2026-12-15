@@ -1,6 +1,6 @@
 /**
  * The highway villages' names (`villages/names.ts` `highwayVillageName`): no name of a valley's village within ten valleys, none shared with a highway village four windows either side, no word shared within two windows (16 km), the same names
- * whatever the order the windows are asked in, and nothing of a record but its name changed from before names were unique (`highwayNamePins.json`: digests of windows -8 to 8 of seeds 20261121, 1 and 7, taken before the change and re-taken at VILLAGE_GEN 4 because the mixed coast moved the stop tables the villages are made from).
+ * whatever the order the windows are asked in, and nothing of a record but its name changed from before names were unique (`highwayNamePins.json`: digests of windows -8 to 8 of seeds 20261121, 1 and 7, taken before the change and re-taken at VILLAGE_GEN 5 because the outer shore moved the stop tables the villages are made from).
  */
 import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
@@ -61,7 +61,7 @@ describe("highway villages' names", () => {
     }
   });
 
-  it("changed nothing of a record but its name (windows -8 to 8 of three seeds, against digests re-taken at VILLAGE_GEN 4)", () => {
+  it("changed nothing of a record but its name (windows -8 to 8 of three seeds, against digests re-taken at VILLAGE_GEN 5)", () => {
     for (const seed of [20261121, 1, 7]) {
       hold(seed, -9, 9);
       for (let w = -8; w <= 8; w++) {

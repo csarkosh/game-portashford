@@ -17,7 +17,7 @@ describe("the versions and the level id", () => {
     expect(GROUND_TUNABLES.TOWN_GROUND).toBe(20);
     expect(VERGE_TUNABLES.VERGE_GEN).toBe(5);
     expect(WALK_PROTOCOL).toBe(15);
-    expect(ROADSIDE_GEN).toBe(5);
+    expect(ROADSIDE_GEN).toBe(6);
   });
 
   it("spreads the forest's tunables into the place's, each with its own value", () => {

@@ -21,8 +21,9 @@ const NAMES = ["OK", "FAR", "TOWN", "ROAD", "LOW", "VALLEY", "BANK", "FRONT", "A
 
 /** The digests of every glade record (cells i 0..15, j -16..15) and every tower site (tower cells i 0..11, j -6..5) over the first six worlds, FNV-1a over their fields, computed BEFORE the mines were written. */
 // History: glades "adf2f312", towers "7dbd683e" (the digests computed before the mines) until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground moves the land behind the highway.
-const GLADE_DIGEST = "34567904";
-const TOWER_DIGEST = "6b25f677";
+// FOREST_GEN 11 excludes passes and lake banks from both searches.
+const GLADE_DIGEST = "950ecf95";
+const TOWER_DIGEST = "c674fbde";
 
 const mix = (d: number, s: string): number => {
   for (let k = 0; k < s.length; k++) d = Math.imul(d ^ s.charCodeAt(k), 0x01000193);
@@ -30,7 +31,7 @@ const mix = (d: number, s: string): number => {
 };
 
 describe("towers, glades, cabins, camps and tables are as they were", () => {
-  it("every glade record over the first six worlds is the digest computed before the mines", () => {
+  it("every glade record over the first six worlds matches its pinned digest", () => {
     let d = 0x811c9dc5 | 0;
     for (const seed of SEEDS) {
       for (let i = 0; i < 16; i++) {
@@ -43,7 +44,7 @@ describe("towers, glades, cabins, camps and tables are as they were", () => {
     expect((d >>> 0).toString(16)).toBe(GLADE_DIGEST);
   }, 600_000);
 
-  it("every tower site over the first six worlds is the digest computed before the mines (asked after the mines' sites were made)", () => {
+  it("every tower site over the first six worlds matches its pinned digest (asked after the mines' sites were made)", () => {
     for (const seed of SEEDS) for (let i = 0; i < 12; i++) for (let j = -6; j < 6; j++) mineSite(seed, i, j);
     let d = 0x811c9dc5 | 0;
     for (const seed of SEEDS) {

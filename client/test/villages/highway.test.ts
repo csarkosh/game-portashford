@@ -53,8 +53,8 @@ describe("the versions", () => {
   it("includes the pass junctions in the village and road versions", () => {
     expect(VILLAGE_GEN).toBe(5);
     expect(ROADSIDE_FURNITURE_TUNABLES.ROADSIDE_FURNITURE_GEN).toBe(4);
-    expect(ROADSIDE_GEN).toBe(5);
-    expect(ROADSIDE_FAR_GEN).toBe(2);
+    expect(ROADSIDE_GEN).toBe(6);
+    expect(ROADSIDE_FAR_GEN).toBe(3);
     expect(ROADSIDE_GROUND).toBe(4);
     expect(VALLEY_STOP_GEN).toBe(3);
     expect(CAR_SURFACE_TUNABLES.CAR_SURFACE_RULE).toBe(8);

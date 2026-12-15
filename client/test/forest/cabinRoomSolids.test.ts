@@ -7,7 +7,8 @@ import { ROOM_KIND_SOLID } from "../../src/sim/forest/cabinRoom.js";
 import { roomCells } from "./rooms.js";
 
 // History: 357 cabins, 799 solids, digest 2340007868 until the mixed coast (`ROADSIDE_GEN` 5), whose foothill ground takes two cabins' sites away; every other cabin's solids are as they were.
-const PINNED = { cabins: 355, solids: 797, digest: 4207712769 };
+// FOREST_GEN 11 removes the six cabins in the pass corridors and their twelve solid items.
+const PINNED = { cabins: 349, solids: 785, digest: 2672024994 };
 
 describe("the room's solids", () => {
   it("are the ones the plan always had", () => {

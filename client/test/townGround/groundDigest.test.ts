@@ -242,6 +242,7 @@ function digests(): Record<string, string> {
 // Taken again at generator 39 (made ground 18 stands, `VERGE_GEN` 4): the hooks:, town:, walked: and world: keys of all three worlds moved and the windows key stood. The plan moved (the river mouth's jetties, the Coast Guard's block on the north cove strip, the beach park), so the blocks the streets are cut by and the mask read, the engine's world and the walked ground; and the feature mask has the park's lawn as laid ground (`clearing.ts`, version 4 of the verge), so no tree, scrub or tall grass stands in it.
 // Taken at generator 38, made ground 18: the spur's bench and banks are laid on the ground of the worlds that have a spur (1 and 20261121; world 6 has none, and its keys stand), and the plan the town's ground reads has the spur's windows. VERGE_GEN stands at 3 (the strip's and the mask's arithmetic are as they were).
 // Taken again at generator 43 (made ground 20: the estuary plane's band closes where the road inland stands within a ramp's length of the water, `estuaryPlane.ts`, and the ramps never run under the quay): the hooks:, town: and walked: keys of worlds 1 and 20261121 and the world: keys of all three moved (world 6's hooks:, town: and walked: keys and the windows key stood). Old: hooks 659fe0630dc7c23f, ce17032e04bbe1db; town 626a9db85981fc5e, ea3926d69feafe02; walked 0cda7f83be5aa6f0, c122d8dea7b29cf7; world a476b23d8d6b3aae, 128a0fb37484f482, 6ba3a38bc0b31082 (1, 20261121, 6).
+// SOUND_GEN 1 changes the outer shore sampled by world and walked. The port, its hooks and its blend windows stay fixed.
 const PINNED: Record<string, string> = {
   // The hooks: keys of all three worlds moved at `FOREST_GEN` 1, again at 2 (the cells' hash is thirty bits, so the glades stand elsewhere) and at 3 (a foot path's band, `sim/forest/pathMask.ts`, and no glade within `VALLEY_KEEP` of a valley's axis, `sim/forest/cells.ts`): a forest glade's clearing (`sim/forest/gladeMask.ts`) falls in each window's mask, beyond the town. The town:, walked: and world: keys stood. At `FOREST_GEN` 4 (ground cover shut within `GLADE_CORE` = 5 m of a glade's centre, ramp 3 m) worlds 1 and 20261121 moved (17667085a7fe03b2, 7abb8f72846b2112 before; 50a80e35, e863c305 at the first try with core 6 and ramp 2.5) and world 6's stood.
   "hooks:1": "3a2ec5d1c1caa0dd/360000",
@@ -250,13 +251,13 @@ const PINNED: Record<string, string> = {
   "town:1": "402860a2bb30acc2/1876578",
   "town:20261121": "c07b660f71a7a9fc/1877358",
   "town:6": "f6c22771e52118b2/1876628",
-  "walked:1": "f2254e9652442967/180000",
-  "walked:20261121": "296e8d11371e42ba/180000",
-  "walked:6": "b55f7ffaddaadcb7/180000",
+  "walked:1": "653ce341257f3782/180000",
+  "walked:20261121": "51940b075cee96f7/180000",
+  "walked:6": "1bab5baddc02a7d0/180000",
   windows: "89b5a4c96dc02509/800000",
-  "world:1": "7021b8ae6dc60ad4/240000",
-  "world:20261121": "a68d9461f44025d2/240000",
-  "world:6": "32404967915bb702/240000",
+  "world:1": "3c9743ac2d0210ca/240000",
+  "world:20261121": "70df4f399cc7a88d/240000",
+  "world:6": "e571609876b4258b/240000",
 };
 
 describe("the town's ground", () => {

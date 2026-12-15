@@ -59,7 +59,8 @@ describe("trailheads on soil and foothills", () => {
         }
       }
     }
-    expect(eligible).toBe(28);
+    // The eligible stops shift from z=5590 to 5500 in world 123 and lose z=8190 in world 424242.
+    expect(eligible).toBe(27);
     // At least one land-side pull-off (with a usable pad) stands where the weight is 0, and it is not eligible (the branch above only counts those that are not).
     expect(none).toBeGreaterThan(0);
   });
