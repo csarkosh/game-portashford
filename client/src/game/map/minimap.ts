@@ -1,7 +1,6 @@
 /**
  * The map on the screen: a small square in the bottom right corner while play has the controls, and, while the game is paused, a large map
- * that covers the right of the screen, where the player can pan and zoom, place waypoints, choose one of the four places to go to and read
- * how far each is. The engine's pause panel is moved to the left of it by the stylesheet (`mapCss.ts`).
+ * beside or below the pause actions. Players can pan, zoom, place waypoints and choose destinations.
  *
  * The map costs nothing where it cannot be seen (`frame(null)` returns at once) and never throws into the game's frame: a fault in it is
  * logged once and the map is hidden for good, and the game goes on.
@@ -422,6 +421,19 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "click"]) phone.root.addEventListener(type, (e) => e.stopPropagation());
   };
 
+  // Resizing an open map must not reset its pan, zoom, destination or open sheet.
+  const placeMap = (map: Phone): void => {
+    const l = phoneLayout(viewW(), viewH());
+    phoneLayoutNow = l;
+    map.place(l);
+    bigW = l.screenW;
+    bigH = l.screenH;
+    setBitmap(bigW, bigH, canvasScale(bigW, bigH, win.devicePixelRatio || 1, LARGE_BYTES));
+    container.style.setProperty?.("--menu-width", l.place === "side" ? `${l.left}px` : "100%");
+    container.style.setProperty?.("--menu-height", l.place === "bottom" ? `${l.top}px` : "100%");
+    dirty = true;
+  };
+
   const setPaused = (next: boolean, f: MapFrame): void => {
     paused = next;
     container.classList.toggle("capemap-open", next);
@@ -430,17 +442,9 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     if (next) {
       if (data !== null) ensurePhone(data);
       if (phone === null) return;
-      const l = phoneLayout(viewW(), viewH());
-      phoneLayoutNow = l;
-      phone.place(l);
-      bigW = l.screenW;
-      bigH = l.screenH;
       phone.screen.prepend(canvas);
       canvasIn = "phone";
-      setBitmap(bigW, bigH, canvasScale(bigW, bigH, win.devicePixelRatio || 1, LARGE_BYTES));
-      // The pause panel keeps to the free part of the view: the left of a phone at the side, the top above one at the bottom.
-      container.style.setProperty?.("--cape-phone-left", `${l.left}px`);
-      container.style.setProperty?.("--cape-phone-h", `${l.bodyH + 12}px`);
+      placeMap(phone);
       phone.root.classList.remove("out");
       phone.root.style.display = "block";
       phone.root.classList.add("in");
@@ -744,6 +748,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
     const want = paused ? "large" : driving ? (seen.on || mapAsk.dash ? "corner" : "off") : seen.shown && fadeFor(seen.raised) > 0 ? "watch" : "off";
     if (want !== mode) enter(want);
     if (mode === "corner") layout();
+    if (mode === "large" && !sized.read && phone !== null) placeMap(phone);
     if (mode === "watch") {
       // The watch's screen is laid on the lit face each frame: one matrix, written only when the face has moved, and its fade.
       const level = fadeFor(seen.raised);
@@ -975,7 +980,7 @@ export function createMinimap(container: HTMLElement, hooks: MinimapHooks, env: 
       dash.remove();
       style.remove();
     },
-    info: () => ({ ready: ready?.done() ?? false, phone: phoneLayoutNow, phoneEl: phone === null ? null : phone.root, dash, canvasEl: canvas, shown, paused, mode, broken, rect: paused && phoneLayoutNow !== null ? { left: phoneLayoutNow.left, top: phoneLayoutNow.top, width: phoneLayoutNow.bodyW, height: phoneLayoutNow.bodyH } : { ...rect }, canvas: { width: canvas.width, height: canvas.height }, root }),
+    info: () => ({ ready: ready?.done() ?? false, phone: phoneLayoutNow, phoneEl: phone === null ? null : phone.root, dash, canvasEl: canvas, shown, paused, mode, broken, rect: paused && phoneLayoutNow !== null ? { left: phoneLayoutNow.left, top: phoneLayoutNow.top, width: phoneLayoutNow.screenW, height: phoneLayoutNow.screenH } : { ...rect }, canvas: { width: canvas.width, height: canvas.height }, root }),
     drawNow() {
       if (lastFrame !== null) guard(() => paint(lastFrame as MapFrame, tracker.route, null))();
     },

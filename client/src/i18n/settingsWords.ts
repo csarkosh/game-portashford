@@ -11,6 +11,7 @@
  * case (the pause menu) a reload would end it, so the pick is kept for the next time the game starts, and a line says so.
  */
 import type { SettingsPlace } from "@csarkosh/engine/game/words";
+import { layoutPauseSettings } from "../game/pause.js";
 import { LANGUAGES, isLanguage } from "./languages.js";
 import { saveLanguage } from "./load.js";
 import { currentLanguage, tr } from "./tr.js";
@@ -75,5 +76,6 @@ export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, plac
     line.textContent = select.value === currentLanguage() ? "" : tr(LANGUAGE_NEXT_TIME);
   });
   for (const node of [group, select, line]) panel.insertBefore(node, back);
+  if (place === "pause") layoutPauseSettings(panel, back);
   return select;
 }
