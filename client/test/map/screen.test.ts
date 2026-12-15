@@ -179,6 +179,23 @@ describe("the minimap on the screen", () => {
     expect(p.ctx.ops).toBe(10);
   });
 
+  it("reflows the open map on rotation without replacing the player's controls", () => {
+    const p = page(390, 844);
+    p.map.frame(p.frame());
+    p.tick(1);
+    p.map.frame(p.frame({ engaged: false }));
+    const el = p.map.info().phoneEl;
+    expect(p.map.info().phone?.place).toBe("bottom");
+    p.win.innerWidth = 844;
+    p.win.innerHeight = 390;
+    for (const fn of p.heard["viewport:resize"] ?? []) fn({});
+    p.tick(0.1);
+    p.map.frame(p.frame({ engaged: false }));
+    expect(p.map.info().phoneEl).toBe(el);
+    expect(p.map.info().phone).toEqual(phoneLayout(844, 390));
+    p.map.dispose();
+  });
+
   it("is the phone while the game is paused: over the pause menu, the canvas in its screen and large only then, and it slides away and gives the canvas back when play resumes", () => {
     const p = page(1440, 900);
     p.map.frame(p.frame());
@@ -195,7 +212,7 @@ describe("the minimap on the screen", () => {
     expect(p.container.classList.contains("capemap-open")).toBe(true);
     expect(phoneEl.style.display).toBe("block");
     expect(phoneEl.classList.contains("in")).toBe(true);
-    expect(p.map.info().rect).toEqual({ left: L.left, top: L.top, width: L.bodyW, height: L.bodyH });
+    expect(p.map.info().rect).toEqual({ left: L.left, top: L.top, width: L.screenW, height: L.screenH });
     expect(p.canvas().parent?.className).toBe("pscreen");
     const s = canvasScale(L.screenW, L.screenH, 2, LARGE_BYTES);
     const { width, height } = p.map.info().canvas;
@@ -365,7 +382,7 @@ describe("the large map's controls", () => {
     p.map.frame(p.frame({ x: hall.x, z: hall.z, engaged: false }));
     expect(rows[1]!.classList.contains("chosen")).toBe(true);
     const labels = phoneEl.querySelectorAll("button").map((b) => b.getAttribute("aria-label")).filter((v) => v !== null);
-    expect(labels).toEqual(["Search places", "Zoom in", "Zoom out", "Centre on me", "Places"]);
+    expect(labels).toEqual(["Clear destination", "Zoom in", "Zoom out", "Centre on me", "Places"]);
   });
 
   it("holds the destination's name and distance in the search field, and clears it on a tap", () => {
@@ -477,7 +494,7 @@ describe("the console's map", () => {
     p.map.frame(p.frame());
     expect(p.map.info().paused).toBe(true);
     const L = phoneLayout(1440, 900);
-    expect(p.map.info().rect).toEqual({ left: L.left, top: L.top, width: L.bodyW, height: L.bodyH });
+    expect(p.map.info().rect).toEqual({ left: L.left, top: L.top, width: L.screenW, height: L.screenH });
     expect(p.body.classList.contains("capemap-open")).toBe(true);
     askMap(["to", "cafe"]);
     p.tick(1);

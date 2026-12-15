@@ -2,36 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { screenToWorld, worldToScreen, largeView } from "../../src/game/map/mapView.js";
 import { PHONE_CSS, createPhone } from "../../src/game/map/phoneScreen.js";
-import { BODY_ASPECT, BODY_H_MM, BODY_RADIUS, BODY_W_MM, BORDER, CUTOUT_H, CUTOUT_TOP, CUTOUT_W, DISPLAY_H_PX, DISPLAY_W_PX, NARROW_WINDOW, SHEET_DRAG, SLIDE_SECONDS, phoneLayout, phoneOf, pointerOnCanvas, sheetAfter, sheetHeight } from "../../src/game/map/phoneShape.js";
+import { NARROW_WINDOW, SHEET_DRAG, SLIDE_SECONDS, phoneLayout, pointerOnCanvas, sheetAfter, sheetHeight } from "../../src/game/map/phoneShape.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("the phone's proportions", () => {
-  it("has the body's aspect of 150.0 by 71.9, a slim even border, strongly rounded concentric corners and a pill cutout at the top, all from the constants", () => {
-    expect(BODY_ASPECT).toBeCloseTo(150 / 71.9, 12);
-    expect([BODY_H_MM, BODY_W_MM]).toEqual([150, 71.9]);
-    for (const h of [300, 704, 792, 1000]) {
-      const p = phoneOf(h);
-      expect(p.bodyH / p.bodyW).toBeCloseTo(BODY_ASPECT, 9);
-      expect(p.inset).toBeCloseTo(BORDER * p.bodyW, 9);
-      // The border is even: the same each side and top and bottom.
-      expect(p.screenW).toBeCloseTo(p.bodyW - 2 * p.inset, 9);
-      expect(p.screenH).toBeCloseTo(p.bodyH - 2 * p.inset, 9);
-      // The screen's proportions are the display's, to within 3 percent (the border is a share of the body's width).
-      expect(p.screenH / p.screenW / (DISPLAY_H_PX / DISPLAY_W_PX)).toBeGreaterThan(0.97);
-      expect(p.screenH / p.screenW / (DISPLAY_H_PX / DISPLAY_W_PX)).toBeLessThan(1.03);
-      expect(p.bodyRadius).toBeCloseTo(BODY_RADIUS * p.bodyW, 9);
-      expect(p.bodyRadius / p.bodyW).toBeCloseTo(0.17, 9);
-      // The screen's corners are concentric with the body's: the radius is the body's less the border.
-      expect(p.screenRadius).toBeCloseTo(p.bodyRadius - p.inset, 9);
-      // The cutout: 30 percent of the screen's width wide, 8.5 percent tall, its top 3 percent of the width below the screen's top, centred.
-      expect(p.cutout.w).toBeCloseTo(CUTOUT_W * p.screenW, 9);
-      expect(p.cutout.h).toBeCloseTo(CUTOUT_H * p.screenW, 9);
-      expect(p.cutout.y).toBeCloseTo(CUTOUT_TOP * p.screenW, 9);
-      expect(p.cutout.x + p.cutout.w / 2).toBeCloseTo(p.screenW / 2, 9);
-      expect(p.statusH).toBeGreaterThan(p.cutout.y + p.cutout.h);
+describe("the pause map", () => {
+  it("leaves space for the controls and uses a side column in short landscape windows", () => {
+    for (const [w, h] of [[568, 320], [667, 375], [844, 390]] as const) {
+      const l = phoneLayout(w, h);
+      expect(l.place).toBe("side");
+      expect(l.left).toBeGreaterThanOrEqual(208);
+      expect(l.screenW).toBeGreaterThan(w / 2);
+      expect(l.screenH + l.top).toBeLessThan(h);
     }
-    expect([BORDER, CUTOUT_W, CUTOUT_H, CUTOUT_TOP]).toEqual([0.017, 0.3, 0.085, 0.03]);
   });
 
   it("fits the view at 16:10, 16:9, 4:3 and a narrow window, at the right of the middle on a wide one and at the bottom on a narrow one", () => {
@@ -40,13 +23,13 @@ describe("the phone's proportions", () => {
       const where = `${w}x${h}`;
       expect(l.place, where).toBe("side");
       expect(l.left, where).toBeGreaterThanOrEqual(w * 0.4);
-      expect(l.left + l.bodyW, where).toBeLessThanOrEqual(w);
+      expect(l.left + l.screenW, where).toBeLessThanOrEqual(w);
       expect(l.top, where).toBeGreaterThanOrEqual(0);
-      expect(l.top + l.bodyH, where).toBeLessThanOrEqual(h);
-      expect(l.bodyH / h, where).toBeGreaterThanOrEqual(0.86);
-      expect(l.bodyH / h, where).toBeLessThanOrEqual(0.9);
-      expect((l.left + l.bodyW / 2) / w, where).toBeGreaterThanOrEqual(0.62);
-      expect((l.left + l.bodyW / 2) / w, where).toBeLessThanOrEqual(0.66);
+      expect(l.top + l.screenH, where).toBeLessThanOrEqual(h);
+      expect(l.screenH / h, where).toBeGreaterThanOrEqual(0.86);
+      expect(l.screenH / h, where).toBeLessThanOrEqual(0.9);
+      expect((l.left + l.screenW / 2) / w, where).toBeGreaterThanOrEqual(0.67);
+      expect((l.left + l.screenW / 2) / w, where).toBeLessThanOrEqual(0.70);
     }
     for (const [w, h] of [[390, 844], [400, 800], [320, 568], [719, 900]] as const) {
       const l = phoneLayout(w, h);
@@ -54,12 +37,12 @@ describe("the phone's proportions", () => {
       expect(w < NARROW_WINDOW).toBe(true);
       expect(l.place, where).toBe("bottom");
       expect(l.left, where).toBeGreaterThanOrEqual(0);
-      expect(l.left + l.bodyW, where).toBeLessThanOrEqual(w);
+      expect(l.left + l.screenW, where).toBeLessThanOrEqual(w);
       expect(l.top, where).toBeGreaterThanOrEqual(0);
-      expect(l.top + l.bodyH, where).toBeLessThanOrEqual(h);
-      expect(l.left + l.bodyW / 2, where).toBeCloseTo(w / 2, 6);
+      expect(l.top + l.screenH, where).toBeLessThanOrEqual(h);
+      expect(l.left + l.screenW / 2, where).toBeCloseTo(w / 2, 6);
       // The pause panel has the top part of the window.
-      expect(l.top, where).toBeGreaterThanOrEqual(h * 0.25);
+      expect(l.top, where).toBeGreaterThanOrEqual(224);
     }
   });
 });
@@ -196,40 +179,25 @@ describe("the villages in the phone's list", () => {
   });
 });
 
-describe("how the phone arrives and what it says", () => {
-  it("slides up over 0.3 s and back down, and fades instead where motion is reduced", () => {
+describe("the field map", () => {
+  it("uses short motion and respects reduced motion", () => {
     expect(SLIDE_SECONDS).toBe(0.3);
-    expect(PHONE_CSS).toMatch(/\.capephone\.in \{ animation: phone-in 300ms/);
-    expect(PHONE_CSS).toMatch(/\.capephone\.out \{ animation: phone-out 300ms[^}]*forwards/);
-    expect(PHONE_CSS).toMatch(/@keyframes phone-in \{ from \{ transform: translateY\(110%\); \} to \{ transform: none; \} \}/);
-    expect(PHONE_CSS).toMatch(/@keyframes phone-out \{ from \{ transform: none; \} to \{ transform: translateY\(110%\); \} \}/);
-    expect(PHONE_CSS).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.capephone\.in \{ animation: phone-fade-in[^}]*\}\s*\.capephone\.out \{ animation: phone-fade-out/);
+    expect(PHONE_CSS).toContain("animation: phone-in 300ms");
+    expect(PHONE_CSS).toContain("animation: phone-out 200ms");
+    expect(PHONE_CSS).toMatch(/prefers-reduced-motion: reduce[\s\S]*animation: none; transition: none/);
   });
 
-  it("sets nothing smaller than 11 px, and draws the frame, the cutout, the buttons on the edges and the home indicator", () => {
-    for (const m of PHONE_CSS.matchAll(/font(?:-size)?: (?:[\d ]+ )?(\d+(?:\.\d+)?)px/g)) expect(Number(m[1]), m[0]).toBeGreaterThanOrEqual(11);
+  it("keeps the clock, route controls and scrollable places without device chrome", () => {
     const doc = installStandInDom();
     const phone = createPhone(doc as unknown as Document, [], { zoomIn: () => undefined, zoomOut: () => undefined, centre: () => undefined, clear: () => undefined, pick: () => undefined }, (fn) => fn);
-    const root = phone.root as unknown as StandInElement;
-    const sides = root.children.filter((c) => c.className.startsWith("side"));
-    // On the right a long button (upper third) and a short one lower down; on the left two volume buttons and a short one above them.
-    expect(sides.filter((c) => c.className.includes("right"))).toHaveLength(2);
-    expect(sides.filter((c) => c.className.includes("left"))).toHaveLength(3);
-    const right = sides.filter((c) => c.className.includes("right")).map((c) => [Number.parseFloat(c.style.top as string), Number.parseFloat(c.style.height as string)]);
-    expect(right[0]![1]).toBeGreaterThan(right[1]![1] as number);
-    expect(right[0]![0]).toBeLessThan(100 / 3);
-    expect(right[1]![0]).toBeGreaterThan(right[0]![0] as number);
-    const left = sides.filter((c) => c.className.includes("left")).map((c) => [Number.parseFloat(c.style.top as string), Number.parseFloat(c.style.height as string)]);
-    expect(left[0]![0]).toBeLessThan(left[1]![0] as number);
-    expect(left[0]![1]).toBeLessThan(left[1]![1] as number);
     const screen = phone.screen as unknown as StandInElement;
-    expect(screen.querySelector("div.cutout")).not.toBeNull();
-    expect(screen.querySelector("div.homebar")).not.toBeNull();
-    expect(screen.querySelector("div.statusbar")?.querySelector("span.clock")).not.toBeNull();
-    expect(screen.querySelector("div.statusbar")?.querySelectorAll("path").length).toBeGreaterThanOrEqual(4);
-    // The frame: a thin lighter rim with a faint highlight.
-    expect(PHONE_CSS).toMatch(/\.capephone \{[^}]*inset 0 0 0 2px #8f9398[^}]*inset 0 2px 2px 1px rgba\(255, 255, 255, 0\.28\)/);
-    // The screen's clip: rounded, hiding what lies beyond.
-    expect(PHONE_CSS).toMatch(/\.capephone \.pscreen \{[^}]*overflow: hidden/);
+    phone.setStatus("09:41", false);
+    expect(screen.querySelector("span.clock")?.textContent).toBe("09:41");
+    expect(screen.querySelector("div.cutout")).toBeNull();
+    expect(screen.querySelector("div.homebar")).toBeNull();
+    expect(screen.querySelector("button.search")?.getAttribute("aria-label")).toBe("Clear destination");
+    expect(PHONE_CSS).toMatch(/\.capephone \.rows \{[^}]*overflow-y: auto/);
+    phone.setSheet("expanded");
+    expect(screen.querySelector("button.handle")?.getAttribute("aria-expanded")).toBe("true");
   });
 });
