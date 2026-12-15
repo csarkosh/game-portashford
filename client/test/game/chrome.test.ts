@@ -14,6 +14,15 @@ describe("the page's buttons as the game places them", () => {
     expect(CHROME_STYLE).not.toContain("display: none");
   });
 
+  it("prevents WebKit selection and tap flashes during touch play while keeping fields selectable", () => {
+    const play = CHROME_STYLE.match(/body:has\(\.touch\.on\)\s*\{([^}]+)\}/)?.[1];
+    expect(play).toContain("-webkit-user-select: none");
+    expect(play).toContain("user-select: none");
+    expect(play).toContain("-webkit-tap-highlight-color: transparent");
+    expect(CHROME_STYLE).toContain("body:has(.touch.on) :is(input, textarea, [contenteditable])");
+    expect(CHROME_STYLE).toContain("-webkit-user-select: text");
+  });
+
   it("puts its rules on the page", () => {
     const doc = installStandInDom();
     installChrome(doc as unknown as Document);

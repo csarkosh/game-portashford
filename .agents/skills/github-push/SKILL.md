@@ -86,13 +86,19 @@ Read the report. A failing gate is reported to the user before pushing, not afte
 
 The `test` workflow (`.github/workflows/test.yml`) runs the same commands on GitHub's runners, **only when started by hand**
 (`workflow_dispatch`; no push or pull request triggers it): the game's Git LFS files brought from the Actions cache
-(`lfs`), typecheck and lint in one job (`static`), the tools suite (`tools`), the client suite shared among three
+(`lfs`), typecheck and lint in one job (`static`), the tools suite (`tools`), the client suite shared among up to eight
 runners (`client`, one job a shard, dealt by what each file costs: `client/test/setup/shards.ts`; its time limits scaled
 by `TEST_TIME_SCALE`, which the engine's time-limit helper reads, and the LFS files checked out from the cache), the
 client built as the deploy builds it (`build`), and a final `gates` job that fails unless every other job passed, every
 shard among them. `gates` is the one result to read. It is a pass-or-fail check; nothing it times means anything,
 because the runners are shared machines. Every explicit time limit in the client suite is written
 `timeLimit(<ms>)` (`@csarkosh/engine/testing/timeLimit`), so the factor applies to it.
+
+The game's `tools/gate.mjs` asks the engine to check after three minutes, then once a minute. The tools job checks for a
+successful dispatch of the exact parent. For changes to client TypeScript it follows imports and re-exports and reruns
+affected tests and those with uncertain inputs. The workflow summary links the parent and the tools log lists every
+reused file. A missing baseline, deletions, dependency, setup or workflow changes, and other unrecognised changes run
+the full suite. To request a fresh run explicitly, add `-f full=true` to the manual dispatch below.
 
 Started by hand otherwise (`workflow_dispatch`), only when the owner asks:
 

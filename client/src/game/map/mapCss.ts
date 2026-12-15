@@ -1,10 +1,6 @@
 /**
  * The map's stylesheet. The buttons carry the same cold cast the engine's roster and pause menu and the title page draw theirs in; those
  * tokens are repeated in each place on purpose (each owns its one style text), so they are repeated here.
- *
- * The last rules lean on the engine's pause menu: while the phone (the large map) is up the container is marked `capemap-open`, and the menu
- * (`.pausemenu`, a flex box that centres its `.panel`) is given room (on the left of a phone at the side, above one at the bottom), so that its panel is beside the phone and not under it.
- * `client/test/map/screen.test.ts` reads the engine's source and fails if those two class names are gone.
  */
 import { PARTY_CSS } from "./partyLook.js";
 import { PHONE_CSS } from "./phoneScreen.js";
@@ -38,10 +34,6 @@ export const CSS = `
 .capephone .pscreen::after { z-index: 4; }
 .capemap.watch.night::after, .capephone.night .pscreen::after { background: rgba(${VEIL}, ${VEIL_NIGHT}); }
 .capemap.tappable { pointer-events: auto; cursor: pointer; }
-.capemap-open .pausemenu.open { box-sizing: border-box; padding-right: calc(100% - var(--cape-phone-left, 40%)); }
-@media (max-width: 719px) {
-  .capemap-open .pausemenu.open { padding-right: 0; padding-bottom: var(--cape-phone-h, 70vh); }
-}
 @media (prefers-reduced-motion: reduce) { .capemap { transition: none; } }
 /* The corner screen in a car is a navigation unit stuck to the dash: a dark moulded bezel (thicker at the bottom) round the screen, a power light and flush buttons on it, and a mount behind. No lettering. */
 .capemap.corner { border: none; border-radius: 6px; box-shadow: none; animation: cape-swing-in 250ms ease-out; }

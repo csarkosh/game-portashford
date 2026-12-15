@@ -65,8 +65,8 @@ describe("a slot's vertices", () => {
     expect(count(furnitureArrays(PLAYED, straight, 1, true))).toBe(160);
   }, 120_000);
 
-  it("stand at about 5,000 vertices at once on a 2 km stretch of the played world: the near slots within 250 m and the far ones to 700 m", () => {
-    // From a camera at the middle of slot `straight`: the near level within 250 m (the slots it meets), the far one out to 700 m each way.
+  it("keep the extended sight line within the standing vertex budget", () => {
+    // From a camera at the middle of slot `straight`: the same silhouette over the whole draw distance.
     const mid = straight * SLOT_LENGTH + SLOT_LENGTH / 2;
     let total = 0;
     let slots = 0;
@@ -78,7 +78,8 @@ describe("a slot's vertices", () => {
       total += count(furnitureArrays(PLAYED, s, d < FULL_REACH.near ? 0 : 1, true));
     }
     process.stderr.write(`furniture standing at once: ${slots} slots, ${total} vertices\n`);
-    expect(slots).toBeGreaterThanOrEqual(5);
+    expect(slots).toBeGreaterThanOrEqual(9);
+    expect(FULL_REACH.near).toBeGreaterThanOrEqual(FULL_REACH.release);
     expect(total).toBeLessThan(6000);
     expect(total).toBeGreaterThan(800);
   });

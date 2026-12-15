@@ -150,6 +150,18 @@ export function constrainVillage(seed: number, pos: Point, vel: Point, radius: n
     WALL_RECTS[5] = hv;
     if (pushOut(WALL, 0, pos, vel, radius)) moved = true;
   }
+  // Cars use the same oriented handrail pieces as the walker's field.
+  const rails = v.access?.steps.bars;
+  if (rails) for (let i = 0; i < rails.length; i++) {
+    const b = rails[i]!;
+    WALL_RECTS[0] = b.cx;
+    WALL_RECTS[1] = b.cz;
+    WALL_RECTS[2] = b.ux;
+    WALL_RECTS[3] = b.uz;
+    WALL_RECTS[4] = b.hu;
+    WALL_RECTS[5] = b.hv;
+    if (pushOut(WALL, 0, pos, vel, radius)) moved = true;
+  }
   return moved;
 }
 
