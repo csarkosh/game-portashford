@@ -11,3 +11,9 @@ let isLitWindow=tsSurf.w>0.001&&tsSurf.w<=__WINDOW_GLOW_MAX__;
 if(material.townWindowLight.w>0.0){if(isLitWindow){
 let kd=length(input.worldPos.xz-material.townKeepAt.xy);let kt=select(material.townKeep.y,mix(__LIT_SPREAD__,material.townKeep.y,smoothstep(material.townKeepAt.z-__KEEP_TAPER__,material.townKeepAt.z,kd)),material.townKeepAt.z>0.0);
 if(non<kt){townGlowC=material.townWindowLight.xyz*tsSurf.w*material.townWindowLight.w*nsh;}else{townGlowC=vec3<f32>(0.0);nlit=0.0;}}else{let ko=material.townOtherLight.x;townGlowC=townGlowC*ko;nlit=select(nsh,0.0,ko<=0.0);}}
+/* A household keeps the same bulb across its curtains and glass. The
+   cloth contributes brightness, without tinting the light red or blue. */
+else if(isLitWindow){
+  let bulb=mix(vec3f(1.26,0.77,0.37),vec3f(1.12,0.90,0.65),fract(non*0.618034));
+  townGlowC=bulb*dot(townGlowC,vec3f(0.2126,0.7152,0.0722));
+}

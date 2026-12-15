@@ -3,6 +3,9 @@
  * own of the page: a title page with Play, Settings and Credits, and the opening Play starts
  * (`game/opening/opening.ts`), which carries the title film into the game under a readout of the load.
  */
+// Start the walkers module before the page loads the town through the
+// opening. This keeps door dimensions initialized in unbundled Vite too.
+import "./game/town/walkers.js";
 import { tr } from "./i18n/tr.js";
 import { registerGameWorker } from "@csarkosh/engine/game/gameWorkerLink";
 import { loadManifestUrl, readLoadManifest } from "@csarkosh/engine/game/loadManifest";
@@ -396,7 +399,7 @@ export function createPortAshtonPage(h: PageHost): PageSide {
     opening.play(from);
   }
 
-  /** Resume: the kept game's world, at its own address, where the session puts the player back (`game/save/saveSide.ts`). As the shell's Play
+  /** Resume: the kept game's world, at its own address, where the session wakes the player at the lodging (`game/save/saveSide.ts`). As the shell's Play
    * does, the button says Loading… first and the build starts once that has painted. */
   function resume(): void {
     if (resuming || h.launching) return;

@@ -80,18 +80,17 @@ import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engin
 import { FRAME_BLOCK } from "@csarkosh/engine/game/lite/frameBlock";
 import { NIGHT_BIAS, RETRO_BASE, RETRO_SPAN } from "./meshBuilder.js";
 import { CHAIN_GAP, CHAIN_SEED, CHAIN_WIRE } from "./buildingKit.js";
-import { DARK_BASE, DARK_RANKS, NEVER_CODE, RED_LIT_GROUP, RED_LIT_KEYS, WINDOW_GLOW_MAX } from "./windowNight.js";
-import { RED_BACK_SHARE, RED_COLOUR, RED_FILM_PANE, RED_PANE_COVER, RANKED_SEED } from "./playRed.js";
-import { WING_TIME_WRAP } from "@csarkosh/engine/game/wingParams";
+import { DARK_BASE, DARK_RANKS, NEVER_CODE, RED_LIT_KEYS, WINDOW_GLOW_MAX } from "./windowNight.js";
+import { RED_FILM_PANE, RED_PANE_COVER, RANKED_SEED } from "./playRed.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
 import retroSource from "./shaders/townRetro.wgsl?raw";
-import redDefsSource from "./shaders/townRedDefs.wgsl?raw";
+import lipSource from "../../highwayVerge/lip.wgsl?raw";
+import incandescentSource from "./shaders/townIncandescent.wgsl?raw";
 import redPaneSource from "./shaders/townRedPane.wgsl?raw";
-import redBackingSource from "./shaders/townRedBacking.wgsl?raw";
 import { INTERIOR_LAYERS } from "./interiorLayers.js";
 import { PAINT_GAIN, TOWN_LAYERS, WEAR_OVERLAY, layerIndex } from "./townLayers.js";
 import { FENCE_POST, PANELS_MOST } from "./contactShade.js";
@@ -205,7 +204,6 @@ export function townDefinitions(low: boolean, set: LayerSet = TOWN_SET): string 
     "let a=mix(mix(townHash(c),townHash(c+vec3<i32>(1,0,0)),s.x),mix(townHash(c+vec3<i32>(0,1,0)),townHash(c+vec3<i32>(1,1,0)),s.x),s.y);",
     "let b=mix(mix(townHash(c+vec3<i32>(0,0,1)),townHash(c+vec3<i32>(1,0,1)),s.x),mix(townHash(c+vec3<i32>(0,1,1)),townHash(c+vec3<i32>(1,1,1)),s.x),s.y);",
     "return mix(a,b,s.z);}",
-    RED_DEFS_CODE,
     "fn townWear(p:vec3<f32>,amount:f32)->f32{",
     `var n=${weights}${octave3};`,
     "n=clamp((n-0.5)*2.4+0.5,0.0,1.0);",
@@ -303,6 +301,7 @@ export const DARK_WINDOWS_CODE = darkWindowsSource
   .replace("__KEEP_TAPER__", f(KEEP_TAPER))
   .replace(/\s*\n\s*/g, "")
   .trim();
+const incandescent = incandescentSource.replace(/\/\*[\s\S]*?\*\//g, "").trim();
 export const WINDOW_LIGHT_CODE = windowLightSource
   .replace(/\/\*[\s\S]*?\*\//g, "")
   .replace("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
@@ -327,43 +326,20 @@ export const FORCED_RED_CODE = forcedRedSource
   .replace(/\s*\n\s*/g, "")
   .trim();
 
-/**
- * The red windows of play (`playRed.ts`) as WGSL, each from its own file with its numbers filled in: the looks over time (`shaders/townRedDefs.wgsl`, in the definitions), a
- * red window's glass (`shaders/townRedPane.wgsl`, at the end of a plain pane's glass) and what stands behind it (`shaders/townRedBacking.wgsl`, after the dark windows). Off
- * (and not run) while `townRed.x`, the share, is 0, and in a film. The clock is the engine's wing clock, wrapped every `WING_TIME_WRAP` s, already in the frame's block.
- */
-const redFill = (src: string): string =>
-  src
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replaceAll("__RED_R__", f(RED_COLOUR[0]))
-    .replaceAll("__RED_G__", f(RED_COLOUR[1]))
-    .replaceAll("__RED_B__", f(RED_COLOUR[2]))
-    .replaceAll("__WRAP__", f(WING_TIME_WRAP))
-    .replaceAll("__RANKED_SEED__", f(RANKED_SEED))
-    .replaceAll("__RANKED_TOP__", f(RANKED_SEED + (DARK_RANKS + RED_LIT_KEYS + 0.5) / SEED_STEPS))
-    .replaceAll("__SEED_STEPS__", f(SEED_STEPS))
-    .replaceAll("__DARK_RANKS__", f(DARK_RANKS))
-    .replaceAll("__LIT_KEYS__", f(RED_LIT_KEYS))
-    .replaceAll("__LIT_GROUP__", f(RED_LIT_GROUP))
-    .replaceAll("__LIT_SPREAD__", f(LIT_SPREAD))
-    .replaceAll("__KEEP_TAPER__", f(KEEP_TAPER))
-    .replaceAll("__FILM_PANE__", f(RED_FILM_PANE))
-    .replaceAll("__PANE_COVER__", f(RED_PANE_COVER))
-    .replaceAll("__BACK_SHARE__", f(RED_BACK_SHARE))
-    .replaceAll("__CLOCK__", `${FRAME_BLOCK}.wingTime`)
-    .replaceAll("__NIGHT_FROM__", f(NIGHT_BASE - 0.5))
-    .replaceAll("__NIGHT_BASE__", f(NIGHT_BASE))
-    .replaceAll("__DARK_FROM__", f(DARK_BASE - 0.5))
-    .replaceAll("__DARK_TO__", f(DARK_BASE + DARK_RANKS - 0.5))
-    .replaceAll("__DARK_BASE__", f(DARK_BASE))
-    .replaceAll("__OFF_STEPS__", f(OFF_STEPS))
-    .replaceAll("__ON_STEPS__", f(ON_STEPS))
-    .replaceAll("__WINDOW_GLOW_MAX__", f(WINDOW_GLOW_MAX))
-    .replace(/\s*\n\s*/g, "")
-    .trim();
-export const RED_DEFS_CODE = redFill(redDefsSource);
-export const RED_PANE_CODE = redFill(redPaneSource);
-export const RED_BACKING_CODE = redFill(redBackingSource);
+/** The cold open and film scenes supply their own window light. */
+export const RED_PANE_CODE = redPaneSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replaceAll("__RANKED_SEED__", f(RANKED_SEED))
+  .replaceAll("__RANKED_TOP__", f(RANKED_SEED + (DARK_RANKS + RED_LIT_KEYS + 0.5) / SEED_STEPS))
+  .replaceAll("__SEED_STEPS__", f(SEED_STEPS))
+  .replaceAll("__DARK_RANKS__", f(DARK_RANKS))
+  .replaceAll("__LIT_KEYS__", f(RED_LIT_KEYS))
+  .replaceAll("__LIT_SPREAD__", f(LIT_SPREAD))
+  .replaceAll("__KEEP_TAPER__", f(KEEP_TAPER))
+  .replaceAll("__FILM_PANE__", f(RED_FILM_PANE))
+  .replaceAll("__PANE_COVER__", f(RED_PANE_COVER))
+  .replace(/\s*\n\s*/g, "")
+  .trim();
 
 /** How far past a washed house's box its light falls away, metres (`shaders/townHomeWash.wgsl`). */
 export const WASH_FADE = 2;
@@ -693,7 +669,7 @@ export function hoursCodeFor(sign: boolean, walkIn = false): string {
         ]
       : walkIn
         ? [`let hown=townGlowC;townGlowC=hown*hsh;${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]
-        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
+        : [`let hown=townGlowC;let hcon=mix(hown,min(vec3<f32>(${f(ROOM_PEAK)}),${f(ROOM_REF)}*pow(max(hown,vec3<f32>(0.0))/${f(ROOM_REF)},vec3<f32>(${f(ROOM_CONTRAST)}))),1.0-material.townDay);townGlowC=hcon*hsh*(1.0+${f(ROOM_NIGHT_GAIN)}*(1.0-material.townDay))*mix(vec3<f32>(1.0,1.0,1.0),vec3<f32>(${ROOM_AMBER.map(f).join(",")}),1.0-material.townDay)+vec3<f32>(${ROOM_FILL.map(f).join(",")})*(hsh*(1.0-material.townDay)*step(0.001,tsSurf.w)*(1.0-${f(ROOM_FILL_YIELD)}*smoothstep(0.004,0.1,dot(hown,vec3<f32>(0.2126,0.7152,0.0722))))*(${f(ROOM_MOTTLE[0])}+${f(ROOM_MOTTLE[1])}*smoothstep(0.3,0.7,townValue(input.worldPos.xyz*vec3<f32>(0.75,1.1,0.75)))));${incandescent}${ROOM_LIGHT_CODE}baseColor=baseColor+hown*vec3<f32>(${SHUT_LIGHT.map(f).join(",")})*(1.0-hsh);`]),
     "}",
     "}",
     // A lit sign with no unit's hours glows at every hour: a scene's dark storefronts darken it by the same share, its face lit by the scene.
@@ -939,6 +915,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "var tsWm=0.0;",
     wearSlot("tsSurf.y", "tsSurf.z", low, "1"),
     wearSlot("tsWearV.x", "tsWearV.y", low, "2"),
+    ...(set === TOWN_SET && !sign ? [lipSource.replaceAll("__GRAVEL__", String(layerIndex("gravel"))).replaceAll("__PAVING__", String(layerIndex("asphalt"))).replace("__DARK__", String(layerIndex("asphalt_dark")))] : []),
     `tsN*=${f(NORMAL_STRENGTH)};`,
     "let tsNz=sqrt(max(1.0-dot(tsN,tsN),0.0));",
     "let tsDp2=cross(tsPy,N);let tsDp1=cross(N,tsPx);",
@@ -958,7 +935,6 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     "let tsBase0=baseColor;",
     `if(tsSurf.w>0.001){townGlowC=baseColor*tsSurf.w;baseColor=baseColor*(1.0-clamp(tsSurf.w,0.0,1.0));${sign ? hoursCodeFor(true) : night ? hoursCodeFor(false, true) : HOURS_CODE}}`,
     sign ? "" : DARK_WINDOWS_CODE,
-    sign ? "" : RED_BACKING_CODE,
     sign ? "" : FORCED_RED_CODE,
     DAY_GLOW_CODE,
     sign ? "" : BLIND_CODE,
@@ -1272,13 +1248,13 @@ export type TownTextureSet = { readonly color: Texture2DArray; readonly data: Te
  * strength), one vec4 each, since a uniform array is not a type the material's buffer takes. `markMaterialUboDirty` after changing any.
  */
 export type TownReady = {
-  townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[]; townKeepAt: number[]; townRed: number[];
+  townReady: number[]; townHour: number[]; townGlow: number[]; townDay: number[]; townWindowLight: number[]; townOtherLight: number[]; townKeep: number[]; townKeepAt: number[];
   townWashA: number[]; townWashB: number[]; townWashC: number[]; townWashD: number[]; townLamps: number[]; townDoors: number[]; townKnocked: number[];
 } & Record<string, number[]>;
 
 export function emptyTownReady(): TownReady {
   const r: TownReady = {
-    townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0], townRed: [0, 0, 0, 0],
+    townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0],
     townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],
   };
   for (let i = 0; i < MAX_FORCED; i++) for (const k of ["A", "B", "C"]) r[`townForce${k}${i}`] = [0, 0, 0, 0];

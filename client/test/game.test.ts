@@ -145,9 +145,29 @@ describe("the empty game as the page's shell is handed it", () => {
     expect(JSON.stringify(view)).not.toMatch(/Day Hike|hike/i);
   });
 
+  it("keeps the shell and follows the current game through both handoffs",async()=>{
+    const {pearlPage}=await import("../src/pearl/play.js");
+    const cold={...EMPTY_GAME},drive={...EMPTY_GAME};
+    let current=cold;
+    const original={...PORTASHTON_PAGE,get game(){return current;}};
+    const enabled=pearlPage(original);
+    expect(enabled.game).toBe(cold);
+    current=drive;
+    expect(enabled.game).toBe(drive);
+    current=EMPTY_GAME;
+    expect(enabled.game.renderer).not.toBe(EMPTY_GAME.renderer);
+    expect(enabled.game.side).toBe(EMPTY_GAME.side);
+    expect(enabled.game.host).toBe(EMPTY_GAME.host);
+    expect(enabled.game.join).toBe(EMPTY_GAME.join);
+    expect(enabled.side).toBe(original.side);
+    expect(original.game).toBe(EMPTY_GAME);
+    current=cold;
+    expect(enabled.game).toBe(cold);
+  });
+
   it("is started by an entry that registers the shipped files and the terrain first", () => {
     expect(code("main.ts").trim()).toBe(
-      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", "startShell(PORTASHTON_PAGE);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
+      ['import "./assets.js";', 'import "./terrain.js";', 'import { startShell } from "@csarkosh/engine/shell";', 'import { forgetFormerPaths } from "./formerPath.js";', 'import { PORTASHTON_PAGE } from "./page.js";', 'import { startLanguage, useLanguage } from "./i18n/load.js";', 'import { renderLanguageChoice } from "./i18n/settingsWords.js";', 'import { tr } from "./i18n/tr.js";', 'import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";', "", "await useLanguage(startLanguage());", "", "setWords(tr);", "setSettingsExtra(renderLanguageChoice);", "", 'const pearl = import.meta.env.VITE_PEARL === "1" || (import.meta.env.DEV && new URLSearchParams(location.search).get("pearl") === "1");', 'const page = pearl ? (await import("./pearl/play.js")).pearlPage(PORTASHTON_PAGE) : PORTASHTON_PAGE;', "startShell(page);", "void forgetFormerPaths({ origin: location.origin, caches: globalThis.caches, workers: navigator.serviceWorker });"].join("\n"),
     );
     // The worker registers the terrain for itself, before it serves the world's work.
     expect(code("world.worker.ts").trim().startsWith('import "./terrain.js";')).toBe(true);

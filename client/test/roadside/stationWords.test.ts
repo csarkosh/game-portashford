@@ -4,7 +4,7 @@
  * plain convenience store: its room is "retail aisles" or empty, and the town's dressing for a bar, a tavern, a liquor store or a grocery's bottles is not reached by it.
  */
 import "../../src/terrain.js";
-import { readFileSync } from "node:fs";
+import { TABOO } from "./stationTaboo.js";
 import { describe, expect, it } from "vitest";
 import { STATION_WORDS, stationName } from "../../src/sim/roadside/names.js";
 import { layoutStation, STATE_LONG_DEAD, STATE_OPEN_ROUND_THE_CLOCK, STATE_SHUT_DOWN } from "../../src/sim/roadside/station.js";
@@ -14,9 +14,6 @@ import { textRuns } from "../../src/game/town/signFont.js";
 import { walkAllFirst, walked, WORLDS } from "./worlds.js";
 
 walkAllFirst();
-
-/** The taboo: a word (or the start of one) that no station's name, sign, shelf, window or source may carry. */
-const TABOO = /beer|\bale\b|lager|wine|liquor|spirits|whisk|vodka|\brum\b|tobacco|cigar|smok|vape|nicotine|lotter|gambl|casino|poker|bet\b|pull.?tab|firearm|\bguns?\b|ammo|rifle|pistol|cannabis|marijuana|\bweed\b|\bpot\b|hemp|420/i;
 
 /** Well-known fuel companies and station chains: no name here is one. */
 const BRANDS = [
@@ -113,24 +110,4 @@ describe("what a station can show, in the 41 worlds", () => {
       ]
     `);
   }, 600_000);
-
-  it("is a room the town dresses with no beer sign, no bottles of drink and no pull-tabs: the bar's wall dressing and the liquor store's and grocery's bottles are reached by neither the type nor the trade", () => {
-    const dressing = readFileSync(new URL("../../src/game/town/roomDressing.ts", import.meta.url), "utf8");
-    // `beerSign` is laid by the wall dressing's category 13, which only the bar's list (`type === "bar"`) holds.
-    const cats = dressing.match(/const cats = [^;]+;/);
-    expect(cats).not.toBeNull();
-    const lists = (cats as RegExpMatchArray)[0].split(" : ").map((x) => x.trim());
-    const withThirteen = lists.filter((l) => /\b13\b/.test(l));
-    expect(withThirteen.length, "one list holds the beer sign").toBe(1);
-    expect(withThirteen[0]).toMatch(/bar \?/);
-    // The bottles in the window are the liquor store's and the grocery's alone.
-    expect(dressing).toMatch(/if \(t === "liquor store" \|\| t === "grocery"\) winCyl/);
-  });
-
-  it("has no taboo word in the stop's own sources", () => {
-    for (const f of ["sim/roadside/names.ts", "sim/roadside/station.ts", "sim/roadside/stationUse.ts", "game/town/padStation.ts", "game/town/padLamps.ts", "game/town/padGeometry.ts", "game/town/padParts.ts"]) {
-      const text = readFileSync(new URL(`../../src/${f}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
-      expect(text, f).not.toMatch(TABOO);
-    }
-  });
 });

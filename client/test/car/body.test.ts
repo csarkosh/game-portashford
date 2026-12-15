@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { boxesNear } from "@csarkosh/engine/sim/boxSource";
+import { CHUNK_SIZE } from "@csarkosh/engine/sim/forestConstants";
 import type { Aabb } from "@csarkosh/engine/sim/level";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { ROAD_BED_HALF } from "@csarkosh/engine/sim/road";
@@ -310,15 +311,24 @@ describe("the car among the town's solids", () => {
   }, timeLimit(300_000));
 
   it("is stopped by a tree", () => {
-    // The first tree found (a box under 2 m wide and 2.5 m or more high) with a clear, plain 15 m line to it from the west: chosen before any car moves.
+    // The fitted trunks have several overlapping brushes at different
+    // heights. Find a brush at bumper height with a clear approach, and
+    // stop the approach probe short of the other brushes at its base.
+    const forest = worldFor(seed).forest;
+    const ground = groundOf(worldFor(seed));
+    const firstX = Math.floor((anchor.x - 900) / CHUNK_SIZE);
+    const lastX = Math.floor((anchor.x + 900) / CHUNK_SIZE);
+    const radius = Math.ceil(900 / CHUNK_SIZE);
     let tree: Aabb | null = null;
-    for (let wx = anchor.x - 900; wx < anchor.x + 900 && tree === null; wx += 60) {
-      for (let wz = -900; wz < 900 && tree === null; wz += 60) {
-        for (const b of boxesNear(world.boxes, { x: wx, y: -50, z: wz }, { x: wx + 60, y: 200, z: wz + 60 }).slice()) {
-          if (b.max.x - b.min.x > 2 || b.max.z - b.min.z > 2 || b.max.y - b.min.y < 2.5) continue;
+    for (let cx = firstX; cx <= lastX && tree === null; cx++) {
+      for (let cz = -radius; cz <= radius && tree === null; cz++) {
+        for (const { box: b, material } of forest.grid.chunkAt(cx, cz).props) {
+          if (material !== "trunk" || b.max.x - b.min.x > 2 || b.max.z - b.min.z > 2) continue;
           const tx = (b.min.x + b.max.x) / 2;
           const tz = (b.min.z + b.max.z) / 2;
-          if (lineClear(tx - 15, tz, 1, 0, 14, 3, null) && plainLine(tx - 15, tz, 1, 0, 14, b)) { tree = b; break; }
+          const h = ground.heightAt(tx, tz);
+          if (b.min.y > h + 0.38 || b.max.y < h + 0.8) continue;
+          if (lineClear(tx - 15, tz, 1, 0, 14, 3, null) && plainLine(tx - 15, tz, 1, 0, 11, null)) { tree = b; break; }
         }
       }
     }

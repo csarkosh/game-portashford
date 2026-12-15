@@ -9,7 +9,7 @@ import { art } from "./art.js";
 import { aFrame, boardsStack, bucket, cone, extensionLead, floorSheet, glassScreen, hoarding, polythene, ropePosts, rubbleSacks, toolChest, workLight } from "./closure.js";
 import { certificate, coastMap, coatStand, concreteJoints, deskSet, filingCabinet, pinBoard, glassBall, glazing, lampGrid, mural } from "./hall.js";
 import { brochureRack, coffeeStation, downlight, floorLamp, longTable, luggageCart, planter, sideTable, slatScreen, sprinkler, vent } from "./lobby.js";
-import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, smokeDetector, wasteBin, armchair, barrier, clock, extinguisher, plant, battenCeiling, bed, bedside, carpetInset, closetFront, desk, doorLeaf, dresser, dustSheet, footstool, forestPicture, heater, iceMachine, litLetters, litPane, ovalTable, paintCans, pendantLamp, pouffe, receptionDesk, shellChair, shelfWall, slatWall, sofa, stepLadder } from "./lodging.js";
+import { shower, toilet, basin, cornice, curtainPair, firePlan, kettleTray, lightSwitch, luggageRack, smokeDetector, wasteBin, armchair, barrier, clock, extinguisher, plant, battenCeiling, bed, bedside, carpetInset, closetFront, desk, doorLeaf, dresser, dustSheet, footstool, forestPicture, heater, iceMachine, litLetters, litPane, ovalTable, paintCans, pendantLamp, pouffe, shellChair, shelfWall, slatWall, sofa, stepLadder } from "./lodging.js";
 import { beam, bunting, ceilingFan, chalkboard, coatHooks, crateStack, dartboard, jukebox, kegStack, mirror, neonSign, newspaperRack, pastryCase, poolTable, sideboard, tabletop, wallShelf, windowBench } from "./dress.js";
 import { basketStack, checkoutBelt, chillerWall, groceryShelf, noticeBoard, produceBin } from "./grocery.js";
 import { aisleSign, stripLight } from "./groceryCeiling.js";
@@ -21,6 +21,7 @@ import { board, bulbString, guitar, poster, sign, television } from "./hung.js";
 import type { Geo } from "./kit.js";
 import { floatNet, hostStand, mountedFish } from "./salmon.js";
 import { banquette, chair, highTable, lowTable, squareTable, stool } from "./seating.js";
+import { keyBoard, receptionDesk, woodStove } from "./motel.js";
 
 export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   bar_counter: barCounter,
@@ -139,6 +140,7 @@ export const ITEMS: Readonly<Record<string, (g: Geo, it: Item) => void>> = {
   hung_thing: hungThing,
   floor_stock: floorStock,
   gumball_machine: gumballMachine,
+  wood_stove: woodStove,
 };
 
 export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
@@ -195,4 +197,5 @@ export const DECOR: Readonly<Record<string, (g: Geo, dc: Decor) => void>> = {
   wall_fitting: wallFitting,
   wall_label: wallLabel,
   wall_wear: wallWear,
+  key_board: keyBoard,
 };

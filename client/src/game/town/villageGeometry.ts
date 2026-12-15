@@ -32,7 +32,7 @@ import { RANK, type Over } from "./groundSurfaces.js";
 import { hoursNightCode } from "./fixtures.js";
 import { withMat } from "./materials.js";
 import { MeshBuilder, withKnock, withRetro, type MeshArrays, type Rgb } from "./meshBuilder.js";
-import { CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN_BROWN, corner, shape, type Plane } from "./padGeometry.js";
+import { CAMERA_SHEETING, PLATE_SHEETING, POST_GREY, SIGN_BROWN, corner, shape, villageBeachInto, wave, type Plane } from "./padGeometry.js";
 import { GRAVEL, SIGN_GREEN, SIGN_WHITE } from "./palette.js";
 import { LAMP_COLOUR, LENS_GLOW } from "./props/lamps.js";
 import { GLYPH_H, textPixels, textRuns, type TextRun } from "./signFont.js";
@@ -189,6 +189,16 @@ export function endSign(m: MeshBuilder, seed: number, v: Village, item: number, 
     withMat("steel", () => m.cylinder(x, z, y0 - 0.3, SIGN_POST, SIGN_TOP + 0.3, lod === 0 ? 6 : 4, POST_GREY, POST_GREY));
     withMat("painted", () => {
       withRetro(PLATE_SHEETING, () => m.box(x, z, cy - h / 2, -uz, ux, w / 2, SIGN_SLAB, h, SIGN_BROWN, SIGN_BROWN, true, SIGN_BROWN));
+      // On both approaches use the same wave badge as the highway's beach
+      // accesses. It shares the knockable post and introduces no new obstacle.
+      if (v.access) {
+        const y = y0 + SIGN_BOTTOM - 0.49;
+        withRetro(PLATE_SHEETING, () => m.box(x, z, y - 0.375, -uz, ux, 0.375, SIGN_SLAB, 0.75, SIGN_BROWN, SIGN_BROWN, true, SIGN_BROWN));
+        if (lod === 0) withRetro(CAMERA_SHEETING, () => {
+          wave(m, { x, y, z, nx: ux, nz: uz });
+          wave(m, { x, y, z, nx: -ux, nz: -uz });
+        });
+      }
       if (lod === 0) {
         lettered(m, { x, y: cy, z, nx: ux, nz: uz }, w, h, pixel, SIGN_MARGIN, lines, SIGN_FACE);
         lettered(m, { x, y: cy, z, nx: -ux, nz: -uz }, w, h, pixel, SIGN_MARGIN, lines, SIGN_FACE);
@@ -398,6 +408,10 @@ export function* villageGroundSlices(seed: number, v: Village, lod: 0 | 1): Slic
   const solid = new MeshBuilder();
   groundSolid(seed, v, solid, lod);
   if (sliceDue()) yield;
+  if (v.access) {
+    villageBeachInto(v.access, flat, solid, lod);
+    if (sliceDue()) yield;
+  }
   return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };
 }
 

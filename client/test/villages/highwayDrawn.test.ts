@@ -185,7 +185,7 @@ describe("highway villages: the buildings", () => {
     let widest = 0;
     for (const { seed, v } of fixtures()) {
       for (const level of ["full", "low", "far"] as const) {
-        for (const a of villageArrays(seed, v, level)) {
+        for (const [item, a] of villageArrays(seed, v, level).entries()) {
           for (const arr of [a.flat, a.solid]) {
             if (arr === null) continue;
             for (let q = 0; q < arr.positions.length / 3; q++) {
@@ -195,7 +195,19 @@ describe("highway villages: the buildings", () => {
               const over = (arr.positions[3 * q + 1] as number) - plane(v, arr.positions[3 * q] as number, arr.positions[3 * q + 2] as number);
               if (over > 1.3) expect(u, `${v.name} ${level} a vertex up the face`).toBeLessThanOrEqual(30.8);
               expect(u, `${v.name} ${level} a vertex in the face`).toBeLessThanOrEqual(31.9);
-              expect(u, `${v.name} ${level} a vertex in the bed`).toBeGreaterThanOrEqual(5.5);
+              // Only the ground batch's surveyed crossing and descent can sit
+              // on the sea side. The same 5.5 m clearance holds on both sides.
+              if (u < 0 && item === v.buildingCount && v.access) {
+                const { way, boards } = v.access;
+                const x = arr.positions[3 * q]!, z = arr.positions[3 * q + 2]!;
+                const distance = (ax: number, az: number, bx: number, bz: number) => {
+                  const dx = bx - ax, dz = bz - az;
+                  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+                  return Math.hypot(x - ax - t * dx, z - az - t * dz);
+                };
+                expect(Math.min(distance(boards.x, boards.z, way.hx, way.hz), distance(way.hx, way.hz, way.fx, way.fz))).toBeLessThan(1.5);
+                expect(u, `${v.name} ${level} a beach vertex in the bed`).toBeLessThanOrEqual(-5.5);
+              } else expect(u, `${v.name} ${level} a vertex in the bed`).toBeGreaterThanOrEqual(5.5);
             }
           }
         }

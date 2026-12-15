@@ -9,6 +9,8 @@
  *
  * Faces of one kind stand 2 cm or more apart (`depthSeparation.test.ts`'s rule). Built from the world's own ground (the engine's, with the pad in it), nothing of it kept once the arrays are made.
  */
+import { boardedGarage, salvage, stationWeeds, weatheredBin } from "../../highwayVerge/oldStation.js";
+import { lotEdge } from "../../highwayVerge/lotEdge.js";
 import { sliceDue, type Slices } from "@csarkosh/engine/game/syncJobs";
 import { roadCenterX } from "@csarkosh/engine/sim/olympic";
 import { elevationSampleAt } from "@csarkosh/engine/sim/terrain";
@@ -101,7 +103,7 @@ const POST_GALV: Rgb = [0.62, 0.64, 0.64];
 const LAMP_POST: Rgb = [0.3, 0.32, 0.34];
 const STEEL_DARK: Rgb = [0.16, 0.17, 0.19];
 const SOFFIT: Rgb = [0.78, 0.78, 0.76];
-const RUST_FASCIA: Rgb = [0.38, 0.21, 0.11];
+const RUST_FASCIA: Rgb = [0.29, 0.072, 0.042];
 const PUMP_PANEL: Rgb = [0.88, 0.88, 0.84];
 const HOSE: Rgb = [0.05, 0.05, 0.06];
 const NOZZLE: Rgb = [0.3, 0.3, 0.32];
@@ -273,6 +275,16 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
     m.box(x, z, yMid + y0, tan[0], tan[1], ha, hb, height, side, top, true, bottom);
   };
   const fascia: Rgb = dead ? RUST_FASCIA : colour;
+  if (dead && lod === 0) {
+    // Exposed steel below the broken trim.
+    withMat("ribbed", () => {
+      for (const sg of [-1, 1]) {
+        frameBox(0, sg * (hu - 0.16), hz - 0.24, 0.06, 4.17, 0.17, STEEL_DARK, STEEL_DARK, STEEL_DARK);
+        frameBox(sg * (hz - 0.17), 0, 0.07, hu - 0.23, 4.17, 0.17, STEEL_DARK, STEEL_DARK, STEEL_DARK);
+      }
+      for (const a of [-0.67, 0, 0.67]) frameBox(a * hz, 0, 0.095, hu - 0.23, 4.19, 0.15, STEEL_DARK, STEEL_DARK, STEEL_DARK);
+    });
+  }
   // An open station's soffit is its own lit face: a small glow by day only (the day code), so a light painted ceiling by day and a plain unlit face by night (well under the panels' glow; below a lens's 1, so it keeps its own colour).
   const litSoffit = (ha: number, hb: number): void => {
     const y = yMid + CANOPY_UNDER;
@@ -294,7 +306,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
     const board = (a: number, b: number, ha: number, hb: number, name: number): void => {
       // A dead canopy has lost some of its boards: two in five by the hash.
       if (dead && h01(hash, 0xd0 + name) < 0.4) return;
-      withMat(dead ? "rusty" : "painted", () => frameBox(a, b, ha, hb, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, fascia));
+      withMat(dead ? { mat: "ribbed", wear: 0.31, wearKind: "rust" } : "painted", () => frameBox(a, b, ha, hb, CANOPY_UNDER - FASCIA_DROP, FASCIA_DEEP, fascia, fascia));
     };
     const half = FASCIA_THICK / 2;
     // The road's and the far side's boards run between the end boards; the end boards run the canopy's width.
@@ -316,7 +328,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
     }
   }
   // The columns: painted steel, plain; a dead one's gone to rust.
-  withMat(dead ? "rusty" : "painted", () => {
+  withMat(dead ? { mat: "ribbed", wear: 0.31, wearKind: "rust" } : "painted", () => {
     for (const isle of st.islands) {
       for (const sg of [-1, 1]) {
         const z = isle.z + sg * (isle.hz - 0.45);
@@ -325,7 +337,7 @@ function canopy(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, g
         const y = ground(x, z);
         // (The column runs down into the island, its foot 35 cm under the ground: its bottom is nowhere near the island's.)
         // (On a terrace's tilted ground the top is the deck's, whatever the ground under the column: `y - yMid` is 0 on a level pad.)
-        m.box(x, z, y - 0.35, tn[0], tn[1], 0.2, 0.2, CANOPY_UNDER + 0.37 - (y - yMid), dead ? COLUMN_DEAD : COLUMN, dead ? COLUMN_DEAD : COLUMN);
+        m.box(x, z, y - 0.35, tn[0], tn[1], 0.2, 0.2, CANOPY_UNDER + 0.37 - (y - yMid), dead ? [0.19,0.21,0.18] : COLUMN, dead ? COLUMN_DEAD : COLUMN);
       }
     }
   });
@@ -390,6 +402,16 @@ function poleSign(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod,
   const draw = (): void => withMat("painted", () => m.box(x, s.z, y + s.low, tan[0], tan[1], SIGN_THICK, SIGN_HALF, s.high, body, body, true, STEEL_DARK));
   if (lit) m.withHours(hoursNightCode("always", hash, 50), () => m.withGlow(0.9, draw));
   else draw();
+  if (dead && lod === 0) {
+    for (const side of [-1, 1]) {
+      const c: Plane = { x, y: y + s.low, z: s.z, nx: side*tan[0], nz: side*tan[1] };
+      withMat("ribbed", () => {
+        shape(m,c,[[-1.41,0.14],[1.41,0.14],[1.41,s.high-0.08],[-1.41,s.high-0.08]],[0.29,0.076,0.045],0.185);
+        lettering(m,c,"GAS",-textPixels("GAS")*0.073,s.high-0.29,0.146,[0.72,0.64,0.46],0.225);
+        for (const dy of [0.29,0.74,1.19]) shape(m,c,[[-1.23,dy],[1.23,dy],[1.23,dy+0.26],[-1.23,dy+0.26]],STEEL_DARK,0.228);
+      });
+    }
+  }
   if (dead || lod === 1) return;
   const yc = y + s.low + s.high / 2;
   const off = SIGN_THICK + 0.03;
@@ -430,6 +452,10 @@ function posts(m: MeshBuilder, t: StopTable, st: PadStation, lod: StationLod, gr
   });
   for (const c of st.cans) {
     const x = padX(t, c.u, c.z);
+    if (dead && lod === 0) {
+      withKnock(() => weatheredBin(m, x, c.z, ground));
+      continue;
+    }
     withKnock(() => withMat("painted", () => m.cylinder(x, c.z, ground(x, c.z) - 0.05, 0.28, 0.95, lod === 0 ? 8 : 4, BIN_GREEN, BIN_GREEN)));
   }
 }
@@ -471,6 +497,13 @@ export function* stationSlices(seed: number, stop: number, lod: StationLod, low:
 export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod: StationLod, low: boolean): Slices<{ flat: MeshArrays | null; solid: MeshArrays | null }> {
   const stop = st.stop;
   const ground = (x: number, z: number): number => elevationSampleAt(seed, x, z).h;
+  const abandoned = st.state === STATE_LONG_DEAD;
+  // Anchor the pavement at the shop so the shadow follows all four walls.
+  const [ax, az] = tangentOf(t, st.zc);
+  const lot: Over = abandoned ? {
+    tint: [0.92, 0.88, 0.82], dirt: 0.39, wear: st.large ? 0.17 : 0.19, wearKind: "algae",
+    frame: { origin: [padX(t, st.store.u, st.zc), 0, st.zc], u: [az,0,-ax], v: [ax,0,az] },
+  } : ASPHALT_OVER;
   const flat = new MeshBuilder();
   const surf = new Surface(flatGround(seed, ground), () => flat);
   // (A terrace's apron and planter are cells that follow the ground, coarser at the low and far levels, each corner lifted by what the terrain's mesh stands over the ground there (`rampLift`): the near level by the finest two rings' and at
@@ -479,8 +512,11 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
   const terrace = t.terraced[stop] === 1;
   const liftAt = terrace ? (lod === 0 ? rampLift(t, stop, ground, low ? 2 : 1, NEAR_LIFT_MOST) : rampLift(t, stop, ground, 8, FAR_LIFT_MOST)) : null;
   const pave = (cell: P2[], colour: Rgb, over: Over): void => (liftAt === null ? surf.pave(cell, GRAVEL_LIFT, colour, over) : surf.paveBy(cell, liftAt, colour, over));
-  for (const m of st.mouths) for (const cell of apronCellsAt(t, stop, m, ground, coarse)) pave(cell, YARD_ASPHALT, ASPHALT_OVER);
-  for (const piece of lotPiecesAt(t, stop, st.mouths)) surf.pave(piece, GRAVEL_LIFT, YARD_ASPHALT, ASPHALT_OVER);
+  for (const m of st.mouths) for (const cell of apronCellsAt(t, stop, m, ground, coarse)) pave(cell, YARD_ASPHALT, lot);
+  for (const piece of lotPiecesAt(t, stop, st.mouths)) {
+    const lay = () => surf.pave(piece, GRAVEL_LIFT, YARD_ASPHALT, lot);
+    flat.withShade(lotEdge(piece, st.zc, t.length[stop]! / 2 - LOT_INSET), lay);
+  }
   for (const piece of planterPieces(t, st, ground, coarse)) pave(piece, GRAVEL, { tint: [0.95, 0.9, 0.82], dirt: 0.3, wear: 0.12 });
   if (sliceDue()) yield;
   const solid = new MeshBuilder();
@@ -490,7 +526,11 @@ export function* stationSlicesOf(seed: number, t: StopTable, st: PadStation, lod
   poleSign(solid, t, st, lod, ground);
   posts(solid, t, st, lod, ground);
   if (sliceDue()) yield;
-  if (lod === 0) storeInto(solid, seed, t, st, low ? "low" : "full");
+  if (abandoned) {
+    salvage(solid, t, st, ground, lod === 1, low);
+    boardedGarage(solid, t, st, ground, lod === 1, low);
+    if (lod === 0 && !low) stationWeeds(solid, t, st, ground);
+  } else if (lod === 0) storeInto(solid, seed, t, st, low ? "low" : "full");
   else storeFar(solid, t, st, ground);
   if (sliceDue()) yield;
   return { flat: flat.vertices > 0 ? flat.take() : null, solid: solid.vertices > 0 ? solid.take() : null };

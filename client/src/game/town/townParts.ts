@@ -77,6 +77,7 @@ import { loadWatchParts, type WatchParts } from "../hand/watchParts.js";
 import { WATCH_SEEN } from "../hand/watchSeen.js";
 import { SWAY_INPUT, createArmSway } from "../hand/armSway.js";
 import { DRUNK_VIEW } from "../needs/drunkLook.js";
+import { sleepPose } from "../needs/sleepView.js";
 import { servedAt } from "../needs/served.js";
 import { isDrink, sipAt, type Sip } from "../needs/sips.js";
 import { drinksNow, levelOf, type Needs } from "../../sim/needs/needs.js";
@@ -110,7 +111,6 @@ import { heldBy, tradeAt } from "./handHeld.js";
 import { alongAt, walkCapacity, walkerJob, walkerWorld, type Walker } from "./walkers.js";
 import { doorsFor, hiddenByDoor, movingDoors, type DoorBook } from "./openDoors.js";
 import { standInGeometry } from "./props/vehicleStandIn.js";
-import { PLAY_RED, playRedUniform } from "./playRed.js";
 import { INTERIOR_SET, MAX_DOORS, RANK_UNITS, emptyTownReady, keepLightUniform, knockMatrix, lampsLitBy, otherLightUniform, windowLightUniform, townSurfacePlugin, writeDoors, writeKnocked, writeLamps, writeSceneKeep, writeWash, type HomeWash, type SceneKeep, type KnockMove, type TownReady, type WindowLight } from "./townMaterial.js";
 import { fallenBy, knockMoves, newKnocked, stepKnocked, type Down } from "./knocked.js";
 import { MARKS_MOST, markMatrices, newStruck, rockOf, shoveMove, stepStruck, struckMoves, struckSolids } from "./struck.js";
@@ -752,8 +752,6 @@ export const townPartsWith = (
       ready.townWindowLight = windowLightUniform(opts.windowLight);
       ready.townOtherLight = otherLightUniform(opts.windowLight);
       ready.townKeep = keepLightUniform(opts.windowLight);
-      // The red windows of play (`playRed.ts`): in every town drawn without a film's window light (play, the drive in); a film keeps its own.
-      ready.townRed = playRedUniform(opts.windowLight === undefined ? PLAY_RED : null);
       const keep = opts.sceneKeep?.(forest.seed) ?? null;
       if (keep !== null) writeSceneKeep(ready, keep);
       ready.townHour[0] = shownHour;
@@ -1208,6 +1206,8 @@ export const townPartsWith = (
         // What the drinks do to the view (`../needs/drunkLook.ts`, written each frame by the needs' half of the session): a slow roll and turn, nothing while sober.
         pose.roll += DRUNK_VIEW.roll;
         pose.yaw += DRUNK_VIEW.yaw;
+        // Going to sleep and waking (`../needs/sleepView.ts`): the eye taken down onto the bed, last of all.
+        sleepPose(pose);
         return out;
       }
       armSway.reset();

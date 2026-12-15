@@ -1,6 +1,7 @@
 /**
- * The saved game: what the local player's own game is, kept in the browser so a refresh (or Resume on the title page) puts them back
- * where they were. Pure: no DOM, no engine page; the storage is handed in.
+ * The saved game: what the local player's own game is, kept in the browser so a refresh (or Resume on the title page) goes on with it.
+ * A resumed player wakes in bed at the lodging, wherever they were (`saveSide.ts`), so the places the save keeps of them and the car are
+ * not read back. Pure: no DOM, no engine page; the storage is handed in.
  *
  * What is kept is the host's own player and what the screen holds of them: where they stand and face, the room they are in, whether
  * they drive, where the car is and whether its lights are on, the hour of the day, the needs (as how long ago each was met, since a new
