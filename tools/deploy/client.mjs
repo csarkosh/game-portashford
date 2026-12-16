@@ -51,7 +51,7 @@ if (channel !== null) console.log(`→ channel   ${channel}`);
 if (mode !== null) console.log(`→ mode      ${mode}`);
 if (dryRun) console.log('→ dry run: nothing will be released');
 
-const env = buildClient(mode, prod);
+const env = buildClient(mode, prod, channel);
 
 runLoud(
   'node',

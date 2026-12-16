@@ -43,17 +43,24 @@ export function telemetryPostUrl(telemetryUrl) {
  * `telemetry_url`, the page sends its rows there (`VITE_TELEMETRY_URL`, read by the engine's `telemetryUrl`); with none,
  * its telemetry is off.
  *
- * @param {{ site_url: string, signaling_url?: string, telemetry_url?: string }} production
+ * @param {{ site_url: string, signaling_url?: string, downbelow_signaling_url?: string, mine_look_signaling_url?: string, telemetry_url?: string }} production
+ * @param {string | null} channel Firebase preview channel, null for live
  * @param {string} tag the build tag (`buildTagOf`)
  * @returns {Record<string, string>}
  */
-export function productionEnv(production, tag) {
+export function productionEnv(production, tag, channel = null) {
   /** @type {Record<string, string>} */
   const env = {
     PORTASHTON_BASE: baseOf(production.site_url),
     VITE_WEB_BASE: production.site_url,
     VITE_BUILD_SHA: tag,
   };
+  if (env.PORTASHTON_BASE === '/downbelow/') {
+    // The shared service accepts the live site. Only mine-look uses the
+    // isolated preview service, whose allowed origin is that channel alone.
+    const endpoint = channel === 'mine-look' ? production.mine_look_signaling_url : production.downbelow_signaling_url;
+    if (endpoint) env.VITE_DOWNBELOW_SIGNALING_URL = signalingWsUrl(endpoint);
+  }
   if (production.signaling_url) env.VITE_SIGNALING_URL = signalingWsUrl(production.signaling_url);
   if (production.telemetry_url) env.VITE_TELEMETRY_URL = telemetryPostUrl(production.telemetry_url);
   return env;

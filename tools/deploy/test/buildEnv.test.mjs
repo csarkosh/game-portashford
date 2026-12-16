@@ -78,3 +78,14 @@ describe('buildArgs', () => {
     expect(buildArgs('film')).toEqual(['run', 'build', '-w', 'client', '--', '--mode', 'film']);
   });
 });
+
+it('only supplies the two-player signaling endpoint to Down Below', () => {
+  const shared = { downbelow_signaling_url: 'https://signal.example.invalid', mine_look_signaling_url: 'https://preview.example.invalid' };
+  const env = productionEnv({ ...shared, site_url: 'https://games.csarko.sh/downbelow' }, 'test');
+  expect(env.VITE_DOWNBELOW_SIGNALING_URL).toBe('wss://signal.example.invalid/ws');
+  const preview = productionEnv({ ...shared, site_url: 'https://games.csarko.sh/downbelow' }, 'test', 'mine-look');
+  expect(preview.VITE_DOWNBELOW_SIGNALING_URL).toBe('wss://preview.example.invalid/ws');
+  expect(productionEnv({ ...shared, site_url: SITE }, 'test', 'mine-look').VITE_DOWNBELOW_SIGNALING_URL).toBeUndefined();
+  expect(env.VITE_SIGNALING_URL).toBeUndefined();
+  expect(productionEnv({ ...shared, site_url: SITE }, 'test').VITE_DOWNBELOW_SIGNALING_URL).toBeUndefined();
+});

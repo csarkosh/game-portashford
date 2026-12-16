@@ -5,10 +5,10 @@ import { buildArgs, productionEnv } from './buildEnv.mjs';
 import { buildTag, production, runLoud } from './preconditions.mjs';
 
 /** Builds the client, in vite's `mode` where one is given; returns the environment it was built with. */
-export function buildClient(mode = null, target = production()) {
-  const env = productionEnv(target, buildTag());
+export function buildClient(mode = null, target = production(), channel = null) {
+  const env = productionEnv(target, buildTag(), channel);
   for (const [k, v] of Object.entries(env)) console.log(`→ ${k.padEnd(18)} ${v}`);
-  if (env.VITE_SIGNALING_URL === undefined) console.log('→ no signaling address, multiplayer is unavailable');
+  if (!env.VITE_SIGNALING_URL && !env.VITE_DOWNBELOW_SIGNALING_URL) console.log('→ no signaling address, multiplayer is unavailable');
   if (env.VITE_TELEMETRY_URL === undefined) console.log('→ no telemetry address: this build sends no rows');
   runLoud('npm', buildArgs(mode), { env: { ...process.env, ...env } });
   return env;

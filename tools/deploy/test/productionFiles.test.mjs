@@ -9,12 +9,14 @@ describe('tools/deploy/production.json', () => {
   const text = read('tools/deploy/production.json');
   const file = JSON.parse(text);
 
-  it("names the shared site's project and hosting site, this game's path on it and the telemetry service, and nothing else yet", () => {
+  it("names the shared site's project and hosting site, this game's path on it and the separate live and preview Down Below services", () => {
     expect(file).toEqual({
       '//': expect.stringContaining('Every value is public'),
       gcp_project_id: 'fps-csarko',
       hosting_site_id: 'fps-csarko',
       site_url: 'https://games.csarko.sh/portashford',
+      downbelow_signaling_url: 'https://fps-signaling-5pogqa5sqq-uw.a.run.app',
+      mine_look_signaling_url: 'https://downbelow-mine-look-5pogqa5sqq-uw.a.run.app',
       // Day Hike's telemetry service, in the same project: it admits a batch by the shared site's origin, not by game.
       telemetry_url: 'https://fps-telemetry-5pogqa5sqq-uw.a.run.app',
     });
