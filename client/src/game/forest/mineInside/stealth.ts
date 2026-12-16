@@ -150,12 +150,12 @@ export function stepPosture(work: Descent, at: Float64Array, dt: number, now: nu
 // Intersect the sight segment in the sloped floor's frame. Within each
 // vault the rails are one plane, so height above grade interpolates too.
 // Test the far side of a blocker, where the line to the player's head is lowest.
-export function screened(work: Descent, post: GuardPost, at: Float64Array, eyeDrop = SNEAK.drop): boolean {
+export function screened(work: Descent, post: GuardPost, at: Float64Array, body: { drop: number } = SNEAK): boolean {
   const x = at[0]! - post.s,
     z = at[1]! - post.d,
     rr = x * x + z * z;
   if (rr < 0.0001) return false;
-  const drop = EYES - (1.65 - eyeDrop);
+  const drop = EYES - (1.65 - body.drop);
   for (let j = 0; j < work.stacks.length; j++) {
     const p = work.stacks[j]!;
     const dx = p.s - post.s,
@@ -196,7 +196,7 @@ function enterWatch(i: number, at: Float64Array): void {
 // The director can schedule a search and relief, but has no live target.
 // Only a sighting or a loud step can update the point being investigated.
 // In the first hall the figure tests the entrance. In the last it holds the exit.
-type Partner = { at: Float64Array; moving: boolean; stance: number; drop: number; under: boolean };
+interface Partner { at: Float64Array; moving: boolean; stance: number; drop: number; under: boolean }
 
 function nearPartner(post: GuardPost, other?: Partner) {
   return other ? (other.at[0]!-post.s)**2 + (other.at[1]!-post.d)**2 : Infinity;
@@ -268,7 +268,7 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number, other?: P
     const dist = ds*ds + dd*dd;
     const a = (pos[0]! - v.s) * v.dir;
     if (other && (a < -11 || a > 5.8 || Math.abs(pos[1]!-v.d) > 11)) continue;
-    const hidden = body.under || screened(work, p, pos, body.drop);
+    const hidden = body.under || screened(work, p, pos, body);
     if (hidden) continue;
     g.hidden = false;
     const projected = -ds * v.dir * Math.cos(g.turn) + dd * work.spurs[0]!.dir * Math.sin(g.turn);

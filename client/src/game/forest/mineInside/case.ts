@@ -1,7 +1,7 @@
 /** The descent is shared by the detective case and the standalone game.
  * Only the detective case persists evidence and continues in the office. */
 import type { MineRun } from "./pair.js";
-import { waterDepth } from "./water.js";
+import { waterDepthAt } from "./water.js";
 import { flashChoice } from "../../flashing.js";
 import { RACE, GRAB, RIDE, raceHint, racing, resetRace, startRace, stepRace } from "./race.js";
 import { rememberLoss, resetThoughts, stepThoughts } from "./thoughts.js";
@@ -68,7 +68,7 @@ export function locate(work: Descent, at: Float64Array): void {
   CASE.spur = -1;
   // Sound follows the listener back uphill, independent of story progress.
   CASE.space = CASE.water = 0;
-  CASE.depth = waterDepth(work, s, d, CASE.lift[1]!);
+  CASE.depth = waterDepthAt(work, at, CASE.lift);
   for (let i = 0; i < work.vaults.length; i++) {
     const v = work.vaults[i]!;
     const t = Math.max(0, 1 - ((s - v.s) * (s - v.s) + (d - v.d) * (d - v.d)) / 144);

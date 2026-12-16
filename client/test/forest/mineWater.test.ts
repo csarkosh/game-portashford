@@ -1,7 +1,11 @@
 import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { descentMaze } from "../../src/sim/forest/descent.js";
-import { BANK, LANDING, PUMP, WetSteps, shore, wadePace, waterDepth } from "../../src/game/forest/mineInside/water.js";
+import { BANK, LANDING, PUMP, WetSteps, shore, wadePace, waterDepthAt } from "../../src/game/forest/mineInside/water.js";
+
+function waterDepth(work: Parameters<typeof waterDepthAt>[0], s: number, d: number, drained: number) {
+  return waterDepthAt(work, new Float64Array([s,d]), new Float64Array([0,drained]));
+}
 
 describe("boot contact in the workings", () => {
   const work = descentMaze(78, 236).descent!;

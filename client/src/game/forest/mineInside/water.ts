@@ -22,11 +22,13 @@ export function coverage(u: number, v: number, x: number, z: number): number {
 
 function puddle(s: number, d: number, x: number, z: number, size: number, depth: number): number {
   const u = s - x, v = d - z;
-  if (Math.abs(u) > size * 1.05 || Math.abs(v) > size * 1.05) return 0;
   return depth * coverage(u / size, v / size, x, z);
 }
 
-export function waterDepth(work: Descent, s: number, d: number, drained: number): number {
+// Pass existing buffers on the frame path so V8 need not box three
+// floating point arguments per sample when inlining is disabled.
+export function waterDepthAt(work: Descent, at: Float64Array, lift: Float64Array): number {
+  const s = at[0]!, d = at[1]!, drained = lift[1]!;
   const pump = work.landings[1]!;
   const x = Math.abs(s - pump.s), z = d - pump.d;
   const basin = x < 4.54 && Math.abs(z) < 4.54;
@@ -39,10 +41,12 @@ export function waterDepth(work: Descent, s: number, d: number, drained: number)
   }
   for (let i = 2; i <= 3; i++) {
     const q = work.landings[i]!;
+    if (Math.abs(s - q.s) > LANDING * 1.05 || Math.abs(d - q.d) > LANDING * 1.05) continue;
     const depth = puddle(s, d, q.s, q.d, LANDING, LANDING_DEPTH);
     if (depth > 0) return depth;
   }
   const b = work.spurs[3]!;
+  if (Math.abs(s - b.s) > SPUR * 1.05 || Math.abs(d - b.d) > SPUR * 1.05) return 0;
   if (Math.abs(s - b.s) < .9 && Math.abs(d - b.d) < 4.26) return 0;
   return puddle(s, d, b.s, b.d, SPUR, SPUR_DEPTH);
 }
