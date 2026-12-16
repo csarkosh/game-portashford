@@ -1,4 +1,6 @@
 import "../../src/terrain.js";
+import { downloaded } from "../../src/downbelow/transfers.js";
+import { mineTouchPrompt, MINE_WORDS as W } from "../../src/game/forest/mineInside/words.js";
 import { mineLayers } from "../../src/downbelow/layers.js";
 import { describe, it, expect, vi } from "vitest";
 import { seedFromToken } from "@csarkosh/engine/game/seed";
@@ -24,6 +26,27 @@ import { mineDesign } from "../../src/sim/inside/designs/mine.js";
 import { manyMines } from "./mines.js";
 
 describe("solo mine case", () => {
+  it("counts only new transfers for the current descent, including deferred code", () => {
+    const base = "https://example.org/downbelow/";
+    const entries = [
+      { startTime: 10, name: base + "title.mp4", transferSize: 1800 },
+      { startTime: 20, name: base + "session.js", transferSize: 320 },
+      { startTime: 30, name: base + "cached.webp", transferSize: 0 },
+      { startTime: 40, name: "https://example.org/portashford/town.js", transferSize: 2400 },
+      { startTime: 50, name: base + "lift.mp4", transferSize: 1500 },
+    ];
+    expect(downloaded(entries, 20, base)).toBe(1820);
+    expect(downloaded(entries, 51, base)).toBe(0);
+  });
+
+  it("gives touch players controls they can use without changing story lines", () => {
+    for (const line of [W.brake, W.drain, W.power, W.examine, W.examineAgain, W.checkLift, W.take, W.fit]) {
+      expect(mineTouchPrompt(line)).toMatch(/^Tap to /);
+    }
+    expect(mineTouchPrompt(W.stance)).toBe(W.standingLabel);
+    expect(mineTouchPrompt(W.crawl)).toBe(W.touchCrawl);
+    expect(mineTouchPrompt(W.run)).toBe(W.run);
+  });
   it("places quiet thoughts on the descent, holding on pause and skipping repeated or unseen rooms", () => {
     const seed = seedFromToken("qabtrmqem"), spawn = townStart(seed);
     openWorking(seed, nearestOpenMine(seed, spawn.x, spawn.z, 12)!.id);

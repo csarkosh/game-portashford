@@ -1,3 +1,4 @@
+import { downloaded } from "./transfers.js";
 import { setGameIdentity } from "@csarkosh/engine/identity";
 import { readChoice, writeChoice, pageStorage, parseTierOverride, type TierChoice } from "@csarkosh/engine/game/tierChoice";
 import type { Opening } from "@csarkosh/engine/game/pageGame";
@@ -103,16 +104,6 @@ export function title(container: HTMLElement, play: () => void, choose?: (choice
   root.append(panel, dialog);
   container.append(root);
   return { dispose() { disposePanel?.(); stop(); } };
-}
-
-// Resource Timing measures the actual transfers during this visit, including
-// lazy chunks. Cached files contribute zero. No global Port Ashford manifest.
-export function downloaded(entries: readonly PerformanceResourceTiming[], since: number, base: string) {
-  let bytes = 0;
-  for (const r of entries) {
-    if (r.startTime >= since && r.name.startsWith(base) && r.transferSize > 0) bytes += r.transferSize;
-  }
-  return bytes;
 }
 
 export function loading() {

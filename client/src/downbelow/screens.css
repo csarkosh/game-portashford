@@ -102,6 +102,8 @@ html.downbelow :is(.pausemenu,.db-dialog) select[name=mode]+div { display: none 
 .db-numbers { white-space: pre-wrap; font-variant-numeric: tabular-nums; }
 html.downbelow .pausemenu {
   background: linear-gradient(90deg,#04090df7,#060d13df 44%,#060c1085),radial-gradient(circle,transparent,#04090dd9);
+  /* Keep the menu above the victory fade and inner monologue, below mute. */
+  z-index: 30;
   backdrop-filter: blur(5px); justify-content: flex-start; padding-inline: 8vw;
 }
 html.downbelow .pausemenu .main { justify-self: start; gap: .3em; }
