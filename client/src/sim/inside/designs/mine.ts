@@ -5,6 +5,7 @@
  *
  * Simulation code: the arithmetic of AGENTS.md applies.
  */
+import { grade } from "../../forest/descent.js";
 import type { MinePlan } from "../../forest/mine.js";
 import { CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze } from "../../forest/mineMaze.js";
 import { CHUTE_H, CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, chuteRect, heapRect, mineFittings, type FittingHeap } from "../../forest/mineFittings.js";
@@ -89,6 +90,20 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
     const ch = maze.chambers[i] as MineMaze["chambers"][number];
     marks.push({ name: "chamber" + i, s: cellS(floor((ch.c0 + ch.c1) / 2)), d: cellS(floor((ch.r0 + ch.r1) / 2)), y: 0 });
   }
+  const work = maze.descent;
+  if (work) {
+    for (let i = 0; i < blocks.length; i++) blocks[i] = { ...blocks[i]!, y0: -38, y1: 7 };
+    blocks.push(...work.gates, ...work.machines,...work.beams);
+    work.vaults.forEach((v,i)=>{
+      const s=v.s-v.dir*7.5;
+      marks.push({name:"grotto"+i,s,d:v.d,y:grade(work,s,v.d)});
+    });
+    for (const m of marks) m.y = grade(work,m.s,m.d);
+    for (let j=0;j<4;j++) {
+      const q=work.landings[j]!;
+      marks.push({name:"landing"+j,s:q.s,d:q.d,y:q.y});
+    }
+  }
   return {
     name: "mine",
     legacy: false,
@@ -99,7 +114,7 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
     doorWidth: 1.4,
     doorHead: 1.9,
     arrive: { s: cellS(MOUTH_COL), d: MINE_ARRIVE_D },
-    surfaces: [{ kind: "floor", s0: 0, s1: MINE_BOX, d0: 0, d1: MINE_BOX, y: 0 }],
+    surfaces: work?.floors ?? [{ kind: "floor", s0: 0, s1: MINE_BOX, d0: 0, d1: MINE_BOX, y: 0 }],
     blocks,
     walls: [],
     slabs: [],

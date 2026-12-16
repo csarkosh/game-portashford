@@ -7,6 +7,7 @@
  * It writes `WATCH_SEEN` (`watchSeen.ts`) each frame: whether it is shown, how far up, and where the lit screen's bounding square is in the view, for the page to draw the map on.
  * The arm is on foot's alone: in a car (`ridePhase` not 0) it is not drawn, and a door's dark screen hides it, as it hides the right arm.
  */
+import { HAND_SWITCH } from "./handSwitch.js";
 import { setMeshVisible, type Mesh } from "@babylonjs/lite";
 import type { HandFrame, HandHost } from "./handParts.js";
 import { LEFT_FILE, disposeArm, loadArm, type ArmPart } from "./handModels.js";
@@ -47,7 +48,7 @@ export function createWatchParts(host: HandHost, made: readonly ArmPart[]): Watc
     cost,
     drawn: () => (shown ? meshes.length : 0),
     frame(f) {
-      const hidden = handHidden(f.ridePhase, f.insidePhase, f.roomUndrawn);
+      const hidden = HAND_SWITCH.barred || handHidden(f.ridePhase, f.insidePhase, f.roomUndrawn);
       const want = !hidden && WATCH_SEEN.on;
       stepWatch(state, { dt: f.dt, want, hidden, speed: f.speed, sprinting: f.sprinting, yaw: f.eye.yaw, pitch: f.eye.pitch, clear: pose.shown || want ? clearAhead(host.blocked, f.eye.x, f.eye.y, f.eye.z, f.axes, f.insidePhase) : 1, aspect: f.aspect, bob: SWAY_INPUT.scale / TUNED_SCALE }, pose);
       WATCH_SEEN.shown = pose.shown;

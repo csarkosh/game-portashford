@@ -55,6 +55,8 @@ export type LayerFiles = {
   /** What the warning says when the set does not load: "the town's textures", and what stays as it was. */
   readonly what: string;
   readonly layers: readonly { readonly index: number; readonly color: string; readonly data: string }[];
+  /** Sparse sets preserve the shared material indices while fetching only the layers used. */
+  readonly depth?: number;
   readonly colorSize: number;
   readonly dataSize: number;
 };
@@ -102,6 +104,7 @@ export function createTownTextures(engine: EngineContext, low: boolean, signal: 
 
 /** Pixels a set's loading may start from, and where it may hand the pixels it decoded. */
 export type LayerKeep = {
+  progress?: (pending: number, total: number) => void;
   /** Every layer's pixels already decoded, in the arrays' own order: uploaded at once, nothing fetched. */
   had?: { color: Uint8Array; data: Uint8Array } | null;
   /** Pixels being decoded ahead, not in yet: waited for, and uploaded where they come; the set decodes its own where they come to nothing. */
@@ -116,7 +119,7 @@ export type LayerKeep = {
  */
 export async function decodeLayers(files: LayerFiles, signal: AbortSignal, each: () => void = () => undefined): Promise<{ color: Uint8Array; data: Uint8Array }> {
   const { colorSize, dataSize } = files;
-  const layers = files.layers.length;
+  const layers = files.depth ?? files.layers.length;
   const colorPer = colorSize * colorSize * 4;
   const dataPer = dataSize * dataSize * 4;
   const color = new Uint8Array(colorPer * layers);
@@ -148,10 +151,12 @@ export async function decodeLayers(files: LayerFiles, signal: AbortSignal, each:
  */
 export function createLayerTextures(engine: EngineContext, files: LayerFiles, signal: AbortSignal, landed: (filled: boolean) => void, kept: LayerKeep = {}): TownTextures {
   const { colorSize, dataSize } = files;
-  const layers = files.layers.length;
+  const layers = files.depth ?? files.layers.length;
   const color = createTexture2DArray(engine, colorSize, colorSize, layers, { mipMaps: true, srgb: true });
   const data = createTexture2DArray(engine, dataSize, dataSize, layers, { mipMaps: true, srgb: false });
-  let left = layers * 2;
+  const total = files.layers.length * 2;
+  let left = total;
+  kept.progress?.(left, total);
   // Set once the load has settled: a worker still running after a failure goes on counting down, which is no business of whoever asks what is left.
   let settled = false;
   const colorPer = colorSize * colorSize * 4;
@@ -166,6 +171,7 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
     }
     if (had != null && had.color.byteLength === colorPer * layers && had.data.byteLength === dataPer * layers) {
       left = 0;
+      kept.progress?.(left, total);
       awayMark("imagesHad");
       updateTexture2DArrayFromPixels(engine, color, had.color);
       updateTexture2DArrayFromPixels(engine, data, had.data);
@@ -173,7 +179,10 @@ export function createLayerTextures(engine: EngineContext, files: LayerFiles, si
       kept.keep?.(had.color, had.data);
       return true;
     }
-    const { color: colorBytes, data: dataBytes } = await decodeLayers(files, signal, () => left--);
+    const { color: colorBytes, data: dataBytes } = await decodeLayers(files, signal, () => {
+      left--;
+      if (!settled && !signal.aborted) kept.progress?.(left, total);
+    });
     signal.throwIfAborted();
     updateTexture2DArrayFromPixels(engine, color, colorBytes);
     updateTexture2DArrayFromPixels(engine, data, dataBytes);

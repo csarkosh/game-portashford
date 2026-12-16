@@ -22,6 +22,7 @@ export const CAVED = 4;
 
 export type MineChamber = { readonly c0: number; readonly r0: number; readonly c1: number; readonly r1: number; readonly depth: number };
 export type MineMaze = {
+  readonly descent?: import('./descent.js').Descent;
   readonly kind: Uint8Array;
   readonly depth: Int16Array;
   readonly chambers: readonly MineChamber[];

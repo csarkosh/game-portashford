@@ -6,6 +6,10 @@ You’re a detective on the Washington coast with a file full of paranormal repo
 
 **Port Ashford is in development.** You can play the opening and explore the town today. The first investigation is still to come.
 
+## [There's something down below](https://games.csarko.sh/downbelow)
+
+Follow the rails into an abandoned mine. Listen for movement in the dark and find a way back to daylight. This standalone game shares the mine with Port Ashford. It keeps your detective's progress separate.
+
 ## Spend a day on the waterfront
 
 <p align="center">

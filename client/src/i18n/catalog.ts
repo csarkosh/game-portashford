@@ -13,7 +13,10 @@
 import * as WORDS from "../game/words.js";
 import * as PEOPLE from "../game/peopleWords.js";
 import { TABLES as TALK_TABLES } from "../game/town/talkWords.js";
-import { OPENING_WORDS } from "../game/opening/openingWords.js";
+import { MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../game/forest/mineInside/words.js";
+import { HER_LINES } from "../game/coldOpen/herLines.js";
+import { CREATURE_LINES } from "../game/coldOpen/creatureLines.js";
+import { LOAD_WORDS, OPENING_WORDS } from "../game/opening/openingWords.js";
 import { ENGINE_WORDS } from "@csarkosh/engine/game/engineWords";
 import { GAME_WORDS_ON_ENGINE_SCREENS } from "./settingsWords.js";
 
@@ -24,6 +27,8 @@ export type Kind =
   | "aria"
   /** A line a person in the town says, shown as a caption over their head (nobody is voiced). */
   | "caption"
+  /** A voiced line at the foot of the screen, including the two voices in the opening. */
+  | "subtitle"
   /** A closed caption of a sound with no speaker, at the foot of the screen. */
   | "heard"
   /** A line of lettering painted on a sign, a notice or a door's plate in the town. */
@@ -305,6 +310,17 @@ function wordEntries(): Entry[] {
     if (typeof value !== "string" || KEPT.has(name)) continue;
     out.push({ text: value, kind: ARIA.has(name) ? "aria" : CAPTION_WORDS.has(name) ? "caption" : HEARD_WORDS.has(name) ? "heard" : "ui", context: WORD_CONTEXT[name] ?? name });
   }
+  for (const text of Object.values(MINE_THOUGHTS)) out.push({ text, kind: "subtitle", context: "A woman's private thought in the mine. First person. Sadness and confusion give way to quiet resolve." });
+  for (const text of Object.values(MINE_SOUNDS)) out.push({ text, kind: "heard", context: "Short closed caption for a sound in an abandoned mine." });
+  for (const [name, text] of Object.entries(MINE_WORDS)) {
+    const context = name.endsWith("Label") ? "Tooltip and accessible label of the mine posture button."
+      : "Brief mine investigation or stealth HUD line. The cage is a mine lift. Keep the physical C key.";
+    out.push({ text, kind: "ui", context });
+  }
+  for (const text of Object.values(LOAD_WORDS)) out.push({ text, kind: "ui", context: "Loading step or progress counter. Keep the slots." });
+  for (const { caption: text } of HER_LINES) out.push({ text, kind: "subtitle", context: "A frightened young woman walking home at dusk." });
+  for (const { caption: text } of CREATURE_LINES) out.push({ text, kind: "subtitle", context: "The creature taunting the young woman as she walks." });
+  for (const text of WORDS.DRIVE_IN_SENTENCES) out.push({ text, kind: "subtitle", context: "The detective going over the case aloud while driving into town." });
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });
   out.push({ text: OPENING_WORDS.waiting, kind: "ui", context: "A loading step that has not started yet (beside the step's name). One word." });
   out.push({ text: OPENING_WORDS.start, kind: "ui", context: "The button in the middle of the finished loading screen: clicking it starts the game. A short imperative, like a game's title screen." });

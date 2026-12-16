@@ -13,6 +13,12 @@ describe('the engine site tool', () => {
     ]);
   });
 
+  it('keeps the standalone build and its rules inside the mine prefix', () => {
+    const args = siteDeployArgs({ project: 'p', site: 's', path: '/downbelow', tag: 'abc1234', channel: null, dryRun: false });
+    expect(args.slice(-4)).toEqual(['--rules', 'tools/deploy/downbelow.rules.json', '--message', 'downbelow abc1234']);
+    expect(existsSync(root(args.at(-3)))).toBe(true);
+  });
+
   it('adds the channel and the dry run where asked, before the message', () => {
     const args = siteDeployArgs({ project: 'p', site: 's', path: '/portashford', tag: 'abc1234-dirty', channel: 'try-it', dryRun: true });
     expect(args.slice(-5)).toEqual(['--channel', 'try-it', '--dry-run', '--message', 'portashford abc1234-dirty']);

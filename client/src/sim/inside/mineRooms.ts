@@ -12,7 +12,8 @@
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { minePlan } from "../forest/mine.js";
 import { MINE_CELL } from "../forest/mineSite.js";
-import { MOUTH_COL, mineMaze } from "../forest/mineMaze.js";
+import { descentMaze } from "../forest/descent.js";
+import { MOUTH_COL, mineMaze, type MineMaze } from "../forest/mineMaze.js";
 import { FOREST_ORIGIN_X } from "../forest/tunables.js";
 import { mineDesign, MINE_BOX, MINE_CEILING, cellS } from "./designs/mine.js";
 import { DOOR_HEIGHT, DOOR_OUT, DOOR_SIDE, solidsOf, type InsideRoom } from "./rooms.js";
@@ -64,7 +65,16 @@ export function dropMineRooms(): void {
 /** How many mine rooms are kept (a test's count: a cell with no mine, or a gated one, adds none). */
 export const mineRoomCount = (): number => made;
 
-function makeRoom(seed: number, place: number): InsideRoom | null {
+// Solo case preview. The ordinary room cache, saved worlds and network rules
+// keep their original plans. Only the active case uses the inclined design.
+export const activeWorking: { seed: number; room: InsideRoom | null; maze: MineMaze | null } = { seed: 0, room: null, maze: null };
+export function openWorking(seed: number, place: number, layout = 0): void {
+  activeWorking.seed = seed;
+  activeWorking.maze = null;
+  activeWorking.room = place === 0 ? null : makeRoom(seed, place, true, layout);
+}
+
+function makeRoom(seed: number, place: number, inclined = false, layout = 0): InsideRoom | null {
   const id = place - MINE_PLACE;
   const q = floor(id / SPAN);
   const mi = q - MINE_CELL_BIAS;
@@ -72,7 +82,8 @@ function makeRoom(seed: number, place: number): InsideRoom | null {
   if (mi < 0) return null;
   const plan = minePlan(seed, mi, mj);
   if (plan === null || plan.closure !== 0) return null;
-  const maze = mineMaze(seed, plan.hash);
+  const maze = inclined ? descentMaze(seed, plan.hash, layout) : mineMaze(seed, plan.hash);
+  if (inclined) activeWorking.maze = maze;
   const design = mineDesign(maze, plan);
   const p = plan.portal;
   // `t` is the right-hand turn of `n` the town's rooms use: (-nz, nx).
@@ -106,6 +117,7 @@ function makeRoom(seed: number, place: number): InsideRoom | null {
 
 /** The room of a mine's id, or undefined: no mine in the cell, or a gated one, or no well-formed id. Cached by place for the seed last asked. */
 export function mineRoomOf(seed: number, place: number): InsideRoom | undefined {
+  if (activeWorking.room?.id === place && activeWorking.seed === seed) return activeWorking.room;
   if (seed !== roomsSeed) {
     ROOMS.clear();
     roomsSeed = seed;

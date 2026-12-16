@@ -28,6 +28,8 @@ vi.mock("@csarkosh/engine/game/loadReadout", async (original) => {
 import { createFootage, openingFootageUrls, type Footage } from "../../src/game/opening/footage.js";
 import { OPENING_STYLE } from "../../src/game/landing.js";
 import { HOLD_BAR, createOpening, pageResources, resourcePath, startLoadCheck, type PortAshtonOpening, type ResourceEntry } from "../../src/game/opening/opening.js";
+import { setLanguage } from "../../src/i18n/tr.js";
+import { createReadoutView } from "../../src/game/opening/readoutView.js";
 import { OPENING_WORDS } from "../../src/game/opening/openingWords.js";
 import { ARRIVAL_MS } from "../../src/game/opening/openingModel.js";
 import { LOADING_CLASS } from "../../src/game/chrome.js";
@@ -201,6 +203,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setLanguage("en", null);
   delete (StandInElement.prototype as { requestPointerLock?: unknown }).requestPointerLock;
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -941,4 +944,26 @@ describe("the turn over the load", () => {
     s.opening.end();
     expect(turning.size).toBe(0);
   });
+});
+
+it("localizes engine loading labels and lets the language reorder counters", () => {
+  const doc = installStandInDom();
+  setLanguage("ja", { words: {
+    "Checking what's new": "更新を確認中",
+    "Building {name}": "{name} を構築中",
+    "Preparing the graphics": "準備中",
+    "{done} prepared": "{done} 件準備完了",
+    "{done} of {total} MB": "{total} MB 中 {done} MB",
+    "{done} of {total}": "{total} 件中 {done} 件",
+  } });
+  const view = createReadoutView({ waiting: "待機中" }, doc as unknown as Document);
+  view.paint({ bar: 0.25, lines: [
+    { step: "check", label: "Checking what's new", detail: "", state: "done" },
+    { step: "download", label: "ダウンロード中", detail: "1.5 of 12 MB", state: "now" },
+    { step: "graphics", label: "Preparing the graphics", detail: "3 prepared", state: "now" },
+    { step: "build", label: "Building Port Ashford", detail: "5 of 12", state: "now" },
+  ] });
+  const root = view.root as unknown as StandInElement;
+  expect(root.querySelectorAll("span.label").map((el) => el.textContent)).toEqual(["更新を確認中", "ダウンロード中", "準備中", "Port Ashford を構築中"]);
+  expect(root.querySelectorAll("span.detail").map((el) => el.textContent)).toEqual(["", "12 MB 中 1.5 MB", "3 件準備完了", "12 件中 5 件"]);
 });

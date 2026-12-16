@@ -1,8 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StandInElement, asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
+import { setLanguage } from "../../src/i18n/tr.js";
+import { HAND_SWITCH, barTorch, resetHand, toggleTorch } from "../../src/game/hand/handSwitch.js";
+import { toggleWatch } from "../../src/game/hand/watchSeen.js";
+import { flashChoice } from "../../src/game/flashing.js";
+import { RACE, resetRace } from "../../src/game/forest/mineInside/race.js";
+import { mineThought, resetThoughts } from "../../src/game/forest/mineInside/thoughts.js";
+import { MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../../src/game/forest/mineInside/words.js";
 import { createWalkHud } from "../../src/hud.js";
 import { MAP_AHEAD } from "../../src/game/driveIn/mapAhead.js";
 import { HORN_LABEL, SPORT_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
+import { PRONE, resetSneak, SNEAK } from "../../src/game/forest/mineInside/stealth.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { SPORT, setDriving } from "../../src/game/car/sportMode.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
@@ -10,9 +18,14 @@ import type { MapFrame } from "../../src/game/map/mapFeed.js";
 import { CSS as MAP_CSS } from "../../src/game/map/mapCss.js";
 
 afterEach(() => {
+  resetThoughts();
+  resetRace();
+  setLanguage("en", null);
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   resetWatch();
+  resetSneak();
+  resetHand();
   HORN_HELD.button = false;
 });
 
@@ -22,6 +35,124 @@ const made = (hooks: { onPause(): void } | null = null): { container: StandInEle
   doc.body.append(container);
   return { container, hud: createWalkHud(asHtml(container), hooks) };
 };
+
+describe("mine posture control", () => {
+  it("styles localized sound, danger and ordinary instructions independently, respecting calm mode", () => {
+    setLanguage("es", { words: { [MINE_SOUNDS.breath]: "Un suspiro" } });
+    const { container, hud } = made({ onPause: () => undefined });
+    const heard = container.querySelectorAll("div.heard")[1]!;
+    const prompt = container.querySelector("div.prompt")!;
+    const calm = vi.spyOn(flashChoice, "calm").mockReturnValue(false);
+    hud.setHeard(MINE_SOUNDS.breath);
+    expect(heard.textContent).toBe("Un suspiro");
+    expect(heard.classList.contains("dread")).toBe(true);
+    hud.setPrompt(MINE_WORDS.cover);
+    expect(prompt.classList.contains("danger")).toBe(true);
+    expect(prompt.classList.contains("unsettled")).toBe(true);
+    hud.setPrompt(MINE_WORDS.crawl);
+    expect(prompt.classList.contains("danger")).toBe(false);
+    expect(prompt.classList.contains("unsettled")).toBe(false);
+    calm.mockReturnValue(true);
+    hud.setHeard(MINE_SOUNDS.cry);
+    expect(heard.classList.contains("danger")).toBe(true);
+    expect(heard.classList.contains("unsettled")).toBe(false);
+    hud.setHeard("No!");
+    expect(heard.classList.contains("mine-line")).toBe(false);
+    hud.dispose();
+  });
+  it("shows proximity on the sound line and clears white smoothly after escape", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    expect(container.querySelector("div.lift-clock")).toBeNull();
+    const line = container.querySelectorAll("div.heard")[1]!;
+    RACE.monster = true;
+    RACE.distance = 25;
+    hud.setHeard(MINE_SOUNDS.near);
+    const far = line.style.fontSize;
+    RACE.distance = 3;
+    hud.setHeard(MINE_SOUNDS.near);
+    expect(line.style.fontSize).not.toEqual(far);
+    expect(line.classList.contains("approach")).toBe(true);
+    RACE.monster = false;
+    RACE.dawn = 1;
+    hud.setHeard(MINE_SOUNDS.cage);
+    expect(line.classList.contains("approach")).toBe(false);
+    const dawn = container.querySelector("div.mine-dawn")!;
+    expect(dawn.style.opacity).toBe("1");
+    expect(document.body.classList.contains("mine-white")).toBe(true);
+    resetRace();
+    hud.setHeard(null);
+    expect(dawn.style.opacity).toBe("0");
+    expect(dawn.classList.contains("clearing")).toBe(true);
+    expect(document.body.classList.contains("mine-white")).toBe(false);
+    RACE.dawn = 1;
+    hud.setHeard(null);
+    hud.dispose();
+    expect(document.body.classList.contains("mine-white")).toBe(false);
+  });
+  it("keeps the translated thought separate from sound captions", () => {
+    setLanguage("es", { words: { [MINE_THOUGHTS.goal]: "Al fondo." } });
+    const { container, hud } = made({ onPause: () => undefined });
+    mineThought.line = MINE_THOUGHTS.goal;
+    hud.setHeard(MINE_SOUNDS.step);
+    const el = container.querySelector("div.mine-thought")!;
+    expect(el.textContent).toBe("Al fondo.");
+    expect(el.classList.contains("present")).toBe(true);
+    mineThought.line = null;
+    hud.setHeard(MINE_SOUNDS.step);
+    expect(el.classList.contains("present")).toBe(false);
+    hud.dispose();
+  });
+  it("translates the posture button, case messages and both subtitle voices at display time", () => {
+    setLanguage("es", { words: {
+      [MINE_WORDS.standingLabel]: "Agacharse",
+      [MINE_WORDS.crouchingLabel]: "Levantarse",
+      [MINE_WORDS.proneLabel]: "Tumbado",
+      [MINE_WORDS.crawl]: "Arrástrate",
+      [MINE_WORDS.retry]: "Te ha visto.",
+      "I see you.": "Te veo.",
+      "No!": "¡No!",
+    } });
+    const { container, hud } = made({ onPause: () => undefined });
+    const button = container.querySelector("button.stance") as StandInElement;
+    SNEAK.enabled = true;
+    SNEAK.room = 0;
+    for (const [stance, label] of [[0, "Agacharse"], [1, "Levantarse"], [PRONE, "Tumbado"]] as const) {
+      SNEAK.stance = stance;
+      hud.setHorn(false, false, false);
+      expect(button.getAttribute("aria-label")).toBe(label);
+      expect(button.getAttribute("aria-keyshortcuts")).toBe("C");
+    }
+    hud.setPrompt(MINE_WORDS.crawl);
+    hud.flash(MINE_WORDS.retry, 1800);
+    expect(container.querySelector("div.prompt")?.textContent).toBe("Arrástrate");
+    expect(container.querySelector("div.flash")?.textContent).toBe("Te ha visto.");
+    hud.setHeardThey("I see you.");
+    hud.setHeard("No!");
+    expect(container.querySelectorAll("div.heard").map((el) => el.textContent)).toEqual(["Te veo.", "¡No!"]);
+    hud.dispose();
+  });
+
+  it("shares the horn slot on foot, shows the current pose and clears when the mine closes", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const button = container.querySelector("button.stance") as StandInElement;
+    expect(button.classList.contains("shown")).toBe(false);
+    SNEAK.enabled = true;
+    SNEAK.room = 0;
+    hud.setHorn(false, false, false);
+    expect(button.classList.contains("shown")).toBe(true);
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("C");
+    expect(button.querySelector("span.key")?.textContent).toBe("C");
+    SNEAK.stance = PRONE;
+    hud.setHorn(false, true, false);
+    expect(button.classList.contains("tap")).toBe(true);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.getAttribute("aria-label")).toContain("Prone");
+    resetSneak();
+    hud.setHorn(true, false, false);
+    expect(button.classList.contains("shown")).toBe(false);
+    hud.dispose();
+  });
+});
 
 describe("the HUD's Pause button, as Day Hike's is", () => {
   it("shows the bars and the key that pauses, pauses when pressed, and goes on null", () => {
@@ -143,6 +274,33 @@ describe("the HUD's map button", () => {
     const root = container.children[1] as StandInElement;
     const order = root.children.map((c) => c.className);
     expect(order.indexOf("lamp")).toBeLessThan(order.indexOf("mapbtn"));
+    hud.dispose();
+  });
+
+  it("puts both switches away through a mine pause and restores the previous settings on exit", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const map = container.querySelector("button.mapbtn")!;
+    toggleTorch();
+    toggleWatch();
+    hud.setLampKind("lamp");
+    hud.setLamp({ key: "F", on: true });
+    hud.setMap(frame());
+    expect(hud.lamp()).not.toBeNull();
+    barTorch(true);
+    for (const engaged of [true, false, true]) {
+      hud.setMap(frame({ engaged, touch: true }));
+      expect(map.classList.contains("shown")).toBe(false);
+      expect(asHtml(map)).toHaveProperty("disabled", true);
+      expect(hud.lamp()).toBeNull();
+      toggleWatch();
+      toggleTorch();
+      expect(WATCH_SEEN.on && HAND_SWITCH.on).toBe(true);
+    }
+    barTorch(false);
+    hud.setMap(frame());
+    expect(map.classList.contains("shown")).toBe(true);
+    expect(asHtml(map)).toHaveProperty("disabled", false);
+    expect(hud.lamp()?.on).toBe(true);
     hud.dispose();
   });
 

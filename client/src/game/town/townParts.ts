@@ -89,7 +89,9 @@ import { roomDrawn } from "../insideReady.js";
 import { createInsideParts, hidesTown, insidePeople, whereOf, type InsideParts } from "./insideParts.js";
 import { createVillageSpares, type VillageSpares } from "./villagePeople.js";
 import { createVillageStanders, type VillageStanders } from "./villageStanders.js";
-import { fitsInRoom, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
+import { RACE, racing } from "../forest/mineInside/race.js";
+import { SNEAK } from "../forest/mineInside/stealth.js";
+import { fitsInRoom, isMinePlace, roomOf, SITTING, WASHING, type Inside } from "../../sim/inside/rooms.js";
 import { WALKER_KEY, createPeopleParts, type PeopleParts, type PlacedPerson } from "./peopleParts.js";
 import { newDazzle, shieldOf, stepDazzle, type DazzleSet } from "./peopleDazzle.js";
 import { fenceHolds, newFence, stepFence } from "./peopleFence.js";
@@ -370,6 +372,7 @@ export const townPartsWith = (
   /** Where the car the local player is in was drawn at the last frame. */
   const shotCar = { x: NaN, z: NaN };
   const chaseLook = { yaw: 0, pitch: 0, behind: false };
+  const liftShot = { fov: 0, centre: { x: 0, z: 0 }, coverAtEye: false };
   const chaseShot = { fov: 0 as number | null, centre: { x: 0, z: 0 }, coverAtEye: false };
   const chaseSeen = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, fov: 0, seated: 0, pulled: 0, shot: NO_SHOT };
   // The view's own keys (`../car/viewKeys.ts`): C looks behind, V is the cinematic view (`../car/cineCamera.ts`), which is cut to and from and
@@ -1206,6 +1209,7 @@ export const townPartsWith = (
         const seat = (local as { inside?: Inside }).inside;
         eyeDrop = stepEyeDrop(eyeDrop, !hidden && phase === SITTING && seat !== undefined ? dropFor(seat.place, seat.spot) : 0, dt);
         pose.y -= eyeDrop;
+        if(!hidden && SNEAK.drop && seat && isMinePlace(seat.place)) pose.y -= SNEAK.drop;
         // A sip tips the head back as the glass comes up; a bite brings it level (`../needs/sips.ts`).
         if (phase === SITTING && sip.lift > 0) pose.pitch += ((sipDrink ? SIP_PITCH : BITE_PITCH) - pose.pitch) * sip.lift * 0.85;
         pose.pitch += sway.pitch;
@@ -1215,6 +1219,20 @@ export const townPartsWith = (
         pose.yaw += DRUNK_VIEW.yaw;
         // Going to sleep and waking (`../needs/sleepView.ts`): the eye taken down onto the bed, last of all.
         sleepPose(pose);
+        if (RACE.phase && !racing() && seat && isMinePlace(seat.place)) {
+          pose.yaw = RACE.yaw;
+          pose.pitch = RACE.pitch;
+          pose.roll = RACE.roll;
+          if (RACE.camera) {
+            pose.x = RACE.x;
+            pose.y = RACE.y;
+            pose.z = RACE.z;
+          }
+          liftShot.centre.x = pose.x;
+          liftShot.centre.z = pose.z;
+          liftShot.fov = host.lens.fov * RACE.zoom;
+          return liftShot;
+        }
         return out;
       }
       armSway.reset();

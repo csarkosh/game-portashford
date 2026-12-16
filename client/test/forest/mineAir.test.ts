@@ -77,6 +77,26 @@ class FakeContext {
   }
 }
 
+import { MINE_AIR_URLS } from "../../src/game/forest/mineInside/mineAirFiles.js";
+import { CASE } from "../../src/game/forest/mineInside/case.js";
+it("plays no continuous recording in the solo case, even after audio unlocks", () => {
+  const r = rig();
+  CASE.visit = 1;
+  try {
+    r.air.frame(true, 1, 1);
+    r.air.frame(true, 0.6, 0);
+    expect(r.fetched).toEqual([]);
+    expect(r.ctx.sources).toHaveLength(0);
+  } finally {
+    CASE.visit = 0;
+    r.air.dispose();
+  }
+});
+it("ships the cave drips without the continuous tunnel wind", () => {
+  expect(MINE_AIR_URLS.air).toBeUndefined();
+  expect(MINE_AIR_URLS.drips).toBeTruthy();
+});
+
 const URLS = { hum: "/hum.mp3", drips: "/drips.mp3", air: "/air.mp3" };
 
 function rig(urls: MineAirDeps["urls"] = URLS, failFetch = false) {

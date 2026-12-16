@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
+import { ShoulderSmoke } from "../../src/game/forest/mineScare/smoke.js";
 import { describe, expect, it } from "vitest";
 import { CAVE_LAMPS_MOST, caveDarkPlugin, caveLampsOf, writeCaveLamps } from "../../src/game/forest/caveMaterial.js";
 
@@ -29,9 +30,89 @@ describe("the cave plugin's lamps", () => {
     expect(code).toContain("caveHalo=caveHalo+");
   });
 
-  it("declares seven vec4 fields", () => {
+  it("keeps the feet and rock still while the chest and jaw follow the mine clock", () => {
+    const vertex = caveDarkPlugin().getCustomCode?.("vertex")?.CUSTOM_VERTEX_UPDATE_WORLDPOS ?? "";
+    expect(vertex).toContain("townWear.y >= 13.0");
+    expect(vertex).toContain("position.y > 0.97");
+    expect(vertex).toContain("material.caveLampTint.w");
+    expect(vertex).toContain("brChin * brExhale");
+    expect(vertex).not.toContain("//");
+  });
+
+  it("clips the ground haze to the visible ray and follows the graded floor and lamp levels", () => {
+    const code = caveDarkPlugin().getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
+    expect(code).toContain("material.caveGrade");
+    expect(code).toContain("material.caveMist");
+    expect(code).toContain("min(waFar,22.0)");
+    expect(code).toContain("waScatter=waLamp.w");
+    expect(code).toContain("waBounce=waBounce+waScatter");
+    expect(code).toContain("mix(waView,waMistLight,waOpacity)");
+  });
+
+  it("clips the rising smoke to cover and masks the skin after rim lighting", () => {
+    const fragment = caveDarkPlugin().getCustomCode?.("fragment");
+    expect(fragment?.CUSTOM_FRAGMENT_DEFINITIONS).toContain("fn brineMist(");
+    const code = fragment?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
+    expect(code).toContain("shEnd=min(waFar,");
+    expect(code).toContain("if(shEnd>shNear)");
+    expect(code).toContain("shH=4.76+1.84*material.cavePose.z");
+    const coat = code.indexOf("waView=mix(waView,waTint*");
+    const ink = code.indexOf("waView=mix(waView,black,ink*weight)");
+    expect(code).toContain("if(shSkin && tsWearV.y<13.38)");
+    expect(coat).toBeGreaterThan(code.indexOf("waView=waView+rim"));
+    expect(ink).toBeGreaterThan(coat);
+    expect(code.indexOf("waView=mix(waView,shSmoke,shVeil)")).toBeGreaterThan(ink);
+  });
+
+  it("holds old smoke in world axes through a turn and resets it on flicker relocation", () => {
+    const smoke = new ShoulderSmoke();
+    const origin: number[] = [], drift: number[] = [], wake: number[] = [];
+    const tick = (yaw: number, dt = 1/60, x = 0) => smoke.step(dt, yaw, x, 0, false, origin, drift, wake);
+    tick(0);
+    const previous = [...wake];
+    tick(Math.PI / 2);
+    expect(origin[1]).toBeCloseTo(-.49);
+    expect(wake).toEqual(previous);
+    for (let n = 0; n < 15; n++) tick(Math.PI / 2);
+    // The younger puff has started moving but still trails the shoulder.
+    expect(drift[0]).toBeLessThan(previous[0]!);
+    expect(drift[0]).toBeGreaterThan(origin[0]!);
+    expect(drift[1]).toBeLessThan(previous[1]!);
+    expect(wake).toEqual(previous);
+    const held = [...drift];
+    tick(-1, 0);
+    expect(drift).toEqual(held);
+    for (let n = 0; n < 30; n++) tick(Math.PI / 2);
+    expect(wake[0]).toBeCloseTo(.24);
+    tick(0, 1/60, 4);
+    expect(wake).toEqual(previous);
+  });
+
+  it("keeps the same smoke path at 30 and 60 Hz when the heading crosses pi", () => {
+    const simulate = (fps: number) => {
+      const smoke = new ShoulderSmoke();
+      const origin: number[] = [], drift: number[] = [], wake: number[] = [];
+      for (let i = 0; i <= fps; i++) {
+        const yaw = 2.5 + i / fps;
+        smoke.step(1 / fps, yaw > Math.PI ? yaw - 2 * Math.PI : yaw, 0, 0, false, origin, drift, wake);
+      }
+      return [...origin, ...drift, ...wake];
+    };
+    const fast = simulate(60);
+    simulate(30).forEach((value, i) => expect(value).toBeCloseTo(fast[i]!, 5));
+  });
+
+  it("integrates the shaft to the local grade and lights the emitted smoke with the active lamps", () => {
+    const code = caveDarkPlugin().getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
+    expect(code).toContain("waLamp.y-waBase");
+    expect(code).toContain("waOut=min(waFar,");
+    expect(code).toContain("material.caveWake");
+    expect(code).toContain("shLight=shLight+lamp.w");
+  });
+
+  it("declares lamp and body vec4 fields", () => {
     const ubo = caveDarkPlugin().getUniforms?.().ubo ?? [];
-    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint"]);
+    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake"]);
     for (const f of ubo) expect(f.type).toBe("vec4<f32>");
   });
 

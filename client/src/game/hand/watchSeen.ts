@@ -6,6 +6,7 @@
  * the view: its four corners, x across the view from the left (0 to 1) and y down it from the top (0 to 1), in the order top left, top right, bottom right,
  * bottom left as the wearer reads the face. It is only meaningful while `shown`.
  */
+import { HAND_SWITCH } from "./handSwitch.js";
 export type WatchSeen = {
   on: boolean;
   shown: boolean;
@@ -17,7 +18,7 @@ export const WATCH_SEEN: WatchSeen = { on: false, shown: false, raised: 0, quad:
 
 /** Flips the watch's switch (the page's map button calls this too). */
 export function toggleWatch(): void {
-  WATCH_SEEN.on = !WATCH_SEEN.on;
+  if (!HAND_SWITCH.barred) WATCH_SEEN.on = !WATCH_SEEN.on;
 }
 
 /** Puts the watch back down, for when a session ends. */

@@ -53,6 +53,8 @@ function wrapped(s: string, box: number): number {
 /** Where each kind is shown and how much room it has: the HUD's caption boxes (`hud.ts`: 22 em over a head, 28 em at the foot). */
 const ROOM: Partial<Record<Entry["kind"], (en: string, said: string) => string | null>> = {
   caption: (_en, said) => (wrapped(said, 22) > 3 ? `wraps to ${wrapped(said, 22)} lines in the 22 em caption (3 at most)` : null),
+  // The two voiced lines share the 28 em column. The first monologue spans several cues.
+  subtitle: (en, said) => (wrapped(said, 28) > Math.max(2, wrapped(en, 28) + 1) ? "subtitle too long for the caption column" : null),
   heard: (_en, said) => (wrapped(said, 28) > 2 ? `wraps to ${wrapped(said, 28)} lines in the 28 em caption (2 at most)` : null),
   // A button or a HUD line: no more than twice the English, or 14 em, whichever is more.
   ui: (en, said) => (ems(said) > Math.max(14, ems(en) * 2) ? `is ${ems(said).toFixed(1)} em, more than twice the English (${ems(en).toFixed(1)} em)` : null),
@@ -74,6 +76,15 @@ describe("the catalog", () => {
     expect(counts.caption ?? 0).toBeGreaterThan(200);
     expect(counts.sign ?? 0).toBeGreaterThan(80);
     expect(counts.ui ?? 0).toBeGreaterThan(30);
+  });
+
+  it("includes the mine controls and all three voiced sequences", () => {
+    for (const line of ["Click to call the cage", "Get behind cover", "Prone · Tap to crouch"]) {
+      expect(MAIN.some((entry) => entry.text === line), line).toBe(true);
+    }
+    for (const line of ["No!", "I see you.", "Almost at Port Ashford now."]) {
+      expect(MAIN.find((entry) => entry.text === line)?.kind).toBe("subtitle");
+    }
   });
 
   it("lists the check-in's spoken and desk lines as captions, and its two lines at a door as the HUD's", () => {
@@ -129,6 +140,7 @@ describe.each(Object.entries(TABLES))("the %s table", (id, table) => {
       for (const slot of slots(said)) expect(slots(e.text), `${id}: ${e.text}`).toContain(slot);
       // A slot that is a number or a name is always kept: only a word put in for grammar's sake ({session}) may go.
       for (const slot of slots(e.text).filter((s) => s !== "session")) expect(slots(said), `${id}: ${e.text}`).toContain(slot);
+      if (/\bC\b/.test(e.text) && e.context.includes("stealth HUD")) expect(said).toContain("C");
       if (e.kind === "heard") expect(said, `${id}: ${e.text}`).toMatch(/^\[.*\]$/u);
     }
   });

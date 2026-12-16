@@ -20,3 +20,13 @@ export const OPENING_WORDS = {
   /** The loading screen's way out, the button's name. */
   back: "Back",
 } as const;
+
+/** The engine supplies complete English labels and counters. The view localizes them on paint. */
+export const LOAD_WORDS = {
+  check: "Checking what's new",
+  graphics: "Preparing the graphics",
+  build: "Building {name}",
+  progress: "{done} of {total}",
+  size: "{done} of {total} MB",
+  compiled: "{done} prepared",
+} as const;

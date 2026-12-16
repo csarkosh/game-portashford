@@ -12,6 +12,7 @@
  */
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { CAP_R, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
+import { overWater } from "../../../sim/forest/descent.js";
 import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import { CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, type FittingCar, type FittingChute, type FittingHeap, type MineFittings } from "../../../sim/forest/mineFittings.js";
 import { MeshBuilder, hash01, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
@@ -235,7 +236,7 @@ function timberSet(c: Ctx, s: number, d: number, alongS: boolean, id: number, fe
   const xd = alongS ? 1 : 0;
   const o = (h01(c, id, 1) - 0.5) * 0.5;
   const at = (q: number, y: number, along: number): Vec3 => [s + xs * q + as * (o + along), y, d + xd * q + ad * (o + along)];
-  const hc = 1.86 + 0.08 * h01(c, id, 2);
+  const hc = (c.maze.descent ? 5.84 : 1.86) + 0.08 * h01(c, id, 2);
   const leanSide = h01(c, id, 3) < 0.18 ? (h01(c, id, 4) < 0.5 ? -1 : 1) : 0;
   const more = { wear: 0.3, wearKind: "grime" } as const;
   for (const sg of [-1, 1]) {
@@ -288,6 +289,9 @@ function sets(c: Ctx): Foot[] {
     const b = cellOf(hl[k] as number);
     const e = cellOf(hl[k + 1] as number);
     if (kindAt(m, b.c, b.r) !== HAULAGE) continue;
+    // Keep the final sightline clear from the lift to the upper ramp.
+    const cage = m.descent?.landings[3];
+    if (cage && cs(b.r) === cage.d && cage.s - cs(b.c) < 46) continue;
     const alongS = b.r === a.r && b.r === e.r;
     const alongD = b.c === a.c && b.c === e.c;
     if (!alongS && !alongD) continue;
@@ -361,7 +365,17 @@ function track(c: Ctx): void {
       const s: Vec3 = [sStart + px * sg * (GAUGE / 2), railY, dStart + pd * sg * (GAUGE / 2)];
       const e: Vec3 = [sEnd + px * sg * (GAUGE / 2), railY, dEnd + pd * sg * (GAUGE / 2)];
       rails.push({ s, e });
-      pole(c, s, e, 0.032, 5, "metal_aged", iron(li * 2 + sg), { wear: 0.35, wearKind: "grime" });
+      // Break the rails at grade changes so they stay on the sleepers.
+      let start = s;
+      if (c.maze.descent && us !== 0) {
+        const incline = c.maze.descent.floors.find(f => f.kind==="ramp" && dStart >= f.d0 && dStart < f.d1);
+        if (incline) for (const x of us>0?[incline.s0,incline.s1]:[incline.s1,incline.s0]) {
+          const next:Vec3=[x,railY,s[2]];
+          pole(c,start,next,0.032,5,"metal_aged",iron(li*2+sg));
+          start=next;
+        }
+      }
+      pole(c, start, e, 0.032, 5, "metal_aged", iron(li * 2 + sg), { wear: 0.35, wearKind: "grime" });
     }
     ends.push(rails);
     const count = max(1, floor(length / TIE_PITCH));
@@ -462,10 +476,16 @@ function cable(c: Ctx): void {
   for (let k = 1; k < nodes.length; k++) pole(c, nodes[k - 1] as Vec3, nodes[k] as Vec3, 0.013, 5, "rust", sheath);
   for (let k = 1; k < hl.length; k += 2) {
     const q = cellOf(hl[k] as number);
-    const s = cs(q.c);
+    const cage = c.maze.descent?.landings[3];
+    // Keep three actual lamp sockets at 18, 12 and 6 m from the cage
+    // for both parities of the rail run. The figure stands 1 m past them.
+    const last = hl.length - 3 - (hl.length & 1);
+    const s = cage && k >= last - 4 && k <= last ? cage.s - cage.dir * (6 + 3 * (last - k)) : cs(q.c);
     const d = cs(q.r);
     const y = c.roofAt(s, d) - 0.11;
-    lamp(c, s, y, d, k);
+    const drop = 7.52;
+    lamp(c, s, c.maze.descent ? Math.min(drop, y) : y, d, k);
+    if (c.maze.descent && y > drop) pole(c, [s, y, d], [s, drop, d], 0.014, 5, "rust", sheath);
   }
 }
 
@@ -758,6 +778,7 @@ function puddles(c: Ctx): Pool[] {
     for (let col = 0; col < MAZE_COLS && count < 9; col++) {
       const i = r * MAZE_COLS + col;
       if (!isOpen(m, col, r) || track[i] === 1 || (col === MOUTH_COL && r < 2)) continue;
+      if (m.descent && overWater(m.descent, cs(col),cs(r)))continue;
       if (h01(c, i, 140) > 0.09) continue;
       count++;
       const rad = 0.3 + 0.3 * h01(c, i, 141);
@@ -788,6 +809,7 @@ function litter(c: Ctx): void {
     for (let col = 0; col < MAZE_COLS && count < 14; col++) {
       const i = r * MAZE_COLS + col;
       if (!isOpen(m, col, r) || track[i] === 1) continue;
+      if (m.descent && overWater(m.descent, cs(col),cs(r)))continue;
       if (h01(c, i, 150) > 0.1) continue;
       count++;
       for (let k = 0; k < 3; k++) {
@@ -804,7 +826,46 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
   const posts = sets(c);
   track(c);
   cable(c);
+  // Independent task lights over the controls and the optional branches.
+  if (c.maze.descent) {
+    for (const q of [...c.maze.descent.landings,...c.maze.descent.spurs]){
+      const x=q.s+(c.maze.descent.landings.includes(q)?q.dir*1.6:0);
+      pole(c,[x,c.roofAt(x,q.d),q.d],[x,2.83,q.d],.021,6,"rust",DARK_IRON);
+      lamp(c,x,2.83,q.d,5000+q.index);
+    }
+  }
   const m = c.maze;
+  if(m.descent){
+    // A sidelight grazing the formations gives scale to the vaults. Keep
+    // these off the centreline and after every possible encounter lamp.
+    const side=m.descent.spurs[0]!.dir;
+    const hang=(s:number,d:number,y:number):void=>{
+      const roof=c.roofAt(s,d);
+      const top=Math.min(y,roof-.14);
+      pole(c,[s,roof+.16,d],[s,top,d],.017,6,"rust",DARK_IRON);
+      lamp(c,s,top,d,7000+c.lamps.length);
+    };
+    for(const {s,d,style} of m.descent.vaults){
+      if(style==="curtain")hang(s+.5,d-side*3.3,3.65);
+      if(style==="rift"){
+        hang(s-1.9,d-2.76,2.73);
+        hang(s+2.7,d+3.22,-.57);
+      }
+      if(style==="columns"){
+        hang(s+1.3,d+side*2.85,4.16);
+        hang(s-2.1,d-side*2.47,2.65);
+      }
+      if(style==="lake")hang(s+1.43,d+3.48,1.13);
+      if(style==="teeth")hang(s-.62,d-side*2.2,2.92);
+    }
+    const lift = m.descent.landings[3]!;
+    for (const side of [-1, 1]) {
+      hang(lift.s - 6, lift.d + side * 4.3, 4.3);
+      hang(lift.s - 18, lift.d + side * 4.7, 5.1);
+    }
+    // The director switches only between these real overhead lamps.
+    for (const p of m.descent.posts) hang(p.s, p.d, 7.55);
+  }
   c.fittings.heaps.forEach((f, n) => heap(c, f, n));
   const ends = deadEnds(m);
   // Dead ends whose end wall is not a caved cell (a caved end has its heap).

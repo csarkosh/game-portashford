@@ -236,6 +236,7 @@ export function mineFittings(maze: MineMaze, hash: number): MineFittings {
       }
     }
   }
+  if (maze.descent) return { car: null, heaps, chute: null };
   const marks = marksOf(maze);
   const car = placeCar(maze, marks);
   const chute = placeChute(maze, marks, car, rng);

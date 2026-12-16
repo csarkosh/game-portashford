@@ -50,10 +50,11 @@ export function deployRefusal({ dirty, channel, dryRun, mode = null }) {
  * @returns {string[]}
  */
 export function siteDeployArgs({ project, site, path, tag, channel, dryRun }) {
-  const args = ['--project', project, '--site', site, '--path', path, '--dir', CLIENT_DIST, '--rules', SITE_RULES];
+  const rules = path === '/downbelow' ? 'tools/deploy/downbelow.rules.json' : SITE_RULES;
+  const args = ['--project', project, '--site', site, '--path', path, '--dir', CLIENT_DIST, '--rules', rules];
   if (channel !== null) args.push('--channel', channel);
   if (dryRun) args.push('--dry-run');
-  args.push('--message', `portashford ${tag}`);
+  args.push('--message', `${path.slice(1)} ${tag}`);
   return args;
 }
 

@@ -20,6 +20,9 @@
  *
  * Positions are in the world, so the mesh needs no placing; in `Float32` that is about a millimetre at the far side of a forest cell, which is why the tests that compare against the maze's cells allow 3 mm.
  */
+import { works } from "./works.js";
+import { caverns, vaultRoof } from "./caverns.js";
+import { grade, overWater } from "../../../sim/forest/descent.js";
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { CHAMBER, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
@@ -40,6 +43,7 @@ export const WALL_ALBEDO: Rgb = [0.27, 0.26, 0.24];
 export const FLOOR_ALBEDO: Rgb = [0.22, 0.205, 0.18];
 
 export type MineInsideMesh = {
+  readonly moving: MeshArrays[];
   readonly arrays: MeshArrays;
   readonly triangles: number;
   /** The rock's own vertices and triangles come first in the arrays (`rockVertices`, `rockTriangles`); the dressing follows. */
@@ -127,7 +131,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const glass = opts?.through === true ? new MeshBuilder() : null;
   const salt = plan.hash | 0;
   const h = (i: number, j: number, k: number): number => hash01(Math.imul(i, 97) + Math.imul(j, 8191) + salt, k);
-  const p = (s: number, y: number, d: number): Vec3 => [room.ox + room.tx * s - room.nx * d, room.floorY + y, room.oz + room.tz * s - room.nz * d];
+  const p = (s: number, y: number, d: number): Vec3 => [room.ox + room.tx * s - room.nx * d, room.floorY + y + (maze.descent ? grade(maze.descent,s,d) : 0), room.oz + room.tz * s - room.nz * d];
   const v = (s: number, y: number, d: number): Vec3 => [room.tx * s - room.nx * d, y, room.tz * s - room.nz * d];
 
   const openSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < N && isOpen(maze, i >> 2, j >> 2);
@@ -177,9 +181,10 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
         }
       }
       const t = tall / open;
-      const calm = 1.95 + 0.45 * spread(s0, d0, 2);
-      const big = 3.2 + 1.3 * spread(s0, d0, 2);
+      const calm = (maze.descent ? 2.6 : 1.95) + 0.45 * spread(s0, d0, 2);
+      const big = (maze.descent ? 5.6 : 3.2) + 1.3 * spread(s0, d0, 2);
       roofH[n] = fr ? MOUTH_ROOF : calm + (big - calm) * t + PUSH_MAX * spread(s0, d0, 3);
+      if(maze.descent)roofH[n]=vaultRoof(maze.descent,s0,d0,roofH[n]!,spread(s0,d0,2));
       floorH[n] = fr ? 0 : RELIEF * (0.5 - rough(s0, d0, 4));
     }
   }
@@ -276,7 +281,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
     }
     return best > 0.8 ? 0 : 0.75 * (1 - sqrt(best) / 0.9);
   };
-  const dampLow = (q: Vec3): number => max(0, 0.9 - (q[1] - room.floorY) * 0.85) * 0.7;
+  const dampLow = (q: Vec3): number => maze.descent ? 0.22 : max(0, 0.9 - (q[1] - room.floorY) * 0.85) * 0.7;
 
   const vary = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];
   const tri = (a: Vec3, c0: Vec3, e: Vec3, hint: Vec3, surface: Surface, k: number): void => {
@@ -420,8 +425,10 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
           const j = j0 + dj;
           const id = j * N + i;
           const fv = 0.88 + 0.24 * h(i, j, 6);
+          const pit=maze.descent?.spurs[0];
           const floorSurface = surf(ctx, FLOOR_LAYER, vary(FLOOR_ALBEDO, fv), [1, 0, 0], [0, 0, 1], { wear: 0.25, wearKind: "grime" });
-          rockQuad(at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0), [0, 1, 0], floorSurface, id + 25600 * 2);
+          if ((!pit || abs((i+.5)*Q-pit.s)>1.5 || abs((j+.5)*Q-pit.d)>1.5) && !(maze.descent && overWater(maze.descent,(i+.5)*Q,(j+.5)*Q)))
+            rockQuad(at(i, j, 0), at(i, j + 1, 0), at(i + 1, j + 1, 0), at(i + 1, j, 0), [0, 1, 0], floorSurface, id + 25600 * 2);
           if (underRaise(i, j)) continue;
           const rv = 0.88 + 0.24 * h(i, j, 7);
           const roofSurface = surf(ctx, wallLayer, vary(WALL_ALBEDO, rv), [1, 0, 0], [0, 0, 1], { wear: 0.3, wearKind: "grime", wear2: rustNear, wearKind2: "rust" });
@@ -459,14 +466,21 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   sleeve();
   const rockVertices = b.vertices;
   const rockTriangles = b.triangles;
-  const kept = dress(ctx, raiseAt, (i, j) => at(i, j, TOP));
+  let kept = dress(ctx, raiseAt, (i, j) => at(i, j, TOP));
+  if(maze.descent)kept = {...kept,pools:[...kept.pools,...maze.descent.vaults.filter(v=>v.style==="rift"||v.style==="lake").map(v=>({s:v.s,d:v.d,r:7.7})),{s:maze.descent.spurs[0]!.s,d:maze.descent.spurs[0]!.d,r:1.75}]};
   const rubbleFrom = b.vertices;
   rubble(ctx, kept, raiseAt);
   const rubbleCount = b.vertices - rubbleFrom;
+  const vaultFrom=b.vertices;
+  if(maze.descent)caverns(ctx,maze.descent);
+  const vaultEnd=b.vertices;
+  const moving=maze.descent?works(ctx,maze.descent):[];
   const arrays = b.take();
+  // Surface channel 9 is spare underground. Keep the water tag intact.
+  for(let i=vaultFrom*12+9;i<vaultEnd*12;i+=12)if(arrays.surface[i]!==15)arrays.surface[i]=14;
   smoothRock(arrays, rockTriangles, room.floorY);
   spillDaylight(arrays, room);
-  return { arrays, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, rubble: { first: rubbleFrom, count: rubbleCount }, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
+  return { arrays, moving, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, rubble: { first: rubbleFrom, count: rubbleCount }, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
 }
 
 /**

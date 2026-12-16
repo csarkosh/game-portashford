@@ -5,14 +5,21 @@
  * buttons, and the page hides these on a touch screen). Built with DOM APIs and `textContent`: a status line may carry words that came
  * over the wire.
  */
+import { flashChoice } from "./game/flashing.js";
+import { RACE } from "./game/forest/mineInside/race.js";
+import { mineThought } from "./game/forest/mineInside/thoughts.js";
+import { mineTone } from "./game/forest/mineInside/captions.js";
+import { MINE_SOUNDS, MINE_WORDS, mineTouchPrompt } from "./game/forest/mineInside/words.js";
 import { tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { displayLanguage, slur } from "./game/needs/slur.js";
 import { HORN_LABEL, MAP_BUTTON_LABEL, MENU_HINT_AWAY, MENU_HINT_CHOOSE, MENU_HINT_ORDER, MENU_HINT_TAP, MENU_NOT_NOW, MENU_OPEN, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { leftPage } from "./game/needs/menuNav.js";
+import { cancelPress, postureInput, PRONE, SNEAK } from "./game/forest/mineInside/stealth.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
+import { HAND_SWITCH } from "./game/hand/handSwitch.js";
 import { WATCH_SEEN, toggleWatch } from "./game/hand/watchSeen.js";
 import { DOCK_GLASS, STICK_SCALE, dockLayout, gaugeLayout, type GaugeFeed } from "./game/car/gauges.js";
 import { createGauges } from "./game/car/gaugesDraw.js";
@@ -34,6 +41,10 @@ function maskOf(paths: readonly string[]): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
+// Use precomputed CSS values for the lift, with no per-frame formatting.
+const lightLevels = Array.from({ length: 256 }, (_, i) => String(i / 255));
+const approachSizes = Array.from({ length: 45 }, (_, i) => "clamp(14px, " + (14 + i * .37) + "px, min(30px, 5.5vh, 5.5vw))");
+
 const STYLE = `
 .walk-hud { position: absolute; inset: 0; pointer-events: none; font: 14px/1.4 ui-monospace, Menlo, monospace; color: #e8e8ea; }
 .walk-hud .dark { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
@@ -48,6 +59,8 @@ const STYLE = `
 .walk-hud.driving .heards { bottom: max(13%, var(--gauge-top, 0px)); }
 @media (max-width: 519px) { .walk-hud.driving .flash { bottom: max(176px, var(--gauge-top, 0px)); } }
 .walk-hud .prompt { top: 56%; }
+/* Keep cover instructions below the creature at all three eye heights. */
+.walk-hud.sneaking .prompt { top: 75%; margin-inline: 9%; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 /* A touch driver's line at the door stays clear of the gauges (dockLayout in gauges.ts). */
 html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(var(--gauge-top, 0px) + 8px)); }
 .walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
@@ -124,6 +137,83 @@ html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(v
 /* In a language other than English (see i18n/), a caption's lines are balanced, so a wrapped line leaves no word or letter alone on the next; Chinese, Japanese and Korean are not slanted, which their letters do not take. English is set as it always was. */
 html:not([lang="en"]) .walk-hud .say, html:not([lang="en"]) .walk-hud .heard { text-wrap: balance; }
 html:lang(zh) .walk-hud .heard, html:lang(ja) .walk-hud .heard, html:lang(ko) .walk-hud .heard { font-style: normal; }
+.walk-hud .mine-thought {
+  position: absolute; left: 50%; top: 63%; transform: translate(-50%, -50%);
+  width: max-content; max-width: min(28em, 72%); text-align: center; text-wrap: balance;
+  font: italic 500 clamp(16px, 1.6vw, 24px)/1.35 Georgia, serif;
+  color: #f3eee0; text-shadow: 0 1px 3px #000, 0 0 8px #000; pointer-events: none;
+  background: linear-gradient(90deg, transparent, #0c1014ac 15%, #0c1014ac 85%, transparent);
+  padding: .22em 1.6em; opacity: 0; transition: opacity 360ms ease;
+}
+.walk-hud .mine-thought.present { opacity: 1; }
+html:is(:lang(zh), :lang(ko), :lang(ja)) .walk-hud .mine-thought { font-style: normal; }
+@media (max-height: 520px) { .walk-hud .mine-thought { top: 34%; font-size: 15px; } }
+.walk-hud .mine-dawn { position: fixed; inset: 0; pointer-events: none; z-index: 19; background: white; opacity: 0; }
+.walk-hud .mine-dawn.clearing { transition: opacity 1.65s ease-in-out; }
+.walk-hud .mine-thought { z-index: 20; }
+body.mine-white .mute { opacity: 0 !important; transition: opacity 0.5s; pointer-events: none; }
+.walk-hud .heard.mine-line.approach:not(:empty) {
+  transition: font-size 160ms ease-out, opacity 210ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .walk-hud .heard.mine-line.approach:not(:empty) { transition-property: opacity; }
+}
+/* Mine case notes above the action, guidance below it, and sound at the foot.
+   A pair of broken rails frames each line. The middle stays dark on bright cuts. */
+.walk-hud .mine-line:not(:empty) {
+  --ink: #bca887;
+  width: fit-content; max-width: min(46ch, 76%); margin-inline: auto; box-sizing: border-box;
+  padding: .38em 1.35em; text-wrap: balance; overflow-wrap: anywhere;
+  background: linear-gradient(90deg, transparent, #090d10df 7%, #090d10df 93%, transparent);
+  color: #f0ece2; font: 500 clamp(14px, 1.32vw, 19px)/1.35 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .018em; text-shadow: 0 1px 3px #000; border-radius: 0;
+}
+.walk-hud .mine-line:not(:empty)::before, .walk-hud .mine-line:not(:empty)::after {
+  content: ""; position: absolute; top: 19%; bottom: 19%; width: 5px;
+  border-block: 1px solid var(--ink); pointer-events: none;
+}
+.walk-hud .mine-line::before { left: .36em; border-left: 2px solid var(--ink); }
+.walk-hud .mine-line::after { right: .36em; border-right: 2px solid var(--ink); }
+.walk-hud .flash.mine-line:not(:empty) {
+  top: max(10%, calc(12px + env(safe-area-inset-top))); bottom: auto; max-width: min(51ch, 62%);
+  font: 500 clamp(13px, 1.08vw, 16px)/1.42 ui-monospace, Menlo, monospace; letter-spacing: .04em;
+}
+.walk-hud .prompt.mine-line:not(:empty) { top: auto; bottom: 22%; max-width: min(42ch, 68%); }
+.walk-hud .prompt.pressable.mine-line:not(:empty) { padding-block: .7em; }
+.walk-hud.mine-sound .heards { width: 76%; bottom: max(6%, calc(7px + env(safe-area-inset-bottom))); }
+.walk-hud .heard.mine-line:not(:empty) {
+  position: relative; max-width: 100%; font-size: clamp(14px, 1.21vw, 17px); font-style: italic;
+  --ink: #a9b8bb; color: #e1e6e5; transition-duration: 210ms;
+}
+.walk-hud .heard.mine-line:not(:empty)::before, .walk-hud .heard.mine-line:not(:empty)::after {
+  top: 36%; bottom: 36%; width: 2px; border: none; background: var(--ink);
+  box-shadow: -3px 0 0 -.5px var(--ink), 3px 0 0 -.5px var(--ink);
+}
+.walk-hud .heard.mine-line::before { left: .65em; }
+.walk-hud .heard.mine-line::after { right: .65em; }
+.walk-hud .mine-line.dread:not(:empty) {
+  --ink: #cc835c; color: #f4e2cd; text-shadow: -2px 0 4px #a64a28aa, 0 1px 2px #000;
+}
+.walk-hud .mine-line.danger:not(:empty) {
+  --ink: #dc5843; color: #fff2e5; font-weight: 650;
+  background: linear-gradient(90deg, transparent, #220909ee 8%, #100809ed 90%, transparent);
+  text-shadow: 1px 0 #9d3129, 0 1px 3px #000;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .walk-hud .mine-line.dread.unsettled:not(:empty) { animation: mine-breath 1.4s ease-out; }
+  .walk-hud .mine-line.danger.unsettled:not(:empty) { animation: mine-tear 260ms steps(2, end); }
+}
+@keyframes mine-breath {
+  from { text-shadow: -4px 0 6px #a1432c, 4px 0 5px #68808b, 0 1px 2px #000; }
+}
+@keyframes mine-tear {
+  0%, 57% { transform: translateX(-1px); text-shadow: 4px 0 #c03a32ae, -3px 1px #7d9eab87; }
+  29%, 72% { transform: translateX(1px); text-shadow: -2px 0 #c03a32ae, 2px 0 #7d9eab87; }
+}
+@media (max-height: 480px) {
+  .walk-hud .prompt.mine-line:not(:empty) { bottom: 24%; max-width: 58%; }
+  .walk-hud.mine-sound .heards { bottom: max(2%, env(safe-area-inset-bottom)); width: 58%; }
+}
 /* The lamp's hint and the Pause button are Day Hike's (game-dayhike client/src/game/hud.ts), to the pixel: the rules are repeated here, not shared. */
 /* The lamp's hint, for a keyboard: the lamp's icon and its key, at the bottom left corner (the map and the roster sit at the right), as faint as the touch controls sit and lit with the lamp. Hidden by default: the touch layer has its own button. */
 .walk-hud .lamp {
@@ -222,6 +312,7 @@ html.cape-driving .touch .stick {
   transition: transform 200ms ease-out, opacity 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
 }
 /* While a touch player drives, the touch layer's lamp button is the headlights': the car's headlights over it in place of the hand torch. */
+html.cape-underground .touch .lamp { display: none !important; pointer-events: none; }
 html.cape-driving .touch .lamp svg { display: none; }
 html.cape-driving .touch .lamp::after { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; }
 html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
@@ -365,6 +456,69 @@ export function createStatusLine(container: HTMLElement): { setStatus(line: stri
   return { setStatus: hud.setStatus, dispose: hud.dispose };
 }
 
+/** Same slot as the horn on foot. A long press is resolved by the same
+ * input clock as C, so cancelling a drag never stands the player up. */
+function makePosture() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "horn stance";
+  button.setAttribute("aria-keyshortcuts", "C");
+  const key = document.createElement("span");
+  key.className = "key";
+  key.textContent = "C";
+  const crouch = lineIconOf(["M15 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M14 8l-7 5 8 1-3 6h4", "M12 10l4 2 5-1", "M7 13l2 5H4"]);
+  const prone = lineIconOf(["M17 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M2 16l5-2 5 1 3-3 2 4h5", "M3 19h18"]);
+  let owner = -1,
+    last = -1;
+  button.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (owner !== -1 || e.button !== 0) return;
+    owner = e.pointerId;
+    button.setPointerCapture?.(owner);
+    postureInput(2, true, performance.now());
+  });
+  button.addEventListener("pointerup", (e) => {
+    if (owner === e.pointerId) {
+      owner = -1;
+      postureInput(2, false, performance.now());
+    }
+  });
+  const cancel = (): void => {
+    owner = -1;
+    if (SNEAK.source === 2) cancelPress();
+  };
+  button.addEventListener("lostpointercapture", cancel);
+  button.addEventListener("pointercancel", cancel);
+  button.addEventListener("contextmenu", (e) => e.preventDefault());
+  button.addEventListener("click", (e) => {
+    if (e.detail === 0) {
+      postureInput(2, true, performance.now());
+      postureInput(2, false, performance.now());
+    }
+  });
+  return {
+    button,
+    update(touch: boolean) {
+      const visible = SNEAK.enabled;
+      if (!visible && last === -1) return;
+      if (!visible) cancel();
+      button.classList.toggle("shown", visible);
+      button.classList.toggle("lit", visible && !!SNEAK.stance);
+      button.classList.toggle("held", visible && !!SNEAK.source);
+      button.classList.toggle("tap", touch);
+      const next = visible ? SNEAK.stance : -1;
+      if (next !== last) {
+        last = next;
+        button.replaceChildren(next === PRONE ? prone : crouch, key);
+        button.setAttribute("aria-pressed", String(next > 0));
+        button.title = tr(next === PRONE ? MINE_WORDS.proneLabel : next === 1 ? MINE_WORDS.crouchingLabel : MINE_WORDS.standingLabel);
+        button.setAttribute("aria-label", button.title);
+      }
+    },
+  };
+}
+
 /** The horn's control: a button that holds `HORN_HELD.button` while a pointer is on it, and keeps the press from the look drag under it. */
 function makeHorn(): HTMLButtonElement {
   const horn = document.createElement("button");
@@ -422,8 +576,18 @@ function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLEl
   return { el, drive, sport };
 }
 
+// Classify the lookup key before translation so every language gets the same treatment.
+function styleMineLine(el: HTMLElement, key: string | null): boolean {
+  const tone = key === null ? null : mineTone(key);
+  el.classList.toggle("mine-line", tone !== null);
+  el.classList.toggle("dread", tone === "dread");
+  el.classList.toggle("danger", tone === "danger");
+  el.classList.toggle("unsettled", (tone === "danger" || tone === "dread") && !flashChoice.calm());
+  return tone !== null;
+}
+
 /** The lamp's hint and the Pause button, as Day Hike's HUD makes them: the button's click is the hook's. */
-function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey: HTMLElement; pause: HTMLElement; pauseKey: HTMLElement; mapBtn: HTMLElement } {
+function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey: HTMLElement; pause: HTMLElement; pauseKey: HTMLElement; mapBtn: HTMLButtonElement } {
   const lamp = document.createElement("div");
   lamp.className = "lamp";
   lamp.setAttribute("aria-hidden", "true");
@@ -439,6 +603,7 @@ function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey:
   pause.addEventListener("click", () => hooks.onPause());
   const mapBtn = document.createElement("button");
   mapBtn.type = "button";
+  mapBtn.disabled = true;
   mapBtn.className = "mapbtn";
   mapBtn.setAttribute("aria-label", tr(MAP_BUTTON_LABEL));
   mapBtn.setAttribute("aria-keyshortcuts", "G");
@@ -467,6 +632,14 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const theLids = (): Eyelids => (eyelids ??= createEyelids(root, cover.nextSibling));
   const status = document.createElement("div");
   status.className = "line status";
+  const dawn = document.createElement("div");
+  const thought = document.createElement("div");
+  thought.className = "mine-thought";
+  thought.setAttribute("aria-live", "polite");
+  let lastThought: string | null = null;
+  dawn.className = "mine-dawn";
+  dawn.setAttribute("aria-hidden", "true");
+  let white = 0, urgency = -1;
   const flash = document.createElement("div");
   flash.className = "line flash";
   const prompt = document.createElement("div");
@@ -527,8 +700,9 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The lamp's hint and the Pause button: the game's own HUD has them (a status line alone has none).
   const controls = hooks === null ? null : makeControls(hooks);
   const horn = controls === null ? null : makeHorn();
+  const stance=controls===null?null:makePosture();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, blur, speech, heards, status, flash, prompt, menu, menuBtn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heards, thought, status, flash, prompt, menu, menuBtn, dawn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, stance!.button, sportSwitch.el, controls.mapBtn, controls.pause]));
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
@@ -545,6 +719,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const icons: Record<LampKind, SVGSVGElement | null> = { lamp: null, headlights: null };
   // Whether the page's root wears the class of a map made ahead (`game/driveIn/mapAhead.ts`).
   let ahead = false;
+  let inMine = false;
   // The view's size as `setDrive` lays the gauges out by it: read when a frame first wants it and again after the window's size changes, never each frame (a read of it
   // right after the HUD's styles change has the browser lay the page out inside the frame).
   const view = { w: 0, h: 0, read: false };
@@ -570,7 +745,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const paintLamp = (): void => {
     if (controls === null) return;
     const { lamp, lampKey } = controls;
-    const show = wanted !== null && kind !== null;
+    const show = !HAND_SWITCH.barred && wanted !== null && kind !== null;
     lamp.classList.toggle("shown", show);
     lamp.classList.toggle("lit", show && wanted?.on === true);
     lampKey.textContent = show ? (wanted?.key ?? "") : "";
@@ -586,6 +761,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       status.textContent = line === null ? "" : tr(line);
     },
     flash(line, ms) {
+      styleMineLine(flash, line);
       flash.textContent = tr(line);
       if (flashTimer !== null) clearTimeout(flashTimer);
       flashTimer = setTimeout(() => {
@@ -597,7 +773,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       // A line that goes while it is held lets go first.
       if (line === null || next === undefined) release();
       press = line === null ? null : (next ?? null);
-      prompt.textContent = line === null ? "" : tr(line);
+      styleMineLine(prompt, line);
+      prompt.textContent = line === null ? "" : tr(next ? mineTouchPrompt(line) : line);
       prompt.classList.toggle("pressable", press !== null);
     },
     setMenuRow(i) {
@@ -702,6 +879,15 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       menuBtn.append(tr(MENU_OPEN), reopenKey);
     },
     setMap(frame) {
+      // The mine already bars the torch through entry, retries and exit.
+      // A null frame also puts away the full pause map, including the phone.
+      const underground = HAND_SWITCH.barred;
+      if (underground) frame = null;
+      if (controls && underground !== inMine) {
+        inMine = underground;
+        document.documentElement?.classList?.toggle("cape-underground", inMine);
+        paintLamp();
+      }
       map?.frame(frame);
       if (ahead !== MAP_AHEAD.on && typeof document !== "undefined") {
         ahead = MAP_AHEAD.on;
@@ -709,6 +895,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       }
       if (controls !== null) {
         // The map button is there while there is a player to wear the watch; lit while the watch is on; on a touch screen it stands over the touch layer's lamp button.
+        if (controls.mapBtn.disabled !== (frame === null)) controls.mapBtn.disabled = frame === null;
         controls.mapBtn.classList.toggle("shown", frame !== null);
         controls.mapBtn.classList.toggle("lit", WATCH_SEEN.on);
         controls.mapBtn.classList.toggle("tap", frame?.touch === true);
@@ -762,8 +949,31 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       for (let i = lines.length; i < says.length; i++) (says[i] as HTMLDivElement).hidden = true;
     },
     setHeard(line, drunk = false) {
+      // The white lingers across the move to the office, then dissolves.
+      const wash = Math.round(255 * RACE.dawn);
+      if (wash !== white) {
+        // The session mute lives outside the HUD stacking context.
+        if ((wash > 110) !== (white > 110)) document.body.classList.toggle("mine-white", wash > 110);
+        white = wash;
+        dawn.classList.toggle("clearing", wash === 0);
+        dawn.style.opacity = lightLevels[wash]!;
+      }
+      const proximity = RACE.monster && (line === MINE_SOUNDS.near || line === MINE_SOUNDS.breath)
+        ? Math.max(0, 44 - Math.round(RACE.distance)) : -1;
+      if (proximity !== urgency) {
+        urgency = proximity;
+        heard.classList.toggle("approach", urgency >= 0);
+        heard.style.fontSize = approachSizes[urgency] ?? "";
+      }
+      if (lastThought !== mineThought.line) {
+        lastThought = mineThought.line;
+        if (lastThought !== null) thought.textContent = tr(lastThought);
+        thought.classList.toggle("present", lastThought !== null);
+        thought.setAttribute("aria-hidden", lastThought === null ? "true" : "false");
+      }
       // The words stay while the caption fades out, and change only for another caption.
       if (line !== null && (line !== heardLine || drunk !== heardDrunk)) {
+        root.classList.toggle("mine-sound", styleMineLine(heard, line));
         heardLine = line;
         heardDrunk = drunk;
         const text = tr(line);
@@ -790,7 +1000,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         they.style.opacity = "0";
         return;
       }
-      if (they.textContent !== line) they.textContent = line;
+      const text = tr(line);
+      if (they.textContent !== text) they.textContent = text;
       they.style.display = "";
       they.style.opacity = "1";
     },
@@ -825,7 +1036,9 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       horn.classList.toggle("tap", shown && touch);
       horn.classList.toggle("lit", shown && sounding);
       // The map button's touch form stands over the horn's while it shows.
-      root.classList.toggle("horned", shown && touch);
+      stance?.update(touch);
+      root.classList.toggle("sneaking", SNEAK.room >= 0);
+      root.classList.toggle("horned", (shown || SNEAK.enabled) && touch);
       // Nothing stays held by a control that has gone.
       if (!shown && (HORN_HELD.button || horn.classList.contains("held"))) {
         HORN_HELD.button = false;
@@ -866,6 +1079,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       if (revealed !== null) setReveal(null);
       if (flashTimer !== null) clearTimeout(flashTimer);
       if (drive !== null) window.removeEventListener?.("resize", resized);
+      if (white > 110) document.body.classList.remove("mine-white");
+      if (inMine) document.documentElement?.classList?.remove("cape-underground");
       if (ahead && typeof document !== "undefined") document.documentElement?.classList?.remove("cape-map-ahead");
       map?.dispose();
       wet?.dispose();

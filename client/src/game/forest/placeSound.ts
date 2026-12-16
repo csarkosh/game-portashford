@@ -308,9 +308,10 @@ export const placeSound: SoundGame<PlaceSoundApi> = () => {
     side: {
       unlocked(host) {
         ear = host.ear;
-        // The mine's air (`mineInside/mineAir.ts`) plays through the same bus: its part is the renderer's and has no way to the sound but this.
+        // Underground hush silences the outdoor world completely. Route the
+        // mine through scene so pause fades, master volume and mute still apply.
         MINE_AIR_ROUTE.ctx = host.ctx;
-        MINE_AIR_ROUTE.out = host.world;
+        MINE_AIR_ROUTE.out = host.scene;
         sound = createPlaceSound({ loopEmitter: (build, x, y, z, gain, ref, max) => hostEmitter(host, build, x, y, z, gain, ref, max) });
         // The buffer of the creak is made at the first creak, as each voice is at its first start: nothing of a place is made at the unlock.
         door = createDoorSound({ creak: (x, y, z) => hostCreak(host, x, y, z) });

@@ -15,8 +15,7 @@ from where the portfolio's and Day Hike's visitors are).
   time the game starts), and the words of the game's own that the engine's screens show.
 - `tables/<id>.json`: `{ words: { English: translation }, signPatterns: [[regex, replacement]] }`.
 
-**The tables are machine translations** (drafted by Claude Sonnet from the catalog and its context, then checked by a second
-pass). None has been read by a native speaker yet. The lines each pass was unsure of are kept with the working notes, not here.
+**The tables are machine translations** based on the English lines and their context in the catalog. None has been read by a native speaker yet. The lines each pass was unsure of are kept with the working notes, not here.
 
 Kept in English on purpose: the game's title, every name (streets, businesses, the town, people, brands, teams), the keys on
 buttons, and the pixel font's lettering (`game/town/signFont.ts`: STOP, street-name blades, the rooms' EXIT and posters),
@@ -29,5 +28,6 @@ Latin or Cyrillic letters.
 
 The engine's own screens (the pause menu, Settings, the party box, the connect panel, the turned-away page) speak the
 same language: `main.ts` hands the engine `tr` (`setWords`, engine 0.2.60) and the Language choice (`setSettingsExtra`),
-and the catalog takes the engine's `ENGINE_WORDS`. Still English: the opening's loading steps (`loadReadout.ts`, being
-reworked on the engine's loading branch) and a few rare error lines.
+and the catalog takes the engine's `ENGINE_WORDS`. The opening localizes the engine’s loading labels and counters in `readoutView.ts`.
+Spoken dialogue is subtitled in the HUD. The mine’s HUD strings, including the posture button labels, come from
+`game/forest/mineInside/words.ts`. A few engine error messages can still appear in English.

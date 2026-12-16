@@ -18,13 +18,18 @@ import {
   isNoCache, loadFileProblems, loadFileSample, loadListAddress, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
 } from './lib/verifyChecks.mjs';
 
-const args = parseVerifyArgs(process.argv.slice(2));
+const below = process.argv[2] === "--downbelow";
+const args = parseVerifyArgs(process.argv.slice(below ? 3 : 2));
 if ('error' in args) {
   console.error(`\n✗ ${args.error}. ${VERIFY_USAGE}\n`);
   process.exit(1);
 }
 
 const prod = production();
+if (below) {
+  prod.site_url = new URL('/downbelow', prod.site_url).href;
+  delete prod.signaling_url;
+}
 const siteUrl = checkedBase(prod.site_url, args.base);
 const basePath = args.base === null ? baseOf(prod.site_url) : `${new URL(siteUrl).pathname.replace(/\/+$/, '')}/`;
 
@@ -49,7 +54,8 @@ async function verify() {
   check(page.status === 200, `${pageUrl} answers 200`, `got ${page.status}`);
   const html = page.status === 200 ? await page.text() : '';
   check(isHtml(page), 'the page is HTML', `content-type: ${type(page)}`);
-  check(pageTitle(html) === TITLE, `the page's title is ${TITLE}`, `title was ${JSON.stringify(pageTitle(html))}`);
+  const title = below ? "There's something down below" : TITLE;
+  check(pageTitle(html) === title, `the page's title is ${title}`, `title was ${JSON.stringify(pageTitle(html))}`);
   check(isNoCache(page.headers.get('cache-control')), 'the page is not cached', `cache-control: ${page.headers.get('cache-control')}`);
 
   // The title film is the script's to fetch after the page has loaded; the html names none.

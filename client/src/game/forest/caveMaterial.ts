@@ -17,6 +17,9 @@ import type { MaterialPlugin } from "@babylonjs/lite";
 import caveBeamSource from "./shaders/caveBeam.wgsl?raw";
 import caveClearSource from "./shaders/caveClear.wgsl?raw";
 import caveDarkSource from "./shaders/caveDark.wgsl?raw";
+import brineMist from "./shaders/brineMist.wgsl?raw";
+import brineBreath from "./shaders/brineBreath.wgsl?raw";
+import workingAir from "./shaders/workingAir.wgsl?raw";
 import caveLampsSource from "./shaders/caveLamps.wgsl?raw";
 import { uniformFields, writeUniforms, type UniformField } from "@csarkosh/engine/game/lite/pluginUniforms";
 
@@ -32,7 +35,9 @@ export const CAVE_CLEAR_CODE = code(caveClearSource);
 export const CAVE_BEAM_CODE = code(caveBeamSource).replace(/\n/g, "");
 
 /** The lamps' light at the diffuse update, after the torch's cone: adds the nearest lamps' light into `caveHalo`. */
-export const CAVE_LAMPS_CODE = code(caveLampsSource).replace(/\n/g, "");
+const MIST_CODE = code(brineMist).replace(/\n/g, "");
+const BREATH_CODE = code(brineBreath).replace(/\n/g, "");
+export const CAVE_LAMPS_CODE = code(caveLampsSource.replace("/* WORKING_AIR */",workingAir)).replace(/\n/g, "");
 
 /** How many lamps the cave's material lights at once. */
 export const CAVE_LAMPS_MOST = 6;
@@ -53,6 +58,14 @@ function emptyCaveLamps(): CaveLamps {
     rows.push(row);
   }
   uniforms.caveLampTint = [...CAVE_LAMP_TINT];
+  uniforms.caveBody = [0,0,0,0];
+  uniforms.cavePose = [0,0,0,0];
+  uniforms.caveTurn = [0,0,0,0];
+  uniforms.caveGrade = [0,0,0,0];
+  uniforms.caveMist = [0,0,0,0];
+  uniforms.caveSource = [0,0,0,0];
+  uniforms.caveDrift = [0,0,0,0];
+  uniforms.caveWake = [0,0,0,0];
   return { uniforms, rows };
 }
 
@@ -67,7 +80,7 @@ export function caveDarkPlugin(): CaveDarkPlugin {
     name: "CaveDark",
     priority: CAVE_DARK_PRIORITY,
     lamps,
-    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);var<private> caveHalo:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_UPDATE_DIFFUSE: CAVE_BEAM_CODE + CAVE_LAMPS_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : null),
+    getCustomCode: (stage) => (stage === "fragment" ? { CUSTOM_FRAGMENT_DEFINITIONS: MIST_CODE + "var<private> caveC:vec3<f32>=vec3<f32>(0.0,0.0,0.0);var<private> caveHalo:vec3<f32>=vec3<f32>(0.0,0.0,0.0);", CUSTOM_FRAGMENT_UPDATE_DIFFUSE: CAVE_BEAM_CODE + CAVE_LAMPS_CODE, CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: CAVE_DARK_CODE } : { CUSTOM_VERTEX_UPDATE_WORLDPOS: BREATH_CODE }),
     getUniforms: () => ({ ubo: [...fields] }),
     writeUbo(data, offsets) {
       writeUniforms(data, offsets, lamps.uniforms);

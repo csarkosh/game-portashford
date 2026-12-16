@@ -41,7 +41,7 @@ let ids = 0;
  * The Language group, put into the engine's Settings panel before its Back button: a label and a select, as the panel's own groups are.
  * `reload` is the page's reload (a test hands its own).
  */
-export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, place: SettingsPlace, reload: () => void = () => location.reload()): HTMLElement {
+export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, place: SettingsPlace, reload: () => void = () => location.reload(), stylePause = true): HTMLElement {
   const n = ++ids;
   const select = document.createElement("select");
   select.className = "choice language";
@@ -76,6 +76,6 @@ export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, plac
     line.textContent = select.value === currentLanguage() ? "" : tr(LANGUAGE_NEXT_TIME);
   });
   for (const node of [group, select, line]) panel.insertBefore(node, back);
-  if (place === "pause") layoutPauseSettings(panel, back);
+  if (place === "pause" && stylePause) layoutPauseSettings(panel, back);
   return select;
 }

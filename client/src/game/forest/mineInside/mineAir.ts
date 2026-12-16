@@ -1,5 +1,5 @@
 /**
- * The sound of the inside of a mine: three recorded loops, the lamps' electrical hum, dripping water and the tunnel's air (`mineAirFiles.ts` names the files).
+ * The sound of the inside of a mine: the lamps' electrical hum, dripping water and an optional third loop (`mineAirFiles.ts` names the files).
  *
  * - **When.** Only while the local player is in a mine. Nothing is fetched or decoded before the first frame in one; each file that is in the build is then fetched, decoded and started as a loop on a gain of its own, into the bus the game gives (`out`). A file
  *   that is absent, a fetch or decode that fails, or no context, leaves that loop silent and throws nothing.
@@ -10,6 +10,7 @@
  * - **Leaving** fades the loops out, then stops and lets go of the sources `RELEASE_S` later; going back in starts them again from the decoded buffers, which are kept until `dispose`.
  * - **A frame** allocates nothing.
  */
+import { CASE } from "./case.js";
 import type { MineAirUrls } from "./mineAirFiles.js";
 
 /** The route to sound the game gives: the context and the bus the mine's loops join, each null while there is none (audio not yet unlocked). */
@@ -71,6 +72,9 @@ export function createMineAir(deps: MineAirDeps): MineAir {
 
   const targetOf = (i: number): number => {
     if (!inside) return 0;
+    // The case has its own discrete acoustic events. Neither continuous
+    // recording (including the room noise under the drips) belongs in it.
+    if (CASE.visit) return 0;
     if (i === HUM) return 0.5 * lastLit * (0.35 + 0.65 * lastUnder) * share;
     return (i === 1 ? 0.45 : 0.55) * share;
   };
@@ -224,6 +228,7 @@ export function createMineAir(deps: MineAirDeps): MineAir {
     if (gone) return;
     lastLit = lit;
     lastUnder = underLamp;
+    inMine = inMine && !CASE.visit;
     if (inMine !== inside) {
       cross(inMine);
       apply(FADE_S);

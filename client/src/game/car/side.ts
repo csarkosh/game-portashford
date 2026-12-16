@@ -37,6 +37,10 @@ import { SWAY_GROUND } from "./bodySway.js";
 import { CAR_HELD } from "./carHeld.js";
 import { CAR_RIDERS } from "./carRiders.js";
 import type { GaugeFeed } from "./gauges.js";
+import { SNEAK, PRONE, CROUCH } from "../forest/mineInside/stealth.js";
+import { racing } from "../forest/mineInside/race.js";
+import { mineCaption } from "../forest/mineInside/captions.js";
+import { CASE, createCase } from "../forest/mineInside/case.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
 import { CUT_OFF_LINE } from "../words.js";
@@ -168,7 +172,9 @@ const CUT_OFF_SECONDS = 4;
  * The session's own half with the car's added to `base` (the day's clock's): after each frame's sync, the page's prompt line is set from the
  * state that frame drew; the lamp button reads the car; `carhome` is the host's.
  */
-export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => number = () => performance.now() / 1000): CapeSide {
+export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => number = () => performance.now() / 1000, standalone?: { escaped(): void; ready(): boolean }): CapeSide {
+  const mineCase = standalone || (import.meta.env.DEV || import.meta.env.VITE_MINE_CASE==="1") && typeof location!=="undefined" && new URLSearchParams(location.search).has("mineCase")
+    ? createCase((yaw,pitch)=>host.input.setLook(yaw,pitch),(msg,ms)=>host.hud.flash(msg,ms), standalone?.escaped) : null;
   let cars: readonly Car[] = [];
   // The host's own world, once this screen hosts: `carhome` is the host's to say, and the page's active world is its own only then.
   let hostWorld: WalkWorld | null = null;
@@ -330,6 +336,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       hostWorld = (h as { world: WalkWorld }).world;
     },
     dispose() {
+      mineCase?.dispose();
       base.dispose();
       line = null;
       shown = null;
@@ -356,6 +363,21 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
     // F on foot flips the torch; in a car it is the car's, on the host (`carPressed`).
     command(sample, me, world) {
       const out = base.command(sample, me, world);
+      if(mineCase){
+        if(mineCase.consume((out.buttons & INTERACT_BIT)!==0))out.buttons &= ~INTERACT_BIT;
+        if (CASE.visit && me?.inside.place) {
+          const run = racing();
+          if (CASE.final && !run) {
+            out.yaw = CASE.yaw;
+            out.pitch = CASE.pitch;
+            out.buttons = 0;
+          }
+          if(SNEAK.stance)out.buttons &= ~MoveButton.Sprint;
+          const pace = run ? .78 : CASE.final || SNEAK.caught>0 ? 0 : SNEAK.stance===PRONE ? .125 : SNEAK.stance===CROUCH ? .205 : (out.buttons & MoveButton.Sprint) ? 0.43 : 0.29;
+          out.moveX *= pace;
+          out.moveZ *= pace;
+        }
+      }
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
       if (host.touchStart) pressLamp(out.buttons, LAMP_BIT, me === undefined || me.ride.phase === FOOT);
       // A pick from the order list (a key or a button) is one command's: the order bit with the item's index.
@@ -388,7 +410,9 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       if (seed !== null) host.ambient.places(seed, host.appliedHour);
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
-      set(lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values())));
+      const subject = mineCase && world && world===hostWorld ? (world as WalkWorld).state.players.get(localId) : undefined;
+      const clue = mineCase && subject && hostWorld ? mineCase.update(hostWorld,subject,now,host.appliedHour,host.input.engaged && (!standalone || standalone.ready())) : null;
+      set(clue ?? (mineCase && CASE.visit===1 ? null : lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values()))));
       // The menu: while the local player sits in a room that serves (it is handed to them by the server who comes over, or at once where none can).
       seated.step(seed, self, now);
       // What the town's people are saying this frame, over their heads (`town/speech.ts`: the renderer's part leaves it there).
@@ -396,10 +420,10 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // What the street hears of the rooms: the murmur, and its closed caption as it comes into earshot (`town/indoorLife.ts`).
       const life = indoorLifeNow();
       host.ambient.indoor(life.level, life.voices);
-      host.hud.setHeard(stepLifeCaption(lifeCaption, life, lifeAt < 0 ? 0 : now - lifeAt));
+      host.hud.setHeard(mineCase && CASE.visit ? mineCaption.line : stepLifeCaption(lifeCaption, life, lifeAt < 0 ? 0 : now - lifeAt));
       lifeAt = now;
-      if (now < refusedUntil) host.hud.setHeard(CUT_OFF_LINE);
-      host.hud.setDark(darkFor(self));
+      if (!CASE.visit && now < refusedUntil) host.hud.setHeard(CUT_OFF_LINE);
+      host.hud.setDark((!!mineCase && CASE.darkness>=0.5) || darkFor(self));
       // The lamp's hint is the car's headlights while the local player drives (F switches them: `carPressed`); on foot it is the hand torch's (`../hand/handSwitch.ts`).
       host.hud.setLampKind(self === undefined ? null : self.ride.phase === FOOT ? "lamp" : self.ride.phase === SEATED && self.ride.seat === 0 ? "headlights" : null);
       setDriving(self !== undefined && self.ride.phase === SEATED && self.ride.seat === 0);

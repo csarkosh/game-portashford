@@ -2,6 +2,9 @@
 // A wall takes 0.4 of the light and a floor or roof all of it, and the spill is gone 22 m from a lamp, so that the stretch between two lit lamps is dim and a chamber off the haulage is all but dark. The bulb itself, within 12 cm of a surface point, glows in the tint.
 var clP:array<vec4<f32>,6>;
 clP[0]=material.caveLampP0;clP[1]=material.caveLampP1;clP[2]=material.caveLampP2;clP[3]=material.caveLampP3;clP[4]=material.caveLampP4;clP[5]=material.caveLampP5;
+if(material.caveLampTint.w>1.5){
+/* WORKING_AIR */
+}else{
 var clSum:f32=0.0;
 var clBulb:vec3<f32>=vec3<f32>(0.0,0.0,0.0);
 for(var clI:i32=0;clI<6;clI=clI+1){
@@ -16,3 +19,4 @@ if(clR<0.12){clBulb=clBulb+material.caveLampTint.rgb*clLamp.w*0.9;}
 }
 }
 caveHalo=caveHalo+baseColor*material.caveLampTint.rgb*(clSum*0.55)+clBulb;
+}
