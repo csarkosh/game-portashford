@@ -94,10 +94,11 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
   if (work) {
     for (let i = 0; i < blocks.length; i++) blocks[i] = { ...blocks[i]!, y0: -38, y1: 7 };
     blocks.push(...work.gates, ...work.machines,...work.beams);
-    work.vaults.forEach((v,i)=>{
-      const s=v.s-v.dir*7.5;
-      marks.push({name:"grotto"+i,s,d:v.d,y:grade(work,s,v.d)});
-    });
+    for (let i = 0; i < work.vaults.length; i++) {
+      const v = work.vaults[i]!;
+      const s = v.s - v.dir * 7.5;
+      marks.push({ name: "grotto" + i, s, d: v.d, y: grade(work, s, v.d) });
+    }
     for (const m of marks) m.y = grade(work,m.s,m.d);
     for (let j=0;j<4;j++) {
       const q=work.landings[j]!;

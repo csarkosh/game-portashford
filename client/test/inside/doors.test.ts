@@ -126,10 +126,10 @@ describe("the screen's dark", () => {
 });
 
 describe("the page's black cover", () => {
-  type El = { className: string; style: Record<string, string>; textContent: string; children: El[]; hidden: boolean; classList: { toggle(): void }; append(...c: El[]): void; remove(): void; addEventListener(): void };
+  type El = { className: string; style: Record<string, string>; textContent: string; children: El[]; hidden: boolean; setAttribute(key: string, value: string): void; classList: { toggle(): void }; append(...c: El[]): void; remove(): void; addEventListener(): void };
   const made: El[] = [];
   const make = (): El => {
-    const el: El = { className: "", style: {}, textContent: "", children: [], hidden: false, classList: { toggle: () => undefined }, append(...c) { this.children.push(...c); }, remove: () => undefined, addEventListener: () => undefined };
+    const el: El = { className: "", style: {}, textContent: "", children: [], hidden: false, setAttribute: () => undefined, classList: { toggle: () => undefined }, append(...c) { this.children.push(...c); }, remove: () => undefined, addEventListener: () => undefined };
     made.push(el);
     return el;
   };
@@ -146,7 +146,7 @@ describe("the page's black cover", () => {
     const cover = root.children[0] as El;
     expect(cover.className).toBe("dark");
     // (The cover first, then the drunk look's blur, then the people's captions, the closed captions of what is heard (a column: a second voice's over the first's), then the lines and the paper menu.)
-    expect(root.children.map((c) => c.className)).toEqual(["dark", "blur", "speech", "heards", "line status", "line flash", "line prompt", "menu", "menubtn"]);
+    expect(root.children.map((c) => c.className)).toEqual(["dark", "blur", "speech", "heards", "mine-thought", "line status", "line flash", "line prompt", "menu", "menubtn", "mine-dawn"]);
     expect((root.children[3] as El).children.map((c) => c.className)).toEqual(["heard they", "heard"]);
     // The style puts it over the whole screen, clear to begin with, and ignoring the pointer.
     const css = (container.children[0] as El).textContent;

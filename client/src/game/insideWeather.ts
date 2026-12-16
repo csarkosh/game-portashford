@@ -58,7 +58,7 @@ export function createIndoorWeather(host: WeatherHost): IndoorWeather {
   // The preview can put the listener in the mine before the first click.
   // At that point setHush has no audio graph to update. Apply the current
   // room again as soon as the graph exists, even if the player never moves.
-  host.ambient.onUnlock?.(() => {
+  host.ambient?.onUnlock?.(() => {
     if (on) host.ambient.setHush(mine ? 1 : INDOOR_HUSH);
   });
   return {

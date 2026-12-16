@@ -264,15 +264,18 @@ describe("the game's own pages and the film", () => {
     expect(/^import\s+(?!type\b)[^;]*mineScare\/mineScare\.js/m.test(text), "a static import of the mine's scare").toBe(false);
     // Before it loads, play's start, the title page and the drive-in reach nothing of the creature, the clip, the scare system or the mine's scare.
     const driveIn = files.filter((f) => f.includes("/game/driveIn/")).map((f) => f.slice(src.length + 1));
-    for (const entry of ["main.ts", "game.ts", "game/town/townParts.ts", "game/landing.ts", "game/landingModel.ts", "game/titleAssets.ts", ...driveIn]) {
+    for (const entry of ["main.ts", "downbelow/main.ts", "downbelow/session.ts", "game.ts", "game/town/townParts.ts", "game/landing.ts", "game/landingModel.ts", "game/titleAssets.ts", ...driveIn]) {
       // The page itself reaches the cold open's own scare, clip and creature through the cold open's game; nothing else may.
       const before = reachBefore(join(src, entry));
       const bad = before.filter((f) => f.includes("/game/forest/mineScare/") || (entry !== "main.ts" && (f.includes("/game/scare/") || f.endsWith("game/coldOpen/catchClipFile.ts") || CREATURE_FILES.some((c) => f.endsWith(c)))));
       expect(bad.map((f) => f.slice(src.length + 1)), entry).toEqual([]);
     }
-    // And the mine's scare is what reaches them, once loaded.
+    // The mine shares the scare system, with its own creature and clip.
     const after = reach(join(src, MINE_SCARE));
-    for (const own of ["game/scare/scare.ts", "game/coldOpen/catchClipFile.ts", "game/coldOpen/creature.ts"]) expect(after.some((f) => f.endsWith(own)), own).toBe(true);
+    for (const own of ["game/scare/scare.ts", "game/forest/mineScare/brine.ts"]) expect(after.some((f) => f.endsWith(own)), own).toBe(true);
+    for (const own of ["game/coldOpen/catchClipFile.ts", ...CREATURE_FILES]) expect(after.some((f) => f.endsWith(own)), own).toBe(false);
+    const mineClip = files.filter(f => readFileSync(f, "utf8").includes("mine.brine.mp4"));
+    expect(mineClip).toEqual([join(src, MINE_SCARE)]);
   });
   it("keeps the catch clip's file to the cold open's scare: one module names it, one imports that, and the page reaches it only through the cold open", () => {
     const files: string[] = [];
@@ -287,8 +290,7 @@ describe("the game's own pages and the film", () => {
     const naming = files.filter((f) => readFileSync(f, "utf8").includes("coldopen.catch.mp4"));
     expect(naming.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/catchClipFile.ts"]);
     const importing = files.filter((f) => /from\s+["'][./]*(?:coldOpen\/)?catchClipFile\.js["']/.test(readFileSync(f, "utf8")));
-    // The cold open's scare, and the mine's (loaded only by its dynamic import: the test above).
-    expect(importing.map((f) => f.slice(src.length + 1)).sort()).toEqual(["game/coldOpen/coldScare.ts", "game/forest/mineScare/mineScare.ts"]);
+    expect(importing.map((f) => f.slice(src.length + 1))).toEqual(["game/coldOpen/coldScare.ts"]);
     // The scare system names no scene: nothing under game/scare/ imports the cold open.
     for (const f of files.filter((x) => x.includes("/game/scare/"))) expect(readFileSync(f, "utf8").includes("coldOpen"), f).toBe(false);
     expect(reach(join(src, "main.ts")).some((f) => f.endsWith("game/scare/scare.ts"))).toBe(true);
