@@ -16,19 +16,23 @@
  * - **Reduced motion** (`flashChoice.calm`): the lamps dim and return without flicker, the clip is one still, and the hit is 6 dB lower.
  */
 import { createClipFrames, type ClipFrames } from "../../scare/frames.js";
+import { idleTwitch } from "./twitch.js";
 import { ShoulderSmoke } from "./smoke.js";
 import { ThoughtVoice } from "./thoughtVoice.js";
-import { CatchPicture } from "./caught.js";
+import { mobileClip } from "./mobileClip.js";
+import { CatchPicture, minePoster } from "./caught.js";
 import { Encounter } from "./encounter.js";
 import { CAUGHT_S, SNEAK } from "../mineInside/stealth.js";
-import { RACE, GRAB, IMPACT, RIDE } from "../mineInside/race.js";
+import { WetSteps } from "../mineInside/water.js";
+import { RACE, GRAB, IMPACT, RIDE, racing } from "../mineInside/race.js";
 import { CASE } from "../mineInside/case.js";
 import { EVENTS, workingScore } from "./workingScore.js";
 const CLIP=import.meta.glob("../../../../assets/video/mine.brine.mp4",{query:"?url",import:"default",eager:true}) as Record<string,string>;
 import { MineMusic, PARTS, voice } from "./undertone.js";
 import { resonance, SOUNDS, type Sound } from "./resonance.js";
 import { intrusion, type Flash } from "./intrusion.js";
-import { cutoff, directLevel, roomLevel, type Field } from "./mineAcoustics.js";
+import wading from "../../../../assets/audio/mine.wading.mp3?url";
+import { cutoff, directLevel, reflections, roomLevel, type Field } from "./mineAcoustics.js";
 import type { Stereo, Work } from "../../coldOpen/sound/dsp.js";
 import { clearMineCaption, stepMineCaption } from "../mineInside/captions.js";
 import { flashChoice } from "../../flashing.js";
@@ -94,6 +98,8 @@ export function createMineScare(host: MineScareHost): MineScare {
   const canvas = [...document.querySelectorAll("canvas")].sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null;
   let scare: Scare | null = null;
   let caught: CatchPicture | null = null;
+  const poster = minePoster();
+  let captureFrames: ClipFrames | null = null;
   // Whether this stay in a mine has tried to make the scare: once a stay, so that one that cannot be made is not tried every frame.
   let tried = false;
   const makeScare = (): void => {
@@ -102,13 +108,12 @@ export function createMineScare(host: MineScareHost): MineScare {
     let frames: ClipFrames | undefined;
     try {
       if (CASE.visit) {
-        frames = createClipFrames(url, {doc: document});
-        caught = new CatchPicture(frames, calm);
+        frames = globalThis.matchMedia?.("(pointer: coarse)").matches
+          ? mobileClip() : createClipFrames(url, {doc: document});
       }
-      scare = createScare({ url, doc: document, win: window, score: CASE.visit ? workingScore : mineScore, calm: () => calm, game: canvas, split: splitsHere(), ...(frames ? {frames} : {}) });
+      scare = createScare({ url, doc: document, win: window, score: CASE.visit ? workingScore : mineScore, calm: () => calm, game: canvas, split: splitsHere(), ...(frames ? {frames, poster} : {}) });
+      captureFrames = frames ?? null;
     } catch {
-      caught?.dispose();
-      caught = null;
       frames?.dispose();
       scare = null;
     }
@@ -122,11 +127,32 @@ export function createMineScare(host: MineScareHost): MineScare {
   // The sounds, made a little each frame from now.
   const jobs: Job[] = [];
   let rate = 0;
+  // Each region is a single boot entering and leaving shallow water.
+  // Keep silence after the release so the cave return can decay naturally.
+  const takes = [0, .59, 1.12, 1.73, 2.29, 2.83, 3.34, 3.97, 4.52, 5.15];
+  const loadSteps = async (ctx: AudioContext) => {
+    const response = await fetch(wading);
+    if (!response.ok) return;
+    const audio = await ctx.decodeAudioData(await response.arrayBuffer());
+    const hz = audio.sampleRate;
+    const pcm = audio.getChannelData(0);
+    for (let i = 0; i + 1 < takes.length; i++) {
+      const start = Math.round(hz * takes[i]!);
+      const end = Math.min(pcm.length, Math.round(hz * takes[i+1]!));
+      const source = new Float32Array(Math.round(hz * 1.4));
+      for (let j = start; j < end; j++) {
+        source[j-start] = pcm[j]! * Math.min(1, (j-start)/(.024*hz), (end-j)/(.071*hz));
+      }
+      jobs.push({ name: "water" + i, work: reflections(source, hz), done: null });
+    }
+  };
   const queue = (ctx: AudioContext): void => {
     rate = Math.min(ctx.sampleRate, 32000);
     // Prioritize the two possible immediate starts, then prepare the other
     // interrupts in the frame-budgeted queue. No live convolution.
     if (CASE.visit) {
+      // Synthesized contacts stay available offline or on decode failure.
+      void loadSteps(ctx).catch(() => undefined);
       for (const name of PARTS) jobs.push({ name, work: voice(name), done: null });
       jobs.push({ name: "caught", work: intrusion("caught", rate), done: null });
     }
@@ -169,18 +195,22 @@ export function createMineScare(host: MineScareHost): MineScare {
   };
   const music = new MineMusic(buffer);
   const thoughts = new ThoughtVoice();
+  const boots = new WetSteps();
+  let stepIndex = 0, footX = 0, footZ = 0, age = 2, strength = 0;
   let wet = false, insideVault = false;
   let local: GainNode | null = null;
   const silence = (): void => {
     music.leave();
     thoughts.leave();
+    boots.reset();
+    age = 2;
     local?.disconnect();
     local = null;
     wet = insideVault = false;
   };
   // Schedule both paths at the same instant. Only world sounds travel
   // through the room. The image intrusion is at the listener's head.
-  const play = (ctx: AudioContext, out: AudioNode, name: Sound | Flash, level: number, speed = 1,
+  const play = (ctx: AudioContext, out: AudioNode, name: Sound | Flash | `water${number}`, level: number, speed = 1,
     at = ctx.currentTime, pan = 0, metres = 1, screened = false): boolean => {
     const job = jobs.find((j) => j.name === name);
     if (!job?.done || !job.direct) return false;
@@ -199,7 +229,10 @@ export function createMineScare(host: MineScareHost): MineScare {
     filter.frequency.value = Math.min(.46 * ctx.sampleRate, cutoff(metres, screened));
     filter.Q.value = -3;
     const dry = ctx.createGain();
-    dry.gain.value = level * directLevel(metres, screened);
+    // Let a little more of the water reach the listener through the
+    // room. Leave directional cues from the creature at full contrast.
+    const boot = name.startsWith("water") || name === "splash" || name === "splashB" || name === "wade" || name === "wadeB" || name === "drain";
+    dry.gain.value = level * directLevel(metres, screened) * (boot ? .65 : 1);
     direct.connect(filter).connect(point).connect(dry).connect(local);
     const diffuse = ctx.createBufferSource();
     diffuse.buffer = job.done;
@@ -264,6 +297,11 @@ export function createMineScare(host: MineScareHost): MineScare {
   const lastEye = new Float64Array([0, 0, 0, 0, 1]);
   return {
     shadow(uniforms, dt) {
+      const ring = uniforms.caveFoot!;
+      ring[0] = footX;
+      ring[1] = footZ;
+      ring[2] = age;
+      ring[3] = strength;
       const row = uniforms.caveBody!, pose = uniforms.cavePose!;
       pose[0]=SNEAK.alarm;
       pose[1]=SNEAK.caught>0? Math.min(1,(CAUGHT_S-SNEAK.caught)*5):0;
@@ -287,6 +325,12 @@ export function createMineScare(host: MineScareHost): MineScare {
         smoke.clear();
         return;
       }
+      // The cave clock stands still while paused. Relocations, tracking
+      // turns and grabs already have their own motion.
+      const turn = uniforms.caveTurn!;
+      if (!calm && !SNEAK.shift && !SNEAK.caught && RACE.phase !== GRAB && Math.abs(turn[0]!) < .045) {
+        idleTwitch(turn, uniforms.caveLampTint![3]! - 2);
+      }
       smoke.step(dt, figure.yaw, row[0]!, row[2]!, calm,
         uniforms.caveSource!, uniforms.caveDrift!, uniforms.caveWake!);
     },
@@ -297,6 +341,9 @@ export function createMineScare(host: MineScareHost): MineScare {
       lastEye[3] = fx;
       lastEye[4] = fz;
       if (!tried) makeScare();
+      // The room can start before the case or its video decoder.
+      // A failed story clip must never cancel a gameplay capture.
+      if (CASE.visit && !caught) caught = new CatchPicture(captureFrames, calm, undefined, poster);
       const ctx = host.sound.ctx();
       if (ctx !== null && rate === 0) queue(ctx);
       if (ctx !== null) work(ctx);
@@ -319,6 +366,33 @@ export function createMineScare(host: MineScareHost): MineScare {
         }
         scare?.gate("visible",encounter.visible);
         const bus=host.sound.out();
+        const blocked = CASE.paused || SNEAK.caught > 0 || (CASE.final && !racing());
+        const depth = boots.advance(CASE.at[0]!, CASE.at[1]!, CASE.depth, blocked ? 0 : dt);
+        age += dt;
+        if (depth > 0) {
+          footX = ex + .13*boots.side*fz + .22*fx;
+          footZ = ez - .13*boots.side*fx + .22*fz;
+          strength = Math.min(1, .28 + depth + .13*boots.speed);
+          age = 0;
+        }
+        if (ctx && bus && depth && !encounter.quiet) {
+          const pan = .085 * boots.side;
+          const pitch = .96 + .047 * Math.sin(++stepIndex * 2.4) + .021 * boots.side;
+          const level = (.077 + .032 * Math.min(3.5, boots.speed)) * (SNEAK.stance ? .6 : 1);
+          const now = ctx.currentTime;
+          if (depth < 0) {
+            play(ctx, bus, "drain", -depth * .092, pitch, now, pan, 1.35);
+          } else {
+            const mass = Math.min(1, depth*2);
+            // Alternate sloshes with lighter toe releases, slowing the
+            // fuller steps as the player sinks further into the pool.
+            const take = (stepIndex * 5) % (takes.length - 1);
+            if (!play(ctx, bus, `water${take}`, level * (.96 + .42 * mass), pitch * (1 - .17 * mass), now, pan, 1.35)) {
+              play(ctx, bus, stepIndex % 5 < 2 ? "splashB" : "splash", level*(1-.57*mass), pitch, now, pan, 1.35);
+              if (mass > .16) play(ctx, bus, stepIndex % 3 === 1 ? "wadeB" : "wade", level*mass, pitch*.9, now+.021, pan, 1.35);
+            }
+          }
+        }
         if (ctx && bus) {
           if (CASE.visit === 1) thoughts.frame(ctx, bus, CASE.paused);
           atmosphere(ctx, bus);
@@ -377,7 +451,7 @@ export function createMineScare(host: MineScareHost): MineScare {
           }
         }
         scare?.step(!CASE.paused);
-        caught?.step(SNEAK.caught, encounter.watching && encounter.visible, RACE.phase === GRAB ? RACE.time - IMPACT : -1);
+        caught?.step(SNEAK.caught, RACE.phase === GRAB ? RACE.time - IMPACT : -1, encounter.near);
         return;
       }
       inMine += dt;
@@ -433,13 +507,14 @@ export function createMineScare(host: MineScareHost): MineScare {
       }
       return null;
     },
-    readout: () => ({ eye: Array.from(lastEye), figureAt: figure.at(), catchFrame:caught?.frame ?? -1, phase: seq.phase, figure: seq.figure(), level: seq.levelMilli() / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
+    readout: () => ({ eye: Array.from(lastEye), figureAt: figure.at(), catchFrame:caught?.frame ?? -1, phase: seq.phase, figure: seq.figure(), level: (CASE.visit ? encounter.mill : seq.levelMilli()) / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,
     leave() {
       smoke.clear();
       clearMineCaption();
       caught?.dispose();
       caught = null;
+      captureFrames = null;
       encounter.reset();action=0;
       seq.reset();
       shown = FIGURE_NONE;
@@ -455,6 +530,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       clearMineCaption();
       caught?.dispose();
       caught = null;
+      captureFrames = null;
       seq.reset();
       figure.hide();
       figure.dispose();

@@ -68,6 +68,7 @@ export class Encounter {
   private alerted = false;
   private lunged = false;
 
+  near = -1;
   event = 0;
   lamp = -1;
   cue = -1;
@@ -85,6 +86,7 @@ export class Encounter {
     }
   }
   reset(): void {
+    this.near = -1;
     this.phase = this.seen = this.rest = this.step = this.elapsed = 0;
     this.mill = 1000;
     this.cue = this.lamp = -1;
@@ -104,6 +106,10 @@ export class Encounter {
     const work = activeWorking.maze?.descent;
     const room = activeWorking.room;
     if (!work || !room) return;
+    if (this.near >= 0) {
+      this.near += dt;
+      if (this.near >= .5 || RACE.phase || SNEAK.room >= 0) this.near = -1;
+    }
     if (RACE.phase) {
       this.phase = 0;
       this.lamp = -1;
@@ -229,6 +235,15 @@ export class Encounter {
       dz = l.z - eye[2]!;
     const dist = Math.sqrt(dx * dx + dz * dz);
     this.visible = dx * eye[3]! + dz * eye[4]! > dist * 0.8;
+    // The figure stands one metre beyond its lamp. End this appearance
+    // immediately so lingering here cannot fire the warning twice.
+    if (dist < 3.6 && SNEAK.room < 0 && !CASE.final) {
+      this.near = 0;
+      this.cue = 9;
+      this.visible = false;
+      this.fail(3);
+      return;
+    }
     if (rush && this.step < 2) {
       if (SNEAK.room >= 0) {
         this.fail(3);

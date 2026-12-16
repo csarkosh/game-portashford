@@ -10,6 +10,7 @@ export const GUARDS = [2, 4] as const;
 export const SNEAK = {
   enabled: false,
   stance: STAND,
+  sprintHeld: false,
   drop: 0,
   under: false,
   pressed: -1,
@@ -53,6 +54,7 @@ export function cancelPress(): void {
 
 export function resetSneak(work?: Descent): void {
   cancelPress();
+  SNEAK.sprintHeld = false;
   SNEAK.enabled = SNEAK.under = SNEAK.blocked = SNEAK.departing = SNEAK.warning = false;
   SNEAK.room = -1;
   SNEAK.interrupted = SNEAK.seen = SNEAK.hidden = SNEAK.resting = false;
@@ -84,6 +86,17 @@ export function postureInput(source: number, down: boolean, now: number): void {
   }
 }
 
+/** Resolve keyboard, stick and HUD sprint before scaling this movement command. */
+export function requestSprint(pressed: boolean): boolean {
+  if (!SNEAK.enabled || SNEAK.caught || SNEAK.under || SNEAK.stance === PRONE) return false;
+  if (!pressed && !SNEAK.sprintHeld) return false;
+  if (SNEAK.stance === CROUCH) {
+    cancelPress();
+    SNEAK.stance = STAND;
+  }
+  return true;
+}
+
 export function bindCrouch(target: Window): () => void {
   const key = (e: KeyboardEvent): void => {
     if (e.code !== "KeyC" || e.repeat) return;
@@ -95,12 +108,16 @@ export function bindCrouch(target: Window): () => void {
   };
   target.addEventListener("keydown", key);
   target.addEventListener("keyup", key);
-  target.addEventListener("blur", cancelPress);
+  const blur = () => {
+    SNEAK.sprintHeld = false;
+    cancelPress();
+  };
+  target.addEventListener("blur", blur);
   return () => {
     target.removeEventListener("keydown", key);
     target.removeEventListener("keyup", key);
-    target.removeEventListener("blur", cancelPress);
-    cancelPress();
+    target.removeEventListener("blur", blur);
+    blur();
   };
 }
 
@@ -133,12 +150,12 @@ export function stepPosture(work: Descent, at: Float64Array, dt: number, now: nu
 // Intersect the sight segment in the sloped floor's frame. Within each
 // vault the rails are one plane, so height above grade interpolates too.
 // Test the far side of a blocker, where the line to the player's head is lowest.
-export function screened(work: Descent, post: GuardPost, at: Float64Array): boolean {
+export function screened(work: Descent, post: GuardPost, at: Float64Array, eyeDrop = SNEAK.drop): boolean {
   const x = at[0]! - post.s,
     z = at[1]! - post.d,
     rr = x * x + z * z;
   if (rr < 0.0001) return false;
-  const drop = EYES - (1.65 - SNEAK.drop);
+  const drop = EYES - (1.65 - eyeDrop);
   for (let j = 0; j < work.stacks.length; j++) {
     const p = work.stacks[j]!;
     const dx = p.s - post.s,
@@ -179,7 +196,13 @@ function enterWatch(i: number, at: Float64Array): void {
 // The director can schedule a search and relief, but has no live target.
 // Only a sighting or a loud step can update the point being investigated.
 // In the first hall the figure tests the entrance. In the last it holds the exit.
-function direct(work: Descent, v: Vault, at: Float64Array, dt: number): void {
+type Partner = { at: Float64Array; moving: boolean; stance: number; drop: number; under: boolean };
+
+function nearPartner(post: GuardPost, other?: Partner) {
+  return other ? (other.at[0]!-post.s)**2 + (other.at[1]!-post.d)**2 : Infinity;
+}
+
+function direct(work: Descent, v: Vault, at: Float64Array, dt: number, other?: Partner, primary?: Partner): void {
   const g = SNEAK;
   const base = g.room * GUARD_OFFSETS.length;
   const s = at[0]!,
@@ -196,7 +219,7 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number): void {
     g.shift = Math.max(0, g.shift - dt);
     if (before > 0.46 && g.shift <= 0.46) {
       const next = work.posts[base + g.nextPost]!;
-      if ((next.s - s) ** 2 + (next.d - d) ** 2 > 9) g.post = g.nextPost;
+      if ((next.s - s) ** 2 + (next.d - d) ** 2 > 9 && nearPartner(next, other) > 9) g.post = g.nextPost;
     }
     g.seen = false;
     g.alarm = Math.max(0, g.alarm - 1.1 * dt);
@@ -206,13 +229,12 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number): void {
   const x = s - p.s,
     z = d - p.d,
     rr = x * x + z * z;
-  const across = z * work.spurs[0]!.dir;
-  const along = -x * v.dir;
-  const audible = moving && g.stance === STAND && rr < 72;
+  const heardOther = other && other.moving && other.stance === STAND && nearPartner(p, other) < 72;
+  const audible = heardOther || ((primary?.moving ?? moving) && (primary ?? g).stance === STAND && rr < 72);
   if (audible) {
     g.interest = 1.65;
-    g.markS = s;
-    g.markD = d;
+    g.markS = heardOther ? other.at[0]! : s;
+    g.markD = heardOther ? other.at[1]! : d;
   }
   const hard = g.room === 1;
   const beat = g.age * (hard ? 1.12 : 0.88) + g.cycle * 2.17;
@@ -235,27 +257,36 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number): void {
     const irregular = 0.5 + 0.5 * Math.sin(17.37 * g.age + p.s + 4.71 * g.cycle);
     g.hold = (g.interest > 0 ? 0.064 : 0.101) + 0.162 * irregular;
   }
-  const projected = along * Math.cos(g.turn) + across * Math.sin(g.turn);
-  const standing = g.stance === STAND,
-    crawling = g.stance === PRONE;
-  // Below the rim of the bins the pools at the rails are much brighter
-  // than the margins. A moving crouch can cross the dark outer wall.
-  const shade = Math.min(1, Math.max(0, (Math.abs(d - v.d) - 2.7) / 2));
-  const reach = standing ? 9.2 : crawling ? 4.4 : 6.3 - 1.28 * shade;
-  g.hidden = g.under || screened(work, p, at);
-  // The tunnel threshold is a safe observation point on every attempt.
-  const inside = (s - v.s) * v.dir > -6.14;
-  const cone = projected > 0 && projected * projected > rr * (hard ? 0.36 : 0.46);
-  g.seen = inside && !g.hidden && (rr < 3.6 || (rr < reach * reach && cone));
-  if (g.seen) {
-    g.interest = 1.32;
-    g.markS = s;
-    g.markD = d;
+  // Both heads are tested against the same held gaze, once per tick.
+  // Taking cover cannot mask an exposed partner.
+  let rate = 0;
+  g.hidden = true;
+  for (let i = 0; i < (other ? 2 : 1); i++) {
+    const pos = i ? other!.at : at;
+    const body = i ? other! : primary ?? g;
+    const ds = pos[0]! - p.s, dd = pos[1]! - p.d;
+    const dist = ds*ds + dd*dd;
+    const a = (pos[0]! - v.s) * v.dir;
+    if (other && (a < -11 || a > 5.8 || Math.abs(pos[1]!-v.d) > 11)) continue;
+    const hidden = body.under || screened(work, p, pos, body.drop);
+    if (hidden) continue;
+    g.hidden = false;
+    const projected = -ds * v.dir * Math.cos(g.turn) + dd * work.spurs[0]!.dir * Math.sin(g.turn);
+    const standing = body.stance === STAND, crawling = body.stance === PRONE;
+    const shade = Math.min(1, Math.max(0, (Math.abs(pos[1]! - v.d) - 2.7) / 2));
+    const reach = standing ? 9.2 : crawling ? 4.4 : 6.3 - 1.28 * shade;
+    const cone = projected > 0 && projected * projected > dist * (hard ? 0.36 : 0.46);
+    if (a > -6.14 && (dist < 3.6 || (dist < reach * reach && cone))) {
+      rate = Math.max(rate, dist < 3.6 ? 4.6 : standing ? 1.08 : crawling ? 0.46 : 0.68);
+      g.interest = 1.32;
+      g.markS = pos[0]!;
+      g.markD = pos[1]!;
+    }
   }
+  g.seen = rate > 0;
   if (dt > 0 && g.fade > 0.62) {
-    const rate = rr < 3.6 ? 4.6 : standing ? 1.08 : crawling ? 0.46 : 0.68;
     g.alarm = Math.max(0, Math.min(1, g.alarm + dt * (g.seen ? rate : g.hidden ? -1.55 : -0.81)));
-    g.pressure += dt * (g.seen ? 2.15 : rr < 30 ? 1.26 : 0.84);
+    g.pressure += dt * (g.seen ? 2.15 : Math.min(rr,nearPartner(p,other)) < 30 ? 1.26 : 0.84);
   }
   if (g.resting) {
     if (g.age > (hard ? 3.8 : 4.7) || audible) {
@@ -268,14 +299,14 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number): void {
     g.nextPost = next === g.post ? 0 : next;
     const candidate = work.posts[base + g.nextPost]!;
     // Time in cover earns a breathing window even when a post is blocked.
-    if ((candidate.s - s) ** 2 + (candidate.d - d) ** 2 > 10) g.shift = 0.92;
+    if ((candidate.s - s) ** 2 + (candidate.d - d) ** 2 > 10 && nearPartner(candidate, other) > 10) g.shift = 0.92;
     g.resting = g.interest <= 0 || g.cycle % 2 === 1;
     g.age = g.pressure = 0;
     g.cycle++;
   }
 }
 
-export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: number): string | null {
+export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: number, other?: Partner, primary?: Partner): string | null {
   const s = at[0]!,
     d = at[1]!,
     g = SNEAK;
@@ -284,7 +315,9 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
       if (opened < i + 2 || g.cleared & (1 << i)) continue;
       const v = work.vaults[GUARDS[i]!]!;
       const a = (s - v.s) * v.dir;
-      if (a >= -11 && a < 5.8 && Math.abs(d - v.d) < 11) {
+      const b = other ? (other.at[0]! - v.s) * v.dir : -Infinity;
+      if ((a >= -11 && a < 5.8 && Math.abs(d - v.d) < 11) ||
+          (other && b >= -11 && b < 5.8 && Math.abs(other.at[1]! - v.d) < 11)) {
         enterWatch(i, at);
         break;
       }
@@ -303,15 +336,17 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
     if (g.fade >= 1) g.room = -1;
     return null;
   }
-  if (a > 5.8 || a < -13 || Math.abs(d - v.d) > 11) {
-    if (a > 5.8) g.cleared |= 1 << g.room;
+  const b = other ? (other.at[0]! - v.s) * v.dir : -Infinity;
+  const passed = (a > 5.8 && Math.abs(d-v.d) <= 11) || (other && b > 5.8 && Math.abs(other.at[1]!-v.d) <= 11);
+  if (passed || ((a < -13 || Math.abs(d-v.d) > 11) && (!other || b < -13 || Math.abs(other.at[1]!-v.d) > 11))) {
+    if (passed) g.cleared |= 1 << g.room;
     g.departing = true;
     g.fade = g.alarm = g.shift = 0;
     g.warning = false;
     return null;
   }
   if (g.interrupted || dt <= 0) return null;
-  direct(work, v, at, dt);
+  direct(work, v, at, dt, other, primary);
   g.warning = g.alarm > 0.16;
   if (g.alarm >= 1) {
     g.caught = CAUGHT_S;

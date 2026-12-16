@@ -87,10 +87,42 @@ if(material.caveTurn.w>0.0){
 let waWater=tsWearV.y>14.9;
 let waSunken=smoothstep(0.18,0.91,waDepth);
 let waX=input.worldPos.xz;
-let waWave=sin(waX.x*9.4+sin(waX.y*3.0)+waTime*1.36)+sin(dot(waX,vec2<f32>(4.8,11.3))-waTime);
-let waRipples=sin(dot(waX,vec2<f32>(22.2,-14.1))+waWave*1.75+waTime*1.67);
-let waSheet=normalize(vec3<f32>(0.036*waWave+0.014*waRipples,1.0,0.034*sin(waX.y*13.7-waTime*1.7)+0.022*waRipples));
-let waN=select(N,waSheet,waWater);
+// Deep water absorbs the bed colour. Only reflected light reveals it.
+// Cross two small wave trains with a wider swell and sparse drip rings.
+// Attenuate the short wavelengths as the view grazes the surface.
+var waN=N;
+var waFresnel=0.0;
+var waRoughness=0.0;
+if(waWater){
+  let fine=(1.0-smoothstep(4.0,14.0,waFar))*smoothstep(.015,.27,abs(waDir.y));
+  let bend=sin(dot(waX,vec2f(.73,.42))-waTime*.63);
+  let swell=cos(dot(waX,vec2f(2.92,1.84))-waTime*1.83+bend);
+  let crossWave=sin(dot(waX,vec2f(-4.9,7.35))-waTime*2.65+1.36*swell);
+  let ripple=cos(dot(waX,vec2f(21.8,15.2))-waTime*5.25+2.4*crossWave);
+  let cell=floor(waX*.5);
+  let seed=fract(sin(dot(cell,vec2f(15.31,71.47)))*4175.37);
+  let delta=fract(waX*.5)*2.0-vec2f(.7+.6*seed,.73+.54*fract(seed*13.7));
+  let radius=length(delta);
+  let age=fract(waTime*.32+seed)*3.125;
+  let ring=radius-age*.56;
+  let wake=sin(67.0*ring)*exp2(-96.0*ring*ring)*smoothstep(.0,.16,age)*(1.0-smoothstep(.28,.68,radius));
+  let detail=sin(dot(waX,vec2f(-43.1,59.3))+3.6*ripple-waTime*7.8);
+  let slope=vec2f(.019,.012)*swell+vec2f(-.014,.02)*crossWave+
+    fine*(vec2f(.018,.012)*ripple+vec2f(-.011,.015)*detail+delta*(.042*wake/max(.04,radius)));
+  // A boot impulse has a fixed world origin. Expand and damp its
+  // wave packet rather than dragging ripples along with the camera.
+  let boot=material.caveFoot;
+  let offset=waX-boot.xy;
+  let distanceToBoot=max(.001,length(offset));
+  let front=distanceToBoot-.99*boot.z;
+  let packet=exp2(-42.0*front*front)*sin(43.0*front)*smoothstep(.0,.036,boot.z);
+  let energy=boot.w*(1.0-smoothstep(.06,.62,boot.z));
+  let disturbed=slope+offset*(.115*packet*energy/distanceToBoot);
+  waN=normalize(vec3f(disturbed.x,1.0,disturbed.y));
+  let grazing=1.0-clamp(abs(dot(waDir,waN)),0.0,1.0);
+  waFresnel=.0204+.9796*grazing*grazing*grazing*grazing*grazing;
+  waRoughness=mix(.043,.021,fine)+.009*abs(wake);
+}
 let waNoise=sin(dot(input.worldPos,vec3<f32>(0.84,0.39,1.63))+sin(waX.y*2.8+waX.x*1.55));
 let waLeak=smoothstep(0.44,0.99,waNoise+0.17*sin(waX.x*7.4+waX.y*4.6+input.worldPos.y*0.5-waTime*0.17));
 let waWet=select((0.09+0.58*waSunken)*waLeak,1.0,waWater);
@@ -110,17 +142,36 @@ let waFloorEnd=waGrade.w+waMist.x*clamp(waGrade.z+dot(waGrade.xy,waEnd.xz),0.0,1
 let waStartH=max(0.0,waEye.y-waFloor);
 let waEndH=max(0.0,waEye.y+waEnd.y-waFloorEnd);
 let waSlope=abs(waEndH-waStartH);
-let waSpan=waRange*(1.0-exp2(-3.9*max(0.001,waSlope)))/(2.703*max(0.001,waSlope));
-let waSample=waEye.xz+waEnd.xz*(0.5+0.36*clamp(waStartH-waEndH,-1.0,1.0));
-let waFlow=waSample+waTime*vec2f(-0.058,0.021);
-let waCurl=sin(dot(waFlow,vec2f(1.32,0.71))+1.2*sin(waFlow.y*1.38+waTime*0.062));
-let waFold=sin(dot(waFlow,vec2f(-1.9,2.63))+1.48*waCurl-waTime*0.105);
-// Fine windrows break up the pools at rail height. Fade the fine
-// detail in the distance and keep the foreground clear of a flat veil.
-let waThread=sin(dot(waFlow,vec2f(4.24,2.87))+2.18*waFold+waTime*0.09);
-let waVeins=max(0.08,0.71+0.32*waCurl+0.23*waFold+0.14*waThread*(1.0-smoothstep(5.0,15.0,waRange)));
-let waLow=waSpan*exp2(-3.9*min(waStartH,waEndH))*waVeins*(0.135+0.077*waMist.y+0.067*waMist.z);
-let waOpacity=1.0-exp2(-waLow);
+// Give the bank a half-height of 41 cm, integrating both level
+// and sloping rays with the same extinction coefficient.
+let waFalloff=2.45;
+let waDelta=waFalloff*max(.001,waSlope);
+let waSpan=waRange*(1.0-exp2(-waDelta))/(.693147*waDelta);
+// Sample at two places along the sight line. The sample positions
+// stay continuous when the ray meets a wall above the mist.
+let waDrift=waTime*vec2f(-.058,.021);
+let waFlow=waEye.xz+waEnd.xz*.88+waDrift;
+let waNearFlow=waEye.xz+waEnd.xz*.61+waDrift;
+let waCurl=sin(dot(waFlow,vec2f(1.32,.71))+1.2*sin(waFlow.y*1.38+waTime*.062));
+let waFold=sin(dot(waFlow,vec2f(-1.9,2.63))+1.48*waCurl-waTime*.105);
+let waNearCurl=sin(dot(waNearFlow,vec2f(1.32,.71))+1.2*sin(waNearFlow.y*1.38+waTime*.062));
+let waThread=sin(dot(waFlow,vec2f(4.24,2.87))+2.18*waFold+waTime*.09);
+let waVeins=.70+.19*waCurl+.17*waNearCurl+.14*waFold+.10*waThread*(1.0-smoothstep(5.0,15.0,waRange));
+let waLow=waSpan*exp2(-waFalloff*min(waStartH,waEndH))*waVeins*(.47+.13*waMist.y+.1*waMist.z);
+// The outer bank has the floor's gravel texture and UV frame. Wet
+// stone darkens before it takes a reflection. Let grains break the edge.
+var waCover=0.0;
+if(waWater){
+  let bedHeight=waGrade.w+waMist.x*clamp(waGrade.z+dot(waGrade.xy,waRay.xz),0.0,1.0);
+  let shallows=1.0-smoothstep(.0,.098,input.worldPos.y-bedHeight);
+  let bank=clamp(select(-tsWearV.z,shallows,tsWearV.z< -1.5),0.0,1.0);
+  var grit=0.0;
+  if(bank>.0 && bank<1.0){
+    grit=1.7*brineMist(vec3f(waX*9.7,waNoise))-.85;
+  }
+  waCover=1.0-smoothstep(.08,.97,bank+.16*grit*bank*(1.0-bank)*4.0);
+}
+let waOpacity=(1.0-exp2(-waLow))*mix(1.0,.43,waCover);
 var waBounce=0.0;
 for(var waI:i32=0;waI<6;waI=waI+1){
 let waLamp=clP[waI];
@@ -145,13 +196,6 @@ let keyLobe=pow(max(0.0,dot(reflect(waDir,waN),waL)),17.0);
 waLight=waLight+vec3f(1.0,0.46,0.106)*waAtt*waLamp.w*(0.22+1.24*waDot+2.3*keyLobe);
 }
 var waShade=1.0;
-if(waWater){
-let waReflection=reflect(waDir,waSheet);
-let waDistance=length(waD-waReflection*max(0.0,dot(waD,waReflection)));
-let waRim=pow(1.0-abs(dot(waDir,waSheet)),3.0);
-let waGlitter=0.025*exp2(-waDistance*waDistance*1.2)+0.39*exp2(-waDistance*waDistance*33.0);
-waLight=waLight+waLamp.w*vec3<f32>(0.71,0.86,1.0)*(waGlitter+waAtt*(0.024+waRim*0.44)*(1.0+waWave*0.13));
-}
 if(material.caveBody.y>0.0){
 let waB=material.caveBody.xyz-vec3<f32>(0.0,2048.0,0.0);
 let waT=clamp(dot(waB.xz-input.worldPos.xz,waD.xz)/max(dot(waD.xz,waD.xz),0.01),0.0,1.0);
@@ -173,12 +217,35 @@ let waSheen=pow(max(0.0,dot(reflect(waDir,waN),waL)),24.0+78.0*waJaw)*(0.025+waJ
 waLight=waLight+waLamp.w*waAtt*(waRock*waBlotch*(0.19+1.29*waDot+0.57*waEdge*waEdge)+vec3f(waSheen));
 }
 if(waWater){
-let waRef=reflect(waDir,waSheet);
+let waRef=reflect(waDir,waN);
 let waImage=input.worldPos+waRef*max(0.0,dot(waB+vec3<f32>(0.0,2.0,0.0)-input.worldPos,waRef))-waB;
 waShade=waShade*smoothstep(0.16,0.51,length(waImage.xz)+max(0.0,abs(waImage.y-2.08)-1.96));
 }
 }
-waLight=waLight+waLamp.w*waShade*(waRock*waDiffuse+vec3<f32>(waGlint*waAtt*1.75));
+if(waWater){
+  // A finite lamp reflected in a glossy black surface. The wider lobe
+  // catches the mist under it. Both vanish with the actual light.
+  let reflected=reflect(waDir,waN);
+  let alignment=clamp(dot(reflected,waL),0.0,1.0);
+  let angle2=2.0*(1.0-alignment);
+  let width2=waRoughness*waRoughness+.037/max(.25,waR2);
+  let spike=width2/(width2+angle2);
+  let glow=exp2(-angle2*12.0);
+  // Mirror the luminous shaft below the bulb as a broken vertical
+  // streak. Project the reflected ray onto the axis of the real lamp.
+  let along=clamp(dot(waD.xz,reflected.xz)/max(.001,dot(reflected.xz,reflected.xz)),0.0,14.0);
+  let offAxis=waD-reflected*along;
+  let radius2=.055+.037*offAxis.y*offAxis.y;
+  let column=exp2(-2.8*dot(offAxis.xz,offAxis.xz)/radius2)*
+    smoothstep(.0,.6,along)*smoothstep(-.5,.5,offAxis.y)*smoothstep(-.1,.65,reflected.y*along);
+  let reflectance=waFresnel*(.019+.42*glow+2.24*column+17.0*spike*spike)+.00028;
+  let image=vec3f(.77,.92,1.0)*waLamp.w*waShade*reflectance*
+    (1.0-smoothstep(49.0,196.0,waR2))/(1.0+.055*waR2);
+  let bed=baseColor*waTint*waLamp.w*waShade*waDiffuse*.51;
+  waLight=waLight+bed*(1.0-waCover)*(1.0-waCover)+image*waCover;
+}else{
+  waLight=waLight+waLamp.w*waShade*(waRock*waDiffuse+vec3<f32>(waGlint*waAtt*1.75));
+}
 if(waR2<0.0144){waLight=waLight+vec3<f32>(1.12)*waLamp.w;}
 }
 // Integrate the shaft between bulb and rail grade. The air stops at the
@@ -229,9 +296,11 @@ let waPathNormal=smoothstep(.48,.94,waN.y);
 let waPool=smoothstep(.13,.82,max(waLight.g,waLight.r));
 let waFeature=abs(tsWearV.y-12.0)<.01 || (tsWearV.y>12.9 && tsWearV.y<13.9);
 let waExposure=select(mix(.29+.24*waPathNormal,.91,waPool),1.0,waFeature);
-let waMistLight=vec3f(0.54,0.74,0.82)*(.022*waMist.w+.048*min(1.5,waBounce));
+// Scatter in the floor layer independently of wall exposure. Preserve
+// the black water beneath thin mist and let lamps die on a power cut.
+let waMistLight=vec3f(.62,.77,.83)*(.139*waMist.w+.19*min(1.5,waBounce));
 waFog=waFog*.66;
-var waView=waTint*(waLight*waThrough*waExposure+vec3f(waFog))+vec3f(.001,.0016,.00185)*(1.0-waThrough);
+var waView=select(waTint*waLight*waExposure,waLight,waWater)*waThrough+waTint*waFog+vec3f(.001,.0016,.00185)*(1.0-waThrough);
 if(material.caveBody.y>0.0){
   let shSkin=tsWearV.y>12.9 && tsWearV.y<13.9;
   let shFace=shSkin && tsWearV.y>13.1;
@@ -363,5 +432,7 @@ if(material.caveBody.y>0.0){
   }
 }
 let gearGlow=select(0.0,material.caveTurn.z,abs(tsWearV.y-12.0)<.01);
-caveHalo=caveHalo+mix(waView,waMistLight,waOpacity)+vec3f(1.0,.55,.14)*gearGlow;
+// Let the reflected fill fall with the bulbs, including on Low.
+let waFillDim=mix(.55,1.0,clamp(waMist.w,0.0,1.0));
+caveHalo=caveHalo+mix(waView,waMistLight,waOpacity)*waFillDim+vec3f(1.0,.55,.14)*gearGlow;
 }

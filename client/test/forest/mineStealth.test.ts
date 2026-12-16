@@ -12,6 +12,7 @@ import {
   postureInput,
   PRONE,
   resetSneak,
+  requestSprint, STAND,
   RETRY,
   SNEAK,
   stepGuard,
@@ -23,6 +24,27 @@ import { manyMines } from "./mines.js";
 const at = (s: number, d: number) => new Float64Array([s, d]);
 afterEach(() => resetSneak());
 describe("mine cover and clearance", () => {
+  it("stands on a sprint request from crouch, but respects crawl clearance and capture", () => {
+    SNEAK.enabled = true;
+    SNEAK.stance = CROUCH;
+    expect(requestSprint(false)).toBe(false);
+    expect(SNEAK.stance).toBe(CROUCH);
+    expect(requestSprint(true)).toBe(true);
+    expect(SNEAK.stance).toBe(STAND);
+    SNEAK.stance = CROUCH;
+    SNEAK.sprintHeld = true;
+    expect(requestSprint(false)).toBe(true);
+    expect(SNEAK.stance).toBe(STAND);
+    SNEAK.stance = PRONE;
+    expect(requestSprint(true)).toBe(false);
+    SNEAK.stance = CROUCH;
+    SNEAK.under = true;
+    expect(requestSprint(true)).toBe(false);
+    SNEAK.under = false;
+    SNEAK.caught = 1;
+    expect(requestSprint(true)).toBe(false);
+    expect(SNEAK.stance).toBe(CROUCH);
+  });
   it("shares tap, hold, cancel and release behaviour across C and the HUD", () => {
     SNEAK.enabled = true;
     for (const source of [1, 2]) {

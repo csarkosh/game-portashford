@@ -424,9 +424,26 @@ describe("solo mine case", () => {
         if (director.cue < 0 || (director.cue >= 10 && director.cue <= 12)) return;
         const light = mesh.lamps[director.lamp]!;
         const ahead = (light.x - eye[0]!) * eye[3]! + (light.z - eye[2]!) * eye[4]!;
-        expect(ahead).toBeGreaterThan(3.3);
+        if (director.cue === 9) {
+          expect(director.near).toBe(0);
+          expect(ahead).toBeLessThan(3.6);
+          expect(SNEAK.caught).toBe(0);
+        } else expect(ahead).toBeGreaterThan(3.3);
         if (director.event === 4) steps.push(director.lamp);
         cues.push(director.cue);
+        if (director.cue === 4) {
+          // Walk right up to the apparition. Remaining close must not
+          // replay the warning or consume a stealth checkpoint.
+          const close = eye.slice();
+          close[0] = light.x - close[3]! * 2;
+          close[2] = light.z - close[4]! * 2;
+          director.tick(1 / 60, close, mesh.lamps);
+          expect(director.cue).toBe(9);
+          expect(director.near).toBe(0);
+          expect(SNEAK.caught).toBe(0);
+          director.tick(1 / 60, close, mesh.lamps);
+          expect(director.cue).toBe(-1);
+        }
       }
       for (let k = 1; k < m.haulage.length; k++) {
         const prev = m.haulage[k - 1]!,

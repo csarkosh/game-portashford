@@ -1,12 +1,20 @@
 import { bandPass, GRAIN, highPass, large, resonator, ring, seeded, smoothNoise, tick, type Work } from "../../coldOpen/sound/dsp.js";
 import { reflections, type Field } from "./mineAcoustics.js";
 
-export const SOUNDS = ["chain", "key", "step", "strain", "fall", "draw", "seep", "runoff", "timber"] as const;
+export const SOUNDS = ["chain", "key", "step", "strain", "fall", "draw", "seep", "runoff", "timber", "splash", "wade", "drain", "splashB", "wadeB"] as const;
 export type Sound = (typeof SOUNDS)[number];
 
 const DURATION: Record<Sound, number> = {
   chain: 2.57, key: 1.75, step: 1.51, strain: 3.14, fall: 2.83, draw: 2.22, seep: 2.74, runoff: 6.75, timber: 4.36,
+  splash: 1.22, wade: 1.57, drain: 1.12, splashB: 1.22, wadeB: 1.57,
 };
+
+// Ease into the displacement and let the water settle past the next
+// footfall. Unit peak and a flat start, with no sudden change of slope.
+function swell(seconds: number, peak: number): number {
+  const x = seconds / peak;
+  return x * x * Math.exp(2 - 2 * x);
+}
 
 export function* resonance(sound: Sound, rate: number): Work<Field> {
   const key = sound === "key", step = sound === "step", timber = sound === "timber";
@@ -34,7 +42,12 @@ export function* resonance(sound: Sound, rate: number): Work<Field> {
   let next = 0;
   // Overlapping bubbles from a trickle falling into water. Smaller ones
   // have shorter lives and higher pitches. All three voices are reused.
-  const drops = sound === "runoff" ? new Float64Array(12) : null;
+  const deep = sound === "wade" || sound === "wadeB", drain = sound === "drain";
+  const alternate = sound === "splashB" || sound === "wadeB";
+  const boot = deep || drain || alternate || sound === "splash";
+  const drops = boot || sound === "runoff" ? new Float64Array(boot ? 32 : 12) : null;
+  const softness = 1 - Math.exp(-2 * Math.PI * (deep ? 1250 : 1750) / rate);
+  let softened = 0;
   let drop = 0;
   let contact = 0;
   for (let start = 0; start < length; start += GRAIN) {
@@ -49,15 +62,22 @@ export function* resonance(sound: Sound, rate: number): Work<Field> {
         graininess = rough();
       let dry = 0;
       if (drops) {
-        const flow = .74 + .14 * drift + .09 * graininess;
-        if (i >= next) {
-          const hz = 420 + 3380 * rand() ** 2;
+        // A low pressure pulse, a broken sheet around the leg, then
+        // droplets falling back as the heel lifts. Deep steps displace
+        // a slower, heavier mass. Only droplets follow onto dry stone.
+        const lift = Math.max(0, t - (deep ? .18 : drain ? 0 : .125) - (alternate ? .035 : 0));
+        const push = boot && !drain ? swell(t, (deep ? .135 : .09) + (alternate ? .016 : 0)) : 0;
+        const wash = boot ? swell(lift, deep ? .164 : .125) : 0;
+        const flow = boot ? .52 * push + .36 * wash : .74 + .14 * drift + .09 * graininess;
+        if (i >= next && flow > .01) {
+          const hz = boot ? (deep ? 210 : 330) + (deep ? 1210 : 2010)*rand()**2 : 420 + 3380 * rand() ** 2;
           drops[drop] = 0;
           drops[drop + 1] = (.15 + rand() ** 2) * flow;
           drops[drop + 2] = (2 * Math.PI * hz) / rate;
-          drops[drop + 3] = Math.exp(-(95 + .057 * hz) / rate);
+          drops[drop + 3] = Math.exp(-(boot ? 51 + .037*hz : 95 + .057*hz) / rate);
           drop = (drop + 4) % drops.length;
-          next = i + Math.ceil(rate * (.0023 + .018 * rand() ** 2) / flow);
+          const gap = boot ? .00085 + .0047*rand()**2 : .0023 + .018*rand()**2;
+          next = i + Math.ceil(rate * gap / Math.max(.14, flow));
         }
         let spray = 0;
         for (let j = 0; j < drops.length; j += 4) {
@@ -65,11 +85,20 @@ export function* resonance(sound: Sound, rate: number): Work<Field> {
           const angle = drops[j]!;
           dry += amplitude * Math.sin(angle) * Math.min(1, angle * .19);
           spray += amplitude;
-          drops[j] = angle + drops[j + 2]! * (1.14 - .16 * amplitude);
+          drops[j] = angle + drops[j + 2]! * (boot ? 1.21 - .34*amplitude : 1.14 - .16*amplitude);
           drops[j + 1] = amplitude * drops[j + 3]!;
         }
-        dry += (.33 * mid + .18 * high) * (.19 * flow + spray);
-        dry *= Math.min(1, t * 1.8, (seconds - t) * .7);
+        if (boot) {
+          const pressure = (low * (deep ? .85 : .47) + tick(shell, white) * .45) * push;
+          const sheet = (mid * .49 + high * (deep ? .14 : .21)) * (1 + .22 * graininess);
+          const water = pressure + sheet * (push + .72 * wash + spray * .12) + dry * (drain ? .54 : .38);
+          // Dampen the sharp spray before the room reflections are baked.
+          softened += softness * (water - softened);
+          dry = softened;
+        } else {
+          dry += (.33 * mid + .18 * high) * (.19 * flow + spray);
+          dry *= Math.min(1, t * 1.8, (seconds - t) * .7);
+        }
       } else if (timber) {
         let impulse = 0;
         if (i >= next) {

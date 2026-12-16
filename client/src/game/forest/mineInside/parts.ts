@@ -1,4 +1,5 @@
 import { RACE, REVEAL, FETCH, RIDE, GEAR_BACK, GEAR_SIDE, SOCKET } from "./race.js";
+import { DROP } from "./water.js";
 import { grade as floorHeight } from "../../../sim/forest/descent.js";
 /**
  * The mine a player walks into, as a mesh: the renderer's side of `geometry.ts`. The rooms' own drawer (`game/town/insideParts.ts`) leaves a mine alone and writes nothing of whether it is drawn; this part is the mine's.
@@ -149,7 +150,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     body[1]=body[3]=0;
     const twist = cave.uniforms.caveTurn!;
     twist[0] = SNEAK.room < 0 || SNEAK.calm ? 0 : SNEAK.recoil;
-    twist[1] = Math.abs(twist[0]);
+    twist[1] = 0; // Idle head roll, filled only while the figure is visible.
     if(inclined){
       if(!CASE.paused)mistTime+=Math.min(.08,at[3]!-lastMs/1000);
       tint[3]=2+mistTime;
@@ -188,7 +189,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         gate.position.y=2.75*t;
         setMeshVisible(gate,t<1);
       }
-      moving[3]!.position.y=-.5*CASE.lift[1]!;
+      moving[3]!.position.y=-DROP*CASE.lift[1]!;
       setMeshVisible(moving[4]!, CASE.visit === 2 && !CASE.collected && !RACE.stage);
       const gear = moving[5]!;
       const fitted = RACE.phase === RIDE;

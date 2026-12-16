@@ -313,7 +313,8 @@ function wordEntries(): Entry[] {
   for (const text of Object.values(MINE_THOUGHTS)) out.push({ text, kind: "subtitle", context: "A woman's private thought in the mine. First person. Sadness and confusion give way to quiet resolve." });
   for (const text of Object.values(MINE_SOUNDS)) out.push({ text, kind: "heard", context: "Short closed caption for a sound in an abandoned mine." });
   for (const [name, text] of Object.entries(MINE_WORDS)) {
-    const context = name.endsWith("Label") ? "Tooltip and accessible label of the mine posture button."
+    const context = name === "sprintLabel" ? "Desktop sprint control. Keep the physical Shift key."
+      : name.endsWith("Label") ? "Tooltip and accessible label of the mine posture button."
       : "Brief mine investigation or stealth HUD line. The cage is a mine lift. Keep the physical C key.";
     out.push({ text, kind: "ui", context });
   }

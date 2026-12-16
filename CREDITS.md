@@ -388,3 +388,5 @@ The works of others that Port Ashford itself carries: the town's texture sets (`
 - **Licence:** CC0-1.0
 - **URL:** https://freesound.org/s/386997/
 - **Modified:** the site's compressed copy, played as a loop
+
+Wading sounds adapted from [Splashing Footsteps Shallow Water by ChristopherJngs](https://freesound.org/people/ChristopherJngs/sounds/861369/) (CC0).

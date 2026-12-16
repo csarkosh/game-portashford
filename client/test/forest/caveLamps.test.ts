@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import v8 from "node:v8";
 import vm from "node:vm";
 import { PerformanceObserver, constants } from "node:perf_hooks";
+import { idleTwitch } from "../../src/game/forest/mineScare/twitch.js";
 import { ShoulderSmoke } from "../../src/game/forest/mineScare/smoke.js";
 import { describe, expect, it } from "vitest";
 import { CAVE_LAMPS_MOST, caveDarkPlugin, caveLampsOf, writeCaveLamps } from "../../src/game/forest/caveMaterial.js";
@@ -47,6 +48,43 @@ describe("the cave plugin's lamps", () => {
     expect(code).toContain("waScatter=waLamp.w");
     expect(code).toContain("waBounce=waBounce+waScatter");
     expect(code).toContain("mix(waView,waMistLight,waOpacity)");
+  });
+
+  it("reflects the actual lamps and damps the wake at the gravel margin", () => {
+    const code = caveDarkPlugin().getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
+    expect(code).toContain("material.caveFoot");
+    expect(code).toContain("reflect(waDir,waN)");
+    expect(code).toContain("waFresnel");
+    expect(code).toContain("image*waCover");
+  });
+
+  it("holds the pose on pause and lets the shoulders follow each idle snap one beat later", () => {
+    const pose = (seconds: number) => {
+      const turn = [0, 0, .5, -1];
+      idleTwitch(turn, seconds);
+      return turn;
+    };
+    const frames = Array.from({length: 60 * 12}, (_, i) => pose(i / 60));
+    // Count bursts, ignoring the one-beat gap inside a double snap.
+    let bursts = 0, previous = -60;
+    frames.forEach((turn, i) => {
+      if (turn[1] === 0) return;
+      if (i - previous > 6) bursts++;
+      previous = i;
+    });
+    expect(bursts).toBeGreaterThanOrEqual(10);
+    expect(bursts).toBeLessThanOrEqual(12);
+    const peak = frames.findIndex(turn => Math.abs(turn[1]!) > .5);
+    expect(peak).toBeGreaterThan(0);
+    expect(pose(peak / 60)).toEqual(frames[peak]);
+    expect(pose(peak / 60 + 1 / 24)[0]).toBeCloseTo(.31 * frames[peak]![1]!);
+    expect(frames.some(turn => turn[1]! > .5)).toBe(true);
+    expect(frames.some(turn => turn[1]! < -.5)).toBe(true);
+    expect(frames.filter(turn => turn[1] === 0).length).toBeGreaterThan(frames.length * .75);
+    expect(frames.every(turn => Math.abs(turn[1]!) <= 1 && turn[2] === .5 && turn[3] === -1)).toBe(true);
+    const vertex = caveDarkPlugin().getCustomCode?.("vertex")?.CUSTOM_VERTEX_UPDATE_WORLDPOS ?? "";
+    expect(vertex).toContain("material.caveTurn.y * brPose.w");
+    expect(vertex).toContain("brMove + brLag + brJolt");
   });
 
   it("clips the rising smoke to cover and masks the skin after rim lighting", () => {
@@ -112,7 +150,7 @@ describe("the cave plugin's lamps", () => {
 
   it("declares lamp and body vec4 fields", () => {
     const ubo = caveDarkPlugin().getUniforms?.().ubo ?? [];
-    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake"]);
+    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake","caveFoot"]);
     for (const f of ubo) expect(f.type).toBe("vec4<f32>");
   });
 

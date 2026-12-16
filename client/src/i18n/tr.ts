@@ -28,12 +28,21 @@ let patterns: readonly [RegExp, string][] = [];
 /** The talk table's words (`talkTable.ts`), once fetched: looked up after the main table's, and dropped with it when the language changes. */
 let talkWords: Readonly<Record<string, string>> | null = null;
 
+// Views that cache a rendered string keep the original key and repaint
+// only when the table changes. Dispose the subscription with the view.
+const views = new Set<() => void>();
+export function onLanguageChange(paint: () => void): () => void {
+  views.add(paint);
+  return () => { views.delete(paint); };
+}
+
 /** Sets the language and its table; English takes none. */
 export function setLanguage(id: LanguageId, table: Table | null): void {
+  patterns = (table?.signPatterns ?? []).map(([s, r]) => [new RegExp(`^${s}$`), r]);
   lang = id;
   words = table?.words ?? {};
   talkWords = null;
-  patterns = (table?.signPatterns ?? []).map(([s, r]) => [new RegExp(`^${s}$`), r]);
+  for (const paint of views) paint();
 }
 
 export function currentLanguage(): LanguageId {

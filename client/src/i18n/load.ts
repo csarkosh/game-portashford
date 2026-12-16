@@ -45,22 +45,43 @@ export function startLanguage(): LanguageId {
   return pickLanguage(browser, savedLanguage());
 }
 
-/** Loads a language's table and makes it the page's. A table that fails to load leaves the page in English, and says so in the console. */
-export async function useLanguage(id: LanguageId): Promise<void> {
-  if (id === "en") {
-    setLanguage("en", null);
-  } else {
-    try {
-      const url = TABLE_URLS[`./tables/${id}.json`];
-      if (url === undefined) throw new Error(`no table for ${id}`);
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`the ${id} table answered ${response.status}`);
-      setLanguage(id, (await response.json()) as Table);
-    } catch (error) {
-      console.error(`i18n: the ${id} words could not be loaded; the page stays in English.`, error);
-      setLanguage("en", null);
-      return;
+async function loadTable(id: LanguageId): Promise<Table | null> {
+  if (id === "en") return null;
+  const url = TABLE_URLS[`./tables/${id}.json`];
+  if (url === undefined) throw new Error(`no table for ${id}`);
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`the ${id} table answered ${response.status}`);
+  const table = await response.json() as Table;
+  if (!table?.words || typeof table.words !== "object") throw new Error(`invalid ${id} table`);
+  return table;
+}
+
+/** At startup English is the fallback. A live switch keeps the current
+ * language until the requested table is ready, even after a second pick. */
+let request = 0;
+export async function useLanguage(id: LanguageId, live = false): Promise<void> {
+  const token = ++request;
+  let table: Table | null;
+  try {
+    table = await loadTable(id);
+  } catch (error) {
+    if (token !== request) return;
+    if (live) throw error;
+    console.error(`i18n: the ${id} words could not be loaded; the page stays in English.`, error);
+    id = "en";
+    table = null;
+  }
+  if (token !== request) return;
+  setLanguage(id, table);
+  document.documentElement.lang = id;
+  if (live) {
+    saveLanguage(id);
+    // A preview URL can pin the initial language. Respect the player's
+    // later choice on refresh without changing the room or other options.
+    const url = new URL(location.href);
+    if (url.searchParams.has("lang")) {
+      url.searchParams.set("lang", id);
+      history.replaceState(history.state, "", url);
     }
   }
-  document.documentElement.lang = id;
 }

@@ -10,7 +10,7 @@ import { MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../../src/game/forest/mi
 import { createWalkHud } from "../../src/hud.js";
 import { MAP_AHEAD } from "../../src/game/driveIn/mapAhead.js";
 import { HORN_LABEL, SPORT_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
-import { PRONE, resetSneak, SNEAK } from "../../src/game/forest/mineInside/stealth.js";
+import { CROUCH, PRONE, resetSneak, SNEAK, STAND } from "../../src/game/forest/mineInside/stealth.js";
 import { HORN_HELD } from "../../src/game/car/hornKey.js";
 import { SPORT, setDriving } from "../../src/game/car/sportMode.js";
 import { WATCH_SEEN, resetWatch } from "../../src/game/hand/watchSeen.js";
@@ -37,6 +37,40 @@ const made = (hooks: { onPause(): void } | null = null): { container: StandInEle
 };
 
 describe("mine posture control", () => {
+  it("repaints current cues and controls without replaying a cue or extending its lifetime", () => {
+    vi.useFakeTimers();
+    const { container, hud } = made({ onPause: () => undefined });
+    try {
+      SNEAK.enabled = true;
+      SNEAK.stance = CROUCH;
+      hud.setHorn(false, false, false);
+      mineThought.line = MINE_THOUGHTS.goal;
+      hud.setHeard(MINE_SOUNDS.step);
+      hud.setHeardThey("No!");
+      hud.setPrompt(MINE_WORDS.crawl);
+      hud.flash(MINE_WORDS.retry, 1800);
+      vi.advanceTimersByTime(1000);
+      setLanguage("es", { words: {
+        [MINE_THOUGHTS.goal]: "Al fondo.", [MINE_SOUNDS.step]: "Pasos", "No!": "¡No!",
+        [MINE_WORDS.crawl]: "Arrástrate", [MINE_WORDS.retry]: "Te ha visto.",
+        [MINE_WORDS.crouchingLabel]: "Levantarse", [MINE_WORDS.sprintLabel]: "Correr",
+      } });
+      expect(container.querySelector("div.mine-thought")?.textContent).toBe("Al fondo.");
+      expect(container.querySelectorAll("div.heard").map(el => el.textContent)).toEqual(["¡No!", "Pasos"]);
+      expect(container.querySelector("div.prompt")?.textContent).toBe("Arrástrate");
+      expect(container.querySelector("div.flash")?.textContent).toBe("Te ha visto.");
+      expect(container.querySelector("button.stance")?.getAttribute("aria-label")).toBe("Levantarse");
+      expect(container.querySelector("button.sprint")?.getAttribute("aria-label")).toBe("Correr");
+      vi.advanceTimersByTime(800);
+      setLanguage("en", null);
+      expect(container.querySelector("div.flash")?.textContent).toBe("");
+      expect(container.querySelector("div.mine-thought")?.textContent).toBe(MINE_THOUGHTS.goal);
+    } finally {
+      hud.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("styles localized sound, danger and ordinary instructions independently, respecting calm mode", () => {
     setLanguage("es", { words: { [MINE_SOUNDS.breath]: "Un suspiro" } });
     const { container, hud } = made({ onPause: () => undefined });
@@ -132,7 +166,36 @@ describe("mine posture control", () => {
     hud.dispose();
   });
 
-  it("shares the horn slot on foot, shows the current pose and clears when the mine closes", () => {
+  it("distinguishes all three poses and keeps sprint on desktop only", () => {
+    const { container, hud } = made({ onPause: () => undefined });
+    const stance = container.querySelector("button.stance")!;
+    const sprint = container.querySelector("button.sprint")!;
+    SNEAK.enabled = true;
+    const icons = new Set<string>();
+    for (const pose of [STAND, CROUCH, PRONE]) {
+      SNEAK.stance = pose;
+      hud.setHorn(false, false, false, true);
+      icons.add(stance.querySelectorAll("path").map(p => p.getAttribute("d")).join(" "));
+      expect(sprint.classList.contains("shown")).toBe(true);
+      expect(sprint.classList.contains("lit")).toBe(pose !== PRONE);
+    }
+    expect(icons.size).toBe(3);
+    expect(sprint.querySelector("span.key")?.textContent).toBe("Shift");
+    SNEAK.stance = STAND;
+    hud.setHorn(false, false, false);
+    for (const event of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
+      sprint.dispatch("pointerdown", { button: 0, isPrimary: true, pointerId: 1, stopPropagation() {} } as never);
+      expect(SNEAK.sprintHeld).toBe(true);
+      sprint.dispatch(event);
+      expect(SNEAK.sprintHeld).toBe(false);
+    }
+    hud.setHorn(false, true, false);
+    expect(sprint.classList.contains("shown")).toBe(false);
+    expect(stance.classList.contains("shown")).toBe(true);
+    hud.dispose();
+  });
+
+  it("shows the current pose and clears when the mine closes", () => {
     const { container, hud } = made({ onPause: () => undefined });
     const button = container.querySelector("button.stance") as StandInElement;
     expect(button.classList.contains("shown")).toBe(false);

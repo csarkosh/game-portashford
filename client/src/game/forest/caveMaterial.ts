@@ -66,6 +66,7 @@ function emptyCaveLamps(): CaveLamps {
   uniforms.caveSource = [0,0,0,0];
   uniforms.caveDrift = [0,0,0,0];
   uniforms.caveWake = [0,0,0,0];
+  uniforms.caveFoot = [0,0,2,0];
   return { uniforms, rows };
 }
 

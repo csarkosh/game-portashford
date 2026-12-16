@@ -15,13 +15,18 @@ import { SNEAK } from "../game/forest/mineInside/stealth.js";
 import { emptyTownReady, townSurfacePlugin } from "../game/town/townMaterial.js";
 import { createPackedMesh } from "../game/town/vertexPack.js";
 import { createLayerTextures, townFiles, type TownTextures } from "../game/town/townTextures.js";
+import type { MinePair, MineRun } from "../game/forest/mineInside/pair.js";
+import { partner } from "./partner.js";
+import { mobileMineSurface } from "./mobileSurface.js";
 import { mineLayers } from "./layers.js";
 
-export function underground(seed: number, count: (left: number, total: number) => void): RenderGame<WalkState, Walker, NoPartsApi> {
+export function underground(seed: number, count: (left: number, total: number) => void, run: MineRun): RenderGame<WalkState, Walker, NoPartsApi> {
   return host => {
     const base = noParts(host);
     const controller = new AbortController();
     const shot: RenderShot = { fov: null, centre: null, coverAtEye: false };
+    let current: MinePair | undefined, makePartner: ((pair: MinePair) => ReturnType<typeof partner>) | undefined;
+    let miner: ReturnType<typeof partner> | undefined;
     let mine: MineInsideParts | undefined;
     let textures: TownTextures | undefined;
     let colour: Mesh | undefined, owner: SceneContext | undefined;
@@ -49,8 +54,11 @@ export function underground(seed: number, count: (left: number, total: number) =
           ready.townReady[0] = 1;
           markMaterialUboDirty(cave);
         }, { progress: count });
-        cave.plugins = [baseColourPlugin(), caveDarkPlugin(), townSurfacePlugin(textures, ready, low, undefined, false, undefined, true),
+        const surface = townSurfacePlugin(textures, ready, low, undefined, false, undefined, true);
+        const mobile = low && matchMedia("(pointer: coarse)").matches;
+        cave.plugins = [baseColourPlugin(), caveDarkPlugin(), mobile ? mobileMineSurface(surface) : surface,
           surfaceSplitPlugin(), air(), caveClearPlugin(ATMOSPHERE_PRIORITY)];
+        makePartner = pair => partner(pair, engine, scene, cave, DRAW_ORDER.scenery);
         mine = createMineInsideParts({ engine, scene, material: cave, order: DRAW_ORDER.scenery, seed,
           uploads: host.uploads, through: null, outside: null });
       },
@@ -59,6 +67,12 @@ export function underground(seed: number, count: (left: number, total: number) =
       },
       ready: () => textures?.done,
       begin(state, id) {
+        if (current !== run.pair && makePartner) {
+          miner?.dispose();
+          current = run.pair;
+          miner = current ? makePartner(current) : undefined;
+        }
+        miner?.frame();
         mine?.frame(state.players.get(id)?.inside);
       },
       shot(_seconds, pose) {
@@ -79,6 +93,8 @@ export function underground(seed: number, count: (left: number, total: number) =
       },
       releaseBodies() {
         controller.abort();
+        miner?.dispose();
+        miner = current = makePartner = undefined;
         mine?.dispose();
         mine = undefined;
         if (owner && colour) {

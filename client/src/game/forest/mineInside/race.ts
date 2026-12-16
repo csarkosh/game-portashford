@@ -104,6 +104,8 @@ export function stepRace(
   eye: { yaw: number; pitch: number },
   dt: number,
   press: boolean,
+  other?: Float64Array,
+  partnerPress?: Float64Array | null,
 ): string | null {
   const r = RACE;
   const s = at[0]!,
@@ -123,8 +125,8 @@ export function stepRace(
   const base = room.floorY + q.y;
   r.time += dt;
   const t = r.time;
-  const atGear = (back - GEAR_BACK) ** 2 + (side - GEAR_SIDE) ** 2 < 1.75 ** 2;
-  const atLift = (back + SOCKET) ** 2 + side * side < 2.45 ** 2;
+  const pickup = (press && nearGear(at, q)) || (partnerPress && nearGear(partnerPress, q));
+  const install = (press && nearSocket(at, q)) || (partnerPress && nearSocket(partnerPress, q));
   // Accumulate the shot locally so the frame loop keeps fractional
   // angles unboxed even when V8 disables function inlining.
   let target = 0,
@@ -186,23 +188,24 @@ export function stepRace(
       r.pulse -= period;
       // Longer bounds once it reaches the open floor of the hall.
       const bound = q.s - r.ms < GEAR_BACK + 3 ? 1.5 : 1;
-      r.ms = Math.min(s - 2.4, r.ms + bound * stride[r.beat % stride.length]!);
+      r.ms = Math.min(Math.min(s, other?.[0] ?? s) - 2.4, r.ms + bound * stride[r.beat % stride.length]!);
       r.beat++;
-      r.md = s - r.ms < 3 ? d : q.d + (r.beat & 1 ? 0.26 : -0.32);
+      r.md = other && other[0]! - r.ms < 3 ? other[1]! : s - r.ms < 3 ? d : q.d + (r.beat & 1 ? 0.26 : -0.32);
       r.cue = s - r.ms < 4 ? 14 : 13;
     }
     const gap = Math.min(r.beat === 2 ? 1 : r.pulse, interval[r.beat % interval.length]! - r.pulse);
     flicker(gap);
-    if ((s - r.ms) ** 2 + (d - r.md) ** 2 <= REACH ** 2) {
+    if ((s - r.ms) ** 2 + (d - r.md) ** 2 <= REACH ** 2 ||
+        (other && (other[0]!-r.ms)**2 + (other[1]!-r.md)**2 <= REACH ** 2)) {
       cut(GRAB, yaw, pitch);
       r.grabBack = Math.max(2.4, s - r.ms);
       r.grabSide = Math.max(-0.32, Math.min(0.32, r.md - d));
       r.light = 0.14;
       r.cue = 14;
-    } else if (press && r.phase === FETCH && atGear) {
+    } else if (pickup && r.phase === FETCH) {
       cut(TURN, yaw, pitch);
       r.cue = 15;
-    } else if (press && r.phase === RETURN && atLift) {
+    } else if (install && r.phase === RETURN) {
       cut(RIDE, yaw, pitch);
       r.monster = false;
       r.light = 1;
@@ -276,9 +279,19 @@ export function stepRace(
     r.mz = room.oz + room.tz * r.ms - room.nz * r.md;
     r.my = base + slope * Math.max(0, ramp.s1 - r.ms);
   }
-  if (r.phase === REVEAL && t < 1.83) return W.missing;
-  if (r.phase === FETCH && atGear) return W.take;
-  if (r.phase === RETURN && atLift) return W.fit;
+  return raceHint(work, at);
+}
+function nearGear(at: Float64Array, q: {s:number; d:number}) {
+  return (q.s-at[0]!-GEAR_BACK)**2 + (at[1]!-q.d-GEAR_SIDE)**2 < 1.75**2;
+}
+function nearSocket(at: Float64Array, q: {s:number; d:number}) {
+  return (q.s-at[0]!+SOCKET)**2 + (at[1]!-q.d)**2 < 2.45**2;
+}
+export function raceHint(work: Descent, at: Float64Array) {
+  const r = RACE, q = work.landings[3]!;
+  if (r.phase === REVEAL && r.time < 1.83) return W.missing;
+  if (r.phase === FETCH && nearGear(at,q)) return W.take;
+  if (r.phase === RETURN && nearSocket(at,q)) return W.fit;
   if (r.phase === FETCH || r.phase === REVEAL) return W.fetch;
   if (r.phase === TURN || r.phase === RETURN) return W.run;
   return null;

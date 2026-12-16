@@ -1,7 +1,8 @@
+import { BANK, coverage, INLET, LANDING, LANDING_DEPTH, PUMP, shore, SILL, SPUR, SPUR_DEPTH } from "./water.js";
 import { MeshBuilder, SURFACE_FLOATS, withRetro, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import { face, h01, obox, pole, surf, type Ctx } from "./dress.js";
 import { GEAR_BACK, GEAR_SIDE, SOCKET, SHAFT, RISE } from "./race.js";
-import type { Descent } from "../../../sim/forest/descent.js";
+import { grade, type Descent } from "../../../sim/forest/descent.js";
 
 const rust: Rgb = [0.22, 0.105, 0.053],
   iron: Rgb = [0.115, 0.122, 0.115],
@@ -27,6 +28,41 @@ function wheel(c: Ctx, x: number, d: number, y: number, r: number): void {
 // Retro is unused below ground. Its packed share identifies surfaces of water
 // for the cave shader without changing the town's vertex format.
 function pool(c: Ctx, x: number, z: number, w: number, l: number, y: number): void {
+  // The shaft stays full width. Shallow water tapers into the gravel.
+  if (y > 0) {
+    const origin = c.p(x, 0, z);
+    const along = c.v(1, 0, 0), across = c.v(0, 0, 1);
+    // Interpolate the wet margin in the spare underground sky channel.
+    // Zero is deep water, including the existing shaft and lake meshes.
+    const skin = {
+      ...surf(c, "gravel", [.22, .205, .18], [1, 0, 0], [0, 0, 1]),
+      shade: {
+        cuts: [],
+        at(p: Vec3): [number, number] {
+          const dx = p[0] - origin[0], dz = p[2] - origin[2];
+          const u = (dx * along[0] + dz * along[2]) / w;
+          const v = (dx * across[0] + dz * across[2]) / l;
+          return [coverage(u, v, x, z) - 1, 0];
+        },
+      },
+    };
+    const rim = (i: number, outer: boolean): Vec3 => {
+      const a = i * Math.PI / 128;
+      const r = shore(a,x,z) * (outer ? 1 : 1-BANK);
+      return [x+Math.cos(a)*w*r, outer ? .003 : y, z+Math.sin(a)*l*r];
+    };
+    withRetro(1, () => {
+      let prev = rim(0,false), edge = rim(0,true);
+      for (let i = 1; i <= 256; i++) {
+        const next = rim(i % 256,false), end = rim(i % 256,true);
+        face(c, [[x,y,z], prev, next], [0,1,0], skin);
+        face(c, [prev, edge, end, next], [0,1,0], skin);
+        prev = next;
+        edge = end;
+      }
+    });
+    return;
+  }
   withRetro(1, () =>
     face(
       c,
@@ -284,14 +320,14 @@ export function works(c: Ctx, work: Descent): MeshArrays[] {
       box(c, x, z, 3, 1, 0, 0.83, timber);
       for (let k = -2; k <= 2; k++) rod(c, [x + k * 0.26, 0.83, z], [x + k * 0.23, 2.4 + h01(c, k, 1), z + 0.32], 0.075);
     } else {
-      pool(c, x, b.d, 4.52, 4.52, 0.09);
+      pool(c, x, b.d, SPUR, SPUR, SPUR_DEPTH);
       for (let j = -9; j <= 9; j++) box(c, x, b.d + j * 0.45, 1.8, 0.414, 0.02, 0.12, timber);
       for (const a of [-1, 1]) {
         for (let j = -2; j <= 2; j++) rod(c, [x + a, 0.04, b.d + j * 1.8], [x + a, 1, b.d + j * 1.8]);
         rod(c, [x + a, 1, b.d - 3.7], [x + a, 1, b.d + 3.7], 0.04);
       }
     }
-    if (i >= 2) pool(c, q.s, q.d, 4.53, 4.53, 0.074);
+    if (i >= 2) pool(c, q.s, q.d, LANDING, LANDING, LANDING_DEPTH);
     if (i < 3) {
       const g = { ...c, b: new MeshBuilder(false) };
       for (const y of [0.28, 1.73]) box(g, q.s, q.d + 6, 3.15, 0.12, y, 0.12, rust);
@@ -301,8 +337,26 @@ export function works(c: Ctx, work: Descent): MeshArrays[] {
   }
   const water = { ...c, b: new MeshBuilder(false) };
   const pump = work.landings[1]!;
-  pool(water, pump.s, pump.d, 4.54, 4.54, 0.52);
-  pool(water, pump.s, pump.d + 6, 1.51, 1.51, 0.52);
+  // Carry the level surface back into the rising approach until it
+  // intersects the gravel. The outgoing sheet runs down over the sill.
+  const bed = surf(c, "gravel", [.22, .205, .18], [1, 0, 0], [0, 0, 1]);
+  const strip = (left: number, right: number, from: number, to: number, fall = 0): void => {
+    const point = (u: number, v: number, drop: number): Vec3 => {
+      const s = pump.s + u, d = pump.d + v;
+      return [s, pump.y + PUMP - grade(work, s, d) - drop, d];
+    };
+    face(water, [point(left,from,0), point(right,from,0), point(right,to,fall), point(left,to,fall)],
+      [0,1,0], { ...bed, shade: { cuts: [], at: () => [-2,0] } });
+  };
+  withRetro(1, () => {
+    // Extend under the irregular wall foot, including the cut-back
+    // inside corners of the tunnel. Collision stays at the cell limit.
+    const half = 5.16, throat = 2.16;
+    strip(-half, half, -half, half);
+    strip(-INLET, -half, -throat, throat);
+    strip(-throat, throat, half, SILL - 1);
+    strip(-throat, throat, SILL - 1, SILL, PUMP);
+  });
   moving.push(water.b.take());
   const key = { ...c, b: new MeshBuilder(false) };
   const end = work.landings[3]!,

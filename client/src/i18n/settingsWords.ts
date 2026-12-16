@@ -8,16 +8,17 @@
  * The Language choice stands under the panel's other groups, in the engine's markup and classes so that it looks like them. Each
  * language is listed by its own name. On the title page a pick is kept in the browser and the page is loaded again in that language: the
  * town's signs and the map's words are painted once, as the world is built, so a reload is the one way every word changes together. In a
- * case (the pause menu) a reload would end it, so the pick is kept for the next time the game starts, and a line says so.
+ * case (the pause menu) a reload would end it, so the pick is kept for the next time the game starts, and a line says so. Down Below supports live updates because the mine has no baked lettering.
  */
 import type { SettingsPlace } from "@csarkosh/engine/game/words";
 import { layoutPauseSettings } from "../game/pause.js";
 import { LANGUAGES, isLanguage } from "./languages.js";
-import { saveLanguage } from "./load.js";
+import { saveLanguage, useLanguage } from "./load.js";
 import { currentLanguage, tr } from "./tr.js";
 
 /** The Language group's own label. */
 export const LANGUAGE_GROUP = "Language";
+export const LANGUAGE_ERROR = "Could not load that language. Try again.";
 
 /** Under the Language choice on the pause menu, once another language is picked. */
 export const LANGUAGE_NEXT_TIME = "The game will be in this language the next time it starts.";
@@ -31,6 +32,7 @@ export const GAME_WORDS_ON_ENGINE_SCREENS: readonly (readonly [string, string])[
   ["Walk", "The game's one mode, in Settings: walking around the town (with anyone who joined)."],
   ["The world, and whoever is in it with you.", "Settings: the description of the Walk mode."],
   ["Picking another mode starts the world again.", "Pause Settings: changing the mode restarts the game."],
+  [LANGUAGE_ERROR, "Language switch failed. The current text stays visible."],
   [LANGUAGE_GROUP, "Settings group: the language of the game's text."],
   [LANGUAGE_NEXT_TIME, "Pause Settings: shown after the player picks another language during a game."],
 ];
@@ -41,7 +43,7 @@ let ids = 0;
  * The Language group, put into the engine's Settings panel before its Back button: a label and a select, as the panel's own groups are.
  * `reload` is the page's reload (a test hands its own).
  */
-export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, place: SettingsPlace, reload: () => void = () => location.reload(), stylePause = true): HTMLElement {
+export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, place: SettingsPlace, reload: () => void = () => location.reload(), { stylePause = true, live = false }: { stylePause?: boolean; live?: boolean } = {}): HTMLElement {
   const n = ++ids;
   const select = document.createElement("select");
   select.className = "choice language";
@@ -60,14 +62,31 @@ export function renderLanguageChoice(panel: HTMLElement, back: HTMLElement, plac
   group.htmlFor = select.id;
   // The group's name in the player's language, and in English beside it when that is not English: a player who landed in a language
   // they do not read can still find the way back.
-  const own = tr(LANGUAGE_GROUP);
-  group.textContent = own === LANGUAGE_GROUP ? own : `${own} · ${LANGUAGE_GROUP}`;
+  const label = () => {
+    const own = tr(LANGUAGE_GROUP);
+    group.textContent = own === LANGUAGE_GROUP ? own : `${own} · ${LANGUAGE_GROUP}`;
+  };
+  label();
   const line = document.createElement("p");
   line.className = "line";
   line.setAttribute("aria-live", "polite");
   select.setAttribute("aria-describedby", (line.id = `settings-language-line-${n}`));
   select.addEventListener("change", () => {
     if (!isLanguage(select.value)) return;
+    if (live) {
+      const id = select.value;
+      line.textContent = tr("Loading…");
+      void useLanguage(id, true).then(() => {
+        if (select.value !== id) return;
+        label();
+        line.textContent = "";
+      }, () => {
+        if (select.value !== id) return;
+        select.value = currentLanguage();
+        line.textContent = tr(LANGUAGE_ERROR);
+      });
+      return;
+    }
     saveLanguage(select.value);
     if (place === "title") {
       if (select.value !== currentLanguage()) reload();

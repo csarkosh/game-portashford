@@ -117,7 +117,7 @@ describe("mine frame budget", () => {
         stepMineCaption(.016, (i & 255) === 0 ? 9 : e.cue);
         stepThoughts(CASE, work, 1, .016);
         speech.frame(ctx, bus, (i & 64) !== 0);
-        picture.step(SNEAK.caught, e.watching && e.visible);
+        picture.step(SNEAK.caught);
         if ((i & 2047) === 1024) startRace(0,0,false,!!(i&2048));
         if (RACE.phase) {
           const end=work.landings[3]!;

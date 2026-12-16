@@ -73,6 +73,8 @@ export type ScareDeps = {
   now?: () => number;
   later?: (ms: number, fn: () => void) => () => void;
   /** Stand-ins, for a test: made from `url`, `doc` and `game` otherwise. */
+  /** Keep timed image cues visible even when a mobile decoder stalls. */
+  poster?: HTMLImageElement | null;
   frames?: ClipFrames;
   layers?: ScareSurface;
   makeFeed?: (game: FeedSource) => GameFeed | null;
@@ -206,7 +208,10 @@ export function createScare(deps: ScareDeps): Scare {
     calm: deps.calm,
     clock: clock.seconds,
     layers,
-    images: frames,
+    images: deps.poster ? {
+      get count() { return Math.max(1, frames.count); },
+      image: i => frames.image(i) ?? (deps.poster?.naturalWidth ? deps.poster : null),
+    } : frames,
     ...(deps.sounds === undefined ? {} : { sounds: deps.sounds }),
     ...(deps.duck === undefined ? {} : { duck: deps.duck }),
     ...(deps.gains === undefined ? {} : { gains: deps.gains }),

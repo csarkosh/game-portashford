@@ -24,6 +24,19 @@ describe("mine sound and close-up", () => {
       expect(Math.abs(left.at(-1)!)).toBe(0);
       expect(Math.abs(right.at(-1)!)).toBe(0);
     });
+  it("eases water in and leaves a soft wash behind a step", () => {
+    for (const sound of ["splash", "splashB", "wade", "wadeB", "drain"] as const) {
+      const { direct } = whole(resonance(sound, 32000));
+      const rms = (from: number, to: number) => {
+        const samples = direct.subarray(from * 32, to * 32);
+        return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+      };
+      const body = rms(60, 160);
+      expect(rms(0, 20)).toBeLessThan(body * .15);
+      expect(rms(320, 450)).toBeGreaterThan(body * .1);
+      expect(rms(530, 680)).toBeLessThan(body * .25);
+    }
+  });
   it("sustains the runoff between the widely spaced foreground impacts at 48 kHz", () => {
     const rate = 48000;
     const { left, right } = whole(resonance("runoff", rate));

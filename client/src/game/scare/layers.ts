@@ -98,7 +98,7 @@ function mix(n: number): number {
 }
 
 /** How the layers stand on the page: `under`, the game's canvas, after which the picture's own layers are put (so they lie under the HUD); `split`, whether the picture is split at all (not on the low tier). */
-export type ScareLayersOptions = { readonly under?: Element | null; readonly split?: boolean };
+export type ScareLayersOptions = { readonly under?: Element | null; readonly split?: boolean; readonly patternFrame?: () => number };
 
 let filters = 0;
 
@@ -376,17 +376,27 @@ export function createScareLayers(doc: Document, z = SCARE_Z, game: GameImage | 
     ctx.globalAlpha = 1;
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, W, H);
-    if (look.pattern >= 0) {
+    const behind = look.static > 0 && look.clip >= 0 && img !== null && opts.patternFrame;
+    if (look.pattern >= 0 || behind) {
       // The patterned static: painted into its own pixels, put on its canvas, scaled up to this one without smoothing.
       makePatterns();
       const p = patternPic;
       if (p === null) return;
-      p.painter.paint(p.image.data, look.pattern, look.turn, look.grain);
+      const frame = behind ? behind() : look.turn;
+      p.painter.paint(p.image.data, behind ? 0.18 + Math.min(1, frame / 31) * 0.51 : look.pattern, frame, look.grain);
       p.ctx.putImageData(p.image, 0, 0);
       ctx.imageSmoothingEnabled = false;
+      if (behind) ctx.globalAlpha = .53;
       ctx.drawImage(p.canvas, 0, 0, W, H);
       ctx.imageSmoothingEnabled = true;
-      return;
+      if (!behind) return;
+      // Hold back the interference in the centre of the mouth.
+      const shade = ctx.createRadialGradient(W/2, H/2, H*.08, W/2, H/2, H*.76);
+      shade.addColorStop(0, "rgba(0,0,0,.93)");
+      shade.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, W, H);
     }
     if (look.static <= 0) {
       if (img !== null) paintClip(ctx, look, img, W, H);

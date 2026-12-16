@@ -2,6 +2,7 @@
  * The car's half of a session: the line at a car's door ("Click to get in"), the page's lamp button answering for the car's lights, and the
  * console's `carhome`, which puts the car back at the office. It is the day's clock's half (`walkSide`, handed in) with these added.
  */
+import { wadePace } from "../forest/mineInside/water.js";
 import type { CommandSpec } from "@csarkosh/engine/game/commands";
 import type { SessionHost, SessionSide } from "@csarkosh/engine/game/sessionGame";
 import type { AmbientAudio } from "@csarkosh/engine/game/ambientAudio";
@@ -37,9 +38,11 @@ import { SWAY_GROUND } from "./bodySway.js";
 import { CAR_HELD } from "./carHeld.js";
 import { CAR_RIDERS } from "./carRiders.js";
 import type { GaugeFeed } from "./gauges.js";
-import { SNEAK, PRONE, CROUCH } from "../forest/mineInside/stealth.js";
+import { SNEAK, PRONE, CROUCH, requestSprint } from "../forest/mineInside/stealth.js";
 import { racing } from "../forest/mineInside/race.js";
 import { mineCaption } from "../forest/mineInside/captions.js";
+import { MINE_WORDS } from "../forest/mineInside/words.js";
+import type { MineRun } from "../forest/mineInside/pair.js";
 import { CASE, createCase } from "../forest/mineInside/case.js";
 import { VIEW_SEEN } from "./viewKeys.js";
 import { drinksNow } from "../../sim/needs/needs.js";
@@ -172,9 +175,10 @@ const CUT_OFF_SECONDS = 4;
  * The session's own half with the car's added to `base` (the day's clock's): after each frame's sync, the page's prompt line is set from the
  * state that frame drew; the lamp button reads the car; `carhome` is the host's.
  */
-export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => number = () => performance.now() / 1000, standalone?: { escaped(): void; ready(): boolean }): CapeSide {
+export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => number = () => performance.now() / 1000, standalone?: { escaped(): void; ready(): boolean; run: MineRun }): CapeSide {
+  let notified = false;
   const mineCase = standalone || (import.meta.env.DEV || import.meta.env.VITE_MINE_CASE==="1") && typeof location!=="undefined" && new URLSearchParams(location.search).has("mineCase")
-    ? createCase((yaw,pitch)=>host.input.setLook(yaw,pitch),(msg,ms)=>host.hud.flash(msg,ms), standalone?.escaped) : null;
+    ? createCase((yaw,pitch)=>host.input.setLook(yaw,pitch),(msg,ms)=>host.hud.flash(msg,ms), standalone?.escaped, standalone?.run) : null;
   let cars: readonly Car[] = [];
   // The host's own world, once this screen hosts: `carhome` is the host's to say, and the page's active world is its own only then.
   let hostWorld: WalkWorld | null = null;
@@ -372,10 +376,12 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
             out.pitch = CASE.pitch;
             out.buttons = 0;
           }
-          if(SNEAK.stance)out.buttons &= ~MoveButton.Sprint;
-          const pace = run ? .78 : CASE.final || SNEAK.caught>0 ? 0 : SNEAK.stance===PRONE ? .125 : SNEAK.stance===CROUCH ? .205 : (out.buttons & MoveButton.Sprint) ? 0.43 : 0.29;
-          out.moveX *= pace;
-          out.moveZ *= pace;
+          if (!CASE.final && requestSprint((out.buttons & MoveButton.Sprint) !== 0)) out.buttons |= MoveButton.Sprint;
+          else if (SNEAK.stance || SNEAK.caught) out.buttons &= ~MoveButton.Sprint;
+          const pace = standalone?.run.pair?.waiting ? 0 : run ? .78 : CASE.final || SNEAK.caught>0 ? 0 : SNEAK.stance===PRONE ? .125 : SNEAK.stance===CROUCH ? .205 : (out.buttons & MoveButton.Sprint) ? 0.43 : 0.29;
+          const stride = pace * wadePace(CASE.depth);
+          out.moveX *= stride;
+          out.moveZ *= stride;
         }
       }
       // A touch player's lamp button arrives as the lamp bit; a keyboard's F is read from the keyboard (`torchKey.ts`), so the bit does not flip it.
@@ -411,6 +417,11 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       // The ground the cars' bodies are shaken by (`bodySway.ts`) is this world's.
       SWAY_GROUND.seed = seed;
       const subject = mineCase && world && world===hostWorld ? (world as WalkWorld).state.players.get(localId) : undefined;
+      if (standalone?.run.pair && !standalone.run.pair.closed) notified = false;
+      if (standalone?.run.pair?.closed && !notified) {
+        host.hud.flash(MINE_WORDS.left, 4800);
+        notified = true;
+      }
       const clue = mineCase && subject && hostWorld ? mineCase.update(hostWorld,subject,now,host.appliedHour,host.input.engaged && (!standalone || standalone.ready())) : null;
       set(clue ?? (mineCase && CASE.visit===1 ? null : lineFor(watch, now, promptFor(self, cars, seed, state.tick, state.players.values()))));
       // The menu: while the local player sits in a room that serves (it is handed to them by the server who comes over, or at once where none can).
@@ -438,7 +449,7 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
       host.hud.setDrive(driven === undefined ? null : gaugeFeed, VIEW_SEEN.cine, host.touchStart);
       host.hud.setSport(driven !== undefined, host.touchStart, SPORT.on);
       // The horn's control, while the local player drives; lit while their car's horn sounds.
-      host.hud.setHorn(driven !== undefined, host.touchStart, driven?.controls.horn === true);
+      host.hud.setHorn(driven !== undefined, host.touchStart, driven?.controls.horn === true, host.input.sprinting);
       // The arms' sway follows the bob's scale and holds still while the game is paused: the scale is seen as the engine sets it on the renderer, and the pause is the controls being let go.
       SWAY_INPUT.paused = !host.input.engaged;
       const renderer = host.renderer as { setBobScale?: (scale: number) => void } | undefined;

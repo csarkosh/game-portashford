@@ -99,6 +99,8 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
       const s = v.s - v.dir * 7.5;
       marks.push({ name: "grotto" + i, s, d: v.d, y: grade(work, s, v.d) });
     }
+    const pump = work.landings[1]!;
+    marks.push({ name: "pumpApproach", s: pump.s - 18.5, d: pump.d, y: 0 });
     for (const m of marks) m.y = grade(work,m.s,m.d);
     for (let j=0;j<4;j++) {
       const q=work.landings[j]!;

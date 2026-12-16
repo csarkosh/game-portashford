@@ -1,7 +1,9 @@
 /** The descent is shared by the detective case and the standalone game.
  * Only the detective case persists evidence and continues in the office. */
+import type { MineRun } from "./pair.js";
+import { waterDepth } from "./water.js";
 import { flashChoice } from "../../flashing.js";
-import { RACE, GRAB, RIDE, racing, resetRace, startRace, stepRace } from "./race.js";
+import { RACE, GRAB, RIDE, raceHint, racing, resetRace, startRace, stepRace } from "./race.js";
 import { rememberLoss, resetThoughts, stepThoughts } from "./thoughts.js";
 import { MINE_WORDS } from "./words.js";
 import type { Walker, WalkWorld } from "../../../sim.js";
@@ -23,6 +25,7 @@ export const CASE = {
   progress: 0,
   space: 0,
   water: 0,
+  depth: 0,
   station: -1,
   spur: -1,
   final: false,
@@ -46,7 +49,7 @@ export function resetVisit(visit: number, work: Descent): void {
   CASE.visit = visit;
   CASE.collected = false;
   CASE.opened = 0;
-  CASE.progress = CASE.space = CASE.water = CASE.film = 0;
+  CASE.progress = CASE.space = CASE.water = CASE.depth = CASE.film = 0;
   CASE.station = -1;
   CASE.spur = -1;
   CASE.final = CASE.ended = false;
@@ -65,6 +68,7 @@ export function locate(work: Descent, at: Float64Array): void {
   CASE.spur = -1;
   // Sound follows the listener back uphill, independent of story progress.
   CASE.space = CASE.water = 0;
+  CASE.depth = waterDepth(work, s, d, CASE.lift[1]!);
   for (let i = 0; i < work.vaults.length; i++) {
     const v = work.vaults[i]!;
     const t = Math.max(0, 1 - ((s - v.s) * (s - v.s) + (d - v.d) * (d - v.d)) / 144);
@@ -104,7 +108,7 @@ export function animateWorks(work: Descent, dt: number): void {
   }
 }
 
-export function createCase(setLook: (yaw: number, pitch: number) => void, flash: (line: string, ms: number) => void, onEscape?: () => void) {
+export function createCase(setLook: (yaw: number, pitch: number) => void, flash: (line: string, ms: number) => void, onEscape?: () => void, run?: MineRun) {
   let room: InsideRoom | null = null;
   let work: Descent | null = null;
   let latched = false,
@@ -114,6 +118,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     atDesk = false,
     completed = false,
     started = false;
+  let wasFinal = false;
   let last = 0,
     wait = 0;
   let key = "";
@@ -149,7 +154,8 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     // layout in the preview URL reproduces a particular run for review.
     const fixed = params.get("mineLayout");
     const layout = fixed && /^\d{1,10}$/.test(fixed) ? Number(fixed) >>> 0 : Math.floor(Math.random() * 4294967296);
-    openWorking(seed, near.id, layout);
+    openWorking(seed, near.id, run?.layout ?? layout);
+    RACE.calm = flashChoice.calm();
     room = activeWorking.room;
     work = activeWorking.maze?.descent ?? null;
     if (!room || !work) return;
@@ -172,6 +178,12 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       setLook(faceYaw(room, "right"), 0.15);
       informed = true;
       flash(MINE_WORDS.checkLift, 1800);
+    } else if (params.get("mineCase") === "pump") {
+      CASE.opened = 1;
+      animateWorks(work, 4);
+      insidePut(world, p, room.id, "pumpApproach");
+      setLook(faceYaw(room, "right"), .3);
+      informed = true;
     } else if (params.get("mineCase") === "sneak") {
       CASE.opened = 2;
       animateWorks(work, 4);
@@ -258,7 +270,8 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       return captured || atDesk || CASE.visit === 1;
     },
     update(world: WalkWorld, p: Walker, now: number, hour: number, engaged: boolean): string | null {
-      const dt = engaged ? Math.min(0.1, now - last) : 0;
+      const elapsed = Math.min(0.1, now - last);
+      let dt = engaged ? elapsed : 0;
       last = now;
       CASE.paused = !engaged;
       if (!started) {
@@ -292,14 +305,75 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
         z = p.pos.z - room.oz;
       CASE.at[0] = x * room.tx + z * room.tz;
       CASE.at[1] = -x * room.nx - z * room.nz;
+      const pair = run?.pair;
+      const team = pair && !pair.closed ? pair : undefined;
+      if (team) team.room = room;
+      const guest = team && !team.host;
+      const reset = team?.tick(CASE, p.pos.y, p.yaw, engaged) ?? 0;
+      if (team?.waiting) {
+        CASE.paused = true;
+        dt = 0;
+        down = false;
+      }
+      if (guest) {
+        CASE.final = !!RACE.phase;
+        if (CASE.final) {
+          SNEAK.stance = SNEAK.drop = 0;
+          SNEAK.enabled = false;
+        }
+        if (reset === -1) {
+          const [s,d] = CASE.at;
+          p.pos.x = room.ox + room.tx*s! - room.nx*d!;
+          p.pos.z = room.oz + room.tz*s! - room.nz*d!;
+          p.pos.y = team.other.y;
+          p.vel.x = p.vel.y = p.vel.z = 0;
+          p.grounded = true;
+          p.yaw = team.other.yaw;
+          setLook(p.yaw, 0);
+          if (!CASE.final) {
+            SNEAK.stance = team.other.stance;
+            SNEAK.drop = team.other.drop;
+            SNEAK.under = team.other.under;
+          }
+          down = false;
+        } else if (reset === 3 || (RACE.phase && !wasFinal)) {
+          insidePut(world, p, room.id, "landing3");
+          CASE.at[0] = work.landings[3]!.s;
+          CASE.at[1] = work.landings[3]!.d;
+          if (reset === 3) {
+            CASE.darkness = CASE.film = 0;
+            setLook(faceYaw(room, "right"), .15);
+            rememberLoss();
+          }
+        } else if (reset) {
+          const i = GUARDS[reset-1]!;
+          insidePut(world, p, room.id, "grotto"+i);
+          setLook(faceYaw(room, work.vaults[i]!.dir < 0 ? "left" : "right"), 0);
+          SNEAK.stance = CROUCH;
+          flash(RETRY, 2000);
+          down = false;
+          return RETRY;
+        }
+        wasFinal = CASE.final;
+        if (down && engaged) team.press(CASE.at);
+        down = false;
+      }
+      // When only the guest is playing, the host still owns the machinery
+      // and encounters. Leave local narration, posture and audio paused.
+      const partner = team?.otherActive ? team.other : undefined;
+      const guestOnly = !engaged && team?.host ? partner : undefined;
+      const worldDt = guestOnly ? elapsed : dt;
+      const remote = team?.takePress();
+      animateWorks(work, worldDt);
       locate(work, CASE.at);
-      animateWorks(work, dt);
       const facing = CASE.opened === 3 ? Math.sin(p.yaw) * room.tx + Math.cos(p.yaw) * room.tz : 0;
       stepThoughts(CASE, work, facing, dt);
       if (RACE.phase && !CASE.ended) {
-        const line = stepRace(work, room, CASE.at, p, dt, engaged && down);
+        const line = guest ? raceHint(work, CASE.at) :
+          stepRace(work, room, guestOnly?.at ?? CASE.at, p, worldDt, engaged && down, guestOnly ? undefined : partner?.at, remote);
         down = false;
-        if (RACE.retry) {
+        if (RACE.retry && !guest) {
+          team?.reset(3);
           resetRace();
           CASE.final = false;
           CASE.darkness = CASE.film = 0;
@@ -321,12 +395,16 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
         CASE.film = RACE.phase === GRAB ? 15 + RACE.time : RACE.phase === RIDE ? RACE.time : RACE.elapsed;
         if (!RACE.done) return line;
         CASE.ended = true;
+        if (team?.host) team.tick(CASE, p.pos.y, p.yaw, engaged);
       }
       SNEAK.enabled = engaged && !CASE.final;
       stepPosture(work, CASE.at, dt, performance.now());
       if (!CASE.final && !CASE.unavailable) {
-        const hint = stepGuard(work, CASE.opened, CASE.at, dt);
+        const hint = guest ? (SNEAK.caught ? "" : SNEAK.warning ? MINE_WORDS.cover : null)
+          : guestOnly ? stepGuard(work, CASE.opened, guestOnly.at, worldDt, undefined, guestOnly)
+          : stepGuard(work, CASE.opened, CASE.at, dt, partner);
         if (hint === RETRY) {
+          team?.reset(SNEAK.room+1);
           const i = GUARDS[SNEAK.room]!;
           insidePut(world, p, room.id, "grotto" + i);
           setLook(faceYaw(room, work.vaults[i]!.dir < 0 ? "left" : "right"), 0);
@@ -355,7 +433,22 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
         down = false;
         return null;
       }
-      if (down && engaged) act(world, p);
+      if (team?.waiting) return MINE_WORDS.waiting;
+      if (remote && !CASE.final) {
+        // Validate against the host's generated room. Keep the listener,
+        // prompts, personal progress and water depth at the local body.
+        const progress = CASE.progress;
+        locate(work, remote);
+        if (CASE.station === 3 && CASE.opened === 3) {
+          insidePut(world, p, room.id, "landing3");
+          CASE.at[0] = work.landings[3]!.s;
+          CASE.at[1] = work.landings[3]!.d;
+        }
+        act(world, p);
+        CASE.progress = progress;
+        locate(work, CASE.at);
+      }
+      if (down && engaged && !CASE.final) act(world, p);
       down = false;
       if (RACE.phase) return CASE.visit === 1 ? MINE_WORDS.missing : null;
       if (!CASE.visit) return null;

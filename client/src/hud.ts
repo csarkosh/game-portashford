@@ -10,13 +10,13 @@ import { RACE } from "./game/forest/mineInside/race.js";
 import { mineThought } from "./game/forest/mineInside/thoughts.js";
 import { mineTone } from "./game/forest/mineInside/captions.js";
 import { MINE_SOUNDS, MINE_WORDS, mineTouchPrompt } from "./game/forest/mineInside/words.js";
-import { tr } from "./i18n/tr.js";
+import { onLanguageChange, tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { displayLanguage, slur } from "./game/needs/slur.js";
 import { HORN_LABEL, MAP_BUTTON_LABEL, MENU_HINT_AWAY, MENU_HINT_CHOOSE, MENU_HINT_ORDER, MENU_HINT_TAP, MENU_NOT_NOW, MENU_OPEN, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
 import { leftPage } from "./game/needs/menuNav.js";
-import { cancelPress, postureInput, PRONE, SNEAK } from "./game/forest/mineInside/stealth.js";
+import { cancelPress, postureInput, PRONE, SNEAK, STAND } from "./game/forest/mineInside/stealth.js";
 import { HORN_HELD } from "./game/car/hornKey.js";
 import { toggleSport } from "./game/car/sportMode.js";
 import { HAND_SWITCH } from "./game/hand/handSwitch.js";
@@ -322,6 +322,15 @@ html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom
   .walk-hud.horned .horn.tap { left: calc(68px + env(safe-area-inset-left, 0px)); bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
   .walk-hud.horned .mapbtn.tap { left: calc(68px + env(safe-area-inset-left, 0px)); bottom: calc(154px + env(safe-area-inset-bottom, 0px)); }
 }
+/* Mine controls take the two lowest slots while the torch is away.
+   Match the touch stick’s left margin, including the landscape safe area. */
+.walk-hud .horn.sprint { bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+.walk-hud .horn.sprint:disabled { opacity: 0.2; cursor: default; }
+.walk-hud .horn.stance { bottom: calc(60px + env(safe-area-inset-bottom, 0px)); -webkit-touch-callout: none; }
+.walk-hud.horned .horn.stance.tap {
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  bottom: calc(154px + env(safe-area-inset-bottom, 0px));
+}
 /* The Pause button, for a keyboard: the bars and the key that pauses, at the top left corner where the touch layer's own Pause sits; the page's mute sits over it. As faint as the lamp's hint, up under the pointer and on focus, and pressed it pauses as the key does. Hidden by default. */
 .walk-hud .pause {
   /* Under the mute button, 44px tall at 14px from the corner. */
@@ -399,7 +408,7 @@ export type WalkHud = PageHud & {
    * The horn's control (`hornKey.ts` holds what it asks): shown while the local player drives, as a pill with the key for a keyboard and as a round button
    * on a touch screen (`touch`); lit while `sounding`. Pressing it holds `HORN_HELD.button`.
    */
-  setHorn(shown: boolean, touch: boolean, sounding: boolean): void;
+  setHorn(shown: boolean, touch: boolean, sounding: boolean, sprinting?: boolean): void;
   /** The switch between Drive and Sport (`sportMode.ts`), just under the headlights' control: shown while the local player drives, round on a touch screen (`touch`), and lit in Sport. */
   setSport(shown: boolean, touch: boolean, sport: boolean): void;
   /**
@@ -456,7 +465,7 @@ export function createStatusLine(container: HTMLElement): { setStatus(line: stri
   return { setStatus: hud.setStatus, dispose: hud.dispose };
 }
 
-/** Same slot as the horn on foot. A long press is resolved by the same
+/** A long press is resolved by the same
  * input clock as C, so cancelling a drag never stands the player up. */
 function makePosture() {
   const button = document.createElement("button");
@@ -466,10 +475,35 @@ function makePosture() {
   const key = document.createElement("span");
   key.className = "key";
   key.textContent = "C";
+  const stand = lineIconOf(["M10 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M6 14l2-6h8l2 6", "M12 8v6", "M9 21l3-7 3 7"]);
   const crouch = lineIconOf(["M15 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M14 8l-7 5 8 1-3 6h4", "M12 10l4 2 5-1", "M7 13l2 5H4"]);
   const prone = lineIconOf(["M17 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M2 16l5-2 5 1 3-3 2 4h5", "M3 19h18"]);
+  const sprint = document.createElement("button");
+  sprint.type = "button";
+  sprint.className = "horn sprint";
+  sprint.setAttribute("aria-keyshortcuts", "Shift");
+  const shift = document.createElement("span");
+  shift.className = "key";
+  shift.textContent = "Shift";
+  sprint.append(lineIconOf(["M14 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M5 10l4-3 5 1 3 4 4-1", "M14 8l-4 6 5 2 2 5", "M10 14l-3 4H2"]), shift);
+  const releaseSprint = () => { SNEAK.sprintHeld = false; };
+  sprint.addEventListener("pointerdown", e => {
+    if (e.button !== 0 || !e.isPrimary || sprint.disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sprint.setPointerCapture?.(e.pointerId);
+    SNEAK.sprintHeld = true;
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) sprint.addEventListener(type, releaseSprint);
   let owner = -1,
     last = -1;
+  function translate() {
+    sprint.title = tr(MINE_WORDS.sprintLabel);
+    sprint.setAttribute("aria-label", sprint.title);
+    button.title = tr(last === PRONE ? MINE_WORDS.proneLabel : last === 1 ? MINE_WORDS.crouchingLabel : MINE_WORDS.standingLabel);
+    button.setAttribute("aria-label", button.title);
+  }
+  translate();
   button.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -498,11 +532,17 @@ function makePosture() {
     }
   });
   return {
-    button,
-    update(touch: boolean) {
+    button, sprint, translate,
+    update(touch: boolean, sprinting: boolean) {
       const visible = SNEAK.enabled;
       if (!visible && last === -1) return;
       if (!visible) cancel();
+      const desktop = visible && !touch;
+      const disabled = !desktop || SNEAK.stance === PRONE || SNEAK.under || SNEAK.caught > 0;
+      if (disabled) releaseSprint();
+      if (sprint.disabled !== disabled) sprint.disabled = disabled;
+      sprint.classList.toggle("shown", desktop);
+      sprint.classList.toggle("lit", !disabled && (sprinting || SNEAK.sprintHeld));
       button.classList.toggle("shown", visible);
       button.classList.toggle("lit", visible && !!SNEAK.stance);
       button.classList.toggle("held", visible && !!SNEAK.source);
@@ -510,10 +550,9 @@ function makePosture() {
       const next = visible ? SNEAK.stance : -1;
       if (next !== last) {
         last = next;
-        button.replaceChildren(next === PRONE ? prone : crouch, key);
+        button.replaceChildren(next === STAND ? stand : next === PRONE ? prone : crouch, key);
         button.setAttribute("aria-pressed", String(next > 0));
-        button.title = tr(next === PRONE ? MINE_WORDS.proneLabel : next === 1 ? MINE_WORDS.crouchingLabel : MINE_WORDS.standingLabel);
-        button.setAttribute("aria-label", button.title);
+        translate();
       }
     },
   };
@@ -702,7 +741,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   const horn = controls === null ? null : makeHorn();
   const stance=controls===null?null:makePosture();
   const sportSwitch = controls === null ? null : makeSport();
-  root.append(cover, blur, speech, heards, thought, status, flash, prompt, menu, menuBtn, dawn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, stance!.button, sportSwitch.el, controls.mapBtn, controls.pause]));
+  root.append(cover, blur, speech, heards, thought, status, flash, prompt, menu, menuBtn, dawn, ...(controls === null || horn === null || sportSwitch === null ? [] : [controls.lamp, horn, stance!.button, stance!.sprint, sportSwitch.el, controls.mapBtn, controls.pause]));
   container.append(style, root);
   // The map in the corner: only the game's own HUD has one (a status line alone has none), and only where there is a page to put it on.
   const map = hooks === null || typeof window === "undefined" ? null : createMinimap(container, hooks);
@@ -756,15 +795,32 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       drawn = k;
     }
   };
+  // Repaint the current cues in place without restarting animations, flash
+  // timers, or the action a player is holding on a touch screen.
+  let statusKey: string | null = null, flashKey: string | null = null;
+  let promptKey: string | null = null, theyKey: string | null = null;
+  const unwatch = onLanguageChange(() => {
+    controls?.pause.setAttribute("aria-label", tr(PAUSE_LABEL));
+    stance?.translate();
+    if (statusKey !== null) status.textContent = tr(statusKey);
+    if (flashKey !== null) flash.textContent = tr(flashKey);
+    if (promptKey !== null) prompt.textContent = tr(promptKey);
+    if (theyKey !== null) they.textContent = tr(theyKey);
+    if (lastThought !== null) thought.textContent = tr(lastThought);
+    if (heardLine !== null) heard.textContent = heardDrunk ? slur(tr(heardLine), displayLanguage()) : tr(heardLine);
+  });
   return {
     setStatus(line) {
+      statusKey = line;
       status.textContent = line === null ? "" : tr(line);
     },
     flash(line, ms) {
       styleMineLine(flash, line);
+      flashKey = line;
       flash.textContent = tr(line);
       if (flashTimer !== null) clearTimeout(flashTimer);
       flashTimer = setTimeout(() => {
+        flashKey = null;
         flash.textContent = "";
         flashTimer = null;
       }, ms);
@@ -774,7 +830,8 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       if (line === null || next === undefined) release();
       press = line === null ? null : (next ?? null);
       styleMineLine(prompt, line);
-      prompt.textContent = line === null ? "" : tr(next ? mineTouchPrompt(line) : line);
+      promptKey = line === null ? null : next ? mineTouchPrompt(line) : line;
+      prompt.textContent = promptKey === null ? "" : tr(promptKey);
       prompt.classList.toggle("pressable", press !== null);
     },
     setMenuRow(i) {
@@ -993,6 +1050,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       }
     },
     setHeardThey(line) {
+      theyKey = line;
       // Empty, it takes no room in the column and keeps no old words (hers stands where it always does).
       if (line === null) {
         they.textContent = "";
@@ -1030,13 +1088,13 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       const top = at.bottom + at.h;
       if (shown) root.style.setProperty("--gauge-top", `calc(${Math.round(top + 8)}px + env(safe-area-inset-bottom, 0px))`);
     },
-    setHorn(shown, touch, sounding) {
+    setHorn(shown, touch, sounding, sprinting = false) {
       if (horn === null) return;
       horn.classList.toggle("shown", shown);
       horn.classList.toggle("tap", shown && touch);
       horn.classList.toggle("lit", shown && sounding);
       // The map button's touch form stands over the horn's while it shows.
-      stance?.update(touch);
+      stance?.update(touch, sprinting);
       root.classList.toggle("sneaking", SNEAK.room >= 0);
       root.classList.toggle("horned", (shown || SNEAK.enabled) && touch);
       // Nothing stays held by a control that has gone.
@@ -1076,6 +1134,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     setReveal,
     reveal: () => revealed,
     dispose() {
+      unwatch();
       if (revealed !== null) setReveal(null);
       if (flashTimer !== null) clearTimeout(flashTimer);
       if (drive !== null) window.removeEventListener?.("resize", resized);
