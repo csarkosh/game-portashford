@@ -5,11 +5,12 @@ export const LAMP_RADIUS = 6;
 export type Shelter = { x: number; y: number; z: number };
 export type Watch = Shelter & { nx: number; nz: number; width: number; height: number; open: number };
 type RoadPoint = { x: number; z: number };
-type CrossingLight = RoadPoint & { dx: number; dz: number; center: number; spread: number; half: number; strength: number; shade: boolean };
+type CrossingLight = RoadPoint & { dx: number; dz: number; lift?:number; twin?:number; center: number; spread: number; half: number; strength: number; shade: boolean };
 export type StreetLights = {
   windows: Watch[]; lamps: Shelter[]; alarm: number;
   crossing?: CrossingLight;
   preview?: { pane:Watch; crossing:CrossingLight };
+  branch?:RoadPoint[]; wall?:RoadPoint;
   corridor?: RoadPoint[];
   time?: number;
   reveal?: number;
@@ -62,7 +63,9 @@ export function writeStreet(ready: Record<string, number[]>, lights?: StreetLigh
   if (cross) {
     const at = ready.crossAt!, shape = ready.crossShape!;
     at[0] = cross.x; at[1] = cross.z; at[2] = cross.dx; at[3] = cross.dz;
-    shape[0] = cross.center; shape[1] = cross.spread; shape[2] = cross.half; shape[3] = cross.strength * (1 + .65 * (lights?.focus ?? 0));
+    // Negative width encodes two mirror-image footprints. A suspended
+    // curtain leaves just a faint wash below the actual shaft.
+    shape[0] = cross.center; shape[1] = cross.twin===undefined ? cross.spread : -cross.spread; shape[2] = cross.half; shape[3] = cross.strength * (cross.lift ? .16 : 1) * (1 + .65 * (lights?.focus ?? 0));
   }
   lights?.windows.forEach((w, i) => {
     const a = ready["watchFrom" + i]!, b = ready["watchAxis" + i]!;
@@ -140,11 +143,12 @@ if(material.streetState.x>0.5){
       let axis=material.crossAt.zw;
       let s=material.crossShape;
       let offset=input.worldPos.xz-material.crossAt.xy;
-      let side=abs(dot(offset,vec2<f32>(axis.y,-axis.x))-s.x);
+      let lateral=dot(offset,vec2<f32>(axis.y,-axis.x));
+      let side=abs(select(lateral,-abs(lateral),s.y<0.0)-s.x);
       let across=abs(dot(offset,axis));
       // Diffuse light on wet asphalt, with the same panes as the angled
       // shaft above it. The half-light contour is the gameplay boundary.
-      let uv=vec2<f32>(side,across)/max(s.yz,vec2<f32>(0.001));
+      let uv=vec2<f32>(side,across)/max(abs(s.yz),vec2<f32>(0.001));
       let edge=max(uv.x,uv.y);
       let pool=1.0-smoothstep(0.91,1.09,edge);
       let panes=(0.41+0.59*smoothstep(0.01,0.13,uv.x))*(0.67+0.33*smoothstep(0.01,0.15,uv.y));

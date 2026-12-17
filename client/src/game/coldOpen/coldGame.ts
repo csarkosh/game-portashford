@@ -111,7 +111,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
   const street = () => walk?.lights;
   const town = townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep:!hooks.journey, staticVehicles:!!hooks.journey, street, heldWhile: () => stage.wayHeld !== false });
   const render = walkRenderer(creaturePartsWith(town, stage, {
-    rain:look.weather.rain, street, ...(hooks.journey ? { partner: hooks.journey.partner } : {}),
+    rain:look.weather.rain, street, ...(hooks.journey ? { partner: hooks.journey.partner, seaFog: hooks.journey.seaFog } : {}),
     fogRoute: () => walk?.opened && !walk.won && !walk.frozen ? walk.route : undefined,
   }));
   return {
@@ -135,9 +135,15 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
           const calm = flashChoice.calm();
           if (!homeFor(host.seed)) return createVisits(town, { calm, stage, lastWords: creatureVoiced()[6] ?? 0 });
           walk = new WalkHome(host.seed, town, stage, calm);
+          const layout=hooks.journey?.layout();
+          if(layout!==undefined) walk.planNight(layout);
+          if(hooks.journey?.previewLight) {
+            stage.wayHeld=false;
+            walk.share(hooks.journey.previewLight-1,false,null,true);
+          }
           return walk;
         },
-        opening: () => openingFor(host.seed, flashChoice.calm(), directorTown(host.seed, walkGround(host.seed))),
+        opening: () => hooks.journey?.previewLight ? null : openingFor(host.seed, flashChoice.calm(), directorTown(host.seed, walkGround(host.seed))),
         listeners: [
           motifCues(
             host.ambient,

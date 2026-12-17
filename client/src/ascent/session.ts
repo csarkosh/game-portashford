@@ -6,7 +6,8 @@ import { gameAudio, claimTouch } from "../mini/mobile.js";
 import { onLanguageChange } from "../i18n/tr.js";
 import { startShell } from "@csarkosh/engine/shell";
 import { navigateToGame, replaceWithLanding } from "@csarkosh/engine/game/router";
-import { coldOpenGame } from "../game/coldOpen/coldGame.js";
+import { visit } from "./night.js";
+import { COLD_LOOK, coldOpenGame } from "../game/coldOpen/coldGame.js";
 import { makeColdScare } from "../game/coldOpen/coldScare.js";
 import { createLoadHold } from "../game/opening/loadHold.js";
 import { creditsEntries } from "../game/credits.js";
@@ -40,11 +41,16 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
   };
   const trip = journey(() => run, report);
   first.waitFor(hold.after);
+  const weather = () => {
+    const storm=((run?.layout ?? 0)%7)/6;
+    return { ...COLD_LOOK.weather, rain:.31+.34*storm, mist:.025+.09*(1-storm), cloudCover:.76+.22*storm };
+  };
+  const look={ ...COLD_LOOK, weather:weather() };
   const cold = coldOpenGame({
     started() { hold.begin(); trip.reset(); },
     stopped: hold.drop, party: () => false, catchBegun() {},
     end: escaped, endBare: escaped, journey: trip,
-  }, null, undefined, makeColdScare, undefined, undefined, undefined, hold.done);
+  }, null, look, makeColdScare, undefined, undefined, undefined, hold.done);
   const game: typeof cold = {
     ...cold,
     audio: () => gameAudio(cold.audio()),
@@ -84,7 +90,8 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
           report("play", {party: pair ? 2 : 1});
           playing = true;
           screen = loading(hold.after);
-          navigateToGame("849fc92");
+          Object.assign(look.weather,weather());
+          navigateToGame(visit(next.layout));
         }, shell.chooseTier);
       },
       landingUp: () => !playing,

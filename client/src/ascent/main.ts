@@ -1,3 +1,4 @@
+import { visit } from "./night.js";
 import { createLobby, type Lobby } from "./lobby.js";
 import { membership, report, titleEvents } from "../mini/events.js";
 import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";
@@ -16,12 +17,11 @@ setWords(tr);
 setSettingsExtra((panel, back, place) => renderLanguageChoice(panel, back, place, undefined, { stylePause: false, live: true }));
 
 // Keep the simulation, WebGPU, audio, and world workers off the title page.
-// Keep the dock, three refuges and house consistent for both peers.
-const route = import.meta.env.BASE_URL + "game/849fc92";
 const app = document.querySelector<HTMLDivElement>("#app")!;
 let menu: ReturnType<typeof title> | undefined;
 function play(run: Lobby = createLobby()) {
   const { pair } = run;
+  const route = import.meta.env.BASE_URL + "game/" + visit(run.layout);
   membership(pair);
   report("play", pair ? { party: 2, lobby: pair.lobby, role: pair.host ? "host" : "client" } : { party: 1 });
   menu?.dispose();

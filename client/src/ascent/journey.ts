@@ -3,13 +3,19 @@ import type { WalkHome } from "../game/coldOpen/walkHome.js";
 import type { Lobby } from "./lobby.js";
 import type { AscentPair } from "./pair.js";
 import { HomeScore } from "./homeScore.js";
+import { seaFog } from "./fog.js";
 import { companion } from "./partner.js";
 
 export function journey(roster: () => Lobby | undefined, send: (name: string, fields: Fields) => void) {
   let lastClock = -1;
   let started = false, dead = false, ended = false, deaths = 0, light = -1, p = 0;
+  let encounter="",closing=false,storm=false;
   let paused = false, phase = "", joined: AscentPair | undefined;
+  const previewLight=import.meta.env.VITE_ASCENT_PREVIEW==="1" ?
+    Number(new URLSearchParams(location.search).get("light")) : 0;
   return {
+    previewLight:[1,2,3].includes(previewLight)?previewLight:0,
+    layout: () => roster()?.layout,
     score: () => new HomeScore(),
     reset() {
       started = dead = ended = paused = false;
@@ -17,10 +23,12 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
       lastClock = -1;
       light = -1;
       deaths = p = 0;
-      phase = "";
+      encounter=phase = "";
+      closing=storm=false;
     },
     progress: () => p,
     end: () => ({ ended, dead, deaths, lights: light+1 }),
+    seaFog,
     partner: companion(() => roster()?.pair),
     frame(w: WalkHome, player: { pos: { x: number; y: number; z: number }; yaw: number }, playing: boolean, tick: number) {
       if (!w.opened) return;
@@ -41,7 +49,7 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
       if (ended) return;
       if (!started) {
         started = true;
-        send("way", { tick, length: Math.round(w.route.at(-1)!.path), lights: w.refuges.length });
+        send("way", { tick, layout: run?.layout ?? 0, length: Math.round(w.route.at(-1)!.path), lights: w.refuges.length });
       }
       if (paused === playing) {
         paused = !playing;
@@ -49,6 +57,14 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
       }
       if (!playing) return;
       p = w.won ? 1 : Math.min(.99, Math.round(w.progress*1000)/1000);
+      if (w.encounter!==encounter) {
+        encounter=w.encounter;
+        if(encounter) send("encounter",{tick,p,kind:encounter,light:light+1});
+      }
+      if(w.night?.closing && !closing) send("encounter",{tick,p,kind:"closing_fog",light:light+1});
+      if((w.night?.dark ?? 0)>.2 && !storm) send("encounter",{tick,p,kind:"blackout",light:light+1});
+      storm=(w.night?.dark ?? 0)>.2;
+      closing=!!w.night?.closing;
       const saved = w.checkpoint?.index ?? -1;
       if (saved > light) {
         light = saved;
@@ -57,7 +73,7 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
       if (w.death && dead !== w.frozen) {
         dead = w.frozen;
         if (dead) deaths++;
-        send(dead ? "death" : "respawn", { tick, p, cause: w.death ?? "", deaths, light: light+1 });
+        send(dead ? "death" : "respawn", { tick, p, cause: w.death ?? "", kind:closing?"closing_fog":encounter||w.hunt.phase, deaths, light: light+1 });
       }
       const state = w.won ? "home" : w.final ? "door" : w.hunt.phase;
       if (phase !== state) {

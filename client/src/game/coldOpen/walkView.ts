@@ -1,18 +1,40 @@
 import { tr, trf } from "../../i18n/tr.js";
 import { lineIconOf, postureIcons } from "../../hudIcons.js";
 import { THOUGHTS, CUES, HOMECOMING, HomeMusic } from "./homeMusic.js";
+import { HEARING_RADIUS } from "./passage.js";
 import { distance } from "./hunt.js";
 import type { WalkHome } from "./walkHome.js";
 
 function hint(w: WalkHome): string {
   if (w.offPath) return "Black fog! Follow the arrow back to the street";
+  if (w.final) return "Run to the front door";
+  if (w.night?.closing) return "The fog is closing in. Run!";
   if (w.fog > .25) return "Keep clear of the black fog";
   if (w.saved > 0) return "Safe in the light  ·  Checkpoint saved";
   if (w.lamp >= 0) return "Safe in the light";
-  if (w.final) return "Run to the front door";
   const c = w.cross;
+  if (w.forkHint && !w.hunt.body && !w.bypass) return w.forkHint<0 ? "Quiet path on the left" : "Quiet path on the right";
+  if (w.night?.patrolling) return "Wait for it to turn its back";
+  // Cue a short approach, then release the player as soon as their
+  // head clears the actual beam or the last listening window.
+  const lowBeam=c && (c.kind==="duck" || c.kind==="crawl");
+  const ahead=lowBeam ? c.ahead : w.earshot;
+  const half=lowBeam ? c.half : HEARING_RADIUS;
+  if (ahead < half + (lowBeam && c.kind==="crawl" ? 7 : 5)) {
+    if (ahead <= -half) {
+      if (w.controls.stance!=="stand" && !w.hunt.body && ahead > -half-4) return "Clear · Stand up";
+    } else if (lowBeam) {
+      if (c.low) return "";
+      return c.kind==="duck" ? "Crouch under the light" : "Go prone under the light";
+    } else return w.hunt.body ?
+      "Break its line of sight or reach the next light" : "They hear your steps. Crouch.";
+  }
+  if (c && c.ahead<17 && c.ahead>-3) {
+    if (!w.red && c.kind==="crowd") return "Pass between the eyes";
+    if (!w.red && c.kind==="search") return "Watch the sweep";
+  }
   if (w.red) return w.strikes ? "Get out of the red! Another sweep will catch you" : "Get out of the red light";
-  if (c && c.ahead > 4 && c.ahead < 16) {
+  if (c && !lowBeam && c.ahead > 4 && c.ahead < 16) {
     if (c.warning) {
       if (!c.side) return w.hunt.body ? "Break sight before the red light" : "Wait for the eye to turn away";
       return c.side > 0 ? "Dodge left or wait for darkness" : "Dodge right or wait for darkness";
@@ -89,7 +111,11 @@ function lanternGlow(calm: boolean, canvas: HTMLCanvasElement) {
   let moving = false;
   return { glow, clear() { if (previous) canvas.style.filter = normal; }, frame(w: WalkHome, dt: number) {
     const intensity = w.lights.warmth ?? 0;
-    if (previous !== intensity) {
+    const dim=w.night?.dark ?? 0;
+    if(dim!==0 && !intensity) {
+      canvas.style.filter=`brightness(${1-dim}) saturate(${1-.6*dim})`;
+      previous=-1;
+    } else if (previous !== intensity) {
       // Grade the rendered sky, rain and reflections with the street, below the HUD.
       previous = intensity;
       glow.style.opacity = String(.78*intensity);
@@ -296,8 +322,9 @@ export class WalkView {
       if (this.status.textContent !== words) this.status.textContent = words;
       this.direction.hidden = w.won;
       this.direction.style.transform = "rotate(" + w.direction + "rad)";
-      const near = w.hunt.body ? Math.max(0, 1 - distance(w.stage.eye,w.hunt.body) / 42) : 0;
-      const tension = w.lamp >= 0 ? 0 : Math.max(w.fog,near,w.hunt.exposure * .77);
+      const body=w.hunt.body ?? w.night?.patrolling;
+      const near = body ? Math.max(0, 1 - distance(w.stage.eye,body) / 42) : 0;
+      const tension = w.lamp >= 0 ? 0 : Math.max(w.fog,near,w.hunt.exposure * .77,w.night?.rustle ?? 0);
       const rim = Math.round(48 - 33*w.fog + (w.calm ? 0 : 3*Math.sin(this.elapsed*4)));
       this.halo.style.background = w.won
         ? "radial-gradient(ellipse at center,#ffd49466,#ac4d1b9c 80%,#301604b8)"

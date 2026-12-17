@@ -5,6 +5,7 @@ export const PRONE_MS = 420;
 const DROP = { stand: 0, crouch: .57, prone: 1.15 };
 
 export class WalkControls {
+  quickStealth = false;
   stance: keyof typeof DROP = "stand";
   drop = 0;
   private readonly shifts = new Set<string>();
@@ -21,6 +22,12 @@ export class WalkControls {
   }
 
   run(source: string, down: boolean): void {
+    // A fresh sprint press leaves either low stance in one action. Holding
+    // Shift before ducking must never pull the player back into a beam.
+    if (down && this.quickStealth && !this.shifts.has(source)) {
+      this.press = null;
+      this.stance = "stand";
+    }
     if (down) this.shifts.add(source);
     else this.shifts.delete(source);
   }
@@ -53,7 +60,8 @@ export class WalkControls {
     out.buttons &= ~MoveButton.Sprint;
     if (this.running) out.buttons |= MoveButton.Sprint;
     if (this.stance !== "stand") out.buttons &= ~MoveButton.Jump;
-    const pace = this.stance === "prone" ? .125 : this.stance === "crouch" ? .25 :
+    const pace = this.stance === "prone" ? (this.quickStealth ? .30 : .125) :
+      this.stance === "crouch" ? (this.quickStealth ? .41 : .25) :
       this.running ? (final ? 1 : .82) : .52;
     const scale = pace / Math.max(1, Math.hypot(out.moveX, out.moveZ));
     out.moveX *= scale;

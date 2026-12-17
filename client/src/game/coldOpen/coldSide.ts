@@ -856,7 +856,7 @@ export function createColdOpenSide(
             endFor(true);
             return;
           }
-          if (walk.hunt.body) twitchOn = voiced = director.stage.figure ?? 1;
+          if (walk.hunt.body || walk.night?.patrolling) twitchOn = voiced = director.stage.figure ?? 1;
         }
         for (const beat of beats) {
           if (beat.kind === "lull") {

@@ -135,6 +135,7 @@ type Companion = { frame(x: number, z: number, shown: boolean): void; dispose():
 /** `inner` (the town's part) with the creature, its glow and the beam added, placed each frame from `stage`, and the camera on the stage's sweep while it has one. */
 export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
   weather?: {
+    seaFog?:typeof import("../../ascent/fog.js").seaFog;
     partner?: (make: RenderMakeLate) => Companion;
     rain: number;
     street: () => StreetLights | undefined;
@@ -147,6 +148,7 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
     const water = { x:0, z:0, time:0, rain:Math.min(1,(weather?.rain ?? 0)/.45) };
     let surface: ReturnType<typeof harbourMesh> = null;
     let shelters: ReturnType<typeof shelterLight> | null = null;
+    let mist:ReturnType<typeof import("../../ascent/fog.js").seaFog>|undefined;
     let banks: ReturnType<typeof roadFog> = null;
     let shafts: ReturnType<typeof windowMist> = null;
     let scene: SceneContext | null = null;
@@ -308,7 +310,8 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         const warmth=lights?.warmth ?? 0;
         shafts?.frame(pose,water.time,lights,reveal*(1-.85*warmth),route);
         shelters?.frame(lights?.lamps,lights?.time ?? 0,reveal,warmth);
-        banks?.frame(pose,route,lights?.time ?? 0,reveal,warmth);
+        const integrated=mist?.frame(pose,route,lights,reveal);
+        banks?.frame(pose,integrated?undefined:route,lights?.time ?? 0,reveal,warmth,lights?.branch,lights?.wall);
         friend?.frame(pose.x,pose.z,!!route && reveal > .5);
         return own;
       },
@@ -436,10 +439,12 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
           water.z = dock.z;
           const low = host.tier === "low";
           surface = harbourMesh(make, water, low);
-          shafts = windowMist(make,redWindowLights(seed,COLD_WINDOWS,sceneRedFor(seed).keep,home?.building),low,drawnGround);
+          const windows=redWindowLights(seed,COLD_WINDOWS,sceneRedFor(seed).keep,home?.building);
+          shafts = windowMist(make,windows,low,drawnGround);
+          mist=weather.seaFog?.(make,low,drawnGround,windows,ground.plan.buildings);
           shelters = shelterLight(make,drawnGround);
           banks = roadFog(make,drawnGround);
-          for (const draw of [surface,shafts,shafts?.globe,...(shafts?.distant ?? []),shelters,banks]) {
+          for (const draw of [surface,shafts,shafts?.globe,...(shafts?.distant ?? []),shelters,banks,mist]) {
             if (!draw) continue;
             made.push(draw.mesh);
             addToScene(make.scene,draw.mesh);
@@ -628,6 +633,8 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
           host.uploads.dropped();
         }
         made.length = 0;
+        mist?.dispose();
+        mist=undefined;
         friend?.dispose();
         friend = undefined;
         surface = shafts = shelters = banks = null;

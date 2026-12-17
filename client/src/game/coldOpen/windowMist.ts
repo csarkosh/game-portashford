@@ -41,22 +41,25 @@ const volume = source.replaceAll("__PROJ__",FRAME_BLOCK+"."+FRAME_PROJECTION_NAM
 // The original hull widens along local +Z. On the crossing its slices
 // run parallel to the road. Put the z=28 slice on the pavement so the
 // last four units can extend into a sloping street without a hard seam.
-export function placeCrossing(m: Float32Array, at: number, c: NonNullable<StreetLights["crossing"]>, pane: Watch, ground: number) {
+export function placeCrossing(m: Float32Array, at: number, c: NonNullable<StreetLights["crossing"]>, pane: Watch, ground: number, mirror=false) {
   const side = Math.sign((pane.x-c.x)*c.dz - (pane.z-c.z)*c.dx) || 1;
   const along = Math.max(-6, Math.min(6, (pane.x-c.x)*c.dx + (pane.z-c.z)*c.dz));
   // The watcher hangs above the near verge. Only the foot of its
   // beam sweeps across the road, keeping the eye anchored in the sky.
-  const lateral = side * 11.5 - c.center;
-  const rise = 14;
+  const lateral = (mirror ? -side : side) * 11.5 - c.center;
+  // Elevated bands end at the far face of the hull instead of sinking
+  // through the pavement. Hold the source at the same world height.
+  const depthEnd=c.lift?32:28;
+  const rise = 14-(c.lift ?? 0);
   const x = c.x + c.dz*c.center, z = c.z - c.dx*c.center;
   const sx = c.dz*lateral + c.dx*along, sz = -c.dx*lateral + c.dz*along;
-  const width = c.spread / (.94 + .235*28);
-  const depth = c.half / (1.12 + .13*28);
+  const width = c.spread / (.94 + .235*depthEnd);
+  const depth = c.half / (1.12 + .13*depthEnd);
   m.set([
     c.dz*width, 0, -c.dx*width, 0,
     c.dx*depth, 0, c.dz*depth, 0,
-    -sx/28, -rise/28, -sz/28, 0,
-    x+sx, ground+rise, z+sz, 1,
+    -sx/depthEnd, -rise/depthEnd, -sz/depthEnd, 0,
+    x+sx, ground+14, z+sz, 1,
   ], at);
 }
 
@@ -191,6 +194,7 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         matrices.set([p.nz*w,0,-p.nx*w,0,0,h,0,0,p.nx*reach,-WINDOW_DROP*reach,p.nz*reach,0,p.x,p.y,p.z,1],count*16);
         count++;
       }
+      let slot=0;
       const cross=street?.crossing ?? street?.preview?.crossing;
       const sourcePane=pane ?? street?.preview?.pane;
       strength=cross ? Math.max(cross.strength, cross.shade ? .12 : 0) : 0;
@@ -204,6 +208,11 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         const focus=street?.crossing ? street.focus ?? 0 : 0;
         placeCrossing(matrices,16*count,cross,sourcePane,y);
         globe.frame(matrices,16*count,street?.time ?? seconds,strength,focus,reveal);
+        if(cross.twin!==undefined) {
+          count++;
+          placeCrossing(matrices,count*16,{...cross,center:cross.twin},sourcePane,y,true);
+          distant[slot++]!.frame(matrices,count*16,street?.time ?? seconds,strength,focus,reveal);
+        }
         strength*=1+focus*1.45;
         count++;
       } else setMeshVisible(globe.mesh,false);
@@ -211,7 +220,6 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         streetRoute=route;
         sites=sideStreetEyes(route,groundAt);
       }
-      let slot=0;
       if (route) for (let i=0;i<sites.length;i++) {
         const site=sites[i]!;
         const dx=site[12]!-eye.x, dz=site[14]!-eye.z;

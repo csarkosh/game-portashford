@@ -66,14 +66,14 @@ export type Lobby<P extends Peer> = {
 
 export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }, load: () => Promise<{
   connect: (key: string, self: string, ui: LobbyEvents<P>, layout: number) => Connection;
-}>, messages = { paired: String(W.paired), together: String(W.together) }) {
+}>, messages = { paired: String(W.paired), together: String(W.together) }, layout?:()=>number) {
   return function createLobby(title?: {
     root: HTMLElement; start: HTMLButtonElement; invitation: string; play(run: Lobby<P>): void;
   }): Lobby<P> {
     const fixed = player.key === "downbelow.playerName" && (import.meta.env.DEV || import.meta.env.VITE_MINE_CASE === "1") && new URLSearchParams(location.search).get("mineLayout");
     let launched = !title, playing = !title;
     const run: Lobby<P> = {
-      layout: fixed && /^\d{1,10}$/.test(fixed) ? Number(fixed) >>> 0 : crypto.getRandomValues(new Uint32Array(1))[0]!,
+      layout: fixed && /^\d{1,10}$/.test(fixed) ? Number(fixed) >>> 0 : layout?.() ?? crypto.getRandomValues(new Uint32Array(1))[0]!,
       update(next) {
         if (disposed) return;
         if (run.pair?.closed) {

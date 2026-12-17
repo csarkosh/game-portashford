@@ -2,8 +2,11 @@ import { distance, type Point } from "./hunt.js";
 import type { StreetLights, Watch } from "../town/watchLights.js";
 
 export type RoutePoint = Point & { path: number };
-type Crossing = RoutePoint & { dx: number; dz: number; window: Watch; leg: number; offset: number };
+export type Trial = "watch" | "duck" | "crawl" | "search" | "listen" | "patrol" | "crowd";
+export type Crossing = RoutePoint & { kind?:Trial; dx: number; dz: number; window: Watch; leg: number; offset: number };
 export const EDGE = 8;
+// Short listening patch on the street or in the middle of the detour.
+export const HEARING_RADIUS = 4.5;
 const HALF = 3.9;
 const CYCLE = 12;
 
@@ -36,16 +39,26 @@ export function along(route: RoutePoint[], path: number): RoutePoint {
 
 // Each crossing is tied to a real red window. Favor a pane facing the street,
 // but distribute the challenges even on stretches with very few houses.
-export function crossings(route: RoutePoint[], glass: Watch[], lamps: RoutePoint[], start: number): Crossing[] {
+export function crossings(route: RoutePoint[], glass: Watch[], lamps: RoutePoint[], start: number, layout?:number): Crossing[] {
   const total = route.at(-1)!.path;
   const bounds = [start, ...lamps.map(l => l.path), total - 42];
   const rows: Crossing[] = [];
   if (!glass.length) return rows;
+  let state=layout ?? 0;
+  const random=()=> ((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+  const decks:Trial[][]=[["watch"],["duck","listen","search","watch"],["patrol","crawl","search","listen","crowd"],["crowd","patrol","crawl","search","listen"]];
   for (let leg = 0; leg < 4; leg++) {
     const from = bounds[leg]!, length = bounds[leg+1]! - from;
-    const count = Math.min(leg < 2 ? 2 : 3, Math.floor(length / 28));
+    const remix=leg>0 && layout!==undefined;
+    const deck=decks[leg]!;
+    const count = remix ? Math.max(1,Math.min(7,Math.round(length/[1,52,45,40][leg]!))) : Math.min(leg < 2 ? 2 : 3, Math.floor(length / 28));
+    // The first pass draws each lesson once before any repeats.
+    for(let i=Math.min(count,deck.length)-1;remix && i>0;i--) {
+      const k=Math.floor(random()*(i+1));
+      [deck[i],deck[k]]=[deck[k]!,deck[i]!];
+    }
     for (let slot = 1; slot <= count; slot++) {
-      const target = from + length*slot/(count+1);
+      const target = from + length*(slot+(remix ? (random()-.5)*.16 : 0))/(count+1);
       let score = Infinity, at = along(route,target), window = glass[0]!;
       for (const p of route) {
         if (Math.abs(p.path - target) > Math.min(9,length/(count+1)*.19)) continue;
@@ -63,7 +76,8 @@ export function crossings(route: RoutePoint[], glass: Watch[], lamps: RoutePoint
       const a = along(route,at.path-7), b = along(route,at.path+7);
       const d = distance(a,b);
       if (d < .1) continue;
-      rows.push({ ...at, dx:(b.x-a.x)/d, dz:(b.z-a.z)/d, window, leg, offset:rows.length*4.7 });
+      const kind=remix ? deck[(slot-1)%deck.length]! : "watch";
+      rows.push({ ...at, kind, dx:(b.x-a.x)/d, dz:(b.z-a.z)/d, window, leg, offset:rows.length*4.7+(remix ? random()*3 : 0) });
     }
   }
   return rows;
@@ -73,7 +87,8 @@ export function crossings(route: RoutePoint[], glass: Watch[], lamps: RoutePoint
 export function crossingAt(row: Crossing, time: number, calm = false) {
   // Later blocks open for less time, with alternate windows sweeping the
   // left or right lane. Wait for the turn or dodge sideways.
-  const phase = (time + row.offset) % CYCLE;
+  const period=row.leg && row.kind && row.kind!=="watch" ? 10.8+1.45*Math.sin(row.offset) : CYCLE;
+  const phase = ((time + row.offset) % period)*CYCLE/period;
   const active = 5.8 + row.leg * .62;
   const strength = Math.min(1,phase/1.3,Math.max(0,active-phase));
   const side = row.leg === 0 ? 0 : Math.cos(row.offset) > 0 ? 1 : -1;
@@ -85,25 +100,43 @@ export function crossingAt(row: Crossing, time: number, calm = false) {
   const away = Math.min(1,Math.max(0,smooth+jerk));
   const verge = Math.sign((row.window.x-row.x)*row.dz-(row.window.z-row.z)*row.dx) || 1;
   const outward = 26 + (calm ? 0 : 1.2*Math.sin(time*3+row.offset));
-  const center = side*(3.1+1.35*Math.sin(phase*1.25))*(1-away) + verge*outward*away;
-  const spread = (side ? 6.15 : 10)*(1-away)+4.8*away;
+  let center = side*(3.1+1.35*Math.sin(phase*1.25))*(1-away) + verge*outward*away;
+  let spread = (side ? 6.15 : 10)*(1-away)+4.8*away;
+  let lift=0, half=HALF, twin:number|undefined;
+  if(row.kind==="duck" || row.kind==="crawl") {
+    // The bottom of the shaft hangs above the street. A standing runner
+    // cannot clear the whole band inside the exposure grace period.
+    lift=row.kind==="duck"?1.32:.74;
+    center=0; spread=9; half=row.kind==="duck"?2.35:2;
+  } else if(row.kind==="search") {
+    center=6.2*Math.sin(phase*Math.PI/6);
+    spread=3.45+row.leg*.2; half=2.85;
+  } else if(row.kind==="crowd") {
+    // Two eyes part for a shared central opening. Even at the narrowest
+    // point in a street the player can cross during that beat.
+    const gap=Math.max(0,Math.min(1,(phase-4)/1.25,(10-phase)/1.25));
+    center=-3.1-4.9*gap; twin=-center; spread=4.65; half=3.1;
+  }
   const shade = phase > active && CYCLE-phase < 1.2;
   const beam = Math.max(.52,strength);
-  return { ...row, center, spread, half:HALF, strength:beam, shade, phase, active, side, open:strength };
+  return { ...row, center, spread, half, lift, twin, strength:lift ? .92 : beam, shade, phase, active, side, open:strength };
 }
 
-export function crossingLight(row: Crossing, time: number, p: Point, lights: StreetLights, calm = false) {
+export function crossingLight(row: Crossing, time: number, p: Point, lights: StreetLights, calm = false, drop=0, covered=false) {
   const sweep = crossingAt(row,time,calm);
   const { center, spread, shade, phase, active, side } = sweep;
   const across = (p.x-row.x)*row.dz - (p.z-row.z)*row.dx;
   const ahead = (row.x-p.x)*row.dx + (row.z-p.z)*row.dz;
-  const on = Math.abs(across-center) < spread;
+  const low=sweep.lift>0 && 1.66-drop<sweep.lift;
+  const on = !low && !covered && (Math.abs(across-center)<spread ||
+    (sweep.twin!==undefined && Math.abs(across-sweep.twin)<spread));
   lights.crossing = sweep;
   row.window.open = sweep.open;
   lights.windows.push(row.window);
   // Only the live shaft's footprint can aim the eye at the player.
   const red = on && Math.abs(ahead) < sweep.half;
   lights.focus = red ? 1 : 0;
-  return { offset:row.offset, red, warning: on || shade || phase < 1.3,
-    ahead, side, clear: phase > active && CYCLE-phase >= 1.2 };
+  const classic=!row.kind || row.kind==="watch";
+  return { kind:row.kind, half:sweep.half, low, offset:row.offset, red, warning: on || (classic && (shade || phase < 1.3)),
+    ahead, side, clear: classic ? phase > active && CYCLE-phase >= 1.2 : !on };
 }

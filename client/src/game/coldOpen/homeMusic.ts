@@ -56,6 +56,8 @@ export class HomeMusic {
   private alert = false;
   private arrival = 0;
   private sweep = false;
+  private warningKind="";
+  private brownout=false;
   private pulse = 0;
   private latched = false;
   private lamp = -1;
@@ -195,6 +197,17 @@ export class HomeMusic {
       return;
     }
 
+    const cue=walk.night?.closing?"fog":walk.encounter;
+    if(cue!==this.warningKind) {
+      this.warningKind=cue;
+      if(cue==="listen" || cue==="detour") {
+        this.warning(53,2.5,.036,-.72,.31);
+        this.warning(54,2.9,.029,.72,.53);
+      } else if(cue==="fog") this.warning(30,3.1,.072,0,.42);
+    }
+    const outage=(walk.night?.dark ?? 0)>.15;
+    if(outage && !this.brownout) this.warning(28,3,.049,-.3,.4);
+    this.brownout=outage;
     const sweep = !!walk.cross?.warning && walk.cross.ahead > 0 && walk.cross.ahead < 16;
     if (sweep && !this.sweep) this.warning(75,.82,.033,0,.10);
     if (this.sweep && walk.cross?.clear) this.warning(64,1.6,.034,0,.06);
@@ -208,10 +221,11 @@ export class HomeMusic {
     const watching = walk.red || h.noise > 2.7;
     if (watching && !this.alert) this.warning(85,1.9,.027,.28,.16);
     this.alert = watching;
-    if (h.body) {
+    const body=h.body ?? walk.night?.patrolling;
+    if (body) {
       this.foot -= dt;
       if (this.foot <= 0) {
-        const eye = walk.stage.eye, p = h.body;
+        const eye = walk.stage.eye, p = body;
         const gap = distance(eye,p);
         const pan = Math.sin(Math.atan2(p.x-eye.x,p.z-eye.z) - walk.yaw);
         this.foot = h.phase === "searching" ? 1.25 : .43 + .008 * gap;

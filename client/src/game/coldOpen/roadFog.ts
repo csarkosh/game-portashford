@@ -23,12 +23,12 @@ function bankGrid() {
 // the start. Continue the banks across water beyond the walking lane.
 // Anchor their tops to the road so the dock never looks over a sunken bank.
 export function fillBanks(m: Float32Array, route: RoutePoint[], tx: number, tz: number,
-  height: (x:number,z:number) => number, grid=bankGrid()) {
+  height: (x:number,z:number) => number, grid=bankGrid(), branch?:{x:number;z:number}[]) {
   const {gap,laneX,laneZ}=grid;
   const left=(tx-tiles)*step, back=(tz-tiles)*step, width=EDGE+9;
   gap.fill(Infinity);
-  for (let k=1;k<route.length;k++) {
-    const a=route[k-1]!, b=route[k]!;
+  for(const lane of (branch ? [route,branch] : [route])) for (let k=1;k<lane.length;k++) {
+    const a=lane[k-1]!, b=lane[k]!;
     const dx=b.x-a.x, dz=b.z-a.z, length2=dx*dx+dz*dz;
     if (!length2) continue;
     const x0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-width-left)/step));
@@ -118,20 +118,33 @@ export function roadFog(make: RenderMakeLate, height: (x:number,z:number) => num
   // in front via the scene depth in the fragment shader.
   mesh.renderOrder=SEE_THROUGH_ORDER.spray-.5;
   const grid=bankGrid();
-  const matrices=new Float32Array(16*side*side);
-  setThinInstances(mesh,matrices,side*side);
+  const matrices=new Float32Array(16*(side*side+8));
+  let base=0, hadWall=false;
+  setThinInstances(mesh,matrices,side*side+8);
   setMeshVisible(mesh,false);
   return {mesh,bytes:pos.byteLength*2+indices.byteLength+64+matrices.byteLength,
-    frame(eye:{x:number;z:number}, route: RoutePoint[] | undefined, time:number, reveal=1, safe=0) {
+    frame(eye:{x:number;z:number}, route: RoutePoint[] | undefined, time:number, reveal=1, safe=0, branch?:{x:number;z:number}[], wall?:{x:number;z:number}) {
       if (!route || reveal <= 0) { setMeshVisible(mesh,false); tx=Infinity; return; }
       warmth=safe;
       opacity=reveal;
       clock=time;
       markMaterialUboDirty(material);
       const x=Math.round(eye.x/step), z=Math.round(eye.z/step);
-      if (x===tx && z===tz) return;
-      tx=x; tz=z;
-      const count=fillBanks(matrices,route,tx,tz,height,grid);
+      if(x===tx && z===tz && !wall && !hadWall) return;
+      hadWall=!!wall;
+      if (x!==tx || z!==tz) {
+        tx=x; tz=z;
+        base=fillBanks(matrices,route,tx,tz,height,grid,branch);
+      }
+      let count=base;
+      if(wall) {
+        // Overlap the same volumetric banks as the street edges.
+        const y=height(wall.x,wall.z);
+        for(let i=0;i<8;i++) {
+          const a=i*Math.PI/4;
+          matrices.set([5,0,0,0,0,4,0,0,0,0,5,0,wall.x+4*Math.cos(a),y+1.4,wall.z+4*Math.sin(a),1],16*count++);
+        }
+      }
       setThinInstanceCount(mesh,count);
       setMeshVisible(mesh,count>0);
     },

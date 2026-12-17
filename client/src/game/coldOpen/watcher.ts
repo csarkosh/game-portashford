@@ -7,7 +7,7 @@ export function watcherPlugin(origin: Float32Array, aim: Float32Array, mood: Flo
   return {
     name:"ColdWatcher", priority:200,
     getUniforms: () => ({ubo:[
-      {name:"watchOrigin",type:"vec4<f32>"},
+      {name:"watchOrigin",type:"vec4<f32>",visibility:"vertex-fragment" as const},
       {name:"watchAim",type:"vec4<f32>"},
       {name:"watchMood",type:"vec4<f32>"},
     ]}),
@@ -20,7 +20,12 @@ export function watcherPlugin(origin: Float32Array, aim: Float32Array, mood: Flo
     getCustomCode: stage => stage==="fragment" ? {
       CUSTOM_FRAGMENT_BEFORE_LIGHTS:body,
       CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION:"color=watchColour;",
-    } : null,
+    } : {
+      // Keep the same transparent sorting origin as the shafts and fog.
+      CUSTOM_VERTEX_MAIN_END:`
+        out.worldPos=position.xyz+material.watchOrigin.xyz;
+        out.clipPos=scene.viewProjection*vec4f(out.worldPos,1.);`,
+    },
   };
 }
 
@@ -48,7 +53,6 @@ export function watcher(make: RenderMakeLate, low: boolean, name="coldopen.watch
       seconds:number, strength:number, focus:number, reveal:number) {
       // Look down the shaft at its moving footprint until contact.
       const x=m[at+12]!, y=m[at+13]!, z=m[at+14]!;
-      mesh.position.set(x,y,z);
       origin[0]=x; origin[1]=y; origin[2]=z;
       aim[0]=x+28*m[at+8]!;
       aim[1]=y+28*m[at+9]!;
