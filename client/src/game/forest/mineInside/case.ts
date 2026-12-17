@@ -71,7 +71,8 @@ export function locate(work: Descent, at: Float64Array): void {
   CASE.depth = waterDepthAt(work, at, CASE.lift);
   for (let i = 0; i < work.vaults.length; i++) {
     const v = work.vaults[i]!;
-    const t = Math.max(0, 1 - ((s - v.s) * (s - v.s) + (d - v.d) * (d - v.d)) / 144);
+    const gap = Math.max(0,Math.abs(s-v.s)-(v.hunt ? 14 : 0));
+    const t = Math.max(0, 1 - (gap * gap + (d - v.d) * (d - v.d)) / 144);
     const amount = t * t * (3 - 2 * t);
     CASE.space = Math.max(CASE.space, amount);
     if (v.style === "lake" || v.style === "rift") CASE.water = Math.max(CASE.water, amount);
@@ -154,7 +155,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     // layout in the preview URL reproduces a particular run for review.
     const fixed = params.get("mineLayout");
     const layout = fixed && /^\d{1,10}$/.test(fixed) ? Number(fixed) >>> 0 : Math.floor(Math.random() * 4294967296);
-    openWorking(seed, near.id, run?.layout ?? layout);
+    openWorking(seed, near.id, run?.layout ?? layout, !!onEscape);
     RACE.calm = flashChoice.calm();
     room = activeWorking.room;
     work = activeWorking.maze?.descent ?? null;
@@ -173,6 +174,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     enter(world, p, investigation ? 2 : 1);
     if (params.get("mineCase") === "cage") {
       CASE.opened = 3;
+      SNEAK.cleared = 3;
       animateWorks(work, 4);
       insidePut(world, p, room.id, "landing3");
       setLook(faceYaw(room, "right"), 0.15);
@@ -184,11 +186,13 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       insidePut(world, p, room.id, "pumpApproach");
       setLook(faceYaw(room, "right"), .3);
       informed = true;
-    } else if (params.get("mineCase") === "sneak") {
-      CASE.opened = 2;
+    } else if (params.get("mineCase") === "sneak" || params.get("mineCase") === "deep") {
+      const deep = params.get("mineCase") === "deep";
+      CASE.opened = deep ? 3 : 2;
+      SNEAK.cleared = deep ? 1 : 0;
       animateWorks(work, 4);
-      insidePut(world, p, room.id, "grotto2");
-      setLook(faceYaw(room, "left"), 0);
+      insidePut(world, p, room.id, deep ? "grotto4" : "grotto2");
+      setLook(faceYaw(room, deep ? "right" : "left"), 0);
       informed = true;
       flash(MINE_WORDS.slip, 3200);
     }
@@ -216,7 +220,9 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     CASE.final = true;
     CASE.yaw = p.yaw;
     CASE.pitch = p.pitch;
+    const cleared = SNEAK.cleared;
     resetSneak();
+    SNEAK.cleared = cleared;
     startRace(p.yaw, p.pitch, flashChoice.calm(), CASE.visit === 2);
   };
   const act = (world: WalkWorld, p: Walker): void => {
@@ -243,6 +249,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       return;
     }
     if (i !== CASE.opened || CASE.final) return;
+    if (onEscape && i>=2 && !(SNEAK.cleared & (1 << (i-2)))) return;
     if (i < 3) {
       CASE.opened++;
       CASE.action++;
@@ -401,8 +408,8 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       stepPosture(work, CASE.at, dt, performance.now());
       if (!CASE.final && !CASE.unavailable) {
         const hint = guest ? (SNEAK.caught ? "" : SNEAK.warning ? MINE_WORDS.cover : null)
-          : guestOnly ? stepGuard(work, CASE.opened, guestOnly.at, worldDt, undefined, guestOnly)
-          : stepGuard(work, CASE.opened, CASE.at, dt, partner);
+          : guestOnly ? stepGuard(work, CASE.opened, guestOnly.at, worldDt, undefined, guestOnly, CASE.at)
+          : stepGuard(work, CASE.opened, CASE.at, dt, partner, undefined, team?.visible && !partner ? team.other.at : undefined);
         if (hint === RETRY) {
           team?.reset(SNEAK.room+1);
           const i = GUARDS[SNEAK.room]!;

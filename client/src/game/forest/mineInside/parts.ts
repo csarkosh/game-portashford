@@ -16,7 +16,7 @@ import { grade as floorHeight } from "../../../sim/forest/descent.js";
  * - **Its material** is the cave's (`caveMaterial.ts`, made in `townParts.ts`): the town's textured material that keeps only the torch's beam. It is made only where the town's textures are, so on a screen without them there is no mine part, and the door and
  *   `goin mine` do nothing there.
  */
-import { SNEAK } from "./stealth.js";
+import { search, SNEAK } from "./stealth.js";
 import { galleryMeshes } from "./galleries.js";
 import { CASE } from "./case.js";
 import { addToScene, setMeshVisible, disposeMeshGpu, markMaterialUboDirty, removeFromScene, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
@@ -126,7 +126,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     built = 0;
     missing = false;
     lamps = [];
-    footing = null;
+    search.footing = footing = null;
     // The scare is kept for the next mine (made once a page): only its run ends.
     scare?.leave();
     lastMs = 0;
@@ -166,6 +166,15 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         const grade = cave.uniforms.caveGrade!;
         const mist = cave.uniforms.caveMist!;
         const across = (at[0]! - room.ox) * room.tx + (at[2]! - room.oz) * room.tz;
+        const plume = cave.uniforms.caveVent!;
+        plume[3] = 0;
+        const vent = working.vaults[depth < working.landings[2]!.d+13 ? 2 : 4]!.hunt?.vent;
+        if (vent && Math.abs(depth-vent.d)<21 && Math.abs(across-vent.s)<27) {
+          plume[0] = room.ox + room.tx*vent.s - room.nx*vent.d;
+          plume[1] = room.floorY + floorHeight(working,vent.s,vent.d);
+          plume[2] = room.oz + room.tz*vent.s - room.nz*vent.d;
+          plume[3] = 1;
+        }
         for (let i = 0; i < working.floors.length; i++) {
           const ramp = working.floors[i]!;
           if (ramp.kind !== "ramp" || depth > ramp.d1) continue;
@@ -297,7 +306,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     galleries.push(m);
     }
     lamps = made.lamps;
-    footing = made.footing;
+    search.footing = footing = made.footing;
     taskLights=inclined ? lamps.length-Math.floor(layout.haulage.length/2):0;
     for(const batch of made.moving){
       const item=createPackedMesh(host.engine,"mine_works_"+moving.length,batch);
@@ -356,7 +365,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   (globalThis as { __portAshfordMine?: unknown }).__portAshfordMine = {
     built: () => built,
     working: () => inclined ? {race:RACE.phase,elapsed:RACE.elapsed,beat:RACE.beat,rise:RACE.rise,stance:SNEAK.stance,drop:SNEAK.drop,watch:SNEAK.room,post:SNEAK.post,turn:SNEAK.turn,seen:SNEAK.seen,hidden:SNEAK.hidden,resting:SNEAK.resting,caught:SNEAK.caught,shift:SNEAK.shift,alert:SNEAK.alarm,cleared:SNEAK.cleared,visit:CASE.visit,progress:CASE.progress,station:CASE.station,opened:CASE.opened,spur:CASE.spur,final:CASE.final,film:CASE.film,paused:CASE.paused,
-      place:Array.from(CASE.at),gates:Array.from(CASE.lift),route:activeWorking.maze?.descent?.landings} : null,
+      theme:activeWorking.maze?.descent?.vaults[SNEAK.room===1?4:2]?.hunt?.theme,place:Array.from(CASE.at),gates:Array.from(CASE.lift),route:activeWorking.maze?.descent?.landings} : null,
     lamps: () => Array.from(nearest),
     air: () => air.seen(),
     sound: () => ({ ctx: route.ctx(), out: route.out() }),

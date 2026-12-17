@@ -11,12 +11,13 @@ export function vaultRoof(work: Descent, s: number, d: number, roof: number, noi
   if (d > 1.5) roof = Math.max(roof, HUNCHED + 1.44 + 0.65 * noise);
   for (const v of work.vaults) {
     if (v.style === "columns" || v.style === "teeth") {
-      const apron = Math.max(0, Math.abs(s - v.s) - 5, Math.abs(d - v.d) - 3);
+      const apron = Math.max(0, Math.abs(s - v.s) - (v.hunt ? 18 : 5), Math.abs(d - v.d) - (v.hunt ? 10 : 3));
       roof = Math.max(roof, STANDING + 1.4 + noise * 0.75 - apron * 0.62);
     }
-    const x = (s - v.s) / 8.2,
+    const along = Math.abs(s-v.s);
+    const x = v.hunt?.theme==="twin" ? (along-10)/8.2 : along/(v.hunt ? 19 : 8.2),
       z = (d - v.d) / 10;
-    const a = x + z * (v.style === "rift" ? 0.32 : -0.18);
+    const a = (s<v.s ? -x : x) + z * (v.style === "rift" ? 0.32 : -0.18);
     const weight = 1 - a * a - z * z;
     if (weight > 0) roof = Math.max(roof, 2.7 + weight * (v.lift + 1.35 * noise + 0.45 * Math.sin(3 * s + 1.8 * d)));
   }
@@ -153,7 +154,7 @@ export function caverns(c: Ctx, work: Descent): void {
       const s = v.s + (curtain ? (i / 28 - 0.5) * 7 : 9 * h01(c, id, 12) - 4.5);
       const d = v.d + (curtain ? -side * (2.4 + Math.sin(i * 0.26) * 0.72) : (i % 2 ? 1 : -1) * (0.8 + 3.5 * h01(c, id, 6)));
       const roof = c.roofAt(s, d);
-      const headroom = Math.abs(d - v.d) < 2.7
+      const headroom = v.hunt ? STANDING + .7 : Math.abs(d - v.d) < 2.7
         ? (v.style === "columns" || v.style === "teeth" ? STANDING : HUNCHED) + 0.65
         : 2.4;
       const len = Math.min(roof - headroom, (curtain ? 4 : 6) * (0.21 + 0.79 * h01(c, id, 23)));
@@ -163,6 +164,24 @@ export function caverns(c: Ctx, work: Descent): void {
   // Salvaged timber bins bolted in tiers. Their silhouette, AI cover
   // volume and blocking footprint are all read from the one placement.
   for (const b of work.stacks) {
+    if (b.cart) {
+      // A derailed ore tub, skewed across the line on exposed axles.
+      const {s,d}=b;
+      obox(c,s,d,1,0,1.1,1.46,.34,.56,"rust",iron);
+      for (const sign of [-1,1]) {
+        const x=s+.74*sign;
+        pole(c,[x,.29,d-1.4],[x,.29,d+1.4],.085,7,"metal_aged",slate);
+        for (const side of [-1,1]) {
+          pole(c,[x,.29,d+side*1.12],[x,.29,d+side*1.3],.31,10,"rust",iron);
+          obox(c,s+sign*.95,d+side*1.38,1,0,.055,.068,.44,1.76,"metal_aged",slate);
+        }
+        obox(c,s+sign*1.03,d,1,0,.075,1.44,.55,1.69,"rust",iron);
+        obox(c,s,d+sign*1.39,1,0,1.11,.073,.55,1.69,"rust",iron);
+        obox(c,s,d+sign*1.39,1,0,1.14,.12,1.63,1.76,"metal_aged",slate);
+      }
+      for (let i=0;i<7;i++) flute(c,s+(i%2-.5)*.74,d-1+i*.32,.55,.92+.34*h01(c,i,44),.57,432+i);
+      continue;
+    }
     const rows = b.height > 2 ? 4 : 3;
     for (let j = 0; j < rows; j++) {
       const bottom = (b.height * j) / rows,
@@ -183,6 +202,18 @@ export function caverns(c: Ctx, work: Descent): void {
   // Crushed headers over the optional low passage. Footings match the
   // solid posts in the walk design. The centre stays clear at crawl height.
   for (const b of work.beams) {
+    if (!b.ax) {
+      for (const sign of [-1,1]) {
+        const x = b.s + sign*1.93;
+        for (const z of [-.76,.72]) obox(c,x,b.d+z,1,0,.11,.117,-.15,1.22,"planks_weathered",iron);
+        obox(c,x,b.d,1,0,.11,.91,.65,.92,"planks_weathered",iron);
+      }
+      for (let i=0;i<8;i++) {
+        obox(c,b.s,b.d-.77+i*.22,1,0,2.03,.106,.74,1.04+.13*h01(c,i,90),"planks_weathered",[.28,.18,.103]);
+        flute(c,b.s-1.47+Math.floor(i/2),b.d+(i%2-.5)*.6,1.04,1.16+.84*h01(c,i,93),.62,181+i);
+      }
+      continue;
+    }
     for (const sign of [-1, 1]) {
       const z = b.d + sign * 1.93;
       for (const a of [-0.76, 0.72]) obox(c, b.s + a, z, 1, 0, 0.117, 0.11, -0.15, 1.22, "planks_weathered", iron);

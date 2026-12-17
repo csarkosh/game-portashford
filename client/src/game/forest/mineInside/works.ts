@@ -1,4 +1,4 @@
-import { BANK, coverage, INLET, LANDING, LANDING_DEPTH, PUMP, shore, SILL, SPUR, SPUR_DEPTH } from "./water.js";
+import { POOL_SIZE, POOL_DEPTH, BANK, coverage, INLET, LANDING, LANDING_DEPTH, PUMP, shore, SILL, SPUR, SPUR_DEPTH } from "./water.js";
 import { MeshBuilder, SURFACE_FLOATS, withRetro, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import { face, h01, obox, pole, surf, type Ctx } from "./dress.js";
 import { GEAR_BACK, GEAR_SIDE, SOCKET, SHAFT, RISE } from "./race.js";
@@ -284,6 +284,35 @@ function ride(c: Ctx, x: number, z: number, moving: MeshArrays[]): void {
 
 export function works(c: Ctx, work: Descent): MeshArrays[] {
   const moving: MeshArrays[] = [];
+  for (const v of work.vaults) {
+    const h = v.hunt;
+    if (!h) continue;
+    if (h.theme==="split") winze(c,v.s,v.d);
+    for (const p of h.water) pool(c,p.s,p.d,POOL_SIZE,POOL_SIZE,POOL_DEPTH);
+    // Slats sit just above the water and use the same footprint as the dry strip.
+    for (let j=-6;j<=6;j++) box(c,h.bridge.s+j*.258,h.bridge.d,.246,1.12,.045,.075,timber);
+    for (const sign of [-1,1]) box(c,h.bridge.s,h.bridge.d+sign*.46,3.52,.11,-.04,.13,timber);
+    for (const p of h.chains) {
+      // A broken overhead hoist. Loose chains stop above a prone player's head.
+      const z=p.d+.28;
+      box(c,p.s,z,.28,2.1,3.7,.17);
+      for (const sign of [-1,1]) rod(c,[p.s,3.87,z+sign*.92],[p.s,c.roofAt(p.s,z+sign*.92),z+sign*.92],.024);
+      wheel(c,p.s,z,3.51,.26);
+      for (let j=-1;j<=1;j++) {
+        const d=z+j*.54;
+        rod(c,[p.s,3.72,d],[p.s,.91+.19*j,d],.017,iron,5);
+        for(let k=0;k<15-j;k++) {
+          const y=3.6-.18*k;
+          rod(c,[p.s-.023,y,d-.028],[p.s+.023,y-.085,d+.028],.034,k%3 ? rust : brass,4);
+        }
+      }
+    }
+    const q=h.vent;
+    rod(c,[q.s-.81,-.07,q.d+.62],[q.s-.81,.34,q.d+.62],.14);
+    rod(c,[q.s-.81,.34,q.d+.62],[q.s-.35,.34,q.d+.62],.13);
+    rod(c,[q.s-.46,.34,q.d+.62],[q.s-.39,.34,q.d+.62],.19,brass);
+    wheel(c,q.s-.81,q.d+.62,.63,.19);
+  }
   for (let i = 0; i < 4; i++) {
     const q = work.landings[i]!,
       b = work.spurs[i]!;

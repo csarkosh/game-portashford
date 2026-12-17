@@ -128,7 +128,7 @@ export class Encounter {
     SNEAK.interrupted = this.phase !== 0;
     if (SNEAK.room >= 0 && !this.phase) {
       const v = work.vaults[GUARDS[SNEAK.room]!]!;
-      const slot = SNEAK.room * GUARD_OFFSETS.length + SNEAK.post;
+      const slot = (v.hunt?.start ?? SNEAK.room * GUARD_OFFSETS.length) + SNEAK.post;
       const index = lamps.length - work.posts.length + slot;
       const lamp = lamps[index];
       if (!lamp) return;

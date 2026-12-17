@@ -1,18 +1,19 @@
 /** The four workings share one grade table with the rock, rails and movement.
  * A landing wraps the turn onto the next incline. The seams between bands
  * fall in solid rock except at that landing, where both heights agree. */
+import { excavate, type Hunt } from "./hunt.js";
 import { CHAMBER, CAVED, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze, type MineChamber } from "./mineMaze.js";
 import { hashSeed, next, seededRng } from "../town/rng.js";
 import type { Surface, Block } from "../inside/design.js";
 
 export type Landing = { s: number; d: number; y: number; dir: number; index: number };
 export type StopBlock = { s: number; d: number; ax: number; ad: number; ha: number; hb: number; y0: number; y1: number };
-export type Vault = { s: number; y: number; d: number; dir: number; style: "curtain" | "rift" | "columns" | "lake" | "teeth"; lift: number };
+export type Vault = { hunt?: Hunt; s: number; y: number; d: number; dir: number; style: "curtain" | "rift" | "columns" | "lake" | "teeth"; lift: number };
 // Guard lamps and cover share the room frame with the visual mesh. The
 // three stations are ordered by room, then by the index in the director.
 export const GUARD_OFFSETS = [0, -2.55, 2.65] as const;
 export type GuardPost = { s: number; d: number; y: number };
-export type OreStack = { s: number; d: number; ha: number; hb: number; height: number };
+export type OreStack = { cart?: boolean; s: number; d: number; ha: number; hb: number; height: number };
 export type Outcrop = { s: number; d: number; radius: number; height: number };
 export const RIFT_HALF = 4.5;
 export const RIFT_END = 6;
@@ -23,6 +24,7 @@ export function overWater(work: Descent, s: number, d: number): boolean {
   for (const v of work.vaults) {
     if (Math.abs(s - v.s) >= RIFT_HALF) continue;
     const z = d - v.d;
+    if (v.hunt?.theme==="split" && Math.abs(z)<1.5 && Math.abs(s-v.s)<1.5) return true;
     if ((v.style === "rift" && Math.abs(z) < RIFT_END) || (v.style === "lake" && z > LAKE_LEDGE && z < RIFT_END)) return true;
   }
   return false;
@@ -51,9 +53,9 @@ export function grade(work: Descent, s: number, d: number): number {
   return 0;
 }
 
-export function descentMaze(seed: number, hash: number, layout = 0): MineMaze {
+export function descentMaze(seed: number, hash: number, layout = 0, expanded = false): MineMaze {
   const salt = hashSeed(hashSeed(seed, hash), 0x73686166);
-  // Only the solo encounters use the run seed. Keep the mine, rail grade,
+  // The standalone encounters use the shared run seed. Keep the mine, rail grade,
   // gates and evidence locations stable for both parts of the case.
   const rooms = seededRng(hashSeed(salt, layout));
   const kind = new Uint8Array(MAZE_COLS * MAZE_ROWS);
@@ -121,7 +123,7 @@ export function descentMaze(seed: number, hash: number, layout = 0): MineMaze {
     work.machines.push({ s: s + dir * 2.7, d, ax: 1, ad: 0, ha: 0.86, hb: level === 3 ? 1.52 : 1.1, y0: y - 0.3, y1: y + 2.8 });
     // Side workings vary with the seed. A short blind drift ends in loose rock.
     const side = (salt >>> 9) & 1 ? 1 : -1;
-    const branch = level === 3 ? from + 11 : from + dir * (floor(Math.abs(end - from) / 2) + ((salt >>> (13 + level)) & 1));
+    const branch = expanded && level === 2 ? from-18 : expanded && level === 3 ? from+9 : level === 3 ? from + 11 : from + dir * (floor(Math.abs(end - from) / 2) + ((salt >>> (13 + level)) & 1));
     const at = start + Math.abs(branch - from);
     for (let j = 1; j <= 3; j++) {
       kind[idx(branch, r + side * j)] = DRIFT;
@@ -143,6 +145,11 @@ export function descentMaze(seed: number, hash: number, layout = 0): MineMaze {
       const pocket = next(rooms) < 0.5 ? -1 : 1;
       const height = guarded ? lift * (0.8 + 0.47 * next(rooms)) : lift;
       work.vaults.push({ s: center, d, y: grade(work, center, d), dir, style, lift: height });
+      if (guarded && expanded) {
+        const vault = work.vaults[work.vaults.length-1]!;
+        vault.hunt = excavate(work,vault,rooms,kind,depth,grade);
+        return;
+      }
       for (let a = -2; a <= 2; a++) {
         const extent = guarded ? (a === pocket || a === 0 ? 3 : 2) : style === "rift" ? (Math.abs(a) === 2 ? 1 : 2) : 3 - Math.abs(a);
         for (let k = -extent; k <= extent; k++) {
@@ -229,10 +236,10 @@ export function descentMaze(seed: number, hash: number, layout = 0): MineMaze {
     };
     if (level === 0) hollow(from + dir * 4, "curtain", 4.5);
     if (level === 1) hollow(from + dir * 6, "rift", 7.7);
-    if (level === 2) hollow(from + dir * 6, "columns", 10);
+    if (level === 2) hollow(from + dir * (expanded ? 9 : 6), "columns", 10);
     if (level === 3) {
       hollow(from + dir * 6, "lake", 3.8);
-      hollow(end - 13, "teeth", 5.4);
+      hollow(end - (expanded ? 15 : 13), "teeth", 5.4);
       // A flared ore hall beyond the second watch. Both routes flank
       // the rails. The narrow throat stops the hall bypassing the guard.
       for (let back = -1; back <= 9; back++) {
@@ -254,7 +261,7 @@ export function descentMaze(seed: number, hash: number, layout = 0): MineMaze {
         }
       }
     }
-    const stop = branch + dir * (level === 3 ? 2 : 4);
+    const stop = expanded && level === 3 ? from + 3 : branch + dir * (level === 3 ? 2 : 4);
     for (let j = 1; j <= 3; j++) {
       kind[idx(stop, r - side * j)] = j === 3 ? CAVED : DRIFT;
       depth[idx(stop, r - side * j)] = at + Math.abs(stop - branch) + j;

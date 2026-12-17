@@ -1,3 +1,4 @@
+import type { Hunt } from "../../../sim/forest/hunt.js";
 import { grade, type Descent } from "../../../sim/forest/descent.js";
 
 // Normalised radius of the shoreline. Evaluate the same contour for
@@ -27,6 +28,16 @@ function puddle(s: number, d: number, x: number, z: number, size: number, depth:
 
 // Pass existing buffers on the frame path so V8 need not box three
 // floating point arguments per sample when inlining is disabled.
+export const POOL_SIZE = 1.47, POOL_DEPTH = .095;
+export function huntDepth(h: Hunt, s:number, d:number) {
+  for (const p of h.water) {
+    if (Math.abs(p.s-s)>1.6 || Math.abs(p.d-d)>1.6) continue;
+    if (p===h.bridge && Math.abs(p.d-d)<.56) return 0;
+    return puddle(s,d,p.s,p.d,POOL_SIZE,POOL_DEPTH);
+  }
+  return 0;
+}
+
 export function waterDepthAt(work: Descent, at: Float64Array, lift: Float64Array): number {
   const s = at[0]!, d = at[1]!, drained = lift[1]!;
   const pump = work.landings[1]!;
@@ -44,6 +55,10 @@ export function waterDepthAt(work: Descent, at: Float64Array, lift: Float64Array
     if (Math.abs(s - q.s) > LANDING * 1.05 || Math.abs(d - q.d) > LANDING * 1.05) continue;
     const depth = puddle(s, d, q.s, q.d, LANDING, LANDING_DEPTH);
     if (depth > 0) return depth;
+  }
+  for (const v of work.vaults) if (v.hunt && Math.abs(v.d-d)<11) {
+    const value = huntDepth(v.hunt,s,d);
+    if (value>0) return value;
   }
   const b = work.spurs[3]!;
   if (Math.abs(s - b.s) > SPUR * 1.05 || Math.abs(d - b.d) > SPUR * 1.05) return 0;

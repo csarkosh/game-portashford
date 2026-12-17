@@ -390,6 +390,7 @@ function track(c: Ctx): void {
       const jit = (h01(c, li * 100 + t, 82) - 0.5) * 0.06;
       const ts = sStart + (sEnd - sStart) * f + us * jit;
       const td = dStart + (dEnd - dStart) * f + ud * jit;
+      if (c.maze.descent?.vaults.some(v=>v.hunt?.theme==="split" && abs(ts-v.s)<1.55 && abs(td-v.d)<1.5)) continue;
       const skew = (h01(c, li * 100 + t, 83) - 0.5) * 0.12;
       const as = px * 1 + us * skew;
       const ad = pd * 1 + ud * skew;

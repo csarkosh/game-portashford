@@ -171,7 +171,21 @@ if(waWater){
   }
   waCover=1.0-smoothstep(.08,.97,bank+.16*grit*bank*(1.0-bank)*4.0);
 }
-let waOpacity=(1.0-exp2(-waLow))*mix(1.0,.43,waCover);
+// Project the steam column onto the visible part of the ray. The
+// opaque surface clips it, including when the eye is inside the jet.
+var waSteam=0.0;
+if(material.caveVent.w>.5){
+  let offset=material.caveVent.xyz-waEye;
+  let t=clamp(dot(offset.xz,waDir.xz)/max(.001,dot(waDir.xz,waDir.xz)),0.0,waFar);
+  let jet=waDir*t-offset;
+  let u=jet.y-waTime*1.04;
+  let drift=vec2f(sin(u*1.57+jet.z),cos(u*1.19+jet.x))*.16;
+  let radius=length(jet.xz+drift);
+  let edge=1.0-smoothstep(.68,2.03+.14*sin(u*2.9),radius);
+  let top=1.0-smoothstep(3.1,6.9,jet.y);
+  waSteam=edge*top*smoothstep(.0,1.6,waFar)*(2.4+.35*sin(4.5*u+waCurl));
+}
+let waOpacity=(1.0-exp2(-waLow-waSteam))*mix(1.0,.43,waCover);
 var waBounce=0.0;
 for(var waI:i32=0;waI<6;waI=waI+1){
 let waLamp=clP[waI];

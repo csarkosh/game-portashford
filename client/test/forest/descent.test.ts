@@ -135,7 +135,12 @@ describe("solo mine case", () => {
       expect(mineThought.line).toBe(T.goal);
       const place = p.inside.place;
       for (let i = 0; i < 4; i++) {
+        if (mode === "standalone" && i>=2) {
+          expect(insidePut(world,p,place,i===2 ? "grotto2" : "grotto4")).toBe(true);
+          step();
+        }
         expect(insidePut(world, p, place, "landing" + i)).toBe(true);
+        if (mode === "standalone" && i>=2) for (let n=0;n<14;n++) step();
         press();
       }
       expect(CASE.final).toBe(true);

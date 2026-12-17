@@ -1,3 +1,4 @@
+import { HUNT_POSTS } from "../../../sim/forest/hunt.js";
 import type { Transport } from "@csarkosh/engine/net/transport";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { RACE, GRAB, REVEAL, TURN, RIDE } from "./race.js";
@@ -65,8 +66,8 @@ export class MinePair {
       if (!valid(a[HEAD]!, 3) || !valid(a[HEAD+1]!, 15) || !valid(a[HEAD+2]!, 3)
         || !valid(a[HEAD+3]!, 1e7, this.revision) || !valid(a[HEAD+4]!, 3)
         || a[HEAD+5]! < 0 || a.subarray(HEAD+6, g).some(n => n < 0 || n > 1)
-        || !valid(a[g]!, 1, -1) || !valid(a[g+1]!, 3) || !valid(a[g+2]!, 2)
-        || !valid(a[g+3]!, 2) || !valid(a[r]!, 6) || a[r+11]! < .1 || a[r+11]! > 2) return;
+        || !valid(a[g]!, 1, -1) || !valid(a[g+1]!, 3) || !valid(a[g+2]!, HUNT_POSTS-1)
+        || !valid(a[g+3]!, HUNT_POSTS-1) || !valid(a[r]!, 6) || a[r+11]! < .1 || a[r+11]! > 2) return;
       this.snapshot = a;
     }
     const p = this.other;

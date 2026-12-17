@@ -150,7 +150,7 @@ describe("the cave plugin's lamps", () => {
 
   it("declares lamp and body vec4 fields", () => {
     const ubo = caveDarkPlugin().getUniforms?.().ubo ?? [];
-    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake","caveFoot"]);
+    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake","caveVent","caveFoot"]);
     for (const f of ubo) expect(f.type).toBe("vec4<f32>");
   });
 

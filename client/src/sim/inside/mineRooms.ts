@@ -68,13 +68,13 @@ export const mineRoomCount = (): number => made;
 // Solo case preview. The ordinary room cache, saved worlds and network rules
 // keep their original plans. Only the active case uses the inclined design.
 export const activeWorking: { seed: number; room: InsideRoom | null; maze: MineMaze | null } = { seed: 0, room: null, maze: null };
-export function openWorking(seed: number, place: number, layout = 0): void {
+export function openWorking(seed: number, place: number, layout = 0, expanded = false): void {
   activeWorking.seed = seed;
   activeWorking.maze = null;
-  activeWorking.room = place === 0 ? null : makeRoom(seed, place, true, layout);
+  activeWorking.room = place === 0 ? null : makeRoom(seed, place, true, layout, expanded);
 }
 
-function makeRoom(seed: number, place: number, inclined = false, layout = 0): InsideRoom | null {
+function makeRoom(seed: number, place: number, inclined = false, layout = 0, expanded = false): InsideRoom | null {
   const id = place - MINE_PLACE;
   const q = floor(id / SPAN);
   const mi = q - MINE_CELL_BIAS;
@@ -82,7 +82,7 @@ function makeRoom(seed: number, place: number, inclined = false, layout = 0): In
   if (mi < 0) return null;
   const plan = minePlan(seed, mi, mj);
   if (plan === null || plan.closure !== 0) return null;
-  const maze = inclined ? descentMaze(seed, plan.hash, layout) : mineMaze(seed, plan.hash);
+  const maze = inclined ? descentMaze(seed, plan.hash, layout, expanded) : mineMaze(seed, plan.hash);
   if (inclined) activeWorking.maze = maze;
   const design = mineDesign(maze, plan);
   const p = plan.portal;

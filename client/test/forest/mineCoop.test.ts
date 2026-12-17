@@ -131,6 +131,20 @@ describe("Down Below co-op", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("replicates a search crossing beyond the old three lamps", () => {
+    const a=channel(), b=channel();
+    const host=new MinePair(a.wire,true,437,"test"), guest=new MinePair(b.wire,false,437,"test");
+    const c={opened:3,finds:0,action:0,progress:320,lift:new Float64Array(3),at:new Float64Array([58,97])};
+    SNEAK.room=1;
+    SNEAK.post=13;
+    SNEAK.nextPost=10;
+    SNEAK.shift=.63;
+    host.tick(c,0,0,true);
+    resetSneak();
+    b.event(a.packets[0]!);
+    expect(guest.tick(c,0,0,true)).toBe(-1);
+    expect([SNEAK.room,SNEAK.post,SNEAK.nextPost,SNEAK.shift]).toEqual([1,13,10,.63]);
+  });
   it("joins at the live position during the race without replaying the previous loss", () => {
     const seed = seedFromToken("qabtrmqem"), spawn = townStart(seed);
     const p = { pos: { x: spawn.x, y: 0, z: spawn.z }, vel: { x: 0, y: 0, z: 0 }, yaw: 0, pitch: 0, ride: { phase: 0 } } as Walker;

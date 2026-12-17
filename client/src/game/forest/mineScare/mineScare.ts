@@ -26,7 +26,9 @@ import { CatchPicture, minePoster } from "./caught.js";
 import { Encounter } from "./encounter.js";
 import { DRAGS, TAKES, footfall, type FootName } from "./footfalls.js";
 import { MATERIALS, type Footing } from "../mineInside/footing.js";
-import { CAUGHT_S, PRONE, SNEAK } from "../mineInside/stealth.js";
+import { activeWorking } from "../../../sim/inside/mineRooms.js";
+import { chainAt } from "../mineInside/search.js";
+import { CAUGHT_S, GUARDS, PRONE, SNEAK } from "../mineInside/stealth.js";
 import { WetSteps } from "../mineInside/water.js";
 import { RACE, GRAB, IMPACT, RIDE, racing } from "../mineInside/race.js";
 import { CASE } from "../mineInside/case.js";
@@ -209,6 +211,7 @@ export function createMineScare(host: MineScareHost): MineScare {
   const boots = new WetSteps();
   let dryIndex = 0;
   let stepIndex = 0, footX = 0, footZ = 0, age = 2, strength = 0;
+  let chainContact = false, ventWait = 0;
   let wet = false, insideVault = false;
   let mix: MineMix | undefined;
   let local: GainNode | null = null;
@@ -402,6 +405,23 @@ export function createMineScare(host: MineScareHost): MineScare {
         const blocked = CASE.paused || SNEAK.caught > 0 || (CASE.final && !racing());
         const depth = boots.advance(CASE.at[0]!, CASE.at[1]!, CASE.depth, blocked ? 0 : dt);
         age += dt;
+        const hunt = SNEAK.room<0 ? undefined : activeWorking.maze?.descent?.vaults[GUARDS[SNEAK.room]!]!.hunt;
+        if (hunt && ctx && bus && !blocked) {
+          const touching = SNEAK.stance!==PRONE && chainAt(hunt,CASE.at[0]!,CASE.at[1]!);
+          if (touching && !chainContact) play(ctx,bus,"chain",.25,.79,ctx.currentTime,0,1.1);
+          chainContact = touching;
+          ventWait -= dt;
+          const room = activeWorking.room;
+          if (room && ventWait<=0) {
+            const ds=hunt.vent.s-CASE.at[0]!, dd=hunt.vent.d-CASE.at[1]!;
+            const distance=Math.hypot(ds,dd);
+            if (distance<11) {
+              const dx=room.tx*ds-room.nx*dd, dz=room.tz*ds-room.nz*dd;
+              play(ctx,bus,"seep",.21,.86,ctx.currentTime,.85*(dx*fz-dz*fx)/Math.max(1,distance),Math.max(1,distance),false,dx,dz);
+              ventWait=2.65;
+            }
+          }
+        } else if (!hunt) chainContact=false;
         if (depth > 0) {
           footX = ex + .13*boots.side*fz + .22*fx;
           footZ = ez - .13*boots.side*fx + .22*fz;
@@ -476,7 +496,7 @@ export function createMineScare(host: MineScareHost): MineScare {
               case 5: hit(ctx, bus, "cage", .62); break;
               case 7:
                 if (!quietStep) {
-                  play(ctx, bus, "step", .31 * gain, .8 + .076 * SNEAK.post, at, pan, metres, SNEAK.hidden, dx, dz);
+                  play(ctx, bus, "step", .31 * gain, .8 + .076 * (SNEAK.post%3), at, pan, metres, SNEAK.hidden, dx, dz);
                 }
                 break;
               case 8: play(ctx, bus, "draw", .36 * gain, 1.32, at, pan, metres, SNEAK.hidden, dx, dz); break;

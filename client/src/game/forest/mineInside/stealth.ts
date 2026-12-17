@@ -1,3 +1,5 @@
+import { Search, inHall } from "./search.js";
+import { HUNT_EDGE } from "../../../sim/forest/hunt.js";
 import { EYES } from "./stature.js";
 import { MINE_WORDS } from "./words.js";
 import { GUARD_OFFSETS, type Descent, type GuardPost, type Vault } from "../../../sim/forest/descent.js";
@@ -53,6 +55,7 @@ export function cancelPress(): void {
 }
 
 export function resetSneak(work?: Descent): void {
+  search.failures.fill(0);
   cancelPress();
   SNEAK.sprintHeld = false;
   SNEAK.enabled = SNEAK.under = SNEAK.blocked = SNEAK.departing = SNEAK.warning = false;
@@ -130,8 +133,8 @@ export function stepPosture(work: Descent, at: Float64Array, dt: number, now: nu
     blocked = false;
   for (let i = 0; i < work.beams.length; i++) {
     const b = work.beams[i]!;
-    const side = Math.abs(d - b.d) < b.hb + 0.35,
-      delta = Math.abs(s - b.s) - b.ha;
+    const side = Math.abs(b.ax ? d - b.d : s - b.s) < b.hb + 0.35,
+      delta = Math.abs(b.ax ? s - b.s : d - b.d) - b.ha;
     if (side && delta < 0.36 && b.y1 === b.y0) under = true;
     if (side && delta < 1.14) blocked = true;
   }
@@ -160,7 +163,7 @@ export function screened(work: Descent, post: GuardPost, at: Float64Array, body:
     const p = work.stacks[j]!;
     const dx = p.s - post.s,
       dz = p.d - post.d;
-    if (Math.abs(dx) > 12 || Math.abs(dz) > 12) continue;
+    if (Math.abs(dx) > 27 || Math.abs(dz) > 27) continue;
     if ((!x && Math.abs(dx) > p.ha) || (!z && Math.abs(dz) > p.hb)) continue;
     const sx = x < 0 ? -p.ha : p.ha,
       sz = z < 0 ? -p.hb : p.hb;
@@ -183,6 +186,12 @@ export function screened(work: Descent, post: GuardPost, at: Float64Array, body:
 export const CAUGHT_S = 1.34;
 export const RETRY = MINE_WORDS.retry;
 
+function crossed(v:Vault,pos:Float64Array) {
+  return (pos[0]!-v.s)*v.dir > HUNT_EDGE && Math.abs(pos[1]!-v.d)<14;
+}
+
+export const search = new Search();
+
 function enterWatch(i: number, at: Float64Array): void {
   const g = SNEAK;
   g.room = i;
@@ -196,10 +205,29 @@ function enterWatch(i: number, at: Float64Array): void {
 // The director can schedule a search and relief, but has no live target.
 // Only a sighting or a loud step can update the point being investigated.
 // In the first hall the figure tests the entrance. In the last it holds the exit.
-interface Partner { at: Float64Array; moving: boolean; stance: number; drop: number; under: boolean }
+export interface Partner { at: Float64Array; moving: boolean; stance: number; drop: number; under: boolean }
 
 function nearPartner(post: GuardPost, other?: Partner) {
   return other ? (other.at[0]!-post.s)**2 + (other.at[1]!-post.d)**2 : Infinity;
+}
+
+function turnGuard(g:typeof SNEAK,p:GuardPost,target:number,dt:number) {
+  // Accumulate the intent continuously, then swivel in short, irregular
+  // arrests. The silhouette and the sight test use the same held angle.
+  const delta = target - g.aim;
+  const limit = dt * (g.interest > 0 ? 2.6 : 1.32);
+  g.aim += Math.max(-limit, Math.min(limit, Math.atan2(Math.sin(delta), Math.cos(delta))));
+  g.hold -= dt;
+  if (g.calm) {
+    g.turn = g.aim;
+    g.recoil = 0;
+  } else if (g.hold <= 0 || Math.abs(g.aim - g.turn) > 0.42) {
+    const snap = g.aim - g.turn;
+    g.recoil = Math.max(-0.43, Math.min(0.43, snap));
+    g.turn = g.aim;
+    const irregular = 0.5 + 0.5 * Math.sin(17.37 * g.age + p.s + 4.71 * g.cycle);
+    g.hold = (g.interest > 0 ? 0.064 : 0.101) + 0.162 * irregular;
+  }
 }
 
 function direct(work: Descent, v: Vault, at: Float64Array, dt: number, other?: Partner, primary?: Partner): void {
@@ -241,22 +269,7 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number, other?: P
   let target = (hard ? -1 : 1) * Math.sin(beat) * Math.min(1.32, Math.max(0, g.age - 1.4) * 0.71);
   if (g.resting) target = (g.cycle % 2 === 0 ? 1 : -1) * 2.64;
   else if (g.interest > 0) target = Math.atan2((g.markD - p.d) * work.spurs[0]!.dir, -(g.markS - p.s) * v.dir);
-  // Accumulate the intent continuously, then swivel in short, irregular
-  // arrests. The silhouette and the sight test use the same held angle.
-  const delta = target - g.aim;
-  const limit = dt * (g.interest > 0 ? 2.6 : 1.32);
-  g.aim += Math.max(-limit, Math.min(limit, Math.atan2(Math.sin(delta), Math.cos(delta))));
-  g.hold -= dt;
-  if (g.calm) {
-    g.turn = g.aim;
-    g.recoil = 0;
-  } else if (g.hold <= 0 || Math.abs(g.aim - g.turn) > 0.42) {
-    const snap = g.aim - g.turn;
-    g.recoil = Math.max(-0.43, Math.min(0.43, snap));
-    g.turn = g.aim;
-    const irregular = 0.5 + 0.5 * Math.sin(17.37 * g.age + p.s + 4.71 * g.cycle);
-    g.hold = (g.interest > 0 ? 0.064 : 0.101) + 0.162 * irregular;
-  }
+  turnGuard(g,p,target,dt);
   // Both heads are tested against the same held gaze, once per tick.
   // Taking cover cannot mask an exposed partner.
   let rate = 0;
@@ -306,7 +319,7 @@ function direct(work: Descent, v: Vault, at: Float64Array, dt: number, other?: P
   }
 }
 
-export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: number, other?: Partner, primary?: Partner): string | null {
+export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: number, other?: Partner, primary?: Partner, pausedPartner?: Float64Array): string | null {
   const s = at[0]!,
     d = at[1]!,
     g = SNEAK;
@@ -316,9 +329,10 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
       const v = work.vaults[GUARDS[i]!]!;
       const a = (s - v.s) * v.dir;
       const b = other ? (other.at[0]! - v.s) * v.dir : -Infinity;
-      if ((a >= -11 && a < 5.8 && Math.abs(d - v.d) < 11) ||
+      if (v.hunt ? inHall(v,at) || (other && inHall(v,other.at)) : (a >= -11 && a < 5.8 && Math.abs(d - v.d) < 11) ||
           (other && b >= -11 && b < 5.8 && Math.abs(other.at[1]! - v.d) < 11)) {
         enterWatch(i, at);
+        if (v.hunt) search.enter(g,v.hunt);
         break;
       }
     }
@@ -337,8 +351,11 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
     return null;
   }
   const b = other ? (other.at[0]! - v.s) * v.dir : -Infinity;
-  const passed = (a > 5.8 && Math.abs(d-v.d) <= 11) || (other && b > 5.8 && Math.abs(other.at[1]!-v.d) <= 11);
-  if (passed || ((a < -13 || Math.abs(d-v.d) > 11) && (!other || b < -13 || Math.abs(other.at[1]!-v.d) > 11))) {
+  // A paused peer stays out of the senses, but still has to cross.
+  const second = pausedPartner ?? other?.at;
+  const passed = v.hunt ? crossed(v,at) && (!second || crossed(v,second)) : (a > 5.8 && Math.abs(d-v.d) <= 11) || (other && b > 5.8 && Math.abs(other.at[1]!-v.d) <= 11);
+  const start = v.hunt ? -HUNT_EDGE-1 : -13;
+  if (passed || ((a < start || Math.abs(d-v.d) > 11) && (!other || b < start || Math.abs(other.at[1]!-v.d) > 11))) {
     if (passed) g.cleared |= 1 << g.room;
     g.departing = true;
     g.fade = g.alarm = g.shift = 0;
@@ -346,13 +363,16 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
     return null;
   }
   if (g.interrupted || dt <= 0) return null;
-  direct(work, v, at, dt, other, primary);
+  if (v.hunt) search.tick(work,v,g,at,dt,screened,turnGuard,other,primary);
+  else direct(work, v, at, dt, other, primary);
   g.warning = g.alarm > 0.16;
   if (g.alarm >= 1) {
+    if (v.hunt) search.failures[g.room] = search.failures[g.room]! + 1;
     g.caught = CAUGHT_S;
     cancelPress();
     return "";
   }
+  if (v.hunt && a>HUNT_EDGE && second) return MINE_WORDS.waiting;
   if (g.warning) return MINE_WORDS.cover;
   if (g.under) return MINE_WORDS.low;
   if (g.blocked && g.stance !== PRONE) return MINE_WORDS.crawl;
