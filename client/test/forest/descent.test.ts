@@ -187,7 +187,7 @@ describe("solo mine case", () => {
       press();
       expect(RACE.phase).toBe(RIDE);
       for(let f=0;f<98;f++) step();
-      expect(mineThought.line).toBe(T.sun);
+      expect(mineThought.line).toBe(mode==="standalone"?null:T.sun);
       expect(RACE.dawn).toBeGreaterThan(.5);
       for(let f=0;f<22;f++) step();
       expect(RACE.dawn).toBe(1);

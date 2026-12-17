@@ -37,7 +37,8 @@ export function stepThoughts(c: typeof CASE, work: Descent, facing: number, dt: 
   if (m.left > 0 && (m.left -= dt) <= 0) m.line = null;
   m.rest -= dt;
   if (RACE.phase === RIDE) {
-    if (RACE.time >= 6.1 && m.beat < 11) say(11, T.sun, 2.6);
+    // The standalone victory plays this take in the two-person exchange.
+    if (!work.finale && RACE.time >= 6.1 && m.beat < 11) say(11, T.sun, 2.6);
     return;
   }
   if ((RACE.phase && RACE.phase !== REVEAL) || SNEAK.caught > 0 || SNEAK.warning) {

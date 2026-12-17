@@ -129,3 +129,10 @@ export const MINE_THOUGHTS = {
   sun: "I did it",
   lost: "I'm sorry",
 } as const;
+
+export const MINE_ENDING = {
+  sun: "I did it.",
+  knew: "I always knew you would.",
+  believed: "You believed in me?",
+  here: "I'm here for you",
+} as const;

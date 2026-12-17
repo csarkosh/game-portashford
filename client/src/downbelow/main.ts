@@ -47,5 +47,9 @@ function play(run: Lobby = createLobby()) {
 }
 const direct = location.pathname.startsWith(import.meta.env.BASE_URL + "game/");
 titleEvents(!direct);
-if (direct) play();
+const ending=new URLSearchParams(location.search).get("ending");
+if((import.meta.env.DEV || import.meta.env.VITE_MINE_CASE==="1") && ending==="A"){
+  const {previewEnding}=await import("./victory.js");
+  previewEnding(()=>{ menu=title(app,play); });
+} else if (direct) play();
 else menu = title(app, play);

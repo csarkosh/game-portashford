@@ -375,6 +375,10 @@ export function createMineScare(host: MineScareHost): MineScare {
       const ctx = host.sound.ctx();
       if (ctx !== null && rate === 0) queue(ctx);
       if (ctx !== null) work(ctx);
+      if(standaloneAudio && CASE.ended) {
+        if(mix) silence();
+        return;
+      }
       if(CASE.visit){
         const lamps=host.lamps();
         encounter.tick(dt,lastEye,lamps);

@@ -299,7 +299,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       const master = scare.levelMilli();
       if (inclined) cave.uniforms.caveMist![3] = master / 1000;
       if (master !== 1000) for (let i = 0; i < count; i++) nearest[i * LAMP_FLOATS + 3] = ((nearest[i * LAMP_FLOATS + 3] as number) * master) / 1000;
-      air.quiet(scare.silent() ? 0 : 1);
+      air.quiet(CASE.ended || scare.silent() ? 0 : 1);
     }
     light(count);
     if (count === 0) {

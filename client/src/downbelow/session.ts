@@ -21,14 +21,20 @@ import { WALK_PROTOCOL } from "../net.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
 import { createWalkWorld, type Walker, type WalkState } from "../sim.js";
 import { underground } from "./renderer.js";
-import { finale, identity, loading, title } from "./screens.js";
+import { MINE_AIR_ROUTE } from "../game/forest/mineInside/mineAirRoute.js";
+import { RACE, RIDE } from "../game/forest/mineInside/race.js";
+import { Victory } from "./victory.js";
+import { identity, loading, title } from "./screens.js";
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
   installChrome();
   onLanguageChange(translateShell);
   let screen: typeof first | undefined = first;
   let playing = true;
+  let victory:Victory|undefined;
   const leave = () => {
+    victory?.dispose();
+    victory=undefined;
     run?.dispose();
     run = undefined;
     membership();
@@ -36,7 +42,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
   window.addEventListener("pagehide", leave);
   const escaped = () => {
     // Let the last frame finish before releasing the session and its GPU.
-    queueMicrotask(() => finale(() => {
+    queueMicrotask(() => void (victory??=new Victory()).play(MINE_AIR_ROUTE.out,() => {
       replaceWithLanding();
       window.dispatchEvent(new PopStateEvent("popstate"));
     }));
@@ -52,6 +58,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
         ...side, progress: trace.progress, matchEnd: trace.end,
         report(state, self, sprinting) {
           side.report(state, self, sprinting);
+          if(RACE.phase===RIDE) (victory??=new Victory()).prepare(MINE_AIR_ROUTE.ctx);
           roster.update(host.input.engaged);
           trace.step(state.tick, self?.yaw ?? 0, sprinting || SNEAK.sprintHeld);
         },

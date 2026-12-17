@@ -4,7 +4,7 @@ import { MINE_WORDS as W } from "../game/forest/mineInside/words.js";
 import { element, screens } from "../mini/screens.js";
 
 export const identity = { title: "There's something down below", name: "Down Below", session: W.session, player: "Miner", storage: "downbelow", desktop: "DownBelow" };
-function logo() {
+export function logo() {
   const h = element("h1", "db-title");
   h.setAttribute("aria-label", identity.title);
   h.append(element("span","", "There’s something"), element("strong","", "Down Below"));
