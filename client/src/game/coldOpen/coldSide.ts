@@ -86,7 +86,7 @@ import type { GameSoundApi } from "../sound.js";
 import { flashChoice } from "../flashing.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { footGround } from "../../sim/footGround.js";
-import { CatchPicture } from "../forest/mineScare/caught.js";
+import { CatchPicture } from "../scare/catchPicture.js";
 import { CAUGHT_S } from "../forest/mineInside/stealth.js";
 import { DEATH_BLACKOUT, WalkHome } from "./walkHome.js";
 import { WalkView } from "./walkView.js";
