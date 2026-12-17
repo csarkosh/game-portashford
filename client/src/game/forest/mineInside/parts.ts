@@ -30,6 +30,7 @@ import { barTorch } from "../../hand/handSwitch.js";
 import { wantedOf } from "../../town/insideParts.js";
 import { packSurface } from "../../town/surfacePack.js";
 import { createPackedMesh, packedBytes } from "../../town/vertexPack.js";
+import type { Footing } from "./footing.js";
 import { mineInsideMesh } from "./geometry.js";
 import type { Lamp } from "./dress.js";
 import { mineAirRoute } from "./mineAirRoute.js";
@@ -67,6 +68,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   let missing = false;
   const galleries: Mesh[] = [];
   const moving:Mesh[]=[];
+  let footing: Footing | null = null;
   let inclined=false;
   let taskLights=0;
   let strikeLamp=0, lastStrike=-1;
@@ -124,6 +126,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     built = 0;
     missing = false;
     lamps = [];
+    footing = null;
     // The scare is kept for the next mine (made once a page): only its run ends.
     scare?.leave();
     lastMs = 0;
@@ -294,6 +297,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     galleries.push(m);
     }
     lamps = made.lamps;
+    footing = made.footing;
     taskLights=inclined ? lamps.length-Math.floor(layout.haulage.length/2):0;
     for(const batch of made.moving){
       const item=createPackedMesh(host.engine,"mine_works_"+moving.length,batch);
@@ -309,7 +313,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       scareAsked = true;
       void import("../mineScare/mineScare.js").then((m) => {
         if (gone) return;
-        scare = m.createMineScare({ engine: host.engine, scene: host.scene, material: host.material, order: host.order, sound: route, lamps: () => lamps });
+        scare = m.createMineScare({ engine: host.engine, scene: host.scene, material: host.material, order: host.order, sound: route, lamps: () => lamps, footing: () => footing });
       }).catch(() => { if (!gone && inclined) CASE.unavailable=true; });
     }
     // The exit: one pane of the rooms' through glass (an opaque draw after the break that reads the kept frame out of focus) and, beyond it, a small forest lit by the scene on the rooms' indoor material.

@@ -314,6 +314,14 @@ describe("solo mine case", () => {
     const first = manyMines()[0]!;
     const plan = minePlan(first.seed, first.i, first.j)!;
     const mesh = mineInsideMesh(room, m, plan, { through: true });
+    const footing = mesh.footing!;
+    const span = work.vaults.find(v => v.style === "rift")!;
+    expect(footing.at(span.s, span.d + .85)).toBe("wood");
+    expect(footing.at(span.s, span.d + .23)).toBe("steel");
+    const walk = work.spurs[3]!;
+    expect(footing.at(walk.s, walk.d)).toBe("wood");
+    const top = work.floors[1]!.s0 + .17;
+    expect(footing.at(top, work.landings[0]!.d + .88)).toBe("wood");
     const layers = new Set<number>();
     for (const group of [mesh.arrays, ...mesh.moving]) {
       for (let i = 0; i < group.surface.length; i += 12) layers.add(group.surface[i]!);

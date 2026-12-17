@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { whole } from "../../src/game/coldOpen/sound/dsp.js";
 import { catchLooks } from "../../src/game/forest/mineScare/caught.js";
 import { FLASH_FRAMES, intrusion, type Flash } from "../../src/game/forest/mineScare/intrusion.js";
-import { cutoff, directLevel, reflections, roomLevel } from "../../src/game/forest/mineScare/mineAcoustics.js";
+import { cutoff, directLevel } from "../../src/game/forest/mineInside/soundDistance.js";
+import { reflections, roomLevel } from "../../src/game/forest/mineScare/mineAcoustics.js";
 import { SCARE_FPS } from "../../src/game/scare/score.js";
 
 const rate = 32000;

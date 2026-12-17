@@ -20,6 +20,7 @@
  *
  * Positions are in the world, so the mesh needs no placing; in `Float32` that is about a millimetre at the far side of a forest cell, which is why the tests that compare against the maze's cells allow 3 mm.
  */
+import { Footing } from "./footing.js";
 import { works } from "./works.js";
 import { caverns, vaultRoof } from "./caverns.js";
 import { grade, overWater } from "../../../sim/forest/descent.js";
@@ -43,6 +44,7 @@ export const WALL_ALBEDO: Rgb = [0.27, 0.26, 0.24];
 export const FLOOR_ALBEDO: Rgb = [0.22, 0.205, 0.18];
 
 export type MineInsideMesh = {
+  readonly footing: Footing | null;
   readonly moving: MeshArrays[];
   readonly arrays: MeshArrays;
   readonly triangles: number;
@@ -268,7 +270,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   };
 
   const drawn: DrawnFitting[] = [];
-  const ctx: Ctx = { b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, fittings: mineFittings(maze, plan.hash), drawn, rock: wallLayer, glass };
+  const footing = maze.descent ? new Footing() : null;
+  const ctx: Ctx = { footing, b, maze, plan, salt, floorY: room.floorY, p, v, roofAt, floorAt, lamps, fittings: mineFittings(maze, plan.hash), drawn, rock: wallLayer, glass };
 
   // Rust on the roof under the lamps.
   const sites = lampSites(maze).map((q) => p(q.s, 0, q.d));
@@ -480,7 +483,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   for(let i=vaultFrom*12+9;i<vaultEnd*12;i+=12)if(arrays.surface[i]!==15)arrays.surface[i]=14;
   smoothRock(arrays, rockTriangles, room.floorY);
   spillDaylight(arrays, room);
-  return { arrays, moving, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, rubble: { first: rubbleFrom, count: rubbleCount }, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
+  return { arrays, moving, footing, triangles: arrays.indices.length / 3, rockVertices, rockTriangles, rubble: { first: rubbleFrom, count: rubbleCount }, lamps, drawn, through: glass === null ? null : glass.take(), outside: glass === null ? null : mineOutside(room) };
 }
 
 /**

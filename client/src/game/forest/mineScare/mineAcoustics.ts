@@ -4,16 +4,8 @@ import { finishWork, GRAIN, highPass, large, tick, type Stereo, type Work } from
  * panned. The long return is already scattered around the listener. */
 export type Field = Stereo & { direct: Float32Array<ArrayBuffer> };
 
-export function directLevel(metres: number, screened: boolean): number {
-  return (screened ? .43 : 1) / (1 + .18 * Math.max(0, metres - 1));
-}
-
 export function roomLevel(metres: number, openness: number): number {
   return (.19 + .22 * openness) / (1 + .039 * metres);
-}
-
-export function cutoff(metres: number, screened: boolean): number {
-  return (screened ? 1850 : 16400) / (1 + .086 * metres);
 }
 
 // Four incommensurate paths. A lossless mixing matrix scatters the energy

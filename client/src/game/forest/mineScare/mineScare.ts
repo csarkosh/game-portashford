@@ -16,13 +16,17 @@
  * - **Reduced motion** (`flashChoice.calm`): the lamps dim and return without flicker, the clip is one still, and the hit is 6 dB lower.
  */
 import { createClipFrames, type ClipFrames } from "../../scare/frames.js";
+import { createMix, type MineMix } from "../../../downbelow/mix.js";
+import { standaloneAudio } from "../../../downbelow/output.js";
 import { idleTwitch } from "./twitch.js";
 import { ShoulderSmoke } from "./smoke.js";
 import { ThoughtVoice } from "./thoughtVoice.js";
 import { mobileClip } from "./mobileClip.js";
 import { CatchPicture, minePoster } from "./caught.js";
 import { Encounter } from "./encounter.js";
-import { CAUGHT_S, SNEAK } from "../mineInside/stealth.js";
+import { DRAGS, TAKES, footfall, type FootName } from "./footfalls.js";
+import { MATERIALS, type Footing } from "../mineInside/footing.js";
+import { CAUGHT_S, PRONE, SNEAK } from "../mineInside/stealth.js";
 import { WetSteps } from "../mineInside/water.js";
 import { RACE, GRAB, IMPACT, RIDE, racing } from "../mineInside/race.js";
 import { CASE } from "../mineInside/case.js";
@@ -32,7 +36,8 @@ import { MineMusic, PARTS, voice } from "./undertone.js";
 import { resonance, SOUNDS, type Sound } from "./resonance.js";
 import { intrusion, type Flash } from "./intrusion.js";
 import wading from "../../../../assets/audio/mine.wading.mp3?url";
-import { cutoff, directLevel, reflections, roomLevel, type Field } from "./mineAcoustics.js";
+import { cutoff, directLevel } from "../mineInside/soundDistance.js";
+import { reflections, roomLevel, type Field } from "./mineAcoustics.js";
 import type { Stereo, Work } from "../../coldOpen/sound/dsp.js";
 import { clearMineCaption, stepMineCaption } from "../mineInside/captions.js";
 import { flashChoice } from "../../flashing.js";
@@ -56,6 +61,7 @@ export type MineScareHost = {
   order: number;
   /** The route to the game's sound (`mineInside/mineAirRoute.ts`). */
   sound: { ctx(): AudioContext | null; out(): AudioNode | null };
+  footing?(): Footing | null;
   /** The lamps of the mine drawn, in their list's order (every second dead). */
   lamps(): readonly { readonly x: number; readonly y: number; readonly z: number }[];
 };
@@ -153,6 +159,8 @@ export function createMineScare(host: MineScareHost): MineScare {
     if (CASE.visit) {
       // Synthesized contacts stay available offline or on decode failure.
       void loadSteps(ctx).catch(() => undefined);
+      // A walkable set first. Extra variations can wait for the score.
+      for (const mat of MATERIALS) jobs.push({ name: `boot-${mat}-0`, work: footfall(mat, 0), done: null });
       for (const name of PARTS) jobs.push({ name, work: voice(name), done: null });
       jobs.push({ name: "caught", work: intrusion("caught", rate), done: null });
     }
@@ -160,6 +168,9 @@ export function createMineScare(host: MineScareHost): MineScare {
     for (const name of SOUNDS) {
       if (!CASE.visit && name !== "draw" && name !== "strain") continue;
       jobs.push({ name, work: resonance(name, rate), done: null });
+    }
+    if (CASE.visit) for (let i = 1; i < TAKES + DRAGS; i++) {
+      for (const mat of MATERIALS) jobs.push({ name: `boot-${mat}-${i}`, work: footfall(mat, i), done: null });
     }
     if (CASE.visit) for (const name of ["cage", "behind", "surge"] as const) {
       jobs.push({ name, work: intrusion(name, rate), done: null });
@@ -196,25 +207,29 @@ export function createMineScare(host: MineScareHost): MineScare {
   const music = new MineMusic(buffer);
   const thoughts = new ThoughtVoice();
   const boots = new WetSteps();
+  let dryIndex = 0;
   let stepIndex = 0, footX = 0, footZ = 0, age = 2, strength = 0;
   let wet = false, insideVault = false;
+  let mix: MineMix | undefined;
   let local: GainNode | null = null;
   const silence = (): void => {
     music.leave();
     thoughts.leave();
     boots.reset();
     age = 2;
+    mix?.dispose();
+    mix = undefined;
     local?.disconnect();
     local = null;
     wet = insideVault = false;
   };
   // Schedule both paths at the same instant. Only world sounds travel
   // through the room. The image intrusion is at the listener's head.
-  const play = (ctx: AudioContext, out: AudioNode, name: Sound | Flash | `water${number}`, level: number, speed = 1,
-    at = ctx.currentTime, pan = 0, metres = 1, screened = false): boolean => {
+  const play = (ctx: AudioContext, out: AudioNode, name: Sound | Flash | FootName | `water${number}`, level: number, speed = 1,
+    at = ctx.currentTime, pan = 0, metres = 1, screened = false, dx?: number, dz?: number): boolean => {
     const job = jobs.find((j) => j.name === name);
     if (!job?.done || !job.direct) return false;
-    if (!local) {
+    if (!mix && !local) {
       local = ctx.createGain();
       local.connect(out);
     }
@@ -222,31 +237,41 @@ export function createMineScare(host: MineScareHost): MineScare {
     const direct = ctx.createBufferSource();
     direct.buffer = job.direct;
     direct.playbackRate.value = speed;
-    const point = ctx.createStereoPanner();
-    point.pan.value = pan;
-    const filter = ctx.createBiquadFilter();
-    filter.type = "lowpass";
-    filter.frequency.value = Math.min(.46 * ctx.sampleRate, cutoff(metres, screened));
-    filter.Q.value = -3;
-    const dry = ctx.createGain();
-    // Let a little more of the water reach the listener through the
-    // room. Leave directional cues from the creature at full contrast.
-    const boot = name.startsWith("water") || name === "splash" || name === "splashB" || name === "wade" || name === "wadeB" || name === "drain";
-    dry.gain.value = level * directLevel(metres, screened) * (boot ? .65 : 1);
-    direct.connect(filter).connect(point).connect(dry).connect(local);
+    const boot = name.startsWith("boot-") || name.startsWith("water") || name === "splash" || name === "splashB" || name === "wade" || name === "wadeB" || name === "drain";
+    let detach: () => void;
+    if (mix && !boot && metres > 0) {
+      const side = Math.min(1, Math.max(-1, pan/.86));
+      const forward = Math.sqrt(1-side*side);
+      const { x, z, fx, fz } = mix.pose;
+      const px = x + (dx ?? metres*(fx*forward + fz*side));
+      const pz = z + (dz ?? metres*(fz*forward - fx*side));
+      const height = name === "step" ? -1.35 : name === "draw" ? 1.1 : name === "timber" ? 2.7 : 0;
+      detach = mix.spatial(direct, px, pz, level, height, dx !== undefined && SNEAK.room >= 0);
+    } else {
+      const point = ctx.createStereoPanner();
+      point.pan.value = pan;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = Math.min(.46 * ctx.sampleRate, cutoff(metres, screened));
+      filter.Q.value = -3;
+      const dry = ctx.createGain();
+      // Let a little more of each step reach the listener through the
+      // room. Leave directional cues from the creature at full contrast.
+      dry.gain.value = level * directLevel(metres, screened) * (boot ? .65 : 1);
+      direct.connect(filter).connect(point).connect(dry).connect(mix ? metres === 0 ? mix.hit : mix.fx : local!);
+      detach = () => { filter.disconnect(); point.disconnect(); dry.disconnect(); };
+    }
     const diffuse = ctx.createBufferSource();
     diffuse.buffer = job.done;
     diffuse.playbackRate.value = speed;
     const tail = ctx.createGain();
     tail.gain.value = level * roomLevel(metres, CASE.space);
-    diffuse.connect(tail).connect(local);
+    diffuse.connect(tail).connect(mix?.room ?? local!);
     direct.start(start);
     diffuse.start(start);
     diffuse.onended = () => {
       direct.disconnect();
-      filter.disconnect();
-      point.disconnect();
-      dry.disconnect();
+      detach();
       diffuse.disconnect();
       tail.disconnect();
     };
@@ -259,7 +284,7 @@ export function createMineScare(host: MineScareHost): MineScare {
   // or under a load-bearing brace can play one cue. Hysteresis prevents
   // retriggering when the player moves back and forth at the boundary.
   const atmosphere = (ctx: AudioContext, out: AudioNode): void => {
-    music.frame(ctx, out, encounter.quiet, calm);
+    music.frame(ctx, mix?.score ?? out, encounter.quiet, calm);
     if (CASE.paused || CASE.final || encounter.quiet || SNEAK.caught > 0) return;
     if (CASE.water < .07) wet = false;
     if (CASE.space < .09) insideVault = false;
@@ -366,6 +391,14 @@ export function createMineScare(host: MineScareHost): MineScare {
         }
         scare?.gate("visible",encounter.visible);
         const bus=host.sound.out();
+        if (ctx && bus && standaloneAudio) {
+          if (mix && mix.ctx !== ctx) silence();
+          mix ??= createMix(ctx, bus, true);
+          const pressure = RACE.monster ? 1 - Math.min(1, RACE.distance / 44)
+            : SNEAK.room >= 0 ? .35 + .65 * SNEAK.alarm : encounter.visible ? .4 : 0;
+          mix.frame(ex, ez, fx, fz, SNEAK.hidden, pressure, CASE.water > .1, thoughts.speaking,
+            RACE.phase === GRAB ? -1 : RACE.phase === RIDE ? 1 : 0, CASE.space);
+        }
         const blocked = CASE.paused || SNEAK.caught > 0 || (CASE.final && !racing());
         const depth = boots.advance(CASE.at[0]!, CASE.at[1]!, CASE.depth, blocked ? 0 : dt);
         age += dt;
@@ -374,6 +407,23 @@ export function createMineScare(host: MineScareHost): MineScare {
           footZ = ez - .13*boots.side*fx + .22*fz;
           strength = Math.min(1, .28 + depth + .13*boots.speed);
           age = 0;
+        }
+        if (ctx && bus && boots.landed && depth <= 0 && !encounter.quiet) {
+          const surface = host.footing?.()?.at(boots.footS, boots.footD) ?? "gravel";
+          const mat = surface === "puddle" ? "gravel" : surface;
+          const crawl = SNEAK.stance === PRONE;
+          const i = ++dryIndex;
+          const take = crawl ? TAKES + i % DRAGS : i % TAKES;
+          const pan = .085 * boots.side;
+          const pace = Math.min(3.5, boots.speed);
+          const pitch = .91 + .035 * pace + .048 * Math.sin(i * 2.39);
+          const gain = (.062 + .025 * pace) * (crawl ? .34 : SNEAK.stance ? .54 : 1)
+            * (1 + .07 * Math.sin(i * 1.41)) * (depth < 0 || surface === "puddle" ? .76 : 1);
+          const now = ctx.currentTime;
+          if (!play(ctx, bus, `boot-${mat}-${take}`, gain, pitch, now, pan, 1.35) && take !== 0) {
+            play(ctx, bus, `boot-${mat}-0`, gain, pitch, now, pan, 1.35);
+          }
+          if (surface === "puddle") play(ctx, bus, i % 2 ? "splash" : "splashB", gain*.55, pitch, now, pan, 1.35);
         }
         if (ctx && bus && depth && !encounter.quiet) {
           const pan = .085 * boots.side;
@@ -394,7 +444,7 @@ export function createMineScare(host: MineScareHost): MineScare {
           }
         }
         if (ctx && bus) {
-          if (CASE.visit === 1) thoughts.frame(ctx, bus, CASE.paused);
+          if (CASE.visit === 1) thoughts.frame(ctx, mix?.voice ?? bus, CASE.paused);
           atmosphere(ctx, bus);
         }
         if (CASE.action !== action) {
@@ -417,19 +467,19 @@ export function createMineScare(host: MineScareHost): MineScare {
             const at = ctx.currentTime;
             switch (cue) {
               case 0: case 6: case 14:
-                play(ctx, bus, cue === 14 ? "draw" : "step", .37 * gain, .83, at, pan, metres);
+                play(ctx, bus, cue === 14 ? "draw" : "step", .37 * gain, .83, at, pan, metres, false, dx, dz);
                 break;
               case 1: hit(ctx, bus, "surge", .41); break;
-              case 2: play(ctx, bus, "seep", .56 * gain, .8, at, pan, metres); break;
+              case 2: play(ctx, bus, "seep", .56 * gain, .8, at, pan, metres, false, dx, dz); break;
               case 3: hit(ctx, bus, "behind", .46); break;
               case 4: hit(ctx, bus, "rush", .61); break;
               case 5: hit(ctx, bus, "cage", .62); break;
               case 7:
                 if (!quietStep) {
-                  play(ctx, bus, "step", .31 * gain, .8 + .076 * SNEAK.post, at, pan, metres, SNEAK.hidden);
+                  play(ctx, bus, "step", .31 * gain, .8 + .076 * SNEAK.post, at, pan, metres, SNEAK.hidden, dx, dz);
                 }
                 break;
-              case 8: play(ctx, bus, "draw", .36 * gain, 1.32, at, pan, metres, SNEAK.hidden); break;
+              case 8: play(ctx, bus, "draw", .36 * gain, 1.32, at, pan, metres, SNEAK.hidden, dx, dz); break;
               case 9: hit(ctx, bus, "caught", .58); break;
               case 15:
                 play(ctx, bus, "key", .23 * gain, .61, at, .08, 1);
@@ -446,7 +496,7 @@ export function createMineScare(host: MineScareHost): MineScare {
                 break;
               case 11: play(ctx, bus, "key", .29 * gain, 1, at, 0, 1.6); break;
               case 12: play(ctx, bus, "fall", .37 * gain, .79, at, .54, 5.2); break;
-              case 13: play(ctx, bus, "step", .44 * gain, .76, at, pan, metres); break;
+              case 13: play(ctx, bus, "step", .44 * gain, .76, at, pan, metres, false, dx, dz); break;
             }
           }
         }

@@ -20,6 +20,8 @@ export class ThoughtVoice {
   private started = 0;
   private offset = 0;
 
+  get speaking(): boolean { return this.source !== null; }
+
   private async load(ctx: AudioContext): Promise<void> {
     this.asked = true;
     if (!url) return;

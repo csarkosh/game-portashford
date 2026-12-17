@@ -1,1 +1,15 @@
 @import "../mini/screens.css";
+
+html.downbelow mine-output {
+  display: grid; justify-items: center; gap: .45rem; margin: .8rem auto .3rem;
+  border-top: 1px solid #92b6be35; padding-top: .8rem; width: 100%; min-width: 0;
+}
+html.downbelow mine-output .group { color: var(--brass); font: 1.1rem Georgia, serif; }
+html.downbelow mine-output select.choice { min-width: 0; max-width: 100%; width: min(100%, 19rem); font-size: 16px; }
+html.downbelow mine-output button {
+  font: 1rem Georgia, serif; color: var(--ash); background: #172329; margin: 0;
+  border: 1px solid #92b6be60; padding: .5rem 1.2rem; min-height: 44px; cursor: pointer;
+}
+html.downbelow mine-output button:is(:hover,:focus-visible) { border-color: var(--brass); color: var(--brass); }
+html.downbelow .pausemenu.show-settings .page.settings { justify-content: flex-start; }
+html.downbelow .pausemenu .page.settings > * { flex-shrink: 0; }
