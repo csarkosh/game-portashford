@@ -65,7 +65,10 @@ describe("the cold-open game", () => {
     expect(TITLE_LOOK.hour).toBe(TITLE_HOUR);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep: true, heldWhile: () => stage.wayHeld !== false }), stage)),");
+    const source = code("game/coldOpen/coldGame.ts");
+    expect(source).toContain("townPartsWith({ ...coldTown(light, () => flashChoice.calm())");
+    expect(source).toContain("keep:!hooks.journey, staticVehicles:!!hooks.journey, street, heldWhile: () => stage.wayHeld !== false");
+    expect(source).toContain("walkRenderer(creaturePartsWith(town, stage,");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     // Only ordinary outdoor play opts into the compact rain map.
@@ -557,8 +560,12 @@ describe("the cold-open side", () => {
     side.dispose();
   });
 
-  it("runs the visits on the town as it reads it, calm as the page's choice is, on the game's one stage; and the opening out of the bar", () => {
-    expect(code("game/coldOpen/coldGame.ts")).toMatch(/createVisits\(directorTown\(host\.seed, walkGround\(host\.seed\)\), \{ calm: flashChoice\.calm\(\), stage, lastWords: creatureVoiced\(\)\[6\] \?\? 0 \}\)/);
+  it("shares the town, stage and calm choice between the dock walk and its fallback visits", () => {
+    const source = code("game/coldOpen/coldGame.ts");
+    expect(source).toContain("const town = directorTown(host.seed, walkGround(host.seed))");
+    expect(source).toContain("const calm = flashChoice.calm()");
+    expect(source).toContain("if (!homeFor(host.seed)) return createVisits(town, { calm, stage, lastWords: creatureVoiced()[6] ?? 0 })");
+    expect(source).toContain("new WalkHome(host.seed, town, stage, calm)");
     expect(code("game/coldOpen/coldGame.ts")).toMatch(/openingFor\(host\.seed, flashChoice\.calm\(\), /);
   });
 

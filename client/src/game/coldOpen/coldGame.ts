@@ -38,6 +38,7 @@ import { COLD_TOWN, coldTown, homeLightKnob } from "./coldLight.js";
 import { creaturePartsWith } from "./creatureParts.js";
 import { emptyStage } from "./director.js";
 import { flashChoice } from "../flashing.js";
+import { creatureVoiced } from "./herVoice.js";
 import { WalkHome } from "./walkHome.js";
 import { homeFor } from "./home.js";
 import { createVisits } from "./visits.js";
@@ -132,7 +133,7 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
         director: () => {
           const town = directorTown(host.seed, walkGround(host.seed));
           const calm = flashChoice.calm();
-          if (!homeFor(host.seed)) return createVisits(town, { calm, stage });
+          if (!homeFor(host.seed)) return createVisits(town, { calm, stage, lastWords: creatureVoiced()[6] ?? 0 });
           walk = new WalkHome(host.seed, town, stage, calm);
           return walk;
         },

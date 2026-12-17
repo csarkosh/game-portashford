@@ -193,6 +193,7 @@ class FakeRenderWorker {
   lostAt = Number.NaN;
   private due: { at: number; data: RenderReply }[] = [];
   private handed = 0;
+  lastReplyAt = 0;
   /** Its clock, as far as it has been advanced (ms). */
   private now = 0;
   constructor(
@@ -233,6 +234,7 @@ class FakeRenderWorker {
         else this.onmessageerror?.(new Error("a reply that cannot be read"));
         return;
       }
+      this.lastReplyAt = t;
       this.handed++;
       this.onmessage?.({ data: (this.due.shift() as { data: RenderReply }).data });
     }
@@ -467,7 +469,9 @@ describe("the scene's render queue: a worker that stops answering", () => {
           // How long the queue stood on one job with nothing done.
           if (did === "again" && waitedFrom < 0) waitedFrom = clock;
           if (did !== "again") waitedFrom = -1;
-          else longest = Math.max(longest, clock - waitedFrom);
+          // A progress reply restarts the deadline. This worker goes
+          // silent after four replies, including any partial render.
+          else longest = Math.max(longest, clock - Math.max(waitedFrom, worker.lastReplyAt));
           return did;
         },
       });
