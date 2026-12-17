@@ -28,7 +28,7 @@ import { siteFor } from "../../src/sim/town/siteFor.js";
  */
 
 const SEEDS = [20261121, 1, 6];
-/** The worlds whose home is a house, three with the light at its porch and two at an upper window (11 and 14): every world the tests name has a house for home. */
+/** The worlds whose home is a house, four with the light at the porch (including 11's enclosed porch) and one at an upper window (14): every world the tests name has a house for home. */
 const HOUSE_SEEDS = [3, 10, 23, 11, 14];
 
 /** Whether (x, z) is under a house's porch roof as it is drawn (`porchRoof.ts`). */

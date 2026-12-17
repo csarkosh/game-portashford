@@ -365,7 +365,13 @@ export function porchLight(seed: number, b: Building, mx: number, mz: number, nx
   // Near the roof: under it, or within the core's half of its footprint.
   const nearRoof = (): boolean => sOf() >= roof.s0 - LIGHT_HALF && sOf() <= roof.s1 + LIGHT_HALF && oOf() <= roof.out + LIGHT_HALF;
   // In a porch closed in, or against its side: out in front of the porch's own front, where it is seen and come to.
-  if (p.closed && nearRoof() && sOf() >= p.s0 - LIGHT_HALF && sOf() <= p.s1 + LIGHT_HALF) move(0, p.depth + PORCH_OUT - oOf());
+  if (p.closed && nearRoof() && sOf() >= p.s0 - LIGHT_HALF && sOf() <= p.s1 + LIGHT_HALF) {
+    // A globe can overlap the corner while its centre still misses the
+    // porch. Keep the whole globe aligned with the face it moves out from.
+    const s = sOf();
+    const inset = Math.min(LIGHT_HALF, (p.s1 - p.s0) / 2);
+    move(Math.max(p.s0 + inset, Math.min(s, p.s1 - inset)) - s, p.depth + PORCH_OUT - oOf());
+  }
   // Beside a porch's deck, under or by its roof's end (where no one stands under it and its end board would cut it): along the wall, clear of the end.
   else if (nearRoof() && !onDeck()) {
     const past = 2 * LIGHT_HALF;
