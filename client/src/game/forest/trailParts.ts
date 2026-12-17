@@ -395,6 +395,10 @@ export function createTrailParts(host: RenderHost, draw: RailDraw, seed: number,
       strips.seen(planes);
       shelters.seen(planes);
     },
+    hold(places) {
+      for (const part of [ahead, warm, posts, strips, shelters]) part.hold(places);
+    },
+    holding: () => ahead.holding() + warm.holding() + posts.holding() + strips.holding() + shelters.holding(),
     stats() {
       const parts = [ahead.stats(), warm.stats(), posts.stats(), strips.stats(), shelters.stats()];
       const sum = { items: 0, meshes: 0, vertices: 0, triangles: 0, bytes: 0, pending: 0, byLod: [0, 0] as [number, number] };

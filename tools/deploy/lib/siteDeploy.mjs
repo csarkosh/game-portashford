@@ -50,7 +50,7 @@ export function deployRefusal({ dirty, channel, dryRun, mode = null }) {
  * @returns {string[]}
  */
 export function siteDeployArgs({ project, site, path, tag, channel, dryRun }) {
-  const rules = path === '/downbelow' ? 'tools/deploy/downbelow.rules.json' : SITE_RULES;
+  const rules = path === '/ascentfromdarkness' ? 'tools/deploy/ascent.rules.json' : path === '/downbelow' ? 'tools/deploy/downbelow.rules.json' : SITE_RULES;
   const args = ['--project', project, '--site', site, '--path', path, '--dir', CLIENT_DIST, '--rules', rules];
   if (channel !== null) args.push('--channel', channel);
   if (dryRun) args.push('--dry-run');
@@ -62,7 +62,7 @@ export function siteDeployArgs({ project, site, path, tag, channel, dryRun }) {
  * The production file as the deploy needs it, or the sentence saying what is wrong with it.
  *
  * @param {unknown} value the parsed file
- * @returns {{ ok: true, production: { gcp_project_id: string, hosting_site_id: string, site_url: string, signaling_url?: string, downbelow_signaling_url?: string, mine_look_signaling_url?: string, telemetry_url?: string } } | { ok: false, error: string }}
+ * @returns {{ ok: true, production: { gcp_project_id: string, hosting_site_id: string, site_url: string, signaling_url?: string, downbelow_signaling_url?: string, ascent_look_signaling_url?: string, mine_look_signaling_url?: string, telemetry_url?: string } } | { ok: false, error: string }}
  */
 export function checkProduction(value) {
   if (value === null || typeof value !== 'object') return { ok: false, error: 'is not a JSON object' };
@@ -82,7 +82,7 @@ export function checkProduction(value) {
   if (p.signaling_url !== undefined && (typeof p.signaling_url !== 'string' || !/^https:\/\//.test(p.signaling_url))) {
     return { ok: false, error: '`signaling_url` must be an https address' };
   }
-  for (const key of ['downbelow_signaling_url', 'mine_look_signaling_url']) {
+  for (const key of ['downbelow_signaling_url', 'mine_look_signaling_url', 'ascent_look_signaling_url']) {
     if (p[key] !== undefined && (typeof p[key] !== 'string' || !p[key].startsWith('https://'))) {
       return { ok: false, error: `\`${key}\` must be an https address` };
     }

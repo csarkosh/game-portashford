@@ -85,6 +85,8 @@ export type ScareDeps = {
 export type ScareReadout = { section: string | null; frame: number | null; ready: boolean; decoded: number; frames: number; pictureLit: boolean | null; failed?: true };
 
 export type Scare = {
+  /** Borrow the decoded frames for a repeatable hazard during play. */
+  readonly clipFrames?: ClipFrames;
   step(engaged: boolean): void;
   expect(anchor: string, ms: number): void;
   anchor(anchor: string): void;
@@ -277,6 +279,7 @@ export function createScare(deps: ScareDeps): Scare {
   };
 
   return {
+    clipFrames: frames,
     step(engaged) {
       if (gone) return;
       clock.run(engaged);

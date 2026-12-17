@@ -21,15 +21,16 @@ import { lfsPointersUnder } from './lib/lfsPointers.mjs';
 import { fail, production, requireCommand, requireGcloudProject, runLoud, treeIsDirty } from './lib/preconditions.mjs';
 import { deployRefusal, SITE_TOOL, SITE_TOOL_MISSING, siteDeployArgs } from './lib/siteDeploy.mjs';
 
+const ascent = process.argv[2] === "--ascent";
 const below = process.argv[2] === "--downbelow";
-const args = parseDeployArgs(process.argv.slice(below ? 3 : 2));
+const args = parseDeployArgs(process.argv.slice(ascent || below ? 3 : 2));
 if ('error' in args) fail(`${args.error}. ${USAGE}`);
 const { channel, dryRun, mode } = args;
 
 requireCommand('npm', 'Install Node 22 or later.');
 const prod = production();
-if (below) {
-  prod.site_url = new URL('/downbelow', prod.site_url).href;
+if (ascent || below) {
+  prod.site_url = new URL(ascent ? '/ascentfromdarkness' : '/downbelow', prod.site_url).href;
   delete prod.signaling_url;
 }
 requireGcloudProject(prod.gcp_project_id);

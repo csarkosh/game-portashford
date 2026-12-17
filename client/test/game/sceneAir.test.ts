@@ -19,6 +19,30 @@ describe("createSceneAir", () => {
     expect(r.setAirLights.mock.calls).toEqual([[LIGHTS]]);
   });
 
+  it("clears post-process lights for a scene drawing its own shafts", () => {
+    const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: null }));
+    const r = fake();
+    air.frame(r);
+    air.frame(r);
+    expect(r.setAirLights.mock.calls).toEqual([[null]]);
+    expect(r.setMist.mock.calls).toEqual([[OPENING_MIST]]);
+  });
+
+  it("fades the depth-based mist out without reapplying lights or advancing in pause", () => {
+    const air = createSceneAir(() => ({ mist: .48, lights: null }));
+    const r = fake();
+    air.frame(r);
+    air.frame(r, .5);
+    air.frame(r, .5);
+    air.frame(r, 0);
+    air.frame(r, 0);
+    expect(r.setMist.mock.calls).toEqual([[.48],[.24],[0]]);
+    expect(r.setAirLights.mock.calls).toEqual([[null]]);
+    air.end();
+    air.frame(r);
+    expect(r.setMist).toHaveBeenLastCalledWith(.48);
+  });
+
   it("gives a new renderer object both again", () => {
     const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: LIGHTS }));
     const a = fake(), b = fake();

@@ -15,10 +15,8 @@
  *   its windows glowing white, the ground before it catching the spill. Its gains are eased by the eye's distance (`washGainsAt`): bright
  *   from `from` out, where the house must read through the rain as the one white thing in the town; down to `nearGain` and `nearWindows`
  *   by `near`, where the house fills the frame and a light over the look's halation threshold across it would swell into a ball of light.
- *   While the lens is narrowed (the opening's zoom on home), the windows keep their gains, so home's light never dims, and the walls are
- *   eased toward `ZOOM_WALLS` with the lens: a house framed as large as at the porch is not veiled in its own halation, and its windows read
- *   brighter than its walls. Every gain stays within the halation's bound as drawn (2.62 of its measure, past which its taps throw copies
- *   of a light), the zoom's narrowest lens included. Through the game's own lens the lens is no part of them.
+ *   Every gain stays within the halation's bound as drawn (2.62 of its measure, past which its taps throw copies of a light). The frame's
+ *   lens is no part of them.
  * - **The measuring call** (`homeLight`, through `coldDebug.ts`'s `light`): the wash's numbers read and set on the live scene.
  *
  * Its colour (`HOME_WASH`, 1, 0.5036, 0.1234) is a placeholder for the 19:30 deep-blue look (exposure 2.4), until the look-tuning task settles the
@@ -27,10 +25,9 @@
  * (by the engine's own arithmetic of the grade) now holds its red, green and blue within 0.093 of one another at the porch and 0.108 farther out
  * (0.114 for the darkest and palest paint), where they were 0.03 and 0.055 (0.06). Its glow measure for the halation is its luminance (0.5817).
  * The halation sees light after the exposure, so its bound (2.62 of the measure, past which its taps throw copies of a source this small) is
- * absolute: every gain of the wash (far, near and `ZOOM_WALLS`) was scaled by 1.090625 over 2.6175 (0.4167: the weather's exposure over the total with the look's 2.4), so that the
+ * absolute: every gain of the wash (far and near) was scaled by 1.090625 over 2.6175 (0.4167: the weather's exposure over the total with the look's 2.4), so that the
  * wash, as exposed, is what it was at 18:00: the bound and the threshold (0.5) hold as they did.
  */
-import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
 import { blurKernel, blurTaps } from "@csarkosh/engine/game/lite/postWgsl";
 import { HALATION_KERNEL, HALATION_RATIO } from "@csarkosh/engine/game/postFrame";
@@ -42,7 +39,7 @@ import { TITLE_LOOK } from "../../titleLook.js";
 import type { HomeWash } from "../town/townMaterial.js";
 import type { townPartsWith } from "../town/townParts.js";
 import { COLD_WINDOWS } from "./coldWindows.js";
-import { sceneRedFor } from "./coldWorld.js";
+import { sceneRedFor, sweepWay } from "./coldWorld.js";
 import { homeFor } from "./home.js";
 import { groundOpen, townSkyline, type Skyline } from "./skyline.js";
 import { walkGround } from "../../sim/car/start.js";
@@ -52,9 +49,13 @@ export { COLD_WINDOWS };
 /** The town's part as the cold open asks for it: its windows' light, the title's look, no people outside or in the rooms, and no arm loaded ahead (the scene shows none). */
 export const COLD_TOWN: Parameters<typeof townPartsWith>[0] = { windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false };
 
-/** The cold open's town part with home washed in light, its numbers held by `knob` (the game's one), and each town's own keep of its red windows (`sceneRedFor`). */
-export function coldTown(knob: HomeLightKnob | null): Parameters<typeof townPartsWith>[0] {
-  return { ...COLD_TOWN, wash: homeWashOf(knob), sceneKeep: (seed) => sceneRedFor(seed)?.keep ?? null };
+/**
+ * The cold open's town part with home washed in light, its numbers held by `knob` (the game's one), each town's own keep of its red windows
+ * (`sceneRedFor`), and the sweep's way held under the loading cover (`sweepWay`): none where `calm` (asked as the town is made) says the
+ * page's choice is calm, which has no sweep.
+ */
+export function coldTown(knob: HomeLightKnob | null, calm: () => boolean = () => false): Parameters<typeof townPartsWith>[0] {
+  return { ...COLD_TOWN, wash: homeWashOf(knob), sceneKeep: (seed) => sceneRedFor(seed).keep, held: (seed) => sweepWay(seed, calm()) };
 }
 
 /**
@@ -80,23 +81,6 @@ export function washGainsAt(distance: number, v: Pick<HomeLightValues, "gain" | 
   const u = (distance - v.near) / (v.from - v.near);
   const s = u * u * (3 - 2 * u);
   return { walls: v.nearGain + (v.gain - v.nearGain) * s, windows: v.nearWindows + (v.windows - v.nearWindows) * s };
-}
-
-/** The walls' gain the zoom eases toward at its narrowest: a middling wall then measures about 0.75 to the halation (its luminance 0.5817 times the wall's share 0.675 of the gain, times the 2.6175 exposure), the windows over it. */
-export const ZOOM_WALLS = 0.7292;
-
-/** The lens by which the walls are eased all the way to `ZOOM_WALLS` (radians): the zoom's on a flat 90 m off; a farther home's zoom, narrower, is past it. */
-export const ZOOM_WALLS_LENS = 0.45;
-
-/**
- * The walls' gain through a lens `fov`: `walls` through the game's own and any wider; narrower, eased toward `ZOOM_WALLS` by the share of
- * the way the lens has gone from the game's to `ZOOM_WALLS_LENS`, all of it there and past it (down to the zoom's narrowest, `ZOOM.lens`
- * in `barExit.ts`); never raised.
- */
-export function zoomWalls(walls: number, fov: number): number {
-  if (!(walls > ZOOM_WALLS) || !(fov < GAME_FOV)) return walls;
-  const s = Math.min(1, (GAME_FOV - fov) / (GAME_FOV - ZOOM_WALLS_LENS));
-  return walls + (ZOOM_WALLS - walls) * s;
 }
 
 /** The house's box, as the wash is told it. */
@@ -214,19 +198,18 @@ export function homeLight(knob: HomeLightKnob, set?: Partial<HomeLightValues>): 
 
 /**
  * Home's wash as the town's part reads it each frame (`townPartsWith`'s `wash`): the box about the home of the world's seed, the colour in
- * force, and the gains at the eye's distance from the box's middle; while the frame's lens (`fov`) is narrower than the game's own, the
- * walls eased toward `ZOOM_WALLS` by the share of the way the lens has gone to `ZOOM_WALLS_LENS` (`zoomWalls`), the windows as they are.
+ * force, and the gains at the eye's distance from the box's middle, whatever the frame's lens (`fov`, which the town's part hands every wash).
  * Null in a town with no home.
  * One record, written in place each call. With a knob, its values (as the measuring call last set them), and the gains drawn written back.
  */
 export function homeWashOf(knob: HomeLightKnob | null): (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null {
   const out = { cx: 0, cz: 0, tx: 1, tz: 0, halfT: 0, halfN: 0, y0: 0, y1: 0, r: 0, g: 0, b: 0, walls: 0, windows: 0 };
-  return (seed, x, y, z, fov) => {
+  return (seed, x, y, z) => {
     const box = homeBox(seed);
     if (box === null) return null;
     const v = knob?.values ?? HOME_WASH;
     const far = washGainsAt(Math.hypot(x - box.cx, y - (box.y0 + box.y1) / 2, z - box.cz), v);
-    const gains = { walls: zoomWalls(far.walls, fov), windows: far.windows };
+    const gains = { walls: far.walls, windows: far.windows };
     if (knob !== null) {
       knob.drawn.walls = gains.walls;
       knob.drawn.windows = gains.windows;

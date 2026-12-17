@@ -1,12 +1,8 @@
-/**
- * A scene's fog and the light it hangs in the air (the opening's: the live cold open and the recorded title and street films). The engine's
- * renderer takes them by `setMist` and `setAirLights`; `createSceneAir` applies them to whatever renderer the host has, once, and again when the
- * host's renderer is a new object, and `end` clears them. Play never makes one, so its renderer is never told either.
- */
+/** The opening and the title and street films share the renderer's mist and airborne lights. */
 import type { AirLight } from "@csarkosh/engine/game/airLights";
 
 /** What a scene sets: the ground fog's density and the lights hung in the air. */
-export type SceneAir = { readonly mist: number; readonly lights: readonly AirLight[] };
+export type SceneAir = { readonly mist: number; readonly lights: readonly AirLight[] | null };
 
 /** The part of the renderer the scene's air is set on. */
 export type AirRenderer = { setMist(density: number | null): number; setAirLights(lights: readonly AirLight[] | null): void };
@@ -15,20 +11,22 @@ export type AirRenderer = { setMist(density: number | null): number; setAirLight
 export const OPENING_MIST = 0.3;
 
 /**
- * Keeps a scene's fog and lights on whatever renderer the host has now: `frame(renderer)` applies them the first time and again when the
- * renderer is a new object; `end()` clears them from the last renderer it applied to. `air` is asked until it gives one (null: nothing yet),
- * and then once.
+ * Apply both settings once per renderer. During a fade, only update mist
+ * when its share changes. Cache the first available scene description
+ * and clear both settings on the last renderer at the end of the scene.
  */
-export function createSceneAir(air: () => SceneAir | null): { frame(renderer: AirRenderer): void; end(): void } {
+export function createSceneAir(air: () => SceneAir | null): { frame(renderer: AirRenderer, mistShare?: number): void; end(): void } {
   let applied: AirRenderer | null = null;
   let made: SceneAir | null = null;
+  let share = 1;
   return {
-    frame(renderer) {
-      if (renderer === applied) return;
+    frame(renderer, mistShare = 1) {
+      if (renderer === applied && mistShare === share) return;
       made ??= air();
       if (made === null) return;
-      renderer.setMist(made.mist);
-      renderer.setAirLights(made.lights);
+      renderer.setMist(made.mist * mistShare);
+      if (renderer !== applied) renderer.setAirLights(made.lights);
+      share = mistShare;
       applied = renderer;
     },
     end() {

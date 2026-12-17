@@ -8,8 +8,8 @@
  * Only the cold open's bus wears this (`coldBus.ts`, made by `coldGame.ts`; play's game never loads it), and it makes nothing, not a node,
  * until the cold open's side starts it (`coldStart`).
  *
- *     steps ─┬───────────────────────────────────────────────┐
- *            └─ send (mono) ─ convolver (street echo) ─ echo ─┤
+ *     steps ─ low shelf ─┬──────────────────────────────────────┐
+ *                        └─ mono send ─ convolver ─ echo ──────┤
  *     breath settled ─┐                                        │
  *     breath frightened ┴─ breath ─┐                           ├─ out ─ the bus's scene (volume, mute, fadeWorld)
  *     gutter ─ level ─ mono ─ pan ─┴─ loops (held in pause) ───┤
@@ -117,7 +117,7 @@ import { bufferWork, slices, type Slices } from "./renderSlices.js";
 import type { Stereo, Work } from "./sound/dsp.js";
 import { BLAST_FADES_AT, BLAST_JOIN } from "./sound/blast.js";
 import { SNAP_WET } from "./sound/snap.js";
-import { STEP_VARIANTS, stepWeight } from "./sound/steps.js";
+import { STEP_SURFACES, STEP_VARIANTS, stepWeight, type StepSurface } from "./sound/steps.js";
 
 export { CREAK_RUNGS, OMEN_CREAK_AT } from "./coldRenders.js";
 
@@ -129,7 +129,7 @@ export const COLD_JOBS = [
 export type ColdJob = (typeof COLD_JOBS)[number];
 
 /** What the side hands the sound each frame: one record, written in place. */
-export type ColdFeed = { dt: number; playing: boolean; x: number; z: number; yaw: number; grounded: boolean };
+export type ColdFeed = { dt: number; playing: boolean; x: number; z: number; yaw: number; grounded: boolean; surfaceAt?: (x: number, z: number) => StepSurface };
 
 export type ColdSoundApi = {
   /** The scene is the cold open's: its graph is built now, or at the unlock. Nothing of it is made before. */
@@ -176,6 +176,8 @@ export type ColdSoundApi = {
   coldVoiceCut(): void;
   /** The tear once, at `level` (0 to 1) of the mix's: nothing where it is not rendered, or after the sting. */
   coldTear(level: number): void;
+  /** A repeatable monster strike with no title transition. */
+  coldImpact(calm: boolean): void;
   /**
    * The scene's whole bus held at `share` (1: whole; never deeper than the mix's duck), eased over its edge, and given back on the audio
    * clock `holdFor` seconds on (a hole's own frames: never held past them, though no screen frame comes); nothing after the sting.
@@ -314,6 +316,7 @@ type Graph = {
   out: GainNode;
   loops: GainNode;
   steps: GainNode;
+  concrete: GainNode;
   send: GainNode;
   convolver: ConvolverNode;
   echo: GainNode;
@@ -357,8 +360,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
   let unhookResume: () => void = () => undefined;
   // The samples, as each job makes them.
   let echoIR: AudioBuffer | null = null;
-  /** By weight (the walk's, the sprint's), foot and variant. */
-  let steps: (AudioBuffer[][] | null)[] = [null, null];
+  /** By gait, then surface, foot and variant. */
+  let steps: (AudioBuffer[] | null)[] = [null, null];
   let breaths: { settled: AudioBuffer | null; frightened: AudioBuffer | null } = { settled: null, frightened: null };
   let gutterBuf: AudioBuffer | null = null;
   let creaks: (AudioBuffer | null)[] = CREAK_RUNGS.map(() => null);
@@ -460,12 +463,27 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const out = gain(1, h.scene);
     // Held down until the scene is played (under the opening's cover, it is not).
     const loops = gain(0, out);
-    const stepsBus = gain(dbGain(mix.steps), out);
+    // Reduce the 86–110 Hz heel knock before both the dry sound and
+    // the echo, leaving the quieter wet pavement detail audible.
+    const heel = ctx.createBiquadFilter();
+    heel.type = "lowshelf";
+    heel.frequency.value = 240;
+    heel.gain.value = -9;
+    heel.connect(out);
+    const stepsBus = gain(dbGain(mix.steps), heel);
+    // Round off the sole slap and bright droplets on wet concrete before
+    // the street echo. Other surfaces retain their own attack and texture.
+    const pavement = ctx.createBiquadFilter();
+    pavement.type = "lowpass";
+    pavement.frequency.value = 1750;
+    pavement.Q.value = -4.5; // Web Audio low-pass Q is expressed in dB.
+    pavement.connect(stepsBus);
+    const concrete = gain(dbGain(-2.5), pavement);
     const send = ctx.createGain();
     send.channelCount = 1;
     send.channelCountMode = "explicit";
     send.gain.value = 1;
-    stepsBus.connect(send);
+    heel.connect(send);
     const convolver = ctx.createConvolver();
     // Before any buffer: a browser rescales the response of a normalised convolver.
     convolver.normalize = false;
@@ -494,7 +512,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const blast = gain(dbGain(mix.blast), finishIn);
     const blastHold = gain(1, blast);
     unhookResume = resumeOnGesture(ctx);
-    return { out, loops, steps: stepsBus, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek, blastHold, blast };
+    return { out, loops, steps: stepsBus, concrete, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek, blastHold, blast };
   };
 
   const loopOn = (buffer: AudioBuffer, to: AudioNode): AudioBufferSourceNode => {
@@ -530,8 +548,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return;
       case "stepsWalk":
       case "stepsSprint":
-        // The left foot's variants, then the right's.
-        steps[job === "stepsWalk" ? 0 : 1] = [made.slice(0, STEP_VARIANTS), made.slice(STEP_VARIANTS, 2 * STEP_VARIANTS)];
+        steps[job === "stepsWalk" ? 0 : 1] = made;
         return;
       case "breathSettled":
         breaths.settled = one;
@@ -626,13 +643,17 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     }
   };
 
-  const playStep = (cue: StepCue, now: number): void => {
+  const playStep = (cue: StepCue, now: number, feed: ColdFeed): void => {
     const set = steps[cue.weight >= 0.5 ? 1 : 0] ?? steps[0] ?? steps[1];
-    const buffer = set?.[cue.foot]?.[cue.variant];
+    // Straddling a curb can put the two shoes on different materials.
+    const side = cue.foot === 0 ? -.13 : .13;
+    const surface = feed.surfaceAt?.(px + side*Math.cos(yaw), pz - side*Math.sin(yaw)) ?? "concrete";
+    const pair = STEP_SURFACES.indexOf(surface);
+    const buffer = set?.[(pair * 2 + cue.foot) * STEP_VARIANTS + cue.variant];
     if (buffer === undefined || g === null) return;
     const src = (host as SoundHost).ctx.createBufferSource();
     src.buffer = buffer;
-    src.connect(g.steps);
+    src.connect(surface === "concrete" ? g.concrete : g.steps);
     src.start();
     const slot = ring[ringAt] as { src: AudioBufferSourceNode | null; ends: number };
     slot.src = src;
@@ -832,7 +853,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
    * the finish's); and the blast from the join before that, its fade beginning on the finish's end (part way into it, where the finish
    * leaves it less than its held stretch: the calm still's end), to its own end on the card's beat.
    */
-  const layersOf = (end: number, highs: boolean): FinishLayer[] => {
+  const layersOf = (end: number, highs: boolean, tail = true): FinishLayer[] => {
     const graph = g as Graph;
     const out: FinishLayer[] = [];
     const run = roarBuf === null ? end : Math.min(end, lengthOf(roarBuf));
@@ -844,7 +865,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       add(airBuf, graph.airHold);
       add(shriekBuf, graph.shriekHold);
     }
-    if (blastBuf !== null) {
+    if (tail && blastBuf !== null) {
       const from = Math.max(run - BLAST_JOIN, end - BLAST_FADES_AT);
       // (Under a nanosecond is none: the finish that leaves it its whole held stretch starts it from its start.)
       const into = BLAST_FADES_AT - (end - from), offset = into > 1e-9 ? into : 0;
@@ -1074,15 +1095,15 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           held = feed.playing;
           g.loops.gain.setTargetAtTime(held ? 1 : 0, now, mix.hold);
         }
-        // The world's beds where the scene stands them (lower and duller), and in the lull its drop under that: the one ask of the
-        // muffle, made only when either moves.
+        // Weather bypasses the loops gain. Mute it on the same pause
+        // and restore the current mix, including any lull, on resume.
         let lull = 1;
         if (lullAt !== null) {
           const u = (now - lullAt) / mix.lullFade;
           const drop = dbGain(mix.lullDrop);
           lull = u >= 1 ? drop : 1 + (drop - 1) * Math.max(0, u);
         }
-        const share = mix.worldShare * lull;
+        const share = feed.playing ? mix.worldShare * lull : 0;
         if (share !== worldShare || mix.worldLowpassHz !== worldHz) {
           worldShare = share;
           worldHz = mix.worldLowpassHz;
@@ -1092,7 +1113,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         px = feed.x;
         pz = feed.z;
         yaw = feed.yaw;
-        if (cue !== null) playStep(cue, now);
+        if (cue !== null) playStep(cue, now, feed);
         // A creak still ringing is cut at the silence (scheduled at the catch): not placed again from there.
         if (creak !== null && now < silenceAt) placeCreak(creak, now, false);
         // The swell: its level from the lull's clock, which runs only while the scene is played.
@@ -1239,6 +1260,24 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         return { ...mix };
       },
       coldMaster: () => host?.master ?? null,
+      coldImpact(calm) {
+        if (!g || !host || ended) return;
+        // The terminal sting permanently shuts the walking bus. Borrow its
+        // peak-limited layers and pause clock, leaving the walk live for retries.
+        const now = host.ctx.currentTime;
+        const layers = layersOf(1, !calm, false);
+        roarTrim = calm ? dbGain(mix.calmDrop) : 1;
+        roarPlan = [
+          {at:0,level:.74}, {at:.085,level:.58}, {at:.39,level:.46},
+          {at:.64,level:.33}, {at:.83,level:.17}, {at:.96,level:.05},
+        ];
+        roar = { srcs:[], layers, offset:0, at:now, held:false, fading:[], fadesBy:0, end:1.1 };
+        holdsTo(1,now,mix.hold,true);
+        sounding(roar,0,now);
+        scheduleRoar(now,now);
+        if (hitBuf) oneShot(hitBuf,dbGain(mix.hit-6),g.finishIn,now);
+        if (!calm && crackBuf) oneShot(crackBuf,dbGain(mix.crack-3),g.finishIn,now);
+      },
       coldTear(level) {
         if (g === null || host === null || ended || tearBuf === null) return;
         burstShot(tearBuf, tearPeak, level * dbGain(mix.tear), startOf(host.ctx.currentTime));

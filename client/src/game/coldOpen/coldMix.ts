@@ -12,10 +12,9 @@ import { stepWeight } from "./sound/steps.js";
 
 export const COLD_MIX = Object.freeze({
   // ---- The steps: close and dry, the street's echo on a send.
-  /** The steps' level: the mock's, where their peaks (about 9 dB under full scale) are what is heard of them, under the motif and around the rain. */
-  steps: -7,
-  /** The echo's return: the six reflections at the levels the instrument gives them (together about 9 dB under the dry step), as the mock had them. */
-  echo: 0,
+  // Keep footfalls beneath the felt keys and tuck the reflections further back.
+  steps: -17,
+  echo: -6,
   /** A run's stride walking and sprinting (m): a step each time this much ground is covered, by the speed between the walk's and the sprint's. */
   strideWalk: 1.25,
   strideSprint: 1.45,
@@ -65,8 +64,8 @@ export const COLD_MIX = Object.freeze({
   snapUnder: -18,
 
   // ---- The gutter by the bar.
-  /** The gutter's level at its downpipe: the mock's "near at the start" (-31 dB RMS in its mix, about the rain's). */
-  gutter: -6,
+  /** Keep the downpipe level with the quieter rain at the start. */
+  gutter: -18,
   /** Full within this of the downpipe, and gone by this (m): the design's "fading with distance to nothing by about 40 m". */
   gutterNear: 3,
   gutterGone: 40,
@@ -195,12 +194,11 @@ export const COLD_MIX = Object.freeze({
   motifA4: 0,
   motifCatch: 0,
 
-  // ---- The world's beds in the scene: the engine's rain and wind, levelled by the title's weather (rain 0.45), against the scene's
-  // rain (`COLD_RAIN`). Heard against the picture, the hiss was too loud for the rain seen.
-  /** The share of the world's bus the scene stands it at, 0 to 1: about -6 dB, so the rain's hiss sits under what is seen of it. */
-  worldShare: 0.5,
-  /** The world's low-pass in the scene (Hz): less of the hiss, more of the rain's body; the steps, breath and creak are not under it. */
-  worldLowpassHz: 5000,
+  // ---- Weather under the music. Leave the steps, breath and voice on their own buses.
+  /** Rain and wind at about -17 dB relative to the world's full level. */
+  worldShare: 0.14,
+  /** Roll off the high hiss while keeping the body of the rain (Hz). */
+  worldLowpassHz: 2300,
 
   // ---- The lull, the cut and the card.
   /** The rain in the lull, under its standing level (dB), and how long it and the steps' echo take to go (s): the design's "the rain thins in the mix and the footsteps stop echoing". */

@@ -12,21 +12,21 @@ import { COLD_LOOK, COLD_LOOKS, COLD_RAIN, COLD_TOWN, coldLookNameOf, coldOpenGa
 import { modelsAhead } from "../../src/game/town/modelsAhead.js";
 import { AWAY_TIMES } from "../../src/game/town/away.js";
 import { FILES_LOOK_FRAMES, PARTY_WAIT_MS, createColdOpenSide } from "../../src/game/coldOpen/coldSide.js";
-import { COLD_RULES, COLD_WALK, RED_REACH, STRETCH_MOST, STRETCH_TURN, coldOpening, sceneRedFor, stretchEnd, coldSpawn, coldStart, createColdWorld, openingFor, redWindows } from "../../src/game/coldOpen/coldWorld.js";
+import { COLD_RULES, COLD_WALK, RED_REACH, sceneRedFor, coldSpawn, createColdWorld, openingFor } from "../../src/game/coldOpen/coldWorld.js";
+import { dockFor } from "../../src/game/coldOpen/dock.js";
+import { sweepEnd } from "../../src/game/coldOpen/sweep.js";
+import { CALM_END, LINE1_AT, SWEEP_AT } from "../../src/game/coldOpen/wake.js";
 import { CATCH_BLACK_MS, CATCH_STRIKE_MS } from "../../src/game/coldOpen/coldCatch.js";
 import type { ColdBeat } from "../../src/game/coldOpen/coldCues.js";
+import { WalkHome } from "../../src/game/coldOpen/walkHome.js";
 import { emptyStage } from "../../src/game/coldOpen/director.js";
 import { VISITS, createVisits, type VisitsInput } from "../../src/game/coldOpen/visits.js";
 import type { SceneBeat } from "../../src/game/coldOpen/coldCues.js";
 import type { SceneDirector } from "../../src/game/coldOpen/coldSide.js";
-import { LINE_AT, LOOK_LIFT, LOOK_NEAR, START_OUT, ZOOM, barExitAt, barExitEnd, barExitStop, lookedAsAPerson, redLookedAt } from "../../src/game/coldOpen/barExit.js";
-import { openingEnds } from "../../src/game/coldOpen/herVoice.js";
-import { HER_LINES, HER_MANIFEST } from "../../src/game/coldOpen/herLines.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
 import { KEEP_TAPER } from "../../src/game/town/townMaterial.js";
-import { sightBlocked, townSkyline } from "../../src/game/coldOpen/skyline.js";
 import { walkGround } from "../../src/sim/car/start.js";
-import { FACE_ALONG, FLAT_LENS_MOST, homeFor, pointAlong } from "../../src/game/coldOpen/home.js";
+import { homeFor } from "../../src/game/coldOpen/home.js";
 import { COLD_WINDOWS, homeLightKnob } from "../../src/game/coldOpen/coldLight.js";
 import { COLD_DEBUG_DEV_ONLY, COLD_OPEN_NOT_PLAYING } from "../../src/game/words.js";
 import { answerColdOpen, COLD_LOOK_NAMES } from "../../src/game/coldOpen/coldOpenCommand.js";
@@ -43,10 +43,10 @@ import { townStart } from "../../src/sim/town/start.js";
 import { worldFor } from "../townWorld/world.js";
 import { coldSoundCues } from "../../src/game/coldOpen/coldCues.js";
 import { COLD_MIX, dbGain, setMix, type ColdMix } from "../../src/game/coldOpen/coldMix.js";
-import { COLD_RENDERS } from "../../src/game/coldOpen/coldQueue.js";
+import { WALK_RENDERS } from "../../src/game/coldOpen/coldQueue.js";
 import { coldSoundOf, gutterPlace, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 
-/** The cold-open game's settings: its look, its start, its empty streets, its world with no car and no doors, and its side with the detective's keys off. */
+/** The cold-open game's settings: its look, its start at the dock's end, its empty streets, its world with no car and no doors, and its side with the detective's keys off. */
 
 const SEED = 20261121;
 const SRC = fileURLToPath(new URL("../../src/", import.meta.url));
@@ -65,7 +65,7 @@ describe("the cold-open game", () => {
     expect(TITLE_LOOK.hour).toBe(TITLE_HOUR);
     expect(TITLE_LOOK.weather.rain).toBeGreaterThan(0);
     expect(COLD_TOWN).toEqual({ windowLight: COLD_WINDOWS, look: TITLE_LOOK, people: false, armsAhead: false });
-    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light), keep: true }), stage)),");
+    expect(code("game/coldOpen/coldGame.ts")).toContain("renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep: true, heldWhile: () => stage.wayHeld !== false }), stage)),");
     // The town's part makes no people, outside or in the rooms, and no walkers, when asked for none; play's asks for them as before.
     expect(code("game/town/townParts.ts")).toContain("if (opts.people !== false) {");
     // Only ordinary outdoor play opts into the compact rain map.
@@ -86,72 +86,34 @@ describe("the cold-open game", () => {
     for (const key of Object.keys(EMPTY_GAME.audio())) expect(typeof (own as unknown as Record<string, unknown>)[key], key).toBe(typeof (EMPTY_GAME.audio() as unknown as Record<string, unknown>)[key]);
   });
 
-  it("starts in the bar's doorway facing out, with the renderer's first build there", () => {
+  it("starts at the dock's end facing the water, with the renderer's first build there", () => {
     const game = coldOpenGame(hooks());
     const start = game.startOf(SEED)!;
-    const { door } = coldOpening(SEED)!;
-    // In the doorway: its middle, a hull's breadth out of the wall's line, facing the street.
-    expect(Math.hypot(start.x - (door.x + door.nx * START_OUT), start.z - (door.z + door.nz * START_OUT))).toBeLessThan(0.01);
-    expect(Math.hypot(start.x - arriveOut(bar()).x, start.z - arriveOut(bar()).z)).toBeLessThan(1);
-    expect(Math.cos(start.yaw - Math.atan2(door.nx, door.nz))).toBeCloseTo(1, 9);
+    const dock = dockFor(SEED);
+    expect(start).toEqual({ x: dock.x, z: dock.z, yaw: dock.yaw });
     expect(start).toEqual(coldSpawn(SEED));
     // Not the detective's start at the municipal building.
     const office = townStart(SEED);
     expect(Math.hypot(start.x - office.x, start.z - office.z)).toBeGreaterThan(1);
   }, timeLimit(60_000));
 
-  it("plays its opening from the bar's doorway to the sidewalk facing home, her line from 0:03, the controls hers as it ends; calm, where it ends", () => {
+  it("plays its opening on the dock: the waking from the first frame, the sweep from 5.0 s, line 2 and the controls hers as it ends; calm, at 8.0 s", () => {
     const town = directorTown(SEED, walkGround(SEED));
-    const o = openingFor(SEED, false, town)!;
-    const { door, aim } = coldOpening(SEED)!;
-    expect(o.door).toEqual(door);
-    expect(door.width).toBe(bar().doorWidth);
-    const spawn = coldSpawn(SEED);
-    expect(o.keys[0]!.pos.x).toBeCloseTo(spawn.x, 9);
-    expect(o.keys[0]!.pos.z).toBeCloseTo(spawn.z, 9);
-    const stop = barExitStop(door, aim);
-    expect(o.keys.at(-1)!.pos).toEqual(stop.pos);
-    expect(o.keys.at(-1)!.look).toEqual(stop.look);
-    // Home: where it is looked at (a flat's middle at half its height), in sight from the start (its height too, for the last look's pitch).
+    const o = openingFor(SEED, false, town);
     const home = homeFor(SEED)!;
-    expect(home.seen).toBe(true);
-    expect(aim).toEqual({ x: home.aim.x, y: home.aim.y, z: home.aim.z });
-    // Her line from 0:03, her looks on its marks; the controls hers as its last word ends.
-    expect(o.lineAt).toBe(LINE_AT);
-    const said = HER_MANIFEST[0]!;
-    expect(o.handOver).toBeCloseTo(Math.max(barExitEnd(o.keys), LINE_AT + said.seconds - said.tail), 9);
-    expect(o.handOver).toBeGreaterThan(14);
-    expect(o.handOver).toBeLessThan(16);
-    // The red windows across the street, some in sight; the first look on the nearest of those.
-    const reds = redWindows(SEED, { x: stop.pos.x, y: door.y + 1.6, z: stop.pos.z }, town);
-    expect(reds.some((r) => r.seen)).toBe(true);
-    const first = barExitAt(o.keys, LINE_AT + HER_LINES[0]!.marks![0]!).look;
-    const nearest = redLookedAt(door, stop.pos, aim, reds)!;
-    // One a person looks at (in sight, 12 to 70 m off, lifted no more than 0.35 rad), across the street from the bar where one is, else on
-    // the way home where one is (the 25 worlds' test below), else the nearest of those anywhere. This bar faces the water, with none across,
-    // and none a person looks at lies toward home here: then the nearest of those anywhere.
-    const across = (r: { x: number; z: number }): number => (r.x - stop.pos.x) * door.nx + (r.z - stop.pos.z) * door.nz;
-    expect(reds.filter((r) => r.seen && across(r) > 0)).toEqual([]);
-    const eye = door.y + 1.6;
-    const off = (r: { x: number; z: number }): number => Math.hypot(r.x - stop.pos.x, r.z - stop.pos.z);
-    const homeward = (r: { x: number; z: number }): boolean => (r.x - stop.pos.x) * (aim.x - stop.pos.x) + (r.z - stop.pos.z) * (aim.z - stop.pos.z) > 0;
-    expect(reds.filter((r) => lookedAsAPerson(stop.pos, eye, r) && homeward(r))).toEqual([]);
-    expect(lookedAsAPerson(stop.pos, eye, nearest)).toBe(true);
-    expect(off(nearest)).toBeGreaterThanOrEqual(LOOK_NEAR);
-    expect(Math.abs(Math.atan2(nearest.y - eye, off(nearest)))).toBeLessThanOrEqual(LOOK_LIFT);
-    for (const r of reds) if (lookedAsAPerson(stop.pos, eye, r)) expect(off(r)).toBeGreaterThanOrEqual(off(nearest));
-    expect(Math.cos(first.yaw - Math.atan2(nearest.x - stop.pos.x, nearest.z - stop.pos.z))).toBeCloseTo(1, 9);
-    // Calm: no steps and no looks: where the script ends, facing home, from the first frame; and put there.
-    const calm = openingFor(SEED, true, town)!;
-    expect(calm.keys).toEqual([{ at: 0, pos: stop.pos, look: stop.look }]);
-    expect(calm.handOver).toBeCloseTo(o.handOver, 9);
-    expect(coldSpawn(SEED, true)).toEqual({ x: stop.pos.x, z: stop.pos.z, yaw: stop.look.yaw });
-  }, timeLimit(120_000));
-
-  it("faces along the way home: the route from the bar's door to the porch light", () => {
-    const home = homeFor(SEED)!;
-    expect(home).not.toBeNull();
-    expect(coldStart(SEED)).toEqual(home.start);
+    expect(o.home).toEqual(home);
+    // She wakes looking out to sea, along the dock's facing.
+    expect(o.keys[0]!.at).toBe(0);
+    expect(Math.cos(o.keys[0]!.look.yaw - dockFor(SEED).yaw)).toBeCloseTo(1, 9);
+    expect(o.line1At).toBe(LINE1_AT);
+    expect(o.sweepAt).toBe(SWEEP_AT);
+    expect(o.sweep).not.toBeNull();
+    expect(o.line2At).toBeCloseTo(SWEEP_AT + sweepEnd(o.sweep!), 9);
+    expect(o.handOver).toBe(o.line2At);
+    // Calm: no sweep; she turns to home, line 2 and the controls hers at 8.0 s.
+    const calm = openingFor(SEED, true, town);
+    expect([calm.sweepAt, calm.sweep, calm.line2At, calm.handOver]).toEqual([null, null, CALM_END, CALM_END]);
+    expect(coldSpawn(SEED)).toEqual(home.start);
   }, timeLimit(120_000));
 
   it("plays its own wire: the walk's, with its own spawn and no presses", () => {
@@ -164,156 +126,33 @@ describe("the cold-open game", () => {
   });
 });
 
-describe("the opening's last look and its zoom, on real towns", () => {
-  /** The eye's height at the opening's stop, and the angle under the level from it to a point. */
-  const eyeY = (seed: number): number => coldOpening(seed)!.door.y + 1.6;
-
-  it("pitches the last look to home's middle on the towns where it stands nearest her (seeds 20 and 6), so the zoom keeps it in frame", () => {
-    for (const seed of [20, 6]) {
-      const home = homeFor(seed)!;
-      expect(home.seen, `seed ${seed}`).toBe(true);
-      expect(home.kind, `seed ${seed}`).toBe("flat");
-      const o = openingFor(seed, false, directorTown(seed, walkGround(seed)))!;
-      const stop = o.keys.at(-1)!.pos;
-      const want = Math.atan2(-(home.aim.y - eyeY(seed)), Math.hypot(home.aim.x - stop.x, home.aim.z - stop.z));
-      // A flat 65 and 97 m off, where none qualifies 150 m off or more, its middle at half its height: looked up at (0.04 rad up and more).
-      expect(want, `seed ${seed}`).toBeLessThan(-0.035);
-      expect(o.keys.at(-1)!.look.pitch, `seed ${seed}`).toBeCloseTo(want, 9);
-      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(home.aim.x - stop.x, home.aim.z - stop.z), 9);
-      // The zoom on it, its lens a push in, its middle at the middle of the frame.
-      expect(o.zoom!.lens, `seed ${seed}`).toBeLessThanOrEqual(FLAT_LENS_MOST);
-      expect(o.zoom!.lens, `seed ${seed}`).toBeGreaterThan(ZOOM.lens);
-    }
-  }, timeLimit(240_000));
-
-  it("where home is out of sight (seeds 3 and 10), pushes in along the route's first stretch and ends her look there; calm, no zoom", () => {
-    for (const seed of [3, 10]) {
-      const home = homeFor(seed)!;
-      expect(home.seen, `seed ${seed}`).toBe(false);
-      const town = directorTown(seed, walkGround(seed));
-      const o = openingFor(seed, false, town)!;
-      const { aim } = coldOpening(seed)!;
-      const stop = o.keys.at(-1)!.pos;
-      // The aim is the end of the route's first stretch: a point on the route, at least `FACE_ALONG` along it, every point of the route
-      // before it from there within `STRETCH_TURN` of the way to it from the stop, and no further than `STRETCH_MOST`.
-      const pts = home.route.pts;
-      let along = -1;
-      for (let s = 0; s <= home.route.length + 1e-6; s += 0.5) {
-        const p = pointAlong(pts, s);
-        if (Math.hypot(p.x - aim.x, p.z - aim.z) < 0.6) along = s;
-      }
-      expect(along, `seed ${seed}`).toBeGreaterThanOrEqual(FACE_ALONG - 0.5);
-      expect(along, `seed ${seed}`).toBeLessThanOrEqual(STRETCH_MOST + 0.5);
-      const first = pointAlong(pts, FACE_ALONG);
-      const way = Math.atan2(first.x - stop.x, first.z - stop.z);
-      for (let s = FACE_ALONG; s <= along - 1; s += 2) {
-        const p = pointAlong(pts, s);
-        const off = Math.abs(Math.atan2(Math.sin(Math.atan2(p.x - stop.x, p.z - stop.z) - way), Math.cos(Math.atan2(p.x - stop.x, p.z - stop.z) - way)));
-        expect(off, `seed ${seed}, ${s} m`).toBeLessThanOrEqual(STRETCH_TURN + 1e-9);
-      }
-      // Her look ends there, level with an eye over the ground there.
-      expect(o.keys.at(-1)!.look.yaw, `seed ${seed}`).toBeCloseTo(Math.atan2(aim.x - stop.x, aim.z - stop.z), 9);
-      expect(aim.y, `seed ${seed}`).toBeCloseTo(walkGround(seed).heightAt(aim.x, aim.z) + 1.6, 9);
-      // The zoom pushes in on it, framing 40 m at its distance, from the turn's end to her line's end.
-      const d = Math.hypot(aim.x - stop.x, aim.z - stop.z);
-      expect(o.zoom, `seed ${seed}`).not.toBeNull();
-      expect(o.zoom!.lens, `seed ${seed}`).toBeCloseTo(Math.min(1.4, Math.max(ZOOM.lens, 2 * Math.atan(20 / d))), 12);
-      expect(o.zoom!.at).toBeCloseTo(LINE_AT + HER_LINES[0]!.marks![2]!, 12);
-      expect(o.zoom!.full).toBeCloseTo(LINE_AT + openingEnds()!, 12);
-      // Calm: no steps, no looks and no zoom.
-      expect(openingFor(seed, true, town)!.zoom, `seed ${seed}`).toBeNull();
-    }
-    expect(openingFor(SEED, true, directorTown(SEED, walkGround(SEED)))!.zoom).toBeNull();
-  }, timeLimit(300_000));
-});
-
-describe("the red windows her first look finds, on real towns", () => {
+describe("the red windows kept for the scene, on real towns", () => {
   const SEEDS_ALL = [...Array.from({ length: 24 }, (_, i) => i + 1), 20261121];
 
-  it("over world seeds 1 to 24 and the game's: a red window in sight, across the street wherever one stands there, else on the way home wherever one a person looks at lies there; a third of the town's red overall where it can be", () => {
-    const counts: string[] = [];
-    const noneHomeward: number[] = [];
+  it("over world seeds 1 to 24 and the game's: the circle kept whole about the dock's start, a third of the town's red overall where it can be", () => {
     for (const seed of SEEDS_ALL) {
-      const town = directorTown(seed, walkGround(seed));
-      const { door, aim } = coldOpening(seed)!;
-      const stop = barExitStop(door, aim).pos;
-      const eye = { x: stop.x, y: door.y + 1.6, z: stop.z };
-      const scene = sceneRedFor(seed)!;
-      const reds = redWindows(seed, eye, town);
-      const first = redLookedAt(door, stop, aim, reds);
-      // A red window, in sight.
-      expect(first, `seed ${seed}`).not.toBeNull();
-      expect(first!.seen, `seed ${seed}`).not.toBe(false);
-      // On every one of these towns, one a person looks at: 12 to 70 m off, lifted no more than 0.35 rad.
-      expect(lookedAsAPerson(stop, eye.y, first!), `seed ${seed}`).toBe(true);
-      // Across the street wherever any window or shop's glass stands there in sight of her.
-      const acrossOf = (r: { x: number; z: number }): boolean => (r.x - stop.x) * door.nx + (r.z - stop.z) * door.nz > 0;
-      const across = acrossOf(first!);
-      if (scene.acrossThere) expect(across, `seed ${seed}`).toBe(true);
-      // Else on the way home (toward home's aim from her stop), the nearest such, wherever one a person looks at lies that way.
-      const homeward = (r: { x: number; z: number }): boolean => (r.x - stop.x) * (aim.x - stop.x) + (r.z - stop.z) * (aim.z - stop.z) > 0;
-      const off = (r: { x: number; z: number }): number => Math.hypot(r.x - stop.x, r.z - stop.z);
-      const gentle = reds.filter((r) => lookedAsAPerson(stop, eye.y, r));
-      const home = gentle.filter(homeward);
-      if (!gentle.some(acrossOf)) {
-        if (home.length === 0) noneHomeward.push(seed);
-        else {
-          expect(homeward(first!), `seed ${seed}`).toBe(true);
-          expect(off(first!), `seed ${seed}`).toBe(Math.min(...home.map(off)));
-        }
-      }
-      // The circle kept whole is the look's reach about her stop, and the taper past it; everything lit in play in the reach is red.
-      expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([stop.x, stop.z, RED_REACH + KEEP_TAPER]);
+      const dock = dockFor(seed);
+      const scene = sceneRedFor(seed);
+      // The circle kept whole is the look's reach about where she wakes, and the taper past it.
+      expect([scene.keep.x, scene.keep.z, scene.keep.radius]).toEqual([dock.x, dock.z, RED_REACH + KEEP_TAPER]);
       const c = scene.counts;
       expect(c.now, `seed ${seed}`).toBe(c.kept + c.past + c.forced);
       // A third overall where the circle leaves room for it (the windows past it kept by on-step, a scatter: within a twentieth).
       if (c.kept <= c.all / 3) expect(Math.abs(c.kept + c.past - c.all / 3), `seed ${seed}`).toBeLessThanOrEqual(c.all / 20);
       else expect(c.past, `seed ${seed}`).toBe(0);
       expect(c.forced, `seed ${seed}`).toBeLessThanOrEqual(3);
-      counts.push(`${seed}: ${c.before} -> ${c.now} of ${c.all} (circle ${c.kept}, forced ${c.forced}${scene.acrossThere ? "" : ", nothing across"})`);
     }
-    expect(counts).toHaveLength(25);
-    // The worlds where no red window a person looks at lies toward home: there the look turns to the nearest such in any direction.
-    expect(noneHomeward).toEqual([2, 3, 10, 20261121]);
   }, timeLimit(180_000));
 
-  it("lights the nearest windows across the street red where none is red in sight there, two at least where two stand there", () => {
+  it("lights the nearest windows in her sight from the dock red where none is red there, two at least where two stand there", () => {
     for (const seed of SEEDS_ALL) {
-      const scene = sceneRedFor(seed)!;
+      const scene = sceneRedFor(seed);
       if (scene.counts.forced === 0) continue;
       expect(scene.keep.forced.length, `seed ${seed}`).toBe(scene.counts.forced);
       expect(scene.counts.forced, `seed ${seed}`).toBeGreaterThanOrEqual(Math.min(2, scene.candidates));
       for (const p of scene.keep.forced) expect(p.depth, `seed ${seed}`).toBeGreaterThan(0);
     }
   }, timeLimit(180_000));
-
-  it("ends the way's first stretch at the last point her eye sees, as well as at its first corner", () => {
-    // A straight way east from the stop, 200 m long: by the corner rule alone it runs to `STRETCH_MOST`.
-    const pts = [0, 0, 200, 0];
-    expect(stretchEnd(pts, 200, { x: 0, z: 0 })!.x).toBeCloseTo(STRETCH_MOST, 9);
-    // A building stands across it from 70 m: the stretch ends short of it.
-    const end = stretchEnd(pts, 200, { x: 0, z: 0 }, (p) => p.x < 70)!;
-    expect(end.x).toBeLessThan(70);
-    expect(end.x).toBeGreaterThan(69);
-  });
-
-  it("ends a hidden home's stretch where her eye still sees it (seeds 3, 10 and 23): no building stands in the zoom's middle", () => {
-    for (const seed of [3, 10, 23]) {
-      expect(homeFor(seed)!.seen, `seed ${seed}`).toBe(false);
-      const ground = walkGround(seed);
-      const { door, aim } = coldOpening(seed)!;
-      const stop = barExitStop(door, aim).pos;
-      const sky = townSkyline(seed, ground);
-      expect(sightBlocked(sky, stop.x, door.y + 1.6, stop.z, aim.x, aim.y!, aim.z), `seed ${seed}`).toBe(false);
-      // And every point of the way to it.
-      const home = homeFor(seed)!;
-      for (let s = FACE_ALONG; s <= home.route.length; s += 2) {
-        const p = pointAlong(home.route.pts, s);
-        if (Math.hypot(p.x - stop.x, p.z - stop.z) >= Math.hypot(aim.x - stop.x, aim.z - stop.z) - 0.5) break;
-        expect(sightBlocked(sky, stop.x, door.y + 1.6, stop.z, p.x, ground.heightAt(p.x, p.z) + 1.6, p.z), `seed ${seed}, ${s} m`).toBe(false);
-      }
-    }
-  }, timeLimit(600_000));
 });
 
 describe("the cold open's rain", () => {
@@ -347,16 +186,17 @@ describe("the cold open's rain", () => {
 });
 
 describe("the cold-open world", () => {
-  it("has no car, spawns the walker at the bar's door, and opens no door to a press", () => {
+  it("has no car, spawns the walker at the dock's end, and opens no door to a press", () => {
     const base = worldFor(SEED);
     const world = createColdWorld(base.forest, true);
     expect(world.state.cars).toEqual([]);
     // The play world made for the same seed still has its car.
     expect(base.state.cars.length).toBe(1);
     const at = COLD_RULES.spawn(world);
+    const start = coldSpawn(SEED);
+    expect(Math.hypot(at.pos.x - start.x, at.pos.z - start.z)).toBeLessThan(1e-9);
+    expect(at.yaw).toBe(start.yaw);
     const door = arriveOut(bar());
-    expect(Math.hypot(at.pos.x - door.x, at.pos.z - door.z)).toBeLessThan(12);
-    expect(at.yaw).toBeCloseTo(coldSpawn(SEED).yaw, 9);
     const p = addPlayer(world, COLD_RULES) as Walker;
     expect(Math.hypot(p.pos.x - at.pos.x, p.pos.z - at.pos.z)).toBeLessThan(1e-9);
     // A press at the bar's street door, which would take the detective in.
@@ -503,6 +343,52 @@ describe("the console's coldopen in a session", () => {
 describe("the cold-open side", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each(["fog", "caught"] as const)("plays one impact per death and returns to the dock or last light (%s)", cause => {
+    const { host } = fakeHost();
+    const impact = vi.fn();
+    host.ambient = { ...soundBus().ambient, coldMaster: () => null, coldImpact: impact } as never;
+    const seed = 1175766972;
+    host.seed = seed;
+    const ground = walkGround(seed);
+    const walk = new WalkHome(seed,directorTown(seed,ground),emptyStage(),false,0);
+    const h = hooks();
+    const side = createColdOpenSide(host as never,WALK_SIDE,h,{ director: () => walk, listeners: [] });
+    const me = walker();
+    const frame = state(0,new Map([[1,me]]));
+    const world = { state:frame, ground } as never;
+    const step = () => {
+      side.beforeSync(world,frame,1,.1);
+      side.afterSync(world,frame,1,me,null);
+    };
+    const dock = { ...coldSpawn(seed),yaw:-.35,pitch:.04 };
+    walk.dockLook = dock;
+    const light = { ...walk.refuges[0]!,index:0,yaw:.6,pitch:0 };
+    for (const at of [dock,light]) {
+      if ("index" in at) walk.checkpoint = light;
+      impact.mockClear();
+      if (cause === "fog") {
+        me.pos = { x:dock.x+100,y:0,z:dock.z+100 };
+        for (let i=0;i<13;i++) step();
+        expect(impact).not.toHaveBeenCalled();
+      } else {
+        me.pos = { x:dock.x+3,y:0,z:dock.z };
+        walk.hunt.phase = "caught";
+      }
+      step();
+      expect(walk.frozen).toBe(true);
+      expect(walk.death).toBe(cause);
+      expect(impact).toHaveBeenCalledWith(walk.calm);
+      for (let i=0;i<24;i++) step();
+      expect(impact).toHaveBeenCalledTimes(1);
+      expect(walk.opened && !walk.frozen && walk.returned).toBe(true);
+      expect(me.pos).toMatchObject({ x:at.x,z:at.z });
+      expect([me.yaw,me.pitch]).toEqual([at.yaw,at.pitch]);
+      expect(walk.hunt.phase).toBe("dormant");
+    }
+    expect(h.end).not.toHaveBeenCalled();
+    side.dispose();
+  });
+
   it("holds the hour: the day's clock never pushes a later one", () => {
     const { host, named } = fakeHost();
     const side = coldOpenGame(hooks()).side(host as never);
@@ -541,17 +427,19 @@ describe("the cold-open side", () => {
     expect(named("car")).toEqual([]);
   });
 
-  it("lets no press through: the interact and lamp bits are taken out of every command", () => {
+  it("lets no press through: the interact and lamp bits are taken out of every command; in the opening, her feet held from its first command", () => {
     const { host } = fakeHost();
     const side = coldOpenGame(hooks()).side(host as never);
     const sample: InputCommand = { seq: 4, moveX: 1, moveZ: -1, yaw: 0.2, pitch: 0.1, buttons: INTERACT_BIT | LAMP_BIT | 1024 };
     const out = side.command(sample, walker(), undefined as never);
     expect(out.buttons & (INTERACT_BIT | LAMP_BIT)).toBe(0);
     expect(out.buttons & 1024).toBe(1024);
-    expect([out.moveX, out.moveZ, out.yaw, out.pitch, out.seq]).toEqual([1, -1, 0.2, 0.1, 4]);
-    // Play's own walk and sprint: the axes and Sprint (the engine's button 8) pass as they came, at no pace of the scene's own.
+    // The opening is read on the first command: her feet held, her look the waking script's (the sea, the dock's facing), Sprint taken out.
+    expect([out.moveX, out.moveZ, out.seq]).toEqual([0, 0, 4]);
+    expect(Math.cos(out.yaw - dockFor(host.seed).yaw)).toBeCloseTo(1, 9);
     const sprint: InputCommand = { seq: 5, moveX: 0.4, moveZ: 1, yaw: 0, pitch: 0, buttons: 8 };
-    expect(side.command(sprint, walker(), undefined as never)).toEqual(sprint);
+    expect(side.command(sprint, walker(), undefined as never).buttons & 8).toBe(0);
+    // Play's own walk and sprint pass as they came once the controls are hers (`openingSide.test.ts`).
   });
 
   it("answers none of the detective's console words", () => {
@@ -589,7 +477,7 @@ describe("the cold-open side", () => {
     const director = createVisits(town, { stage: emptyStage() });
     const heard: ColdBeat[] = [];
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { director: () => director, listeners: [(b) => void heard.push(b)] });
-    const me = { ...walker(), pos: { ...coldStart(SEED), y: 0 } as Walker["pos"] };
+    const me = { ...walker(), pos: { ...coldSpawn(SEED), y: 0 } as Walker["pos"] };
     const players = new Map([[1, me]]);
     // The camera at her eye.
     (host.renderer as unknown as { cameraPosition(): { x: number; y: number; z: number } }).cameraPosition = () => ({ x: me.pos.x, y: walkGround(SEED).heightAt(me.pos.x, me.pos.z) + 1.6, z: me.pos.z });
@@ -608,8 +496,11 @@ describe("the cold-open side", () => {
     expect(director.state().played).toBeCloseTo(16, 6);
     expect(heard).toEqual([]);
     expect(VISITS[0]!.at).toBe(20);
-    run(60);
+    // The first visit within its search (`visits.ts`: its own terms for `searchFor`, then nearer, skipped only past 6 s): from the pier's
+    // seaward end the start now stands on, its own terms find no place on this world and the nearer search places it at 22.1 s.
+    run(100);
     expect(heard.map((b) => b.kind)).toContain("visit");
+    expect(director.state().record[0]?.at).toBeGreaterThanOrEqual(VISITS[0]!.at);
     side.dispose();
   });
 
@@ -1065,10 +956,12 @@ describe("the scene's sound in its session", () => {
     const s = scripted();
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...s.scene, page, gutter: () => ({ x: 4, z: -2 }) });
     expect(log).toEqual([]);
-    for (let i = 0; i < COLD_RENDERS.length + 3; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    for (let i = 0; i < WALK_RENDERS.length + 3; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
     expect(log.slice(0, 4)).toEqual(["coldStart", "unlock", "page.open", "coldGutterAt 4 -2"]);
     const jobs = log.filter((l) => l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard");
-    expect(jobs).toEqual(COLD_RENDERS.map((r) => (r.kind === "scene" ? `coldPrepare ${r.job}` : r.kind === "motif" ? `prepareMotif ${r.variant}` : "page.prepareCard")));
+    expect(jobs).not.toContain("coldPrepare breathSettled");
+    expect(jobs).not.toContain("coldPrepare breathFrightened");
+    expect(jobs).toEqual(WALK_RENDERS.map((r) => (r.kind === "scene" ? `coldPrepare ${r.job}` : r.kind === "motif" ? `prepareMotif ${r.variant}` : "page.prepareCard")));
     expect(log.filter((l) => l === "coldStart" || l === "unlock").length).toBe(2);
     side.dispose();
     expect(log.slice(-2)).toEqual(["coldEnd", "page.release"]);
@@ -1081,7 +974,7 @@ describe("the scene's sound in its session", () => {
     let left = 4;
     const spare = vi.fn(() => (log.push("spare"), --left > 0));
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted().scene, page, spare });
-    for (let i = 0; i < COLD_RENDERS.length; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    for (let i = 0; i < WALK_RENDERS.length; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
     expect([spare.mock.calls.length, log.filter((l) => l === "page.prepareCard").length]).toEqual([0, 1]);
     side.beforeSync(undefined as never, state(1), 1, 1 / 60);
     expect(spare).toHaveBeenCalledTimes(1);
@@ -1096,7 +989,7 @@ describe("the scene's sound in its session", () => {
     const { host } = fakeHost();
     host.ambient = { ...ambient, coldRoar: () => undefined } as never;
     const spare = vi.fn(() => true);
-    const catchAt = COLD_RENDERS.length + 3;
+    const catchAt = WALK_RENDERS.length + 3;
     const side = createColdOpenSide(host as never, WALK_SIDE, hooks(), { ...scripted({ [catchAt]: [{ kind: "catch", x: 5, z: 6 }] }).scene, page, spare });
     const players = new Map([[1, walker()]]);
     const frame = (i: number): void => {
@@ -1135,7 +1028,7 @@ describe("the scene's sound in its session", () => {
     at.waiting = 1;
     modelsAhead.began();
     const frames = (n: number) => { for (let i = 0; i < n; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60); };
-    frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
+    frames((WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2);
     // Its own queue is done, but the clip is not in: not yet.
     expect(log.filter((l) => l === "page.prepareCard").length).toBe(1);
     expect(ask).not.toHaveBeenCalled();
@@ -1170,7 +1063,7 @@ describe("the scene's sound in its session", () => {
     const t = loading();
     // A model for the drive in still fetched ahead the whole time: no part of the scene's own loading.
     modelsAhead.began();
-    t.frames((COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2);
+    t.frames((WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2);
     expect(t.loaded).not.toHaveBeenCalled();
     t.at.waiting = 0;
     t.frames(FILES_LOOK_FRAMES);
@@ -1196,7 +1089,7 @@ describe("the scene's sound in its session", () => {
     const t = loading();
     t.at.waiting = t.at.baking = 0;
     t.forestIn();
-    for (let i = 0; i < 2 * (COLD_RENDERS.length + FILES_LOOK_FRAMES); i++) {
+    for (let i = 0; i < 2 * (WALK_RENDERS.length + FILES_LOOK_FRAMES); i++) {
       t.frames(1);
       await Promise.resolve();
     }
@@ -1215,12 +1108,12 @@ describe("the scene's sound in its session", () => {
     t.at.clip = true;
     t.forestIn();
     // Frames are the page's own turns: the forest's word is heard between them.
-    for (let i = 0; i < 2 * (COLD_RENDERS.length + FILES_LOOK_FRAMES); i++) {
+    for (let i = 0; i < 2 * (WALK_RENDERS.length + FILES_LOOK_FRAMES); i++) {
       t.frames(1);
       await Promise.resolve();
     }
     const jobs = t.log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
-    expect(jobs.length).toBe(COLD_RENDERS.length);
+    expect(jobs.length).toBe(WALK_RENDERS.length);
     expect(t.loaded).toHaveBeenCalledTimes(1);
     expect(t.log.indexOf("loaded")).toBeGreaterThan(jobs.at(-1)!);
     t.side.dispose();
@@ -1228,9 +1121,9 @@ describe("the scene's sound in its session", () => {
 
   it("asks for it only after the last of its own queue's jobs, however early the rest is in", () => {
     const { side, log } = asking({ ...scripted().scene, askWorld: () => void log.push("ask") });
-    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
+    for (let i = 0; i < (WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i), 1, 1 / 60);
     const jobs = log.map((l, k) => (l.startsWith("coldPrepare") || l.startsWith("prepareMotif") || l === "page.prepareCard" ? k : -1)).filter((k) => k >= 0);
-    expect(jobs.length).toBe(COLD_RENDERS.length);
+    expect(jobs.length).toBe(WALK_RENDERS.length);
     expect(log.filter((l) => l === "ask").length).toBe(1);
     expect(log.indexOf("ask")).toBeGreaterThan(jobs.at(-1)!);
     side.dispose();
@@ -1242,7 +1135,7 @@ describe("the scene's sound in its session", () => {
     h.party.mockImplementation(() => true);
     const { side } = asking({ ...scripted().scene, askWorld: ask }, h);
     const alone = new Map([[1, walker()]]);
-    for (let i = 0; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
+    for (let i = 0; i < (WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) side.beforeSync(undefined as never, state(i, alone), 1, 1 / 60);
     expect(ask).not.toHaveBeenCalled();
     // A peer in the session: the scene ends for the party, with no card; the party gone after that, it still never asks.
     side.beforeSync(undefined as never, state(1, new Map([[1, walker()], [2, walker()]])), 1, 1 / 60);
@@ -1272,7 +1165,7 @@ describe("the scene's sound in its session", () => {
       expect(ask).toHaveBeenCalledTimes(1);
       expect(AWAY_TIMES.worldAskedLate).toBeDefined();
       at.waiting = 0;
-      for (let i = 4; i < (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) frame(i);
+      for (let i = 4; i < (WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2; i++) frame(i);
       expect(ask).toHaveBeenCalledTimes(1);
       side.dispose();
     } finally {
@@ -1284,7 +1177,7 @@ describe("the scene's sound in its session", () => {
     vi.useFakeTimers();
     try {
       const ask = vi.fn();
-      const catchAt = (COLD_RENDERS.length + FILES_LOOK_FRAMES) * 2;
+      const catchAt = (WALK_RENDERS.length + FILES_LOOK_FRAMES) * 2;
       const { side } = asking({ ...scripted({ [catchAt]: [{ kind: "catch", x: 5, z: 6 }] }).scene, askWorld: ask }, hooks(), true);
       const players = new Map([[1, walker()]]);
       for (let i = 0; i <= catchAt + 5; i++) {

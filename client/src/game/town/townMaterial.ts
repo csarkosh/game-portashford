@@ -86,6 +86,7 @@ import { RED_FILM_PANE, RED_PANE_COVER, RANKED_SEED } from "./playRed.js";
 import windowLightSource from "./shaders/townWindowLight.wgsl?raw";
 import roomLightSource from "./shaders/townRoomLight.wgsl?raw";
 import darkWindowsSource from "./shaders/townDarkWindows.wgsl?raw";
+import { STREET_CODE, streetFields } from "./watchLights.js";
 import homeWashSource from "./shaders/townHomeWash.wgsl?raw";
 import forcedRedSource from "./shaders/townForcedRed.wgsl?raw";
 import retroSource from "./shaders/townRetro.wgsl?raw";
@@ -966,6 +967,7 @@ export function townSurfaceCode(low: boolean, sign = false, ranked = false, set:
     sign ? "" : BLIND_CODE,
     WIRE_CODE,
     sign ? "" : HOME_WASH_CODE,
+    sign || night ? "" : STREET_CODE,
     LAMP_CODE,
     ...(sign || night ? [] : [CAR_ROAD_CODE]),
     RETRO_CODE,
@@ -1282,6 +1284,7 @@ export type TownReady = {
 
 export function emptyTownReady(): TownReady {
   const r: TownReady = {
+    ...streetFields(),
     townReady: [0], townHour: [12], townGlow: [1], townDay: [1], townWindowLight: [0, 0, 0, 0], townOtherLight: [1, 0, 0, 0], townKeep: [1, ON_STEPS, 0, 0], townKeepAt: [0, 0, 0, 0],
     carOrigin: [0, 0, 0, 0], carAxis: [0, 0, 0, 0],
     townWashA: [0, 0, 0, 0], townWashB: [0, 0, 0, 0], townWashC: [0, 0, 0, 0], townWashD: [0, 0, 0, 0], townLamps: [0], townDoors: [0], townKnocked: [0],

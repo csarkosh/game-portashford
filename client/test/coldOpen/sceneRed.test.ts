@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { glassBox, stretchEnd, upperBox, windowBox } from "../../src/game/coldOpen/coldWorld.js";
+import { glassBox, upperBox, windowBox } from "../../src/game/coldOpen/coldWorld.js";
 import { inForced } from "../../src/game/town/townMaterial.js";
 
 /**
@@ -81,13 +81,5 @@ describe("a shop's room lit red for the scene", () => {
     const raised = glassBox(XF, 2, 5, 0.45, 2.6, 11.5, 12);
     expect(inBox(raised, at(3.5, 11.5 + 2.5, 3))).toBe(true);
     expect(inBox(box, at(3.5, 11.5 + 2.5, 3))).toBe(false);
-  });
-});
-
-describe("the way's first stretch", () => {
-  it("is none where even its first point is hidden from her: there is nothing to zoom on", () => {
-    const pts = [0, 0, 200, 0];
-    expect(stretchEnd(pts, 200, { x: 0, z: 0 }, (p) => p.x > 30)).toBeNull();
-    expect(stretchEnd(pts, 200, { x: 0, z: 0 }, () => true)).not.toBeNull();
   });
 });

@@ -15,7 +15,7 @@ import { setLanguage, type Table } from "./tr.js";
 const TABLE_URLS = import.meta.glob("./tables/*.json", { query: "?url", import: "default", eager: true }) as Record<string, string>;
 
 function storageKey(): string {
-  return `${PORTASHTON_IDENTITY.storage}.language`;
+  return import.meta.env.BASE_URL === "/ascentfromdarkness/" ? "ascentfromdarkness.language" : `${PORTASHTON_IDENTITY.storage}.language`;
 }
 
 /** The language chosen in Settings, or null for none (the browser's, then). */

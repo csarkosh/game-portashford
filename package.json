@@ -23,6 +23,8 @@
     "gate": "node tools/gate.mjs",
     "build:admin": "npm exec -w client -- vite build --config vite.admin.config.ts",
     "deploy:client": "node tools/deploy/client.mjs",
+    "deploy:ascent": "node tools/deploy/client.mjs --ascent",
+    "verify:ascent": "node tools/deploy/verify.mjs --ascent",
     "deploy:downbelow": "node tools/deploy/client.mjs --downbelow",
     "verify:downbelow": "node tools/deploy/verify.mjs --downbelow",
     "deploy:admin": "node tools/deploy/admin.mjs",

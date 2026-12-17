@@ -5,6 +5,12 @@
  *
  * What an item is made of is its builder's (`bridgeGeometry.ts`, `jettyGeometry.ts`): arrays for the flat layer (drawn ahead of the terrain by the flat layer's depth steps, as the highway's cells are) and the standing
  * one, both the railroad's materials, wearing the air and the wet look.
+ *
+ * **Held places** (`hold`): a scripted camera's way, named before it flies it (the cold open's sweep, under the loading cover). Each item is
+ * streamed as though the camera stood at the nearer of its own place and the nearest held place: what is within `build` of the way is
+ * begun at once, at the level its nearest place wants, and kept while the places are held, so the frames that fly the way begin nothing
+ * new. `holding` counts what the held places want that is not built yet, for the loading to wait on. An item's distance to the held places
+ * is measured once, when they are named.
  */
 import { addToScene, disposeMeshGpu, removeFromScene, setMeshVisible, type Mesh } from "@babylonjs/lite";
 import type { ViewFrustumPlane } from "@csarkosh/engine/game/lite/cameraPose";
@@ -44,15 +50,22 @@ export type PartSpec<I> = {
   readonly low: PartReach;
 };
 
+/** A place on a scripted camera's way, on the ground's plane. */
+export type HeldPlace = { readonly x: number; readonly z: number };
+
 export type StreamedPart = {
   /** Each frame, with the view's planes: streams the items by the camera's place and shows their pieces in view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
+  /** Stream as though the camera also stood at each of `places` (a scripted camera's way), from now until it is called with null. */
+  hold(places: readonly HeldPlace[] | null): void;
+  /** How many items the held places want built that are not built yet (none while nothing is held). */
+  holding(): number;
   stats(): PartStats;
   dispose(): void;
 };
 
 type Piece = { mesh: Mesh; x: number; y: number; z: number; radius: number; shown: boolean; lean: boolean };
-type Held<I> = { item: I; lod: PartLod; pieces: Piece[]; vertices: number; triangles: number; bytes: number; owner: object | null; built: boolean };
+type Held<I> = { item: I; lod: PartLod; pieces: Piece[]; vertices: number; triangles: number; bytes: number; owner: object | null; built: boolean; held: number };
 
 /** The level an item wants at distance `d`, with `held` its present level giving it room. */
 export function partLodFor(d: number, held: PartLod | null, near: number): PartLod {
@@ -83,7 +96,14 @@ function boundsOf(positions: Float32Array): { x: number; y: number; z: number; r
 
 export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: PartSpec<I>, low: boolean): StreamedPart {
   const reach = low ? spec.low : spec.full;
-  const fresh = (item: I): Held<I> => ({ item, lod: 1, pieces: [], vertices: 0, triangles: 0, bytes: 0, owner: null, built: false });
+  /** The held places, and an item's distance to the nearest of them (Infinity with none). */
+  let places: readonly HeldPlace[] = [];
+  const heldDistance = (item: I): number => {
+    let d = Infinity;
+    for (let i = 0; i < places.length; i++) d = Math.min(d, spec.distance(item, (places[i] as HeldPlace).x, (places[i] as HeldPlace).z));
+    return d;
+  };
+  const fresh = (item: I): Held<I> => ({ item, lod: 1, pieces: [], vertices: 0, triangles: 0, bytes: 0, owner: null, built: false, held: heldDistance(item) });
   const held: Held<I>[] = spec.items.map(fresh);
   /** How many of `held` are the spec's own: the rest were named by `near` and are forgotten when let go. */
   const fixed = held.length;
@@ -104,7 +124,20 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
     s.bytes = 0;
   };
 
+  /**
+   * A job: its work (`make`), and where that throws, its item counted as built at `lod` all the same (the old level kept, or nothing drawn),
+   * so that nothing waits on it (`holding`, the loading's wait) and it is not begun again at that level; the error goes on to the scheduler.
+   */
   function* job(s: Held<I>, lod: PartLod): Slices {
+    try {
+      yield* make(s, lod);
+    } catch (e) {
+      if (s.owner !== null) Object.assign(s, { built: true, lod, owner: null });
+      throw e;
+    }
+  }
+
+  function* make(s: Held<I>, lod: PartLod): Slices {
     const arrays = yield* spec.build(s.item, lod);
     if (disposed || !held.includes(s)) return;
     const made: Piece[] = [];
@@ -162,7 +195,7 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
     }
     for (let i = 0; i < held.length; i++) {
       const s = held[i] as Held<I>;
-      const d = spec.distance(s.item, cx, cz);
+      const d = Math.min(spec.distance(s.item, cx, cz), s.held);
       if (d > reach.release) {
         if (s.built || s.owner !== null) drop(s);
         // An item named by `near` and let go is forgotten, so the list does not grow with the road.
@@ -205,6 +238,28 @@ export function createStreamedPart<I>(host: RenderHost, draw: RailDraw, spec: Pa
           }
         }
       }
+    },
+    hold(at) {
+      if (disposed) return;
+      places = at === null ? [] : at.slice();
+      // The items a part names by place, named for each held place too.
+      if (spec.near !== undefined) {
+        for (const p of places) {
+          const named = spec.near(p.x, p.z, reach.release);
+          for (let i = 0; i < named.length; i++) {
+            const item = named[i] as I;
+            if (!held.some((h) => h.item === item)) held.push(fresh(item));
+          }
+        }
+      }
+      for (const h of held) h.held = heldDistance(h.item);
+      // Begun now, not on the next frame: the loading waits on them.
+      stream(host.pose.x, host.pose.z);
+    },
+    holding() {
+      let n = 0;
+      for (const h of held) if (h.held <= reach.build && (!h.built || h.owner !== null)) n++;
+      return n;
     },
     stats() {
       const out: PartStats = { items: 0, meshes: 0, vertices: 0, triangles: 0, bytes: 0, pending: 0, byLod: [0, 0] };

@@ -635,6 +635,11 @@ export function createForestStream(host: RenderHost, draw: RailDraw, seed: numbe
       // After the towers, whose ask learns the tower cells the lights read.
       lights.seen(planes);
     },
+    hold(places) {
+      // The doors' leaves are not held: each is one small slab, begun when the camera comes near (`doorLeaves.ts`).
+      for (const part of [cabins, paths, towers, mines, trails, lights]) part.hold(places);
+    },
+    holding: () => cabins.holding() + paths.holding() + towers.holding() + mines.holding() + trails.holding() + lights.holding(),
     stats() {
       const a = cabins.stats();
       const b = paths.stats();

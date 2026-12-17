@@ -6,6 +6,7 @@ import { defineConfig } from "vitest/config";
 import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
 import { coastalWorld } from "./coastalWorld.mjs";
+import { ascentAssets } from "./ascentAssets.mjs";
 import { ShardSequencer } from "./test/setup/shards.js";
 
 /**
@@ -16,6 +17,7 @@ export function buildInputs(mode: string): Record<string, string> {
   const dir = dirname(fileURLToPath(import.meta.url));
   return {
     main: resolve(dir, "index.html"),
+    ...(mode === "ascent-film" ? { ascent: resolve(dir, "ascent-film.html") } : {}),
     ...(mode === "film" ? { title: resolve(dir, "title.html"), street: resolve(dir, "street.html") } : {}),
   };
 }
@@ -26,9 +28,11 @@ const loadSet = JSON.parse(
 ) as { low: string[]; medium: string[]; high: string[] };
 
 const downBelow = process.env.PORTASHTON_BASE === "/downbelow/";
-const preset = enginePreset({ loadManifest: { loadSet: downBelow ? { low: [], medium: [], high: [] } : loadSet } });
+const ascent = process.env.PORTASHTON_BASE === "/ascentfromdarkness/";
+const standalone = downBelow || ascent;
+const preset = enginePreset({ loadManifest: { loadSet: standalone ? { low: [], medium: [], high: [] } : loadSet } });
 // Preloading the complete code catalogue defeats the mine's on-demand imports.
-if (downBelow && preset.plugins) {
+if (standalone && preset.plugins) {
   preset.plugins = preset.plugins.filter(plugin =>
     !(plugin && typeof plugin === "object" && "name" in plugin && plugin.name === "engine-code-ahead"));
 }
@@ -40,14 +44,16 @@ export default defineConfig(({ mode }) => mergeConfig(
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from
     // import.meta.env.BASE_URL, so no route code spells the prefix. Development serves at the root,
     // so the dev URL is http://localhost:5174/.
-    plugins: [coastalWorld(), ...(downBelow ? [{
-      name: "downbelow-entry",
+    plugins: [coastalWorld(), ...(ascent ? [ascentAssets()] : []), ...(standalone ? [{
+      name: "standalone-entry",
       transformIndexHtml: {
         order: "pre" as const,
-        handler: (html: string) => html.replace("/src/main.ts", "/src/downbelow/main.ts")
+        handler: (html: string) => (ascent && process.env.VITE_ASCENT_PREVIEW === "1"
+          ? html.replace(/<script defer src="\/libs\/visits\/visits.min.js"[^>]*><\/script>/, "")
+          : html).replace("/src/main.ts", ascent ? "/src/ascent/main.ts" : "/src/downbelow/main.ts")
           .replace("width=device-width, initial-scale=1", "width=device-width, initial-scale=1, viewport-fit=cover")
-          .replace("There’s something haunting Port Ashford", "There's something down below")
-          .replace("A detective, a stretch of the Washington coast, and reports nobody believed.", "Follow the rails into an abandoned mine. Find your way back to the light."),
+          .replace("There’s something haunting Port Ashford", ascent ? "The Ascent from Darkness" : "There's something down below")
+          .replace("A detective, a stretch of the Washington coast, and reports nobody believed.", ascent ? "Three lights lead through a town of watching eyes. Find your way home." : "Follow the rails into an abandoned mine. Find your way back to the light."),
       },
     }] : [])],
     worker: { plugins: () => [coastalWorld()] },

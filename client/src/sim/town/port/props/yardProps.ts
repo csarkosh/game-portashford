@@ -153,7 +153,7 @@ function mailboxes(ctx: Context, out: Out): void {
 }
 
 /** The solid footprint a kind of gear takes. */
-function gearSize(kind: GearKind, n: number): [number, number] {
+export function gearSize(kind: GearKind, n: number): [number, number] {
   switch (kind) {
     case "pots": return [1.15, 1.15];
     case "buoys": return [0.9, 0.9];

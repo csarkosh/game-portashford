@@ -24,7 +24,7 @@ import type { MeshArrays } from "./meshBuilder.js";
 import { windowsEpoch } from "../../sim/roadside/windows.js";
 import { speedUnit } from "../units.js";
 import { BUILDING_STRIDE, B_HU, B_HV, B_X, B_Z, SITE_HIGHWAY, type Village } from "../../sim/villages/record.js";
-import { createStreamedPart, type PartReach, type PartStats, type StreamedPart } from "./streamedPart.js";
+import { createStreamedPart, type HeldPlace, type PartReach, type PartStats, type StreamedPart } from "./streamedPart.js";
 import type { RailDraw } from "./railParts.js";
 import { type DistanceUnit, villageBuildingSlices, villageGroundSlices, villageJunctionSlices } from "./villageGeometry.js";
 import { groundItemOf } from "./villageHighway.js";
@@ -135,6 +135,9 @@ function nearItems(seed: number, found: Found, x: number, z: number, reach: numb
 
 export type VillageStream = {
   seen(planes: readonly ViewFrustumPlane[]): void;
+  /** The held places of a scripted camera's way, handed to both its parts (`streamedPart.ts`). */
+  hold(places: readonly HeldPlace[] | null): void;
+  holding(): number;
   stats(): PartStats;
   dispose(): void;
 };
@@ -203,6 +206,11 @@ export function createVillageStream(host: RenderHost, draw: RailDraw, seed: numb
       detail.seen(planes);
       far.seen(planes);
     },
+    hold(places) {
+      detail.hold(places);
+      far.hold(places);
+    },
+    holding: () => detail.holding() + far.holding(),
     stats() {
       const a = detail.stats();
       const b = far.stats();

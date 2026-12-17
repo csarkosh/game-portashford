@@ -2,22 +2,24 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { timeLimit } from "@csarkosh/engine/testing/timeLimit";
 import { COLD_WINDOWS } from "../../src/game/coldOpen/coldWindows.js";
-import { LINE_AT, barExitAt, barExitStop, redLookedAt } from "../../src/game/coldOpen/barExit.js";
-import { HER_LINES } from "../../src/game/coldOpen/herLines.js";
+import { dockFor } from "../../src/game/coldOpen/dock.js";
+import { DOCK_RED_FAR, lookedAsAPerson } from "../../src/game/coldOpen/redLook.js";
+import { dockEyeY } from "../../src/game/coldOpen/wake.js";
 import { directorTown } from "../../src/game/coldOpen/coldTown.js";
-import { RED_REACH, coldOpening, openingFor, redWindows, sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
+import { RED_REACH, redWindows, sceneRedFor, openingFor } from "../../src/game/coldOpen/coldWorld.js";
 import { homeFor } from "../../src/game/coldOpen/home.js";
 import { buildingGeometry, buildingLitWindows } from "../../src/game/town/buildingGeometry.js";
 import { isClear, ledgerAside, noteFace, noteStanding, resetLedger, standClear } from "../../src/game/town/faceLedger.js";
 import { isNightCode, nightShare } from "../../src/game/town/hours.js";
 import { MeshBuilder, type MeshArrays } from "../../src/game/town/meshBuilder.js";
+import { townOpenings } from "../../src/game/town/airWindows.js";
 import { keptSteps } from "../../src/game/town/townMaterial.js";
 import { drawnBuildings, townGround } from "../../src/game/town/townGeometry.js";
 import { WINDOW_GLOW_MAX, darkGlow, darkRankOf, darkShareAt, onStepOf } from "../../src/game/town/windowNight.js";
 import { walkGround } from "../../src/sim/car/start.js";
 
 /**
- * The cold open's red windows near the bar are the town's own: what its model counts red within `RED_REACH` of her stop (where the circle
+ * The cold open's red windows near the dock's start (where she wakes) are the town's own: what its model counts red within `RED_REACH` of her stop (where the circle
  * kept whole keeps every lit window red) is what the drawing's geometry lights red there, and her first look turns to one the drawing lights
  * red (or to a place the scene lights red). The drawing's are read off its meshes as the town's material reads them (`townWindowLight.wgsl`): a
  * textured surface whose hours code is a night code and whose glow is above 0 and at most `WINDOW_GLOW_MAX` is a lit window, red where the
@@ -98,18 +100,38 @@ function drawnRed(seed: number): { x: number; y: number; z: number; d: number }[
   return red;
 }
 
-/** Her first look on a seed: the window it turns to, the pitch of the script's key on it (radians, up negative), and her stop and door. */
+/**
+ * Her first look on a seed (the town look of `openingFor`): the red window a person at the dock's start looks at, the pitch of the
+ * script's last key (radians, up negative), and her stop. Null where no window is one a person looks at (she then looks inland).
+ */
 function firstLook(seed: number) {
   const town = directorTown(seed, walkGround(seed));
-  const { door, aim } = coldOpening(seed)!;
-  const stop = barExitStop(door, aim).pos;
-  const look = redLookedAt(door, stop, aim, redWindows(seed, { x: stop.x, y: door.y + 1.6, z: stop.z }, town));
-  const keys = openingFor(seed, false, town)!.keys;
-  const at = LINE_AT + HER_LINES[0]!.marks![0]!;
-  return { look, pitch: barExitAt(keys, at).look.pitch, stop, door };
+  const dock = dockFor(seed);
+  const eye = dockEyeY(seed, dock);
+  const reds = redWindows(seed, { x: dock.x, y: eye, z: dock.z }, town, DOCK_RED_FAR).filter((r) => lookedAsAPerson(dock, eye, r, DOCK_RED_FAR));
+  const look = reds.length === 0 ? null : reds.reduce((a, c) => (Math.hypot(a.x - dock.x, a.z - dock.z) <= Math.hypot(c.x - dock.x, c.z - dock.z) ? a : c));
+  const pitch = openingFor(seed, false, town).keys.at(-1)!.look.pitch;
+  return { look, pitch, stop: { x: dock.x, z: dock.z } };
 }
 
-describe("the cold open's red windows near the bar", () => {
+/**
+ * Whether the model keeps a window red, read off the plan and not the drawing: a place the scene lights red (`forcedAt`), or a lit opening
+ * (the one within 0.6 m of it, its glass `RED_OUT` out of the wall) whose on-step is under the keep's at its distance from the keep's middle.
+ * For a window past the circle kept whole, where the drawing is not read.
+ */
+function modelKeeps(seed: number, w: { x: number; y: number; z: number }): boolean {
+  const scene = sceneRedFor(seed)!;
+  if (scene.forcedAt.some((p) => Math.hypot(p.x - w.x, p.y - w.y, p.z - w.z) < 1e-9)) return true;
+  const keep = scene.keep;
+  const open = townOpenings(seed).find((o) => o.dark !== true && Math.hypot(o.x - w.x, o.z - w.z) < 0.6 && Math.abs(o.y - w.y) < 0.6);
+  return open !== undefined && onStepOf(open.code) < keptSteps(Math.hypot(open.x - keep.x, open.z - keep.z), keep.radius, keep.litSteps);
+}
+
+/** How far from the town look the drawing's buildings are read where the dock's own circle holds too few (metres), and the face-ledger sample's radius. */
+const READ_REACH = 200;
+const LEDGER_REACH = 60;
+
+describe("the cold open's red windows near the dock", () => {
   it("are the drawing's: as many as its geometry lights within reach of her stop, and her first look turns to one of them", () => {
     const rows: string[] = [];
     let wrong = 0;
@@ -122,8 +144,11 @@ describe("the cold open's red windows near the bar", () => {
       const { look } = firstLook(seed);
       const forced = look !== null && scene.forcedAt.some((p) => Math.hypot(p.x - look.x, p.y - look.y, p.z - look.z) < 1e-9);
       const lit = look !== null && red.some((w) => Math.hypot(w.x - look.x, w.y - look.y, w.z - look.z) < 1.2);
-      rows.push(`seed ${seed}: the model's ${scene.counts.near}, the drawing's ${drawn}; first look ${look === null ? "none" : forced ? "a place lit red" : lit ? "a drawn red window" : "nothing drawn red"}`);
-      if (scene.counts.near !== drawn || look === null || !(forced || lit)) wrong++;
+      rows.push(`seed ${seed}: the model's ${scene.counts.near}, the drawing's ${drawn}; first look ${look === null ? "inland" : forced ? "a place lit red" : lit ? "a drawn red window" : "nothing drawn red"}`);
+      // Where no window is one a person looks at (most docks stand away from the town's lit fronts), she looks inland and there is none to find.
+      // A window past the circle kept whole is the model's (thinned by its on-step); the drawn count is read inside the circle only.
+      const past = look !== null && Math.hypot(look.x - scene.keep.x, look.z - scene.keep.z) > scene.keep.radius && modelKeeps(seed, look);
+      if (scene.counts.near !== drawn || (look !== null && !(forced || lit || past))) wrong++;
     }
     expect(wrong, rows.join("; ")).toBe(0);
   }, timeLimit(600_000));
@@ -138,7 +163,7 @@ describe("the cold open's red windows near the bar", () => {
     let listed = 0;
     for (const { b, role } of drawnBuildings(g.plan)) {
       const far = Math.hypot(g.anchor.x + b.centre.x - keep.x, g.anchor.z + b.centre.z - keep.z) - Math.hypot(b.halfAlong, b.halfAcross);
-      if (far > keep.radius + 1) continue;
+      if (far > READ_REACH) continue;
       resetLedger();
       const opens = buildingLitWindows(g, b, role).filter((w) => w.dark === true);
       resetLedger();
@@ -167,20 +192,23 @@ describe("the cold open's red windows near the bar", () => {
         if (glow > 0 && seen.has(i)) drawnRed++;
       });
     }
-    expect(listed).toBeGreaterThan(50);
+    expect(listed, `listed ${listed}, red ${listedRed}`).toBeGreaterThan(50);
     expect(listedRed).toBeGreaterThan(0);
     // Every never-lit window the CPU counts red is one the drawing carries its rank on, so the shader lights it.
     expect(drawnRed).toBe(listedRed);
   }, timeLimit(600_000));
 
-  it("are looked at as a person looks: on the worlds where the nearest red flat stands over her, her first look lifts at most 0.35 rad, 12 m or more off, to a window drawn red", () => {
+  it("are looked at as a person looks: on the worlds where a red window is in sight of the dock, her first look lifts at most 0.35 rad, 12 m or more off, to a window drawn red", () => {
     const rows: string[] = [];
     let wrong = 0;
-    for (const seed of [1, 5, 6, 11, 12, 14, 21, 20261121]) {
+    for (const seed of [8, 11, 21, 1, 12, 13]) {
       const red = drawnRed(seed);
       const { look, pitch, stop } = firstLook(seed);
       const d = look === null ? 0 : Math.hypot(look.x - stop.x, look.z - stop.z);
-      const lit = look !== null && red.some((w) => Math.hypot(w.x - look.x, w.y - look.y, w.z - look.z) < 1.2);
+      // A window the drawing lights red, a place the scene lights red, or one past the circle (read off the model, not the drawing).
+      const keep = sceneRedFor(seed)!.keep;
+      const past = look !== null && Math.hypot(look.x - keep.x, look.z - keep.z) > keep.radius && modelKeeps(seed, look);
+      const lit = look !== null && (past || red.some((w) => Math.hypot(w.x - look.x, w.y - look.y, w.z - look.z) < 1.2) || sceneRedFor(seed)!.forcedAt.some((p) => Math.hypot(p.x - look.x, p.y - look.y, p.z - look.z) < 1e-9));
       rows.push(`seed ${seed}: ${d.toFixed(1)} m, pitch ${pitch.toFixed(2)}${lit ? "" : ", nothing drawn red"}`);
       if (look === null || Math.abs(pitch) > 0.35 + 1e-9 || d < 12 || !lit) wrong++;
     }
@@ -191,7 +219,9 @@ describe("the cold open's red windows near the bar", () => {
     const seed = 20261121;
     const g = townGround(seed);
     const scene = sceneRedFor(seed)!;
-    const near = drawnBuildings(g.plan).filter(({ b }) => Math.hypot(g.anchor.x + b.centre.x - scene.keep.x, g.anchor.z + b.centre.z - scene.keep.z) < 60);
+    // About the window her look lands on (the dock's own surroundings are sparse).
+    const at = firstLook(seed).look ?? scene.keep;
+    const near = drawnBuildings(g.plan).filter(({ b }) => Math.hypot(g.anchor.x + b.centre.x - at.x, g.anchor.z + b.centre.z - at.z) < LEDGER_REACH);
     expect(near.length).toBeGreaterThan(10);
     const drawn = (plan: boolean): number => {
       resetLedger();

@@ -17,7 +17,7 @@
  */
 import {
   addToScene, createMeshFromData, createPbrMaterial, disposeMeshGpu, removeFromScene,
-  type Mesh, type SceneContext,
+  type MaterialPlugin, type Mesh, type SceneContext,
 } from "@babylonjs/lite";
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
@@ -43,7 +43,7 @@ function withoutCars<S extends RenderState<RenderPlayer>>(state: S): S {
 }
 
 /** `inner` (the town's part) with `staging` added and the cars left out. */
-export function streetPartsWith(inner: TownPart, staging: StreetStaging): TownPart {
+export function streetPartsWith(inner: TownPart, staging: StreetStaging, finish?: MaterialPlugin): TownPart {
   return (host) => {
     const town = inner(host);
     const made: Mesh[] = [];
@@ -66,7 +66,7 @@ export function streetPartsWith(inner: TownPart, staging: StreetStaging): TownPa
         const body = createMeshFromData(make.engine, CREATURE_MESH, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
         // Its colour is its corners' own: the material's is white.
         const skin = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, usePhysicalLightFalloff: true });
-        skin.plugins = [baseColourPlugin(), make.air()];
+        skin.plugins = [baseColourPlugin(), ...(finish ? [finish] : []), make.air()];
         body.material = skin;
         body.renderOrder = DRAW_ORDER.bodies;
         addToScene(make.scene, body);

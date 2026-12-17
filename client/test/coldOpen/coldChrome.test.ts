@@ -1,50 +1,19 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { engineFile } from "@csarkosh/engine/testing/engineFiles";
 import { asHtml, installStandInDom } from "@csarkosh/engine/testing/standInDom";
 import { COLD_BARE_CLASS, COLD_BARE_STYLE, createColdChrome } from "../../src/game/coldOpen/coldChrome.js";
 
 /** The scene's own style rule, scoped to a class on the body while the cold open or its card is up. */
 
 describe("the cold open's style rule", () => {
-  it("hides the game's pause button only where a mouse can hover, and only under the scene's class; never the mute", () => {
-    expect(COLD_BARE_STYLE).toContain("@media (hover: hover) and (pointer: fine)");
-    // The mute button is on every page and state.
+  it("hides nothing: Pause and the mute show in the cold open on every device; the class stays, as a hook", () => {
+    expect(COLD_BARE_STYLE).not.toContain(".pause");
     expect(COLD_BARE_STYLE).not.toContain(".mute");
-    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .walk-hud .pause`);
-    expect(COLD_BARE_STYLE).toContain("display: none");
-    // Nothing else is hidden: not the touch layer's own pause, the pause panel, the map or the lamp.
-    expect(COLD_BARE_STYLE).not.toMatch(/\.touch|pausemenu|\.mapbtn|\.lamp/);
-    // Every selector is under the class: a rule outside it would reach the detective's play.
-    for (const rule of COLD_BARE_STYLE.match(/[^{}]+\{[^}]*\}/g) ?? []) {
-      const selector = rule.replace(/@media[^{]*\{/, "").split("{")[0]!;
-      for (const one of selector.split(",")) if (one.trim() !== "") expect(one.trim().startsWith(`body.${COLD_BARE_CLASS} `)).toBe(true);
-    }
+    expect(COLD_BARE_STYLE).not.toContain("display: none");
+    expect(COLD_BARE_STYLE.trim()).toBe("");
   });
 
   it("names the body's class, which is the scene's own", () => {
     expect(COLD_BARE_CLASS).toBe("cold-open-bare");
-  });
-
-});
-
-/** The source of one of the engine's files, from the installed package. */
-const engineSource = (path: string): string => readFileSync(engineFile(path), "utf8");
-const gameSource = (path: string): string => readFileSync(fileURLToPath(new URL(`../../src/${path}`, import.meta.url)), "utf8");
-
-describe("the buttons the rule names, each by whose it is", () => {
-  it("the pause button is the game's own (`hud.ts`): it still has the class `pause` under `walk-hud`, and the rule names it", () => {
-    const hud = gameSource("hud.ts");
-    expect(hud).toContain('pause.className = "pause"');
-    expect(hud).toContain('root.className = "walk-hud"');
-    expect(hud).toContain(".walk-hud .pause {");
-    expect(COLD_BARE_STYLE).toContain(`body.${COLD_BARE_CLASS} .walk-hud .pause`);
-  });
-
-  it("the touch layer's own pause is the engine's, and the rule leaves it: it is the only way to pause on a touch screen", () => {
-    expect(engineSource("src/game/touchControls.ts")).toContain('pause.className = "pause"');
-    expect(COLD_BARE_STYLE).not.toContain(".touch");
   });
 });
 

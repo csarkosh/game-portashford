@@ -94,8 +94,12 @@ export function deckGeometry(g: TownGround, solid: Sink, d: Deck): void {
 }
 
 /** The decks of the plan that are drawn as decks: every one but the wharf's, whose surface is the street's own. */
+export function timberDeck(g: TownGround, d: Deck): boolean {
+  return d.kind !== "wharf" && (d.kind !== "apron" || !onQuay(g, d));
+}
+
 export function deckGeometryAll(g: TownGround, solid: Sink): void {
-  for (const d of g.plan.decks) if (d.kind !== "wharf" && (d.kind !== "apron" || !onQuay(g, d))) deckGeometry(g, solid, d);
+  for (const d of g.plan.decks) if (timberDeck(g,d)) deckGeometry(g, solid, d);
 }
 
 /** Whether an apron is a quay's (drawn by `quayGeometry`, flat on the made ground behind its wall): its middle lies on a quay's line, a half apron seaward of it. The boat basin's aprons are boardwalks on piles and are drawn here. */

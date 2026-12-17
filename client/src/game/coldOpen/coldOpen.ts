@@ -30,6 +30,8 @@ import type { SeenFlag } from "./seenFlag.js";
 
 /** What the cold-open game's session calls on the page: the catch has begun, and the scene is over; whether the page is in a party now; and where the session is. */
 export type ColdOpenHooks = {
+  /** Optional standalone session. The campaign has no second walker. */
+  journey?: ReturnType<typeof import("../../ascent/journey.js").journey>;
   catchBegun(): void;
   end(): void;
   /** The scene ends for a party the host is still looking at (the invite shown): straight to the detective's session, with no title card. */
@@ -42,6 +44,8 @@ export type ColdOpenHooks = {
 
 export type ColdOpenDeps<G> = {
   flag: SeenFlag;
+  /** Standalone play loops back to the title, without a campaign save or card. */
+  returnToTitle?: () => void;
   /** The cold open's game with the page's hooks: made once with no look (the scene as it is), and once for each named look a replay asks for. */
   cold(hooks: ColdOpenHooks, look?: ColdLookName): G;
   /** The detective's game: play's. */
@@ -98,7 +102,7 @@ export type ColdOpen<G> = {
 
 export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   /** The next launch is the cold open's. */
-  let due = false;
+  let due = !!deps.returnToTitle;
   /** The next launch, or the one now running, is the one the card is the opening of. */
   let driving = false;
   /** The scene's end has been called for the cold open now running. */
@@ -134,6 +138,13 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     if (ending || !due) return;
     ending = true;
     due = false;
+    if (deps.returnToTitle && !deps.party()) {
+      letGo();
+      deps.later(() => {
+        if (ending) deps.returnToTitle?.();
+      });
+      return;
+    }
     driving = !deps.party();
     letGo();
     const handOff = deps.handOff(() => {
@@ -162,7 +173,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
   const hooks: ColdOpenHooks = {
     catchBegun: () => {
       asked = false;
-      deps.flag.mark();
+      if (!deps.returnToTitle) deps.flag.mark();
     },
     started() {
       if (due) deps.chrome.on();
@@ -170,7 +181,8 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
     stopped() {
       // A session that goes with the scene not ended (Back, coldopen, a failed start) leaves nothing bare; one that ends it leaves the card, which does.
       if (!ending) deps.chrome.off();
-    },     end,
+    },
+    end,
     endBare,
     party: () => deps.party(),
   };
@@ -203,16 +215,18 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       look = null;
       // `coldskip` wins over the Settings row's queued replay (the row's clear of the flag, and `asked`, stand: the next Play without the
       // switch plays the opening), and does not touch `coldopen` typed in a session, which is `replay`.
-      due = !deps.party() && !deps.flag.seen() && deps.skip?.() !== true;
+      due = !deps.party() && (!!deps.returnToTitle || (!deps.flag.seen() && deps.skip?.() !== true));
       return due;
     },
     left() {
+      ending = false;
       deps.over?.();
       due = false;
       driving = false;
       letGo();
     },
     opening() {
+      if (deps.returnToTitle && !ending && !deps.party()) due = true;
       deps.over?.();
       const handOff = pending;
       pending = null;
@@ -238,7 +252,7 @@ export function createColdOpen<G>(deps: ColdOpenDeps<G>): ColdOpen<G> {
       return true;
     },
     offer() {
-      if (deps.party()) return null;
+      if (deps.returnToTitle || deps.party()) return null;
       if (deps.flag.seen()) return "seen";
       return asked ? "queued" : null;
     },

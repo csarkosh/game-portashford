@@ -1,10 +1,6 @@
 import "../../src/terrain.js";
 import { describe, expect, it, vi } from "vitest";
 import { coldOpenGame } from "../../src/game/coldOpen/coldGame.js";
-import { COLD_WINDOWS } from "../../src/game/coldOpen/coldWindows.js";
-import { sceneRedFor } from "../../src/game/coldOpen/coldWorld.js";
-import { homeFor } from "../../src/game/coldOpen/home.js";
-import { redWindowLights } from "../../src/game/town/airWindows.js";
 import { newRide } from "../../src/sim/car/rules.js";
 import { newInside } from "../../src/sim/inside/rooms.js";
 import { newNeeds } from "../../src/sim/needs/needs.js";
@@ -33,7 +29,7 @@ function host() {
 }
 
 describe("the cold open's fog and light in the air", () => {
-  it("sets the fog and the red windows' lights at the first frame with a player, and clears both when disposed", () => {
+  it("sets the weather mist without duplicating the window beams over the banks", () => {
     const { host: h, setMist, setAirLights } = host();
     const side = coldOpenGame(hooks()).side(h as never);
     side.atRest();
@@ -41,11 +37,8 @@ describe("the cold open's fog and light in the air", () => {
     expect(setMist).not.toHaveBeenCalled();
     side.afterSync(undefined as never, state(1, new Map([[1, walker()]])), 1, walker(), null);
     side.afterSync(undefined as never, state(2, new Map([[1, walker()]])), 1, walker(), null);
-    expect(setMist.mock.calls).toEqual([[0.3]]);
-    const lights = redWindowLights(SEED, COLD_WINDOWS, sceneRedFor(SEED)?.keep ?? null, homeFor(SEED)?.building);
-    expect(lights.length).toBeGreaterThan(0);
-    expect(setAirLights).toHaveBeenCalledTimes(1);
-    expect(setAirLights.mock.calls[0]?.[0]).toBe(lights);
+    expect(setMist.mock.calls).toEqual([[0.48]]);
+    expect(setAirLights.mock.calls).toEqual([[null]]);
     side.dispose();
     expect(setMist).toHaveBeenLastCalledWith(null);
     expect(setAirLights).toHaveBeenLastCalledWith(null);

@@ -80,6 +80,11 @@ export const COLD_RENDERS: readonly ColdRender[] = Object.freeze([
   scene("creak5"),
 ]);
 
+// Preparing a breath starts an endless loop. Omit both jobs from the
+// standalone walk, including the worker request and main-thread fallback.
+export const WALK_RENDERS = Object.freeze(COLD_RENDERS.filter(r =>
+  r.kind !== "scene" || (r.job !== "breathSettled" && r.job !== "breathFrightened")));
+
 /** A job's name, for a test or a log: `scene:<job>`, `motif:<variant>`, or `card`. */
 export function renderName(r: ColdRender): string {
   return r.kind === "scene" ? `scene:${r.job}` : r.kind === "motif" ? `motif:${r.variant}` : "card";

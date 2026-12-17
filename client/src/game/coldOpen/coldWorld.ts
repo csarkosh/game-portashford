@@ -1,135 +1,52 @@
 /**
- * The cold open's world and wire: the walk's, with the walker started in the bar's doorway facing out (`coldSpawn`: where the opening's
- * script, `barExit.ts`, steps her out from), no car in the world, and no press acted on (no car's door, no building's door). Under the calm
- * choice she starts where the script ends, on the sidewalk facing home. Nothing here is simulation shared between machines: the cold open
- * is played alone, and its start is chosen on the host from the town's plan, as the game's own.
+ * The cold open's world and wire: the walk's, with the walker started at the dock's end facing the sea (`coldSpawn`), no car in the world,
+ * and no press acted on (no car's door, no building's door); the town's red windows for the scene (`sceneRedFor`, `redWindows`); and the
+ * opening the side plays (`openingFor`: the waking script, `wake.ts`, and the sweep, `sweep.ts`). Under the calm choice she starts where
+ * she does otherwise: it changes her looks, not where she stands. Nothing here is simulation shared between machines: the cold open is
+ * played alone, and its start is chosen on the host from the town's plan, as the game's own.
  */
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import type { Forest } from "@csarkosh/engine/sim/forest";
-import type { GroundField } from "@csarkosh/engine/sim/ground";
-import { spiralSpawn } from "@csarkosh/engine/sim/spawnGround";
 import type { Rules } from "@csarkosh/engine/sim/tick";
 import { WALK } from "../../net.js";
-import { flashChoice } from "../flashing.js";
-import { LINE_AT, LOOK_FAR, RED_REACH, START_OUT, barExitEnd, lookedAsAPerson, barExitScript, barExitStop, openingZoom, type BarDoor, type BarExitKey, type OpeningZoom, type RedWindow } from "./barExit.js";
+import { DOCK_RED_FAR, LOOK_FAR, RED_REACH, lookedAsAPerson, type RedWindow } from "./redLook.js";
+import { LINE1_AT, SWEEP_AT, CALM_END, dockEyeY, wakeScript, type WakeKey } from "./wake.js";
+import { dockFor } from "./dock.js";
+import { sweepEnd, sweepPath, sweepPlaces, type SweepPath } from "./sweep.js";
 import { COLD_WINDOWS } from "./coldWindows.js";
 import { directorTown } from "./coldTown.js";
-import { sightBlocked, townSkyline } from "./skyline.js";
+import { townSkyline } from "./skyline.js";
 import { KEEP_TAPER, keptSteps, type ForcedBox, type SceneKeep } from "../town/townMaterial.js";
 import { stepGround } from "../../sim/town/steps/field.js";
 import { buildingLevels, roofHeights } from "../../sim/town/steps/levels.js";
 import type { Unit } from "../../sim/town/types.js";
 import { TITLE_WINDOWS } from "../../titleLook.js";
 import type { DirectorTown } from "./director.js";
-import { HER_LINES } from "./herLines.js";
-import { openingEnds } from "./herVoice.js";
-import { FACE_ALONG, homeFor, pointAlong } from "./home.js";
+import { homeFor, type Home } from "./home.js";
 import { onStepOf, redInScene } from "../town/windowNight.js";
 import { townOpenings } from "../town/airWindows.js";
 import { walkGround } from "../../sim/car/start.js";
-import { arriveOut, fromRoom, insideRooms, type InsideRoom } from "../../sim/inside/rooms.js";
-import { townStart } from "../../sim/town/start.js";
+import { footGround } from "../../sim/footGround.js";
 import { WALK_RULES, createWalkWorld, type WalkWorld, type Walker } from "../../sim.js";
 
-/** How far along the bar's street each way the ground is compared to tell which way the street climbs, where there is no home (m). */
-export const CLIMB_REACH = 40;
-
-function barOf(seed: number): InsideRoom | undefined {
-  return insideRooms(seed).find((room) => room.name === "bar");
+/** Where the cold open's walker is put on a world's seed: the dock's start (`dockFor`: the seaward end of the pier, facing the water). */
+export function coldSpawn(seed: number): { x: number; z: number; yaw: number } {
+  const d = dockFor(seed);
+  return { x: d.x, z: d.z, yaw: d.yaw };
 }
 
 /**
- * Where the walk home starts on a world's seed, as the route is planned and measured from: in the street at the bar's door (`arriveOut`),
- * facing along the way home, the route to home's street door or porch light (`home.ts`). The walker is put in the doorway (`coldSpawn`) and steps out. A town with no house to go home to faces along the bar's street the way it climbs, up from the harbour; a town
- * with no bar starts at the detective's start.
+ * The walk's rules with the walker stood at the dock's start (`coldSpawn`) on what is there to stand on (the walk's ground, the pier's deck
+ * laid over it: `footGround`). Never searched out from it as play's first place is (`spiralSpawn`): that search refuses ground under the sea's
+ * level, which a pier's end stands over, and would put her on the shore, away from the eye the opening's sweep starts and ends at.
  */
-export function coldStart(seed: number, ground: GroundField = walkGround(seed)): { x: number; z: number; yaw: number } {
-  const bar = barOf(seed);
-  if (bar === undefined) return townStart(seed);
-  const home = homeFor(seed);
-  if (home !== null) return { ...home.start };
-  const door = arriveOut(bar);
-  const ahead = ground.heightAt(door.x + bar.tx * CLIMB_REACH, door.z + bar.tz * CLIMB_REACH);
-  const behind = ground.heightAt(door.x - bar.tx * CLIMB_REACH, door.z - bar.tz * CLIMB_REACH);
-  const way = ahead >= behind ? 1 : -1;
-  return { x: door.x, z: door.z, yaw: Math.atan2(bar.tx * way, bar.tz * way) };
-}
-
-/** The bar's doorway and its leaf's size, as the opening takes them: its middle on the front wall's line, the way out, the street's ground there, the way along the wall, the door's width. */
-export type ColdDoor = BarDoor & { readonly y: number; readonly tx: number; readonly tz: number; readonly width: number };
-
-/** The way's first stretch, where home is out of sight: the route's points from `FACE_ALONG` on stay within this of the way to the first (radians), and run no further than this along it (metres). */
-export const STRETCH_TURN = 0.12;
-export const STRETCH_MOST = 160;
-/** The step the stretch is walked in, metres. */
-const STRETCH_STEP = 0.5;
-
-/**
- * The end of the way's first stretch from `from`: walking the route from `FACE_ALONG` metres on, the last point before one leaves the way
- * to the first by more than `STRETCH_TURN` as seen from `from` (the first corner it turns) or is hidden from her (`seen`: a building stands
- * between), no further than `STRETCH_MOST` along it. None where even the first point is hidden: there is nothing to zoom on.
- */
-export function stretchEnd(pts: readonly number[], length: number, from: { x: number; z: number }, seen: (p: { x: number; z: number }) => boolean = () => true): { x: number; z: number } | null {
-  const first = pointAlong(pts, FACE_ALONG);
-  if (!seen(first)) return null;
-  const way = Math.atan2(first.x - from.x, first.z - from.z);
-  let end = first;
-  for (let s = FACE_ALONG + STRETCH_STEP; s <= Math.min(length, STRETCH_MOST) + 1e-9; s += STRETCH_STEP) {
-    const p = pointAlong(pts, s);
-    const a = Math.atan2(p.x - from.x, p.z - from.z) - way;
-    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > STRETCH_TURN || !seen(p)) break;
-    end = p;
-  }
-  return end;
-}
-
-/**
- * The opening on a world's seed: the bar's doorway, what she faces at its end (`aim`, with the height she looks at), and whether the zoom may
- * frame it (`framed`): home's `aim` where it is in sight from the start (a flat's middle at half its height, or a house's light); else the end of the way's first stretch in her sight
- * (`stretchEnd`), at an eye's height over the ground there; where even the stretch's first point is hidden, that point, level, and nothing
- * framed; with no house to go home to, along the bar's street the way it climbs, level, and nothing framed. Null in a town with no bar.
- */
-export function coldOpening(seed: number, ground: GroundField = walkGround(seed)): { door: ColdDoor; aim: { x: number; y?: number; z: number }; framed: boolean } | null {
-  const bar = barOf(seed);
-  if (bar === undefined) return null;
-  const wall = fromRoom(bar, bar.doorS, 0);
-  const door: ColdDoor = { x: wall.x, z: wall.z, nx: bar.nx, nz: bar.nz, y: bar.streetY, tx: bar.tx, tz: bar.tz, width: bar.doorWidth };
-  const home = homeFor(seed);
-  if (home !== null && home.seen) return { door, aim: { x: home.aim.x, y: home.aim.y, z: home.aim.z }, framed: true };
-  if (home !== null) {
-    const stop = barExitStop(door, home.aim).pos;
-    const sky = townSkyline(seed, ground);
-    const eyeY = door.y + EYE;
-    const end = stretchEnd(home.route.pts, home.route.length, stop, (p) => !sightBlocked(sky, stop.x, eyeY, stop.z, p.x, ground.heightAt(p.x, p.z) + EYE, p.z));
-    if (end === null) return { door, aim: pointAlong(home.route.pts, FACE_ALONG), framed: false };
-    return { door, aim: { x: end.x, y: ground.heightAt(end.x, end.z) + EYE, z: end.z }, framed: true };
-  }
-  const start = coldStart(seed, ground);
-  return { door, aim: { x: start.x + Math.sin(start.yaw) * CLIMB_REACH, z: start.z + Math.cos(start.yaw) * CLIMB_REACH }, framed: false };
-}
-
-/**
- * Where the cold open's walker is put on a world's seed: in the bar's doorway facing out, `START_OUT` from the wall; under the calm choice
- * (`calm`), where the opening ends, on the sidewalk facing home (`barExitStop`). A town with no bar starts at the detective's start.
- */
-export function coldSpawn(seed: number, calm = false, ground: GroundField = walkGround(seed)): { x: number; z: number; yaw: number } {
-  const o = coldOpening(seed, ground);
-  if (o === null) return townStart(seed);
-  const { door, aim } = o;
-  if (calm) {
-    const stop = barExitStop(door, aim);
-    return { x: stop.pos.x, z: stop.pos.z, yaw: stop.look.yaw };
-  }
-  return { x: door.x + door.nx * START_OUT, z: door.z + door.nz * START_OUT, yaw: Math.atan2(door.nx, door.nz) };
-}
-
-/** The walk's rules with the first place to stand searched out from the bar's doorway (`coldSpawn`, calm as the page's choice says). */
 export const COLD_RULES: Rules<WalkWorld, Walker> = {
   ...WALK_RULES,
   spawn: (world) => {
     const seed = world.forest.seed;
-    const start = coldSpawn(seed, flashChoice.calm(), world.ground ?? walkGround(seed));
-    return { pos: spiralSpawn(world.boxes, seed, PLAYER_HALF, start), yaw: start.yaw };
+    const start = coldSpawn(seed);
+    const ground = world.ground ?? footGround(seed);
+    return { pos: { x: start.x, y: ground.heightAt(start.x, start.z) + PLAYER_HALF.y, z: start.z }, yaw: start.yaw };
   },
 };
 
@@ -143,11 +60,9 @@ export function createColdWorld(forest: Forest, authoritative: boolean): WalkWor
   return world;
 }
 
-/** The red windows looked for from the sidewalk: within `RED_REACH` of where she stops (and as far as `LOOK_FAR` for her first look), metres; their glass this far out of its wall for the sight test. */
+/** The circle kept whole about the dock's start (`RED_REACH`, metres), and how far out of its wall a window's red is looked for by the sight test. */
 export { RED_REACH };
 const RED_OUT = 0.4;
-/** Her eye over the ground, metres. */
-const EYE = 1.6;
 /** The on-steps a home's lit window is given (`windowNight.ts`'s spread: 0 to 29). */
 const SPREAD = 30;
 /** The most windows (or shop rooms) a town lights red for the scene where none would be red in sight of her first look. */
@@ -237,49 +152,47 @@ export function glassBox(xf: FrontFrame, s0: number, s1: number, sill: number, h
  * What a town keeps of its red windows for the cold open (`SceneKeep`, which the town's part draws by), the window or shop rooms it lights
  * red, and its counts. `all`: the windows lit in play; `before`: those the scene kept before it kept the opening's (one on-step in three);
  * `kept`: those in the circle; `near`: those within `RED_REACH` of her stop, where the circle keeps every one red; `past`: those kept past it;
- * `forced`: the places lit red; `now`: what is red now. `acrossThere`: whether any
- * window or shop's glass across the street from the bar is in sight of her stop; `candidates`: how many the places lit red were chosen from.
+ * `forced`: the places lit red; `now`: what is red now. `inlandThere`: whether any
+ * window or shop's glass on the town's side of her (inland of the dock's start) is in sight from it; `candidates`: how many the places lit
+ * red were chosen from.
  */
 export type SceneRed = {
   readonly keep: SceneKeep;
   readonly counts: { readonly all: number; readonly before: number; readonly kept: number; readonly near: number; readonly past: number; readonly forced: number; readonly now: number };
-  readonly acrossThere: boolean;
+  readonly inlandThere: boolean;
   readonly candidates: number;
   /** The places lit red, as her looks find them: `RED_OUT` out of the wall, at the middle of the window or the glass. */
   readonly forcedAt: readonly RedWindow[];
 };
 
-const SCENE_RED = new Map<number, SceneRed | null>();
+const SCENE_RED = new Map<number, SceneRed>();
 
 /**
- * A world seed's red windows for the cold open, made once (null in a town with no bar):
- * - **The circle kept whole**: `RED_REACH` about her stop, the reach of the windows her first look finds. Every window lit in play there stays
+ * A world seed's red windows for the cold open, made once:
+ * - **The circle kept whole**: `RED_REACH` about the dock's start (where she wakes), the reach of the windows her first look finds. Every window lit in play there stays
  *   red, and the never-lit windows the title lights there keep the title's share.
  * - **The rest thinned**: past the circle, the windows whose on-step is under `litSteps`, chosen so that the town's red windows are a third of
  *   its lit ones overall (none past it where the circle alone holds more); the never-lit ones past it at the title's share times the same.
- * - **Lit red for the scene**: where no window lit in play stands red in sight across the street from the bar, the nearest windows or shops'
- *   glass across the street in her sight, up to `FORCED_MOST`; where nothing stands across the street (a bar facing the water) and no red
- *   window is in her sight toward home nor one a person looks at (where her first look turns next, `redLookedAt`), the nearest in her
- *   sight, those toward home first.
+ * - **Lit red for the scene**: where no window lit in play stands red in sight of the dock as a person looks (`lookedAsAPerson`: `LOOK_NEAR` to
+ *   `DOCK_RED_FAR` off), the nearest windows or shops' glass in her sight there, up to `FORCED_MOST`.
  */
-export function sceneRedFor(seed: number): SceneRed | null {
-  if (SCENE_RED.has(seed)) return SCENE_RED.get(seed) ?? null;
+export function sceneRedFor(seed: number): SceneRed {
+  const kept = SCENE_RED.get(seed);
+  if (kept !== undefined) return kept;
   const made = sceneRedOf(seed);
   SCENE_RED.set(seed, made);
   return made;
 }
 
-function sceneRedOf(seed: number): SceneRed | null {
-  const o = coldOpening(seed);
-  if (o === null) return null;
-  const { door, aim } = o;
-  const stop = barExitStop(door, aim).pos;
-  const eye = { x: stop.x, y: door.y + EYE, z: stop.z };
+function sceneRedOf(seed: number): SceneRed {
+  // Her stop is where she wakes, the dock's start; "inland" is the town's side of it.
+  const dock = dockFor(seed);
+  const stop = { x: dock.x, z: dock.z };
+  const eye = { x: stop.x, y: dockEyeY(seed, dock), z: stop.z };
   const town = directorTown(seed, walkGround(seed));
   const near = (p: { x: number; z: number }): boolean => Math.hypot(p.x - stop.x, p.z - stop.z) <= RED_REACH;
-  const across = (p: { x: number; z: number }): boolean => (p.x - stop.x) * door.nx + (p.z - stop.z) * door.nz > 0;
+  const inland = (p: { x: number; z: number }): boolean => (p.x - stop.x) * dock.inland.x + (p.z - stop.z) * dock.inland.z > 0;
   const seen = (p: { x: number; y: number; z: number }): boolean => !town.blocked(eye.x, eye.y, eye.z, p.x, p.y, p.z);
-  const homeward = (p: { x: number; z: number }): boolean => (p.x - stop.x) * (aim.x - stop.x) + (p.z - stop.z) * (aim.z - stop.z) > 0;
 
   // The thinning: the circle kept whole and tapered at its rim, the rest to a third overall: the on-steps past it that come nearest a third.
   const lit = litWindows(seed);
@@ -311,7 +224,7 @@ function sceneRedOf(seed: number): SceneRed | null {
   const before = lit.filter((w) => onStepOf(w.code) % 3 === 0).length;
   const nearBy = reach.filter((d) => d <= RED_REACH).length;
 
-  // The places lit red where no lit window is red in sight across the street.
+  // The places that may be lit red where no lit window is red in her sight.
   const homeId = homeFor(seed)?.building ?? -1;
   type Place = { at: RedWindow; place: ForcedBox; d: number };
   const places: Place[] = [];
@@ -328,7 +241,7 @@ function sceneRedOf(seed: number): SceneRed | null {
       // Where her looks find it: the middle of its box, `RED_OUT` out of the wall.
       const sm = (box.s0 + box.s1) / 2;
       const at = { x: frame.ox + frame.tx * sm + frame.nx * RED_OUT, y: (box.y0 + box.y1) / 2, z: frame.oz + frame.tz * sm + frame.nz * RED_OUT, seen: true };
-      if (!near(at) || !seen(at)) return;
+      if (!lookedAsAPerson(stop, eye.y, at, DOCK_RED_FAR) || !seen(at)) return;
       places.push({ at, place: box, d: Math.hypot(at.x - stop.x, at.z - stop.z) });
     };
     // A window on the front, at the heights the drawing gives it; or the room behind a shop's glass.
@@ -339,25 +252,17 @@ function sceneRedOf(seed: number): SceneRed | null {
   }
   places.sort((p, q) => p.d - q.d);
   const litNear = lit.filter((w) => w.street && near(w) && seen(w));
-  const acrossPlaces = places.filter((p) => across(p.at));
-  const acrossThere = acrossPlaces.length > 0 || litNear.some(across);
-  let chosen: Place[] = [];
-  let candidates = 0;
-  if (!litNear.some(across)) {
-    if (acrossPlaces.length > 0) {
-      chosen = acrossPlaces.slice(0, FORCED_MOST);
-      candidates = acrossPlaces.length;
-    } else if (!litNear.some(homeward) && !lit.some((w, i) => w.street && onStepOf(w.code) < keptSteps(reach[i] as number, radius, litSteps) && seen(w) && lookedAsAPerson(stop, eye.y, w))) {
-      const any = [...places.filter((p) => homeward(p.at)), ...places.filter((p) => !homeward(p.at))];
-      chosen = any.slice(0, FORCED_MOST);
-      candidates = any.length;
-    }
-  }
+  const inlandThere = places.some((p) => inland(p.at)) || litNear.some(inland);
+  // From the dock, her line 2 asks about the red windows, so one is in her sight as a person looks (`LOOK_NEAR` to `DOCK_RED_FAR` off): where no red
+  // window lit in play is, the nearest places in her sight, up to `FORCED_MOST`.
+  const looked = lit.some((w, i) => w.street && onStepOf(w.code) < keptSteps(reach[i] as number, radius, litSteps) && lookedAsAPerson(stop, eye.y, { x: w.x, y: w.y, z: w.z, seen: seen(w) }, DOCK_RED_FAR));
+  const chosen: Place[] = looked ? [] : places.slice(0, FORCED_MOST);
+  const candidates = looked ? 0 : places.length;
   const dark = TITLE_WINDOWS.darkWindows ?? 0;
   return {
     keep: { x: stop.x, z: stop.z, radius, litSteps, darkInside: dark, darkOutside: Math.max(1e-4, (dark * litSteps) / SPREAD), forced: chosen.map((p) => p.place) },
     counts: { all, before, kept, near: nearBy, past, forced: chosen.length, now: kept + past + chosen.length },
-    acrossThere,
+    inlandThere,
     candidates,
     forcedAt: chosen.map((p) => p.at),
   };
@@ -370,44 +275,84 @@ function sceneRedOf(seed: number): SceneRed | null {
  * own, which is washed white, and never a shop's dark glass. Each with whether the buildings leave it in sight from an eye there
  * (`town.blocked`). The never-lit windows the title also lights red are chosen by a hash the GPU alone computes, and are none of them.
  */
-export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">): RedWindow[] {
+export function redWindows(seed: number, from: { x: number; y: number; z: number }, town: Pick<DirectorTown, "blocked" | "groundAt">, far: number = LOOK_FAR): RedWindow[] {
   const scene = sceneRedFor(seed);
-  const keep = scene?.keep ?? null;
+  const keep = scene.keep;
   const out: RedWindow[] = [];
   const add = (p: { x: number; y: number; z: number }): void => {
-    if (Math.hypot(p.x - from.x, p.z - from.z) > LOOK_FAR) return;
+    if (Math.hypot(p.x - from.x, p.z - from.z) > far) return;
     out.push({ x: p.x, y: p.y, z: p.z, seen: !town.blocked(from.x, from.y, from.z, p.x, p.y, p.z) });
   };
   for (const w of litWindows(seed)) {
     if (!w.street) continue;
-    const red = keep === null ? redInScene(w.code, COLD_WINDOWS) : onStepOf(w.code) < keptSteps(Math.hypot(w.wx - keep.x, w.wz - keep.z), keep.radius, keep.litSteps);
+    const red = onStepOf(w.code) < keptSteps(Math.hypot(w.wx - keep.x, w.wz - keep.z), keep.radius, keep.litSteps);
     if (red) add(w);
   }
-  for (const p of scene?.forcedAt ?? []) add(p);
+  for (const p of scene.forcedAt) add(p);
   return out;
 }
 
-/** The opening as the side plays it (`coldSide.ts`): the script, when the player has the controls, when her line begins, the doorway, and the zoom on home (none: absent or null). */
-export type ColdOpening = { readonly keys: readonly BarExitKey[]; readonly handOver: number; readonly lineAt: number; readonly door: ColdDoor; readonly zoom?: OpeningZoom | null };
+/**
+ * The opening as the side plays it (`coldSide.ts`): the waking script's looks (`keys`, `wake.ts`), when the sweep begins (`sweepAt`, null
+ * under calm or with no home) and the sweep itself (`sweep`, `sweep.ts`), when her lines begin (`line1At`, `line2At`: the sweep's end, or
+ * 8.0 s under calm), when the controls are the player's (`handOver`, the same moment) and home (null: none).
+ */
+export type ColdOpening = {
+  readonly keys: readonly WakeKey[];
+  readonly sweepAt: number | null;
+  readonly sweep: SweepPath | null;
+  readonly line1At: number;
+  readonly line2At: number;
+  readonly handOver: number;
+  readonly home: Home | null;
+};
+
+/** The point her look lands on where no red window is in sight from the dock: this far inland along `dock.inland`, and this far over her eye. */
+const TOWN_INLAND = 60;
+const TOWN_UP = 4;
+
+/** How far apart the sweep's way is named to the town's streamed parts, metres. */
+export const WAY_STEP = 16;
 
 /**
- * The opening on a world's seed: out of the bar's doorway to the sidewalk, the looks on her words (`barExitScript`, her line's marks from
- * its start at `LINE_AT`), the zoom on home's light or on the way's first stretch where it is out of sight (`openingZoom`, to her line's
- * end; none in a town with no house to go home to), and the controls the player's once her line's last word ends
- * (or the looks end, if later). Under the calm choice, no steps, no looks and no zoom: where the script ends, facing home, from the first
- * frame. Null in a town with no bar.
+ * The sweep's way on a world seed, as places `WAY_STEP` apart (`sweep.ts`'s `sweepPlaces`), for the town's streamed parts to hold under the
+ * loading cover (`townParts.ts`'s `held`): the camera's places on it are the opening's own (they do not depend on the look it starts from),
+ * so the parts are asked for what the sweep will pass, and nothing is built on its frames. Null where there is no sweep: under the calm choice,
+ * or where the town has no home.
  */
-export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown, "blocked" | "groundAt">): ColdOpening | null {
-  const o = coldOpening(seed);
-  if (o === null) return null;
-  const { door, aim } = o;
-  const marks = (HER_LINES[0]?.marks ?? []).map((m) => LINE_AT + m);
-  const stop = barExitStop(door, aim);
-  const keys = calm
-    ? [{ at: 0, pos: stop.pos, look: stop.look }]
-    : barExitScript(door, aim, redWindows(seed, { x: stop.pos.x, y: door.y + EYE, z: stop.pos.z }, town), marks);
-  const said = openingEnds();
-  const handOver = Math.max(barExitEnd(keys), said === null ? 0 : LINE_AT + said);
-  const zoom = calm || !o.framed ? null : openingZoom(marks, stop.pos, aim, said === null ? handOver : LINE_AT + said);
-  return { keys, handOver, lineAt: LINE_AT, door, zoom };
+export function sweepWay(seed: number, calm: boolean): { x: number; z: number }[] | null {
+  if (calm) return null;
+  const home = homeFor(seed);
+  if (home === null) return null;
+  const dock = dockFor(seed);
+  const ground = walkGround(seed);
+  return sweepPlaces(sweepPath(dock, home, { yaw: dock.yaw, pitch: 0 }, dockEyeY(seed, dock), townSkyline(seed, ground), ground), WAY_STEP);
+}
+
+/**
+ * The opening on a world's seed: she wakes at the dock's start looking out to sea and turns to the town, to the nearest red window
+ * in sight a person looks at (`lookedAsAPerson`, within `DOCK_RED_FAR`; none: a point `TOWN_INLAND` inland, `TOWN_UP` over her eye), then the
+ * sweep carries the camera to home and back from `SWEEP_AT`, line 2 and the hand-over at its end. Under the calm choice, no sweep and no town
+ * look: she turns to home from `SWEEP_AT`, line 2 and the hand-over at `CALM_END`. With no home there is no sweep either, and the same times.
+ */
+export function openingFor(seed: number, calm: boolean, town: Pick<DirectorTown, "blocked" | "groundAt">): ColdOpening {
+  const dock = dockFor(seed);
+  const home = homeFor(seed);
+  const eyeY = dockEyeY(seed, dock);
+  const from = { x: dock.x, y: eyeY, z: dock.z };
+  let look: { x: number; y: number; z: number } = { x: dock.x + dock.inland.x * TOWN_INLAND, y: eyeY + TOWN_UP, z: dock.z + dock.inland.z * TOWN_INLAND };
+  let nearest = Infinity;
+  for (const r of redWindows(seed, from, town, DOCK_RED_FAR)) {
+    const d = Math.hypot(r.x - dock.x, r.z - dock.z);
+    if (lookedAsAPerson(dock, eyeY, r, DOCK_RED_FAR) && d < nearest) {
+      nearest = d;
+      look = r;
+    }
+  }
+  const keys = wakeScript(dock, look, home, calm, eyeY);
+  if (calm || home === null) return { keys, sweepAt: null, sweep: null, line1At: LINE1_AT, line2At: CALM_END, handOver: CALM_END, home };
+  const ground = walkGround(seed);
+  const sweep = sweepPath(dock, home, (keys.at(-1) as WakeKey).look, eyeY, townSkyline(seed, ground), ground);
+  const end = SWEEP_AT + sweepEnd(sweep);
+  return { keys, sweepAt: SWEEP_AT, sweep, line1At: LINE1_AT, line2At: end, handOver: end, home };
 }

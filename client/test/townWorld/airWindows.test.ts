@@ -9,10 +9,11 @@ import { townGround } from "../../src/game/town/townGeometry.js";
 import { flankPoolSites, poolSites } from "../../src/game/town/poolLight.js";
 import { hoursShare } from "../../src/game/town/hours.js";
 import { AIR_WINDOW_OUT, AIR_WINDOW_RADIUS, redWindowLights, townOpenings } from "../../src/game/town/airWindows.js";
+import { DOCK_RED_FAR } from "../../src/game/coldOpen/redLook.js";
 import { FORCED_GLOW, keptSteps, type SceneKeep } from "../../src/game/town/townMaterial.js";
 import { darkGlow, darkShareAt, onStepOf, redInScene } from "../../src/game/town/windowNight.js";
 
-/** A cold-open town: the first seed near the title's that has a bar. */
+/** A cold-open town: the first seed near the title's that has a dock start (any: `sceneRedFor` is made for every town). */
 function barSeed(): number {
   for (let s = TITLE_SEED; s < TITLE_SEED + 40; s++) if (sceneRedFor(s) !== null) return s;
   throw new Error("no seed with a bar");
@@ -72,7 +73,7 @@ describe("a scene's red windows as lights", () => {
     expect(all.length - without.length).toBe(homes.length + homeDark.length);
     // every street window redWindows reports red has a light at it
     const at = (x: number, z: number) => all.some((l) => Math.hypot(l.x - x, l.z - z) < 1e-6);
-    const reported = redWindows(seed, { x: keep.x, y: 0, z: keep.z }, { blocked: () => false, groundAt: () => 0 });
+    const reported = redWindows(seed, { x: keep.x, y: 0, z: keep.z }, { blocked: () => false, groundAt: () => 0 }, DOCK_RED_FAR);
     expect(reported.length).toBeGreaterThan(0);
     for (const p of reported) expect(all.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 1) || at(p.x, p.z)).toBe(true);
     expect(all.filter((l) => l.strength === FORCED_GLOW).length).toBe(keep.forced.length);

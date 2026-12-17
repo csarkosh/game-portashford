@@ -107,6 +107,9 @@ export function createDoorLeaves(host: RenderHost, draw: RailDraw, low: boolean,
   };
 
   return {
+    // Not held: a leaf is one small slab, begun when the camera comes within `build` of its door.
+    hold() {},
+    holding: () => 0,
     seen(planes: readonly ViewFrustumPlane[]) {
       if (disposed) return;
       clock.t = performance.now() / 1000;

@@ -13,6 +13,7 @@
 import * as WORDS from "../game/words.js";
 import * as PEOPLE from "../game/peopleWords.js";
 import { TABLES as TALK_TABLES } from "../game/town/talkWords.js";
+import { THOUGHTS, ASCENT_WORDS } from "../game/coldOpen/words.js";
 import { MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../game/forest/mineInside/words.js";
 import { HER_LINES } from "../game/coldOpen/herLines.js";
 import { CREATURE_LINES } from "../game/coldOpen/creatureLines.js";
@@ -310,6 +311,8 @@ function wordEntries(): Entry[] {
     if (typeof value !== "string" || KEPT.has(name)) continue;
     out.push({ text: value, kind: ARIA.has(name) ? "aria" : CAPTION_WORDS.has(name) ? "caption" : HEARD_WORDS.has(name) ? "heard" : "ui", context: WORD_CONTEXT[name] ?? name });
   }
+  for (const text of THOUGHTS) out.push({ text, kind: "subtitle", context: "An isolated woman walking home in the rain, and her family welcoming her back." });
+  for (const text of ASCENT_WORDS) out.push({ text, kind: "ui", context: "The Ascent from Darkness menu, stealth hints and route to the next lantern." });
   for (const text of Object.values(MINE_THOUGHTS)) out.push({ text, kind: "subtitle", context: "A woman's private thought in the mine. First person. Sadness and confusion give way to quiet resolve." });
   for (const text of Object.values(MINE_SOUNDS)) out.push({ text, kind: "heard", context: "Short closed caption for a sound in an abandoned mine." });
   for (const [name, text] of Object.entries(MINE_WORDS)) {

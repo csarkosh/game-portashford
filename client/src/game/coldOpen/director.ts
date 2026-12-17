@@ -15,6 +15,7 @@
  */
 
 import { CARD } from "./glow.js";
+import type { CameraPose } from "./sweep.js";
 import type { JointAngles, ShakeView } from "./twitch.js";
 
 /** The numbers the earlier placement was tuned with (see the header for those still read). Distances in metres, times in seconds of play, angles in degrees. */
@@ -147,16 +148,26 @@ export type Stage = {
   fade: number;
   card: (Placed & { alpha: number; scale: number; light: number }) | null;
   eye: { x: number; y: number; z: number };
-  /** The bar's door's leaves (one, or a pair) while the opening draws them, else null (absent: none). */
-  doors?: readonly DoorLeaf[] | null;
   /** The creature's joints as the shake has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
   joints?: JointAngles | null;
   /** The shake's head shift, the parts shaking and the poses kept for the smear this frame (written by the side), else null (absent: none). */
   shake?: ShakeView | null;
   /** The creature's smoke as the side has it (`smoke.ts`), else null (absent: the first visit's, its clock at 0). */
   smoke?: SmokeStage | null;
-  /** The lens the shot is drawn through, radians (vertical), while the opening narrows it on home (written by the side), else null (absent: the game's own). */
-  lens?: number | null;
+  /** The camera's pose while the opening's sweep flies it (`sweep.ts`, written by the side), else null (absent: the player's own eye). */
+  sweep?: CameraPose | null;
+  /**
+   * Whether the town's streamed parts still hold the sweep's way (`townParts.ts`'s `heldWhile`): written true by the side while the opening
+   * runs and false at the hand-over, when they let it go (absent: not yet written, held).
+   */
+  wayHeld?: boolean;
+  /** Opacity of the red shafts and roadside fog after the opening, 0 to 1. */
+  streetReveal?: number;
+  eyeDrop?: number;
+  /** How far home's beam has faded in, 0 to 1 (written by the side from the sweep's `beamAt`), else null (absent: no beam). */
+  beam?: number | null;
+  /** The beam's clock, seconds of the scene's played time (written by the side: still in a pause, as the smoke's and the shake's), absent: 0. */
+  beamClock?: number;
   /** Which visit the figure on the stage is (1 to 7), else null (absent: none said). */
   figure?: number | null;
   /** Whether the figure on the stage is in the frame (any of its head, chest, pelvis or feet), as the visits saw it this frame (absent: not). */
@@ -165,12 +176,6 @@ export type Stage = {
 
 /** The smoke on the stage: the visit whose size it is drawn at (1 to 7), and its clock, seconds of drift (played time, slower under calm). */
 export type SmokeStage = { visit: number; clock: number };
-
-/**
- * The bar's door as the opening draws it (`creatureParts.ts`): its hinge at the foot of a jamb, the way its leaf runs from the hinge as it
- * stands now (`yaw`, as a thing's facing: the leaf runs along (cos yaw, -sin yaw)), and its width and height, metres.
- */
-export type DoorLeaf = { x: number; y: number; z: number; yaw: number; width: number; height: number };
 
 /** The points of the figure that are tested for being seen: across it (metres to its side as the eye sees it) and up it. */
 const BODY: readonly (readonly [number, number])[] = [[0, 0.5], [0, 3], [0, 5.5], [0, 7.8], [0, 9.6], [-1.1, 2.5], [1.1, 2.5]];
@@ -241,7 +246,7 @@ export function placeGlow(town: Pick<DirectorTown, "clearTo">, stage: Stage, beh
 
 /** A stage with nothing on it. */
 export function emptyStage(): Stage {
-  return { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 }, doors: null };
+  return { creature: null, fade: 1, card: null, eye: { x: 0, y: 0, z: 0 } };
 }
 
 /** A pinhole camera's frame: the eye, its facing (`yaw`) and its tilt (`pitch`, up positive), its vertical field of view and its shape. */

@@ -43,7 +43,7 @@ export function telemetryPostUrl(telemetryUrl) {
  * `telemetry_url`, the page sends its rows there (`VITE_TELEMETRY_URL`, read by the engine's `telemetryUrl`); with none,
  * its telemetry is off.
  *
- * @param {{ site_url: string, signaling_url?: string, downbelow_signaling_url?: string, mine_look_signaling_url?: string, telemetry_url?: string }} production
+ * @param {{ site_url: string, signaling_url?: string, downbelow_signaling_url?: string, ascent_look_signaling_url?: string, mine_look_signaling_url?: string, telemetry_url?: string }} production
  * @param {string | null} channel Firebase preview channel, null for live
  * @param {string} tag the build tag (`buildTagOf`)
  * @returns {Record<string, string>}
@@ -61,8 +61,13 @@ export function productionEnv(production, tag, channel = null) {
     const endpoint = channel === 'mine-look' ? production.mine_look_signaling_url : production.downbelow_signaling_url;
     if (endpoint) env.VITE_DOWNBELOW_SIGNALING_URL = signalingWsUrl(endpoint);
   }
+  if (env.PORTASHTON_BASE === '/ascentfromdarkness/') {
+    if (channel === 'ascent-look') env.VITE_ASCENT_PREVIEW = '1';
+    const endpoint = channel === 'ascent-look' ? production.ascent_look_signaling_url : production.downbelow_signaling_url;
+    if (endpoint) env.VITE_ASCENT_SIGNALING_URL = signalingWsUrl(endpoint);
+  }
   if (production.signaling_url) env.VITE_SIGNALING_URL = signalingWsUrl(production.signaling_url);
-  if (production.telemetry_url) env.VITE_TELEMETRY_URL = telemetryPostUrl(production.telemetry_url);
+  if (production.telemetry_url && !env.VITE_ASCENT_PREVIEW) env.VITE_TELEMETRY_URL = telemetryPostUrl(production.telemetry_url);
   return env;
 }
 

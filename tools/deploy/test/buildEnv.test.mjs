@@ -89,3 +89,17 @@ it('only supplies the two-player signaling endpoint to Down Below', () => {
   expect(env.VITE_SIGNALING_URL).toBeUndefined();
   expect(productionEnv({ ...shared, site_url: SITE }, 'test').VITE_DOWNBELOW_SIGNALING_URL).toBeUndefined();
 });
+
+it('isolates the Ascent preview lobby and does not send preview telemetry to production', () => {
+  const config = { site_url: 'https://games.csarko.sh/ascentfromdarkness',
+    downbelow_signaling_url: 'https://live.invalid', ascent_look_signaling_url: 'https://preview.invalid',
+    telemetry_url: 'https://events.invalid' };
+  const preview = productionEnv(config, 'test', 'ascent-look');
+  expect(preview.VITE_ASCENT_SIGNALING_URL).toBe('wss://preview.invalid/ws');
+  expect(preview.VITE_TELEMETRY_URL).toBeUndefined();
+  expect(preview.VITE_DOWNBELOW_SIGNALING_URL).toBeUndefined();
+  const live = productionEnv(config, 'test');
+  expect(live.VITE_ASCENT_SIGNALING_URL).toBe('wss://live.invalid/ws');
+  expect(live.VITE_TELEMETRY_URL).toBe('https://events.invalid/t');
+  expect(live.VITE_ASCENT_PREVIEW).toBeUndefined();
+});

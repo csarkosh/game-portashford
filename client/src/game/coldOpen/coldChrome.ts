@@ -1,26 +1,18 @@
 /**
- * No interface in the cold open: the design says "No HUD, no captions, no objective text", and Escape pauses as in play. The one button
- * that stays is the page's mute, which is on every page and state (`../chrome.ts`). The other corner button, for a keyboard, is the game's
- * own Pause button (`pause` in its HUD, `walk-hud`, `hud.ts`, with "Esc").
+ * The cold open's chrome: the page's mute (`../chrome.ts`, on every page and state) and the game's own Pause button (`pause` in its HUD,
+ * `walk-hud`, `hud.ts`, with "Esc") both show in the cold open, on every device, as in play. Nothing else of the HUD shows, as its side has
+ * it (no map, watch, torch, gauges or door line; her captions do).
  *
- * So, in the cold open's session and under its card only, the body carries `COLD_BARE_CLASS`, and this rule, scoped to it, hides Pause on a
- * device with a fine pointer that can hover (a mouse and, by the same token, a keyboard). Escape still pauses (the engine reads it from the
- * window, not from the button) and the pause panel is the engine's, untouched. A test reads the game's `hud.ts` for `pause`, so a rename
- * fails there. On a touch device the button stays: there it is the only way to pause.
- *
- * The page puts it on when the cold open's session starts (`coldOpen.ts`) and takes it off when the card has let go, on Back and on every other
- * road the hand-off already handles, so the detective's session shows the buttons as it always has.
+ * The body still carries `COLD_BARE_CLASS` in the cold open's session and under its card, as a hook for a rule scoped to the scene, and the
+ * style it puts on holds none now (`COLD_BARE_STYLE`). The page puts it on when the cold open's session starts (`coldOpen.ts`) and takes it
+ * off when the card has let go, on Back and on every other road the hand-off already handles.
  */
 
 /** The class the body carries while the cold open or its card is up. */
 export const COLD_BARE_CLASS = "cold-open-bare";
 
-/** The rule, exported so a test can read it without a DOM. A class and a media query: no selector here reaches the detective's play. */
-export const COLD_BARE_STYLE = `
-  @media (hover: hover) and (pointer: fine) {
-    body.${COLD_BARE_CLASS} .walk-hud .pause { display: none; }
-  }
-`;
+/** The scene's own style, scoped to the class where it holds a rule: none, so every button of the page and the game shows. */
+export const COLD_BARE_STYLE = "";
 
 export type ColdChrome = {
   /** The class and its rule are on the page. Idempotent. */

@@ -13,6 +13,8 @@
  *   rail's far cells and the town's streets are. A step is z * z / (0.05 * 2^24) m at a distance z, so at 600 m the road wins the depth test over terrain
  *   up to about 50 m nearer the eye than it: the road is the surface there, and a crest between it and the eye hides it only by more than that.
  * - **Every valley's road.** The stream holds the cells of valley 0 (the town's) and of the valleys the camera is nearest in z (the one whose cell holds it and its two neighbours): `inlandWorldOf` makes each from the engine alone, as the camera comes near; a valley the camera has left is let go.
+ * - **Held places.** `hold` names a scripted camera's way (the cold open's sweep, under the loading cover): the cells within the build reach of it are
+ *   made then and kept while it is held, as the highway's are, and the turnouts and the villages hold it too; `holding` counts what is not yet made.
  * - **Counts.** `highwayStats()` gives what stands: cells, vertices, triangles and the bytes the GPU holds for them.
  */
 import { leanMesh } from "./leanMesh.js";
@@ -26,6 +28,7 @@ import { inlandRoadValley } from "@csarkosh/engine/sim/olympic";
 import { INLAND_CELL, cellOffRoad, inlandCentreZ, inlandCellSlices, inlandWorldOf, type InlandLod, type InlandWorld } from "./inlandRoadCells.js";
 import type { RailDraw } from "./railParts.js";
 import { createPassStream } from "./passParts.js";
+import type { HeldPlace } from "./streamedPart.js";
 import { createTurnoutStream, type TurnoutStream } from "./turnoutParts.js";
 import { createVillageStream, type VillageStream } from "./villageParts.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
@@ -38,6 +41,10 @@ export type InlandStream = {
   /** Each frame, with the view's planes: streams the cells by the camera's place and shows those in view. */
   seen(planes: readonly ViewFrustumPlane[]): void;
   stats(): InlandStats;
+  /** Stream as though the camera also stood at each of `places` (a scripted camera's way), from now until it is called with null (`streamedPart.ts`'s held places). */
+  hold(places: readonly HeldPlace[] | null): void;
+  /** How many cells (and turnouts and village pieces) the held places want built that are not built yet. */
+  holding(): number;
   dispose(): void;
 };
 
@@ -65,6 +72,8 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
   /** A cell's key: its valley and its index along x (an index is within 8192 of 0: x to a million metres). */
   const keyOf = (valley: number, k: number): number => valley * 16384 + k + 8192;
   let disposed = false;
+  /** The cells the held places want, by key, with their valley, index and distance from the nearest place. */
+  const heldCells = new Map<number, { valley: number; k: number; d: number }>();
   // The gravel turnouts beside each valley's road (`turnoutParts.ts`), streamed with it: the same camera, planes and life.
   const passes = createPassStream(host, draw, seed, low);
   const turnouts: TurnoutStream = createTurnoutStream(host, draw, seed, low);
@@ -82,7 +91,20 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     }
   };
 
+  /**
+   * A job: its work (`make`), and where that throws, its cell counted as built at `lod` all the same (the old level kept, or nothing drawn),
+   * so that nothing waits on it (`holding`, the loading's wait) and it is not begun again at that level; the error goes on to the scheduler.
+   */
   function* job(cell: Cell, lod: InlandLod): Slices {
+    try {
+      yield* make(cell, lod);
+    } catch (e) {
+      if (cell.owner !== null) Object.assign(cell, { built: true, lod, owner: null });
+      throw e;
+    }
+  }
+
+  function* make(cell: Cell, lod: InlandLod): Slices {
     const arrays = yield* inlandCellSlices(cell.w, cell.k, lod);
     if (disposed || cells.get(keyOf(cell.valley, cell.k)) !== cell) return;
     let made: Mesh | null = null;
@@ -124,33 +146,42 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
     const k1 = Math.floor((cx + release) / INLAND_CELL);
     const wanted: Cell[] = [];
     const kept = new Map<number, true>();
+    const consider = (world: InlandWorld, valley: number, k: number): void => {
+      const key = keyOf(valley, k);
+      let cell = cells.get(key);
+      const xc = (k + 0.5) * INLAND_CELL;
+      const zc = cell?.cz ?? inlandCentreZ(seed, xc, valley);
+      const d = Math.min(Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz)), heldCells.get(key)?.d ?? Infinity);
+      if (cell === undefined) {
+        if (d > build) return;
+        cell = { k, valley, w: world, lod: 1, mesh: null, x: 0, y: 0, z: 0, radius: 0, shown: true, lean: false, vertices: 0, triangles: 0, bytes: 0, built: false, owner: null, want: highwayLodFor(d, null, near), cx: xc, cz: zc };
+        cells.set(key, cell);
+        kept.set(key, true);
+        wanted.push(cell);
+        return;
+      }
+      kept.set(key, true);
+      if (d > release) {
+        drop(cell);
+        cells.delete(key);
+        return;
+      }
+      cell.want = highwayLodFor(d, cell.built ? cell.lod : null, near);
+      if (cell.owner === null && (!cell.built || cell.want !== cell.lod)) wanted.push(cell);
+    };
     for (const valley of valleysNear(cz)) {
       const world = inlandWorldOf(seed, valley);
       if (world === null) continue;
       for (let k = k0; k <= k1; k++) {
         if (cellOffRoad(world, k)) continue;
-        const key = keyOf(valley, k);
-        let cell = cells.get(key);
-        const xc = (k + 0.5) * INLAND_CELL;
-        const zc = cell?.cz ?? inlandCentreZ(seed, xc, valley);
-        const d = Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz));
-        if (cell === undefined) {
-          if (d > build) continue;
-          cell = { k, valley, w: world, lod: 1, mesh: null, x: 0, y: 0, z: 0, radius: 0, shown: true, lean: false, vertices: 0, triangles: 0, bytes: 0, built: false, owner: null, want: highwayLodFor(d, null, near), cx: xc, cz: zc };
-          cells.set(key, cell);
-          kept.set(key, true);
-          wanted.push(cell);
-          continue;
-        }
-        kept.set(key, true);
-        if (d > release) {
-          drop(cell);
-          cells.delete(key);
-          continue;
-        }
-        cell.want = highwayLodFor(d, cell.built ? cell.lod : null, near);
-        if (cell.owner === null && (!cell.built || cell.want !== cell.lod)) wanted.push(cell);
+        consider(world, valley, k);
       }
+    }
+    // The held places' cells beyond the camera's range.
+    for (const [key, h] of heldCells) {
+      if (kept.has(key)) continue;
+      const world = inlandWorldOf(seed, h.valley);
+      if (world !== null) consider(world, h.valley, h.k);
     }
     // Cells let go that the loop's range no longer reaches (the camera moved a long way at once, or left a valley).
     for (const [key, cell] of cells) {
@@ -207,6 +238,36 @@ export function createInlandStream(host: RenderHost, draw: RailDraw, seed: numbe
         if (c.owner !== null) s.pending++;
       }
       return s;
+    },
+    hold(places) {
+      if (disposed) return;
+      heldCells.clear();
+      for (const p of places ?? []) {
+        for (const valley of valleysNear(p.z)) {
+          const world = inlandWorldOf(seed, valley);
+          if (world === null) continue;
+          for (let k = Math.floor((p.x - build) / INLAND_CELL); k <= Math.floor((p.x + build) / INLAND_CELL); k++) {
+            if (cellOffRoad(world, k)) continue;
+            const key = keyOf(valley, k);
+            const xc = (k + 0.5) * INLAND_CELL;
+            const zc = cells.get(key)?.cz ?? inlandCentreZ(seed, xc, valley);
+            const d = Math.sqrt((xc - p.x) * (xc - p.x) + (zc - p.z) * (zc - p.z));
+            if (d <= build && d < (heldCells.get(key)?.d ?? Infinity)) heldCells.set(key, { valley, k, d });
+          }
+        }
+      }
+      turnouts.hold(places);
+      villages.hold(places);
+      // Begun now, not on the next frame: the loading waits on them.
+      stream(host.pose.x, host.pose.z);
+    },
+    holding() {
+      let n = turnouts.holding() + villages.holding();
+      for (const key of heldCells.keys()) {
+        const c = cells.get(key);
+        if (c === undefined || !c.built || c.owner !== null) n++;
+      }
+      return n;
     },
     dispose() {
       disposed = true;

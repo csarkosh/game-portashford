@@ -134,6 +134,11 @@ export function createPadStream(host: RenderHost, draw: RailDraw, seed: number, 
       part.seen(planes);
       stations.seen(planes);
     },
+    hold(places) {
+      part.hold(places);
+      stations.hold(places);
+    },
+    holding: () => part.holding() + stations.holding(),
     stats() {
       const a = part.stats();
       const b = stations.stats();

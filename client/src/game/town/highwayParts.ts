@@ -12,6 +12,9 @@
  * - **Depth.** The cells' meshes use the rail's flat material: drawn the town's flat layer's number of depth steps toward the eye of the terrain, as the
  *   rail's far cells and the town's streets are. A step is z * z / (0.05 * 2^24) m at a distance z, so at 600 m the road wins the depth test over terrain
  *   up to about 50 m nearer the eye than it: the road is the surface there, and a crest between it and the eye hides it only by more than that.
+ * - **Held places.** `hold` names a scripted camera's way (the cold open's sweep, under the loading cover): the cells within the build reach of
+ *   it are made then, at the level the nearest place wants, and kept while it is held, as `streamedPart.ts`'s items are; `holding` counts those
+ *   not yet made.
  * - **Counts.** `highwayStats()` gives what stands: cells, vertices, triangles and the bytes the GPU holds for them.
  */
 import { leanMesh } from "./leanMesh.js";
@@ -23,6 +26,7 @@ import type { Slices } from "@csarkosh/engine/game/syncJobs";
 import { HIGHWAY_CELL, cellInStrip, highwayCellSlices, highwayWorld, type HighwayLod } from "./highwayCells.js";
 import type { RailDraw } from "./railParts.js";
 import type { MeshArrays } from "./meshBuilder.js";
+import type { HeldPlace } from "./streamedPart.js";
 import { createPackedMesh, packedBytes } from "./vertexPack.js";
 
 /** Cells within this distance of the camera are built, and are let go beyond `RELEASE_REACH`, metres: the full tiers' and the low tier's. */
@@ -47,6 +51,10 @@ export type HighwayStream = {
   stats(): HighwayStats;
   /** Whether every cell the camera's last place wants is made: the road is whole round it. False until a frame has said where the camera is. */
   stands(): boolean;
+  /** Stream as though the camera also stood at each of `places` (a scripted camera's way), from now until it is called with null (`streamedPart.ts`'s held places). */
+  hold(places: readonly HeldPlace[] | null): void;
+  /** How many cells the held places want built that are not built yet. */
+  holding(): number;
   dispose(): void;
 };
 
@@ -85,6 +93,10 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
   const cells = new Map<number, Cell>();
   let disposed = false;
   let streamed = false;
+  /** The cells the held places want, by key, with the distance from the nearest of them; and their range of keys. */
+  const heldCells = new Map<number, number>();
+  let heldLo = 0;
+  let heldHi = -1;
 
   const drop = (cell: Cell): void => {
     if (cell.owner !== null) host.jobs.cancel(cell.owner);
@@ -97,7 +109,20 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
     }
   };
 
+  /**
+   * A job: its work (`make`), and where that throws, its cell counted as built at `lod` all the same (the old level kept, or nothing drawn),
+   * so that nothing waits on it (`holding`, the loading's wait) and it is not begun again at that level; the error goes on to the scheduler.
+   */
   function* job(cell: Cell, lod: HighwayLod): Slices {
+    try {
+      yield* make(cell, lod);
+    } catch (e) {
+      if (cell.owner !== null) Object.assign(cell, { built: true, lod, owner: null });
+      throw e;
+    }
+  }
+
+  function* make(cell: Cell, lod: HighwayLod): Slices {
     const arrays = yield* highwayCellSlices(world, cell.k, lod);
     if (disposed || cells.get(cell.k) !== cell) return;
     let made: Mesh | null = null;
@@ -131,12 +156,15 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
     const k0 = Math.floor((cz - release) / HIGHWAY_CELL);
     const k1 = Math.floor((cz + release) / HIGHWAY_CELL);
     const wanted: Cell[] = [];
-    for (let k = k0; k <= k1; k++) {
+    // The camera's range, and the held cells' beyond it.
+    const lo = heldHi < heldLo ? k0 : Math.min(k0, heldLo);
+    const hi = heldHi < heldLo ? k1 : Math.max(k1, heldHi);
+    for (let k = lo; k <= hi; k++) {
       if (cellInStrip(world, k)) continue;
       let cell = cells.get(k);
       const zc = (k + 0.5) * HIGHWAY_CELL;
       const xc = cell?.cx ?? world.ground.roadX(zc);
-      const d = Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz));
+      const d = Math.min(Math.sqrt((xc - cx) * (xc - cx) + (zc - cz) * (zc - cz)), heldCells.get(k) ?? Infinity);
       if (cell === undefined) {
         if (d > build) continue;
         cell = { k, lod: 1, mesh: null, x: 0, y: 0, z: 0, radius: 0, shown: true, lean: false, vertices: 0, triangles: 0, bytes: 0, built: false, owner: null, want: highwayLodFor(d, null, near), cx: xc, cz: zc };
@@ -154,7 +182,7 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
     }
     // Cells let go that the loop's range no longer reaches (the camera moved a long way at once).
     for (const [k, cell] of cells) {
-      if (k < k0 || k > k1) {
+      if ((k < k0 || k > k1) && !heldCells.has(k)) {
         drop(cell);
         cells.delete(k);
       }
@@ -204,6 +232,37 @@ export function createHighwayStream(host: RenderHost, draw: RailDraw, seed: numb
         if (c.owner !== null) s.pending++;
       }
       return s;
+    },
+    hold(places) {
+      if (disposed) return;
+      heldCells.clear();
+      heldLo = 0;
+      heldHi = -1;
+      for (const p of places ?? []) {
+        for (let k = Math.floor((p.z - build) / HIGHWAY_CELL); k <= Math.floor((p.z + build) / HIGHWAY_CELL); k++) {
+          if (cellInStrip(world, k)) continue;
+          const zc = (k + 0.5) * HIGHWAY_CELL;
+          const xc = cells.get(k)?.cx ?? world.ground.roadX(zc);
+          const d = Math.sqrt((xc - p.x) * (xc - p.x) + (zc - p.z) * (zc - p.z));
+          if (d > build || d >= (heldCells.get(k) ?? Infinity)) continue;
+          heldCells.set(k, d);
+          if (heldHi < heldLo) heldLo = heldHi = k;
+          else {
+            heldLo = Math.min(heldLo, k);
+            heldHi = Math.max(heldHi, k);
+          }
+        }
+      }
+      // Begun now, not on the next frame: the loading waits on them.
+      stream(host.pose.x, host.pose.z);
+    },
+    holding() {
+      let n = 0;
+      for (const k of heldCells.keys()) {
+        const c = cells.get(k);
+        if (c === undefined || !c.built || c.owner !== null) n++;
+      }
+      return n;
     },
     stands() {
       if (!streamed) return false;

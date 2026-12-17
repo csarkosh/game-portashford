@@ -45,8 +45,8 @@ describe("the scene's mix", () => {
     for (const gone of ["motifFall", "fallAfter", "fallFade"]) expect(gone in COLD_MIX, gone).toBe(false);
   });
 
-  it("starts from the mock's levels", () => {
-    expect(COLD_MIX).toMatchObject({ worldShare: 0.5, worldLowpassHz: 5000, steps: -7, echo: 0, breathSettled: -5, breathFrightened: -5, gutter: -6, hit: 0, lullDrop: -6 });
+  it("keeps the weather under the score", () => {
+    expect(COLD_MIX).toMatchObject({ worldShare: 0.14, worldLowpassHz: 2300, steps: -17, echo: -6, gutter: -18, hit: 0, lullDrop: -6 });
     // No riser: the bright swell is the riser now.
     expect("riser" in COLD_MIX).toBe(false);
     expect([COLD_MIX.creak160, COLD_MIX.creak110, COLD_MIX.creak80, COLD_MIX.creak60]).toEqual([-5.7, -5.2, -3.6, -1.2]);
@@ -117,7 +117,7 @@ describe("the scene's mix", () => {
     expect(live.steps).toBe(-3);
     expect(live.creak60).toBe(-2);
     expect(live.gutter).toBe(COLD_MIX.gutter);
-    expect(COLD_MIX.steps).toBe(-7);
+    expect(COLD_MIX.steps).toBe(-17);
     expect(dbGain(-6)).toBeCloseTo(0.501, 3);
     expect(dbGain(0)).toBe(1);
   });

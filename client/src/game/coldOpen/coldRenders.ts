@@ -3,7 +3,7 @@
  * (`renderWork`), the same samples wherever it runs. No Web Audio: it runs in the scene's render worker (`coldRender.worker.ts`, through
  * `serveRenders`), or, where there is none, on the page a slice a frame (`coldSound.ts`, `motifSound.ts`, `coldPageAudio.ts`).
  *
- * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for the steps, the left foot's
+ * A job's samples are a list of stereo renders, in the order its sounds use them: one for most; for each step material, the left foot's
  * `STEP_VARIANTS` then the right's; for the snaps, each dry one (those before `SNAP_WET`).
  */
 import { CATCH_SWELL_MS } from "./coldCatch.js";
@@ -25,7 +25,7 @@ import { roarWork } from "./sound/roar.js";
 import { shriekWork } from "./sound/shriek.js";
 import { SNAP_WET, snapWork } from "./sound/snap.js";
 import { hitWork } from "./sound/sting.js";
-import { STEP_VARIANTS, stepWork, type Foot } from "./sound/steps.js";
+import { STEP_SURFACES, STEP_VARIANTS, stepWork, type Foot } from "./sound/steps.js";
 import { stringsWork } from "./sound/strings.js";
 import { swellWork } from "./sound/swell.js";
 import { tearWork } from "./sound/tear.js";
@@ -60,7 +60,9 @@ export function* renderWork(r: ColdRender, rate: number): Work<Stereo[]> {
     case "stepsSprint": {
       const weight = r.job === "stepsWalk" ? 0 : 1;
       const out: Stereo[] = [];
-      for (const foot of FEET) for (let variant = 0; variant < STEP_VARIANTS; variant++) out.push(yield* stepWork({ variant, foot, weight }, rate));
+      for (const surface of STEP_SURFACES) for (const foot of FEET) {
+        for (let variant = 0; variant < STEP_VARIANTS; variant++) out.push(yield* stepWork({ variant, foot, weight, surface }, rate));
+      }
       return out;
     }
     case "breathSettled":

@@ -5,7 +5,7 @@ import { useSliceClock } from "../../src/game/coldOpen/renderSlices.js";
 import { COLD_JOBS, CREAK_RUNGS, OMEN_CREAK_AT, PAN_LAW, coldSound, coldSoundOf, resumeOnGesture, type ColdFeed } from "../../src/game/coldOpen/coldSound.js";
 import { renderBreath } from "../../src/game/coldOpen/sound/breath.js";
 import { RISER_LENGTH } from "../../src/game/coldOpen/sound/sting.js";
-import { stepLength } from "../../src/game/coldOpen/sound/steps.js";
+import { STEP_SURFACES, STEP_VARIANTS, stepLength } from "../../src/game/coldOpen/sound/steps.js";
 import { SNAP_WET } from "../../src/game/coldOpen/sound/snap.js";
 import { gameSound } from "../../src/game/sound.js";
 import { coldGameSound } from "../../src/game/coldOpen/coldBus.js";
@@ -110,21 +110,22 @@ describe("the scene's sound", () => {
     expect(api.coldReady("stepsWalk")).toBe(false);
     // A slice a call, the last saying it is done: on a clock that charges for its samples, so that there are several.
     useSliceClock({ now: () => charged, charge: (samples) => void (charged += samples * 0.001) });
+    const perGait = STEP_SURFACES.length * 2 * STEP_VARIANTS;
     let did = api.coldPrepare("stepsWalk");
     while (did === "again") {
-      expect(ctx.buffers.length).toBeLessThan(16);
+      expect(ctx.buffers.length).toBeLessThan(perGait);
       did = api.coldPrepare("stepsWalk");
     }
     useSliceClock(null);
     expect(did).toBe(true);
-    expect(ctx.buffers.length).toBe(16);
+    expect(ctx.buffers.length).toBe(perGait);
     expect(ctx.buffers.every((b) => b.sampleRate === 8_000)).toBe(true);
     expect(api.coldPrepare("stepsWalk")).toBe(false);
     expect(api.coldReady("stepsWalk")).toBe(true);
     for (const job of COLD_JOBS) while (api.coldPrepare(job) === "again");
-    // 16 walk + 16 sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
+    // All walk and sprint steps, the echo's response, two breaths, the gutter, six creaks, the hit, and the scare's tear, crackle,
     // swell and roar, and its bright swell, crack, air and shriek, and the blast held after it; and each dry snap (the wet creak is not rendered).
-    expect(ctx.buffers.length).toBe(16 + 16 + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1 + SNAP_WET);
+    expect(ctx.buffers.length).toBe(2 * perGait + 1 + 2 + 1 + 6 + 1 + 1 + 3 + 4 + 1 + SNAP_WET);
     s.side.disposed();
   });
 
@@ -140,6 +141,18 @@ describe("the scene's sound", () => {
     run(2);
     const steps = stepSources(ctx);
     expect(steps.length).toBeGreaterThan(5);
+    const concrete = gainOf(steps[0]!);
+    expect(concrete.gain.value).toBeCloseTo(dbGain(-2.5));
+    const pavement = next(concrete, "filter")!;
+    expect(pavement.type).toBe("lowpass");
+    expect(pavement.frequency.value).toBe(1750);
+    expect(pavement.Q.value).toBe(-4.5);
+    const heel = next(gainOf(pavement), "filter")!;
+    expect(heel.type).toBe("lowshelf");
+    expect(heel.frequency.value).toBe(240);
+    expect(heel.gain.value).toBe(-9);
+    expect(heel.outputs.has(send)).toBe(true);
+    expect(reaches(heel, scene)).toBe(true);
     for (const s of steps) {
       expect(reaches(s, scene)).toBe(true);
       expect(reaches(s, world)).toBe(false);
@@ -147,6 +160,39 @@ describe("the scene's sound", () => {
     }
     // The page's volume and mute: through the scene's bus, which the engine hangs under its master; nothing of the steps' skips it.
     for (const s of steps) expect(reaches(s, master)).toBe(false);
+  });
+
+  it("plays the impact again after recovery, keeping the steps live", () => {
+    const { ctx, api, run } = rig();
+    for (const calm of [false,false,true]) {
+      const before = sources(ctx).length;
+      api.coldImpact(calm);
+      expect(sources(ctx).length-before).toBe(calm ? 2 : 5);
+      expect(api.coldLevels().roar).toBeGreaterThan(0);
+      run(2,0);
+      expect(api.coldLevels().roar).toBe(0);
+      const count = stepSources(ctx).length;
+      run(1);
+      expect(stepSources(ctx).length).toBeGreaterThan(count);
+    }
+  });
+
+  it("chooses the surface under each foot at contact", () => {
+    const { ctx, api, feed, run } = rig(false);
+    while (api.coldPrepare("stepsWalk") === "again");
+    let touches = 0;
+    feed.surfaceAt = () => STEP_SURFACES[touches++ % STEP_SURFACES.length]!;
+    run(2);
+    const played = stepSources(ctx);
+    expect(touches).toBeGreaterThanOrEqual(STEP_SURFACES.length);
+    expect(played).toHaveLength(touches);
+    const stride = 2 * STEP_VARIANTS;
+    played.forEach((source,i) => {
+      const first = i % STEP_SURFACES.length * stride;
+      const filter = next(gainOf(source), "filter")!;
+      expect(filter.type).toBe(STEP_SURFACES[i % STEP_SURFACES.length] === "concrete" ? "lowpass" : "lowshelf");
+      expect(ctx.buffers.slice(first,first+stride)).toContain(source.buffer);
+    });
   });
 
   it("steps from the walked path by the stride, with the sprint's samples at a sprint's speed, and none standing", () => {
@@ -321,15 +367,15 @@ describe("the scene's sound", () => {
     expect(muffles.at(-1)).toEqual([WORLD_OPEN_HZ, 1]);
   });
 
-  it("stands the world's beds lower and duller from the scene's first frame, and opens them fully at its end", () => {
-    const { api, muffles, run } = rig();
-    expect(muffles).toEqual([]);
-    run(DT, 0, false);
-    expect(muffles).toEqual([[COLD_MIX.worldLowpassHz, COLD_MIX.worldShare]]);
-    expect(COLD_MIX.worldShare).toBe(0.5);
-    expect(COLD_MIX.worldLowpassHz).toBe(5000);
-    run(2);
-    expect(muffles.length).toBe(1);
+  it("mutes weather before play and on pause, then restores the mix once on resume", () => {
+    const { api, muffles, run } = rig(false);
+    const { worldLowpassHz: hz, worldShare: share } = COLD_MIX;
+    run(1, 0, false);
+    expect(muffles).toEqual([[hz, 0]]);
+    run(1, 0);
+    run(1, 0, false);
+    run(1, 0);
+    expect(muffles).toEqual([[hz, 0], [hz, share], [hz, 0], [hz, share]]);
     api.coldEnd();
     expect(muffles.at(-1)).toEqual([WORLD_OPEN_HZ, 1]);
   });
@@ -343,6 +389,10 @@ describe("the scene's sound", () => {
     api.coldBeat({ kind: "lull" });
     run(COLD_MIX.lullFade + 0.1);
     expect(muffles.at(-1)![0]).toBe(3000);
+    expect(muffles.at(-1)![1]).toBeCloseTo(0.3 * dbGain(COLD_MIX.lullDrop), 12);
+    run(1, 0, false);
+    expect(muffles.at(-1)).toEqual([3000, 0]);
+    run(DT, 0);
     expect(muffles.at(-1)![1]).toBeCloseTo(0.3 * dbGain(COLD_MIX.lullDrop), 12);
     // A share out of reason is held to one: the world never louder than it stands outside the scene.
     expect(api.coldMix({ worldShare: 4 }).worldShare).toBe(1);
@@ -407,7 +457,7 @@ describe("the scene's sound", () => {
     const after = api.coldMix({ steps: -1, creak110: -20 });
     expect(after.steps).toBe(-1);
     run(1);
-    const stepsBus = ctx.nodesOf("gain").find((g) => stepSources(ctx).some((s) => s.outputs.has(g)))!;
+    const stepsBus = gainOf(next(gainOf(stepSources(ctx)[0]!), "filter")!);
     expect(stepsBus.gain.target()).toBeCloseTo(dbGain(-1), 6);
     api.coldBeat({ kind: "visit", n: 1, x: 0, y: 0, z: 115, head: { x: 0, y: 9.6, z: 115 }, distance: 110, turn: 1 });
     run(DT);
@@ -415,7 +465,7 @@ describe("the scene's sound", () => {
     expect(next(next(creak, "filter")!, "gain")!.gain.target()).toBeCloseTo(dbGain(creakDb(115 - feed.z, api.coldMix())), 6);
     expect(creakDb(110, api.coldMix())).toBeCloseTo(-20, 1);
     // The record itself is not changed.
-    expect(COLD_MIX.steps).toBe(-7);
+    expect(COLD_MIX.steps).toBe(-17);
   });
 
   it("lets go of what plays when the bus goes, and gives its master for the measuring hook's stream", () => {

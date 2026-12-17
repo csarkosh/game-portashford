@@ -1,0 +1,103 @@
+import "../terrain.js";
+import "./assets.js";
+import { membership, report, shellEvents } from "../mini/events.js";
+import { translateShell } from "../mini/translateShell.js";
+import { gameAudio, claimTouch } from "../mini/mobile.js";
+import { onLanguageChange } from "../i18n/tr.js";
+import { startShell } from "@csarkosh/engine/shell";
+import { navigateToGame, replaceWithLanding } from "@csarkosh/engine/game/router";
+import { coldOpenGame } from "../game/coldOpen/coldGame.js";
+import { makeColdScare } from "../game/coldOpen/coldScare.js";
+import { createLoadHold } from "../game/opening/loadHold.js";
+import { creditsEntries } from "../game/credits.js";
+import { installChrome } from "../game/chrome.js";
+import { createStatusLine } from "../hud.js";
+import { WALK_PROTOCOL } from "../net.js";
+import { WORLD_WORKERS } from "../worldWorkers.js";
+import { createWalkWorld } from "../sim.js";
+import type { Lobby } from "./lobby.js";
+import { finale, identity, loading, title } from "./screens.js";
+import { journey } from "./journey.js";
+
+export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
+  installChrome();
+  onLanguageChange(translateShell);
+  const hold = createLoadHold();
+  let screen: typeof first | undefined = first;
+  let playing = true;
+  const leave = () => {
+    run?.dispose();
+    run = undefined;
+    membership();
+  };
+  window.addEventListener("pagehide", leave);
+  const escaped = () => {
+    // Let the last frame finish before releasing the session and its GPU.
+    queueMicrotask(() => finale(() => {
+      replaceWithLanding();
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }));
+  };
+  const trip = journey(() => run, report);
+  first.waitFor(hold.after);
+  const cold = coldOpenGame({
+    started() { hold.begin(); trip.reset(); },
+    stopped: hold.drop, party: () => false, catchBegun() {},
+    end: escaped, endBare: escaped, journey: trip,
+  }, null, undefined, makeColdScare, undefined, undefined, undefined, hold.done);
+  const game: typeof cold = {
+    ...cold,
+    audio: () => gameAudio(cold.audio()),
+    renderer(canvas,level,forest,options) {
+      canvas.addEventListener("touchstart", claimTouch, { passive: false });
+      return cold.renderer(canvas,level,forest,{ ...options, wildlife:false });
+    },
+    side(host) {
+      const side = cold.side(host);
+      return {
+        ...side, progress: trip.progress, matchEnd: trip.end,
+        report(state, self, sprinting) {
+          side.report(state, self, sprinting);
+          run?.update(host.input.engaged);
+        },
+      };
+    },
+  };
+  startShell({
+    identity, game, protocol: WALK_PROTOCOL,
+    away: { still: () => null, credits: creditsEntries },
+    statusLine: createStatusLine,
+    worldWorker: () => WORLD_WORKERS.worldWorker(),
+    worldWorkers: 2,
+    scene: () => ({ dispose: () => undefined }),
+    probeState: (_level, _seed, forest) => createWalkWorld(forest, false).state,
+    side: page => ({
+      showLanding(container, _route, shell) {
+        leave();
+        playing = false;
+        screen?.end();
+        screen = undefined;
+        return title(container, next => {
+          run = next;
+          const { pair } = run;
+          membership(pair);
+          report("play", {party: pair ? 2 : 1});
+          playing = true;
+          screen = loading(hold.after);
+          navigateToGame("849fc92");
+        }, shell.chooseTier);
+      },
+      landingUp: () => !playing,
+      repaint() {}, showPanel() {}, left() { hold.drop(); }, played() {}, muteChanged() {}, keepOpening() {}, saveMode() {},
+      mode: () => "walk",
+      carriesToGame: () => playing && screen !== undefined,
+      openingFor() {
+        shellEvents(page.telemetry);
+        playing = true;
+        screen ??= loading(hold.after);
+        return screen.opening;
+      },
+      turnedAway() { screen?.end(); },
+    }),
+  });
+}

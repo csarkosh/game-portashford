@@ -27,8 +27,8 @@
  * - **Its glow** is the street film's card built once in its own frame (`localCard`), lit only by itself (`glowPlugin`), blended first of
  *   the see-through draws; each frame it is placed where the director says (behind the creature, on the line from the eye) and turned to
  *   the eye, and its opacity is the director's fade.
- * - **The lens**: while the stage asks for one (`stage.lens`, written by the side: the opening's push in on home), the shot asks the engine
- *   for it in place of the game's own; the rest of the shot is the town part's.
+ * - **The sweep**: while the stage has one (`stage.sweep`, written by the side from `sweep.ts`), the camera is placed on it after the town's
+ *   shot, level (no roll), and drawn through the game's own lens; the rest of the shot is the town part's.
 
  * - **Its smoke** (`smoke.ts`): its three streams as one mesh and the pool under it as another, made once with the figure, standing in the
  *   world as their vertices say. Each frame the streams are written in place from the pose (down the posed body, turned to the eye) and
@@ -42,9 +42,13 @@
  *   the two materials' buffers on a frame it moves. Shown, faded and gone with the figure; its opacity held under 1 from the scene's making
  *   (`SMOKE_OPACITY`), so its draws are made in their blended form then, and no fade asks for another.
  *
- * - **The bar's door's leaves**, while the opening draws them (`stage.doors`, written by the side, `coldSide.ts`): one flat dark slab the
- *   size of the doorway, or a pair for a wide one (`doorLeafGeometry`: one metre square and a few centimetres thick, scaled to the leaf's
- *   width and height), hinged at the jambs, turned shut behind her once she is clear of them, and gone when the opening ends.
+ * - **The beam over home** (`game/beacon/`): the column of light the sweep brings down onto home, made with the figure when the scene is
+ *   made (so its pipeline is built under the cover) and stood on home's roof (`beaconFootFor`), hidden until the stage brings it in. Each
+ *   shot its fade is the stage's (`stage.beam`, written by the side from the sweep's `beamAt` and held at 1 to the scene's end; absent or
+ *   0, not drawn) and its clock the scene's played time (`stage.beamClock`, written by the side: still in a pause), written to its
+ *   material's buffer on a frame either moves. Its plugin
+ *   (`beaconPlugin`, the low tier's variant there: no motes, no rain) before the air's; blended first of the see-through draws, before
+ *   the figure's card (`BEACON_ORDER`), at the figure's one point, since it lies beyond them all.
  *
  * Nothing here is hard cover for the rain's map: at thirty metres and more no drop is seen to fall through the creature.
  */
@@ -55,13 +59,27 @@ import {
 import { DRAW_ORDER, SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import { baseColourPlugin } from "@csarkosh/engine/game/lite/forestPlugins";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
-import type { RenderGame, RenderMakeLate, RenderPlayer, RenderShot, RenderState } from "@csarkosh/engine/game/lite/renderGame";
+import type { RenderGame, RenderMakeLate, RenderPlayer, RenderState } from "@csarkosh/engine/game/lite/renderGame";
 import { creatureSkeleton, meanPose, posePlaces, type SegmentPlace } from "./creatureSkeleton.js";
 import { JOINTS, SMEAR_LAGS, type Joint } from "./twitch.js";
-import type { DoorLeaf, Placed, Stage } from "./director.js";
+import type { Placed, Stage } from "./director.js";
 import { CARD, TINTS, glowPlugin, localCard } from "./glow.js";
 import { SMOKE_OPACITY, drapePool, poolGeometry, smokePlugin, smokeSize, streamGeometry, streamPositions, type SmokeArrays } from "./smoke.js";
 import { townGround } from "../town/townGeometry.js";
+import { beaconFootFor, beaconGeometry } from "../beacon/beacon.js";
+import { beaconPlugin, type BeaconHeld } from "../beacon/beaconPlugin.js";
+import { dockFor } from "./dock.js";
+import { harbourMesh } from "./harbour.js";
+import { shelterLight } from "./shelterLight.js";
+import { roadFog } from "./roadFog.js";
+import type { RoutePoint } from "./passage.js";
+import { windowMist } from "./windowMist.js";
+import type { StreetLights } from "../town/watchLights.js";
+import { redWindowLights } from "../town/airWindows.js";
+import { sceneRedFor } from "./coldWorld.js";
+import { COLD_WINDOWS } from "./coldWindows.js";
+import { homeFor } from "./home.js";
+import { stepGround } from "../../sim/town/steps/field.js";
 import { groundAt } from "../town/props/kit.js";
 
 /** The town's part of the renderer, as `townPartsWith` makes it. */
@@ -70,49 +88,14 @@ export type TownPart = RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPar
 /** The meshes' names: no file outside the cold open's names them (a test holds it). The creature's root segment is `COLD_CREATURE_MESH`, the rest it followed by a dot and the segment's name. */
 export const COLD_CREATURE_MESH = "coldopen.creature";
 export const COLD_GLOW_MESH = "coldopen.glow";
-export const COLD_DOOR_MESH = "coldopen.door";
 /** The smoke's meshes: this and `.streams`, and this and `.pool`. */
 export const COLD_SMOKE_MESH = "coldopen.smoke";
+/** The beam over home. */
+export const COLD_BEACON_MESH = "coldopen.beacon";
 /** The smear's copies: this, a dot, the segment's name, a dot, and which of the kept poses (1 the newest). */
 export const COLD_SMEAR_MESH = "coldopen.smear";
 /** Each copy's opacity, by the kept pose it is drawn at, the newest first: the older the fainter (times the figure's fade). */
 export const SMEAR_OPACITY: readonly number[] = Object.freeze([0.5, 0.3, 0.15]);
-
-/** The door's leaf's thickness (m), and its colour: a dark painted door. */
-const DOOR_THICK = 0.05;
-const DOOR_COLOUR: readonly [number, number, number] = [0.07, 0.05, 0.045];
-
-/**
- * The door's leaf in its own frame: a slab one metre along +x from its hinge at the origin and one metre up, `DOOR_THICK` through about
- * z = 0, its six faces flat, its colour in its corners. Placed by its hinge and turn (`placeMesh`) and scaled across and up to the doorway.
- */
-export function doorLeafGeometry(): { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint32Array } {
-  const h = DOOR_THICK / 2;
-  // Each face: its normal and its four corners in turn about it (the triangles are wound against it, below).
-  const faces: [readonly [number, number, number], readonly (readonly [number, number, number])[]][] = [
-    [[0, 0, 1], [[0, 0, h], [1, 0, h], [1, 1, h], [0, 1, h]]],
-    [[0, 0, -1], [[1, 0, -h], [0, 0, -h], [0, 1, -h], [1, 1, -h]]],
-    [[1, 0, 0], [[1, 0, h], [1, 0, -h], [1, 1, -h], [1, 1, h]]],
-    [[-1, 0, 0], [[0, 0, -h], [0, 0, h], [0, 1, h], [0, 1, -h]]],
-    [[0, 1, 0], [[0, 1, h], [1, 1, h], [1, 1, -h], [0, 1, -h]]],
-    [[0, -1, 0], [[0, 0, -h], [1, 0, -h], [1, 0, h], [0, 0, h]]],
-  ];
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  const indices: number[] = [];
-  for (const [n, corners] of faces) {
-    const base = positions.length / 3;
-    for (const c of corners) {
-      positions.push(c[0], c[1], c[2]);
-      normals.push(n[0], n[1], n[2]);
-      colors.push(DOOR_COLOUR[0], DOOR_COLOUR[1], DOOR_COLOUR[2], 1);
-    }
-    // Wound as the engine's meshes are: the turn from the first edge to the second runs against the face's outward normal.
-    indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
-  }
-  return { positions: new Float32Array(positions), normals: new Float32Array(normals), colors: new Float32Array(colors), indices: new Uint32Array(indices) };
-}
 
 /** The glow as the street film draws it: a glow of 0.7, cold. */
 export const COLD_GLOW = Object.freeze({ glow: 0.7, tint: "cold" as const });
@@ -129,6 +112,8 @@ const CARD_ORDER = SEE_THROUGH_ORDER.motes - 3;
 const BODY_FADED_ORDER = SEE_THROUGH_ORDER.motes - 2;
 const SMOKE_ORDER = SEE_THROUGH_ORDER.motes - 1;
 const FIGURE_SORT: readonly [number, number, number] = [0, 0, 0];
+/** The beam's place: first of the see-through draws, before the figure's card, at the figure's one point, since it lies beyond them all. */
+const BEACON_ORDER = SEE_THROUGH_ORDER.motes - 4;
 
 /** The quaternion of a turn by `yaw` about y (0 faces +z, a quarter turn +x), as the renderer composes it: +z to (sin yaw, 0, cos yaw). */
 export function yawQuaternion(yaw: number): [number, number, number, number] {
@@ -145,11 +130,25 @@ export function placeMesh(mesh: Mesh, at: Placed): void {
   mesh.rotationQuaternion.w = q[3];
 }
 
-/** `inner` (the town's part) with the creature and its glow added, placed each frame from `stage`, and the stage's lens asked for. */
-export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): TownPart {
+type Companion = { frame(x: number, z: number, shown: boolean): void; dispose(): void };
+
+/** `inner` (the town's part) with the creature, its glow and the beam added, placed each frame from `stage`, and the camera on the stage's sweep while it has one. */
+export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
+  weather?: {
+    partner?: (make: RenderMakeLate) => Companion;
+    rain: number;
+    street: () => StreetLights | undefined;
+    fogRoute: () => RoutePoint[] | undefined;
+  }): TownPart {
   return (host) => {
     const town = inner(host);
     const made: Mesh[] = [];
+    let friend: Companion | undefined;
+    const water = { x:0, z:0, time:0, rain:Math.min(1,(weather?.rain ?? 0)/.45) };
+    let surface: ReturnType<typeof harbourMesh> = null;
+    let shelters: ReturnType<typeof shelterLight> | null = null;
+    let banks: ReturnType<typeof roadFog> = null;
+    let shafts: ReturnType<typeof windowMist> = null;
     let scene: SceneContext | null = null;
     /** The creature's segments, the root first, and where the pose puts them (written in place each frame). */
     const body: Mesh[] = [];
@@ -190,12 +189,12 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
     const meanPlaces: SegmentPlace[] = [];
     const bodyOpacity: number[] = [];
     let card: Mesh | null = null;
-    /** The shot as the stage's lens asks for it: one record, written in place each frame it is handed. */
-    const zoomed: RenderShot = { fov: null, centre: null, coverAtEye: false };
-    /** The door's two leaf meshes (the second drawn only for a pair), and whether each is shown. */
-    const doors: Mesh[] = [];
-    const doorShown = [false, false];
     let maker: RenderMakeLate | null = null;
+    /** The beam over home, its material, what that material reads (its clock, its fade, its foot, the tier), and whether it is shown. */
+    let beam: Mesh | null = null;
+    let beamMaterial: Material | null = null;
+    const beamHeld: BeaconHeld = { clock: 0, fade: 0, lowTier: false, foot: { x: 0, y: 0, z: 0 } };
+    let beamShown = false;
     // What is shown, so a frame that changes nothing calls nothing.
     let creatureShown = false;
     let cardShown = false;
@@ -274,18 +273,51 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
 
       shot(seconds, pose, local, state, localId, alpha) {
         const own = town.side.shot(seconds, pose, local, state, localId, alpha);
-        const lens = stage.lens ?? null;
-        if (lens === null) return own;
-        zoomed.fov = lens;
-        zoomed.centre = own.centre;
-        zoomed.coverAtEye = own.coverAtEye;
-        return zoomed;
+        // The beam over home, from the moment the stage brings it in (`stage.beam`): its fade and its clock (the scene's played time,
+        // `stage.beamClock`, still in a pause; never the renderer's seconds) written to its material on a frame either moves; hidden at
+        // nothing or with no beam on the stage.
+        if (beam !== null && beamMaterial !== null) {
+          const fade = stage.beam ?? 0;
+          const clock = stage.beamClock ?? 0;
+          const want = fade > 0;
+          if (want && (fade !== beamHeld.fade || clock !== beamHeld.clock)) {
+            beamHeld.fade = fade;
+            beamHeld.clock = clock;
+            markMaterialUboDirty(beamMaterial);
+          }
+          beamShown = show(beam, want, beamShown);
+        }
+        pose.y -= stage.eyeDrop ?? 0;
+        const sweep = stage.sweep ?? null;
+        if (sweep !== null) {
+          // The sweep flies the camera: its place and look, level, through the game's own lens.
+          pose.x = sweep.x;
+          pose.y = sweep.y;
+          pose.z = sweep.z;
+          pose.yaw = sweep.yaw;
+          pose.pitch = sweep.pitch;
+          pose.roll = 0;
+        }
+        if (surface) {
+          water.time = stage.beamClock ?? 0;
+          markMaterialUboDirty(surface.material);
+        }
+        const lights = weather?.street();
+        const reveal = stage.streetReveal ?? 0;
+        const route=weather?.fogRoute();
+        const warmth=lights?.warmth ?? 0;
+        shafts?.frame(pose,water.time,lights,reveal*(1-.85*warmth),route);
+        shelters?.frame(lights?.lamps,lights?.time ?? 0,reveal,warmth);
+        banks?.frame(pose,route,lights?.time ?? 0,reveal,warmth);
+        friend?.frame(pose.x,pose.z,!!route && reveal > .5);
+        return own;
       },
 
       late(make) {
         town.side.late(make);
         if (host.forest === null) return;
         scene = make.scene;
+        friend = weather?.partner?.(make);
         // Its colour is its corners' own: the material's is white.
         const skin = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, usePhysicalLightFalloff: true });
         skin.plugins = [baseColourPlugin(), make.air()];
@@ -395,20 +427,54 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         const ground = townGround(host.forest.seed);
         drawnGround = (x, z) => groundAt(ground, x, z);
 
-        // The bar's door's leaves (one, or a pair), drawn only while the opening stands them.
-        const leafShape = doorLeafGeometry();
-        doors.length = 0;
-        for (let k = 0; k < 2; k++) {
-          const leaf = createMeshFromData(make.engine, COLD_DOOR_MESH, leafShape.positions, leafShape.normals, leafShape.indices, undefined, undefined, undefined, leafShape.colors);
-          const paint = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.8, usePhysicalLightFalloff: true });
-          paint.plugins = [baseColourPlugin(), make.air()];
-          leaf.material = paint;
-          leaf.renderOrder = DRAW_ORDER.bodies;
-          setMeshVisible(leaf, false);
-          addToScene(make.scene, leaf);
-          doors.push(leaf);
-          made.push(leaf);
-          count(leafShape);
+        // The beam over home, made now with the figure (so its pipeline is built under the cover) and hidden until the stage brings it in.
+        const home = homeFor(host.forest.seed);
+        if (weather && make.behind) {
+          const seed = host.forest.seed;
+          const dock = dockFor(seed);
+          water.x = dock.x;
+          water.z = dock.z;
+          const low = host.tier === "low";
+          surface = harbourMesh(make, water, low);
+          shafts = windowMist(make,redWindowLights(seed,COLD_WINDOWS,sceneRedFor(seed).keep,home?.building),low,drawnGround);
+          shelters = shelterLight(make,drawnGround);
+          banks = roadFog(make,drawnGround);
+          for (const draw of [surface,shafts,shafts?.globe,...(shafts?.distant ?? []),shelters,banks]) {
+            if (!draw) continue;
+            made.push(draw.mesh);
+            addToScene(make.scene,draw.mesh);
+            host.uploads.count("geometry",draw.bytes,4);
+            host.uploads.made();
+          }
+        }
+        beam = null;
+        beamMaterial = null;
+        beamShown = false;
+        if (home !== null) {
+          const foot = beaconFootFor(home, stepGround(host.forest.seed));
+          beamHeld.foot.x = foot.x;
+          beamHeld.foot.y = foot.y;
+          beamHeld.foot.z = foot.z;
+          beamHeld.fade = 0;
+          beamHeld.clock = 0;
+          beamHeld.lowTier = host.tier === "low";
+          const g = beaconGeometry();
+          const light = createPbrMaterial({
+            baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 1, alphaBlend: true, directIntensity: 0, environmentIntensity: 0,
+          });
+          light.plugins = [beaconPlugin(beamHeld), make.air()];
+          const mesh = createMeshFromData(make.engine, COLD_BEACON_MESH, g.positions, g.normals, g.indices, g.uvs);
+          mesh.material = light;
+          mesh.position.set(foot.x, foot.y, foot.z);
+          mesh.renderOrder = BEACON_ORDER;
+          mesh.sortOrigin = FIGURE_SORT;
+          setMeshVisible(mesh, false);
+          addToScene(make.scene, mesh);
+          made.push(mesh);
+          host.uploads.count("geometry", g.positions.byteLength + g.normals.byteLength + g.uvs.byteLength + g.indices.byteLength, 4);
+          host.uploads.made();
+          beam = mesh;
+          beamMaterial = light;
         }
 
         maker = make;
@@ -419,7 +485,6 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
 
         creatureShown = false;
         cardShown = false;
-        doorShown.fill(false);
         cardOpacity = -1;
         figureOpacity = -1;
       },
@@ -554,16 +619,6 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
           }
           cardShown = show(card, want, cardShown);
         }
-        const leaves: readonly DoorLeaf[] = stage.doors ?? [];
-        for (let k = 0; k < doors.length; k++) {
-          const mesh = doors[k] as Mesh;
-          const leaf = leaves[k];
-          if (leaf !== undefined) {
-            placeMesh(mesh, leaf);
-            if (mesh.scaling.x !== leaf.width || mesh.scaling.y !== leaf.height) mesh.scaling.set(leaf.width, leaf.height, 1);
-          }
-          doorShown[k] = show(mesh, leaf !== undefined, doorShown[k] === true);
-        }
       },
 
       releaseBodies() {
@@ -573,6 +628,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
           host.uploads.dropped();
         }
         made.length = 0;
+        friend?.dispose();
+        friend = undefined;
+        surface = shafts = shelters = banks = null;
         body.length = 0;
         streams = null;
         pool = null;
@@ -585,7 +643,9 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>): Town
         smokeMaterials.length = 0;
         drawnGround = null;
         card = null;
-        doors.length = 0;
+        beam = null;
+        beamMaterial = null;
+        beamShown = false;
         maker = null;
         scene = null;
         town.side.releaseBodies();

@@ -3,9 +3,8 @@ import { membership, report, shellEvents } from "./events.js";
 import { createLobby, type Lobby } from "./lobby.js";
 import { mineTrace } from "./trace.js";
 import "./assets.js";
-import { onLanguageChange, tr } from "../i18n/tr.js";
-import { muteLabel } from "@csarkosh/engine/game/muteButton";
-import { pauseMenuModel } from "@csarkosh/engine/game/pauseMenu";
+import { onLanguageChange } from "../i18n/tr.js";
+import { translateShell } from "../mini/translateShell.js";
 import { startShell } from "@csarkosh/engine/shell";
 import { createLiteRenderer } from "@csarkosh/engine/game/lite/renderer";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
@@ -23,28 +22,6 @@ import { WORLD_WORKERS } from "../worldWorkers.js";
 import { createWalkWorld, type Walker, type WalkState } from "../sim.js";
 import { underground } from "./renderer.js";
 import { finale, identity, loading, title } from "./screens.js";
-
-// The shell builds these labels once. Reuse its own models and keep the
-// existing controls, focus, unsaved graphics selection and session alive.
-function translateShell() {
-  const mute = document.querySelector(".mute");
-  mute?.setAttribute("aria-label", muteLabel(mute.getAttribute("aria-pressed") === "true"));
-  document.querySelector(".touch .pause")?.setAttribute("aria-label", tr("Pause"));
-  const menu = document.querySelector(".pausemenu");
-  if (!menu) return;
-  const model = pauseMenuModel();
-  const heading = menu.querySelector(".main h1");
-  if (heading) heading.textContent = model.title;
-  const buttons = menu.querySelectorAll(".main button");
-  model.buttons.forEach(({ label }, i) => {
-    const button = buttons[i];
-    if (button) button.textContent = label;
-  });
-  // A choice repaints Settings. Only the separate Apply action changes tier.
-  if (menu.classList.contains("show-settings") && !menu.classList.contains("applying")) {
-    menu.querySelector('select[name="graphics"]')?.dispatchEvent(new Event("change"));
-  }
-}
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
   installChrome();

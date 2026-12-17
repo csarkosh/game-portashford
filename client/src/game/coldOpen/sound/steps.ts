@@ -19,7 +19,11 @@
 import { GRAIN, bandPass, capHz, clamp, fadeTail, finishWork, highPass, lowNorm, lowPass, mixSeed, panGains, seeded, tick, whole, type Stereo, type Work } from "./dsp.js";
 
 export type Foot = "left" | "right";
+export const STEP_SURFACES = ["concrete", "wood", "grass", "gravel"] as const;
+export type StepSurface = (typeof STEP_SURFACES)[number];
+
 export type Step = {
+  readonly surface?: StepSurface;
   /** Which of the `STEP_VARIANTS` steps, 0 to 7. */
   readonly variant: number;
   readonly foot: Foot;
@@ -113,7 +117,11 @@ export function* stepWork(step: Step, rate: number): Work<Stereo> {
   const noiseSeed = (vr() * 4294967296) >>> 0;
   const foot = right ? RIGHT_FOOT : { thud: 1, level: 1, gap: 1 };
 
-  const n = stepLength(w, rate);
+  const surface = step.surface ?? "concrete";
+  // Keep the release after the toe leaves. Boards resonate, blades drag
+  // against the sole and small stones roll after the weight lifts.
+  const n = surface==="concrete" ? stepLength(w, rate)
+    : Math.round(rate*((surface==="wood" ? .235 : .28)-.05*w));
   const thudHz = (THUD_HZ + THUD_SPRINT_HZ * w) * thudVar * foot.thud;
   const thudDecay = lerp(THUD_DECAY, THUD_DECAY_SPRINT, w);
   const thudLevel = THUD_LEVEL * (1 + THUD_SPRINT_LEVEL * w) * levelVar * foot.level;
@@ -140,6 +148,14 @@ export function* stepWork(step: Step, rate: number): Work<Stereo> {
     dropAmp.push(DROP_LEVEL * (0.4 + 0.6 * nr()) * (1 + w) * spitVar);
   }
 
+  const grain = seeded(mixSeed(noiseSeed, right ? 719 : 511));
+  const brush = bandPass((surface==="grass" ? 1550 : 3200)*slapVar,.8,rate);
+  const body = bandPass(390*thudVar,1.5,rate);
+  const soften = lowPass(surface==="wood" ? 1450 : 3450,.68,rate);
+  const board = 2*Math.PI*235*thudVar*foot.thud;
+  const toeAt = gap*(surface==="wood" ? 2.55 : 3.4);
+  let crunch = 0;
+  const decay = Math.exp(-(surface==="grass" ? 84 : 600)/rate);
   const m = new Float64Array(n);
   let phase = 0;
   for (let g0 = 0; g0 < n; g0 += STEP_GRAIN) {
@@ -169,7 +185,30 @@ export function* stepWork(step: Step, rate: number): Work<Stereo> {
         const td = t - (dropAt[k] as number);
         if (td >= 0 && td < 10 * DROP_DECAY) x += (dropAmp[k] as number) * Math.exp(-td / DROP_DECAY) * Math.sin((dropW[k] as number) * td * rate);
       }
-      m[i] = x;
+      if (surface === "wood") {
+        // A hollow plank flexes, followed by a shorter scuff across the grain.
+        const toe = Math.max(0,t-toeAt);
+        const modes = Math.sin(board*t)+.49*Math.sin(board*2.23*t)+.22*Math.sin(board*3.86*t);
+        const flex = modes*(1-Math.exp(-t/.0015))*Math.exp(-t/.028);
+        const scuff = (Math.sin(board*1.32*toe)+2.1*sl)*(1-Math.exp(-toe/.002))*Math.exp(-toe/.018);
+        const hollow = tick(body,noise)*(1-Math.exp(-t/.002))*Math.exp(-t/.039);
+        x = x*.14 + levelVar*(1+.3*w)*(.082*flex+.052*scuff+.135*hollow);
+      } else if (surface !== "concrete") {
+        const grass = surface==="grass";
+        const toe = Math.max(0,t-toeAt);
+        const press = (1-Math.exp(-t/.006))*Math.exp(-t/.036);
+        const lift = (1-Math.exp(-toe/.009))*Math.exp(-toe/.051);
+        // A soft swish across a bed of leaves, or discrete grains under pressure.
+        if (grain() < (grass ? 118 : 73)/rate) crunch = .4+.6*grain();
+        crunch *= decay;
+        const bed = tick(body,noise)*press;
+        const grainNoise = tick(brush,noise);
+        const texture = grass
+          ? .12*bed + .082*grainNoise*(.55+crunch)*(.6*press+1.15*lift)
+          : .16*bed + (.22*noise+.42*grainNoise)*(.045+crunch)*(press+.84*lift);
+        x = thudLevel*hEnv*Math.sin(phase)*.26 + texture*levelVar*(1+.28*w);
+      }
+      m[i] = surface==="concrete" || surface==="gravel" ? x : tick(soften,x);
     }
     yield ((g1 - g0) * GRAIN) / STEP_GRAIN;
   }

@@ -25,11 +25,10 @@
  *   null where there is no scare. Nothing is made until it is asked for.
  * - `next()`: what `coldnext` does (the visit on the stage goes and the next comes at once; in the last's hold, the catch), returning its
  *   line, with nothing shown on the screen.
- * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route: `planRoute` on the map's street
- *   graph, then up a porch's steps where the light or door stands over its deck, `routeIn`, past a car at the curb before a flat's
- *   door, `pastTheCurb`), with its start going round what stands on its
- *   first leg, a car parked before the bar's door (`measuringRoute`), so a measuring walker steered along it is not stopped there:
- *   points in walking order, the bar's door first and home's door or light last, a copy each time; none where there is no home.
+ * - `route()`: the way home on foot from the scene's start, as the scene plans it (`homeFor`'s route, `measuringRoute`: along the dock,
+ *   by the map's street graph, in from the street before home's front and up a porch's steps, every leg taken round what stands on it),
+ *   so a measuring walker steered along it is not stopped: points in walking order, the dock's start first and home's door or light
+ *   last, a copy each time; none where there is no home.
  * - `light(values?)`: home's wash, to tune it on the screen. With nothing, its values in force; with an object, any of `r`, `g`, `b`
  *   (its colour before the grade), its walls' gain far and near (`gain`, `nearGain`), its windows' (`windows`, `nearWindows`), and the
  *   distances between which the one gives way to the other (`from`, `near`, metres), set on the live wash from the next frame, and the

@@ -14,7 +14,7 @@ import { STREET_SHOTS } from "../../src/film/streetPath.js";
 import { DEFAULT_LIGHT, stagingOf } from "../../src/film/streetStage.js";
 import { creatureDigest } from "../../src/game/coldOpen/creature.js";
 import { CREATURE_MESH, GLOW_MESH, streetPartsWith, type TownPart } from "../../src/film/streetParts.js";
-import { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, COLD_SMEAR_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
+import { COLD_BEACON_MESH, COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_SMEAR_MESH, COLD_SMOKE_MESH } from "../../src/game/coldOpen/creatureParts.js";
 
 /** The creature's own files, which only the street film and the cold open reach. */
 const CREATURE_FILES = ["game/coldOpen/creature.ts", "game/coldOpen/glow.ts"];
@@ -206,8 +206,9 @@ describe("the game's own pages and the film", () => {
     }
     // The creature and its glow, which the film shares with the cold open.
     for (const shared of CREATURE_FILES) expect(street.some((f) => f.endsWith(shared)), shared).toBe(true);
-    // The cold open's smoke is its own: the film's creature has none.
+    // The cold open's smoke is its own: the film's creature has none. So is the beam over home.
     expect(street.some((f) => f.endsWith("game/coldOpen/smoke.ts"))).toBe(false);
+    expect(street.filter((f) => f.includes("/game/beacon/"))).toEqual([]);
   });
   it("keeps the creature and its light out of the detective's play: only the street film and the cold open have them", () => {
     // Play's game and play's town part reach none of the creature's files.
@@ -224,6 +225,8 @@ describe("the game's own pages and the film", () => {
       expect(reached.filter((f) => f.includes("/game/coldOpen/sound/") && !f.endsWith("/sound/dsp.ts")), `${play} reaches the scene's instruments`).toEqual([]);
       // Nor the scare: its system, the cold open's use of it, its score, and the catch clip's file.
       expect(reached.filter((f) => f.includes("/game/scare/")), `${play} reaches the scare`).toEqual([]);
+      // Nor the beam: only the cold open stands one, for now.
+      expect(reached.filter((f) => f.includes("/game/beacon/")), `${play} reaches the beam`).toEqual([]);
       for (const own of ["coldScare.ts", "coldScore.ts", "catchClipFile.ts"]) expect(reached.some((f) => f.endsWith(`game/coldOpen/${own}`)), `${play} reaches ${own}`).toBe(false);
     }
     // The title page's modules reach none of it either.
@@ -315,7 +318,7 @@ describe("the game's own pages and the film", () => {
       expect(text.includes(CREATURE_MESH), file).toBe(false);
       expect(text.includes(GLOW_MESH), file).toBe(false);
       // The cold open's meshes are named only by its own part, and its measuring hook only by its own file.
-      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_DOOR_MESH, COLD_SMOKE_MESH, COLD_SMEAR_MESH]) expect(text.includes(name), file).toBe(false);
+      if (!file.endsWith("game/coldOpen/creatureParts.ts")) for (const name of [COLD_CREATURE_MESH, COLD_GLOW_MESH, COLD_BEACON_MESH, COLD_SMOKE_MESH, COLD_SMEAR_MESH]) expect(text.includes(name), file).toBe(false);
       if (!file.endsWith("game/coldOpen/coldDebug.ts")) expect(text.includes("__portAshtonCold"), file).toBe(false);
     }
   });

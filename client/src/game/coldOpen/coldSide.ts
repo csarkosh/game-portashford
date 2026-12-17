@@ -5,16 +5,22 @@
  * camera has it, writing the stage the renderer's part draws (`creatureParts.ts`); the beats they bring handed to the scene's listeners
  * (`coldCues.ts`: the motif's cues and the scene's own sounds); and the catch when the last visit's hold ends (`coldCatch.ts`).
  *
- * - **Time** is the scene's own: it counts only frames played (the controls engaged and not held by anything but the catch, and the player standing), each at most
- *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played). A pause stands all of it still: the opening, a turn,
- *   the hold, her line (cut, and spoken again from its start on play, as the drive in's lines are).
- * - **The opening** (the scene's `opening`, `barExit.ts`): from her first frame, she is walked out of the bar's doorway by the commands the
- *   side hands the engine and her look is set each frame (`setLook`) as its script has it; the bar's door's leaf is drawn on the stage
- *   (`stage.door`) and swung shut behind her, the bar's murmur (`indoor`) going with it as it shuts, and its close heard (`door`); her
- *   line begins at `lineAt`. The mouse, the stick and the keys do nothing until `handOver`, her line's end: the look the script left is
- *   then the player's, so the controls come back without a snap, and the door's leaf is gone. Where it has a zoom on home (`zoom`), the
- *   lens it asks for is written to the stage (`stage.lens`) by the same clock as the looks, so a pause holds it and a part spoken again
- *   eases it back as it does the look; as the controls are handed over, it is widened back to the game's own over played time.
+ * - **Time** is the scene's own: it counts only frames played (the controls engaged and not held by anything but the catch), each at most
+ *   `FRAME_MAX` (a stall, a shader's compile or a render, is not a second played). The opening holds her feet and the sweep has the camera
+ *   without holding the controls (`suppressed`), so the clock runs through both; it stops only for a real pause and before "Click to start".
+ *   A pause stands all of it still: the waking looks, the sweep, the beam's fade and its shimmer, a turn, the hold, her line (cut, and
+ *   spoken again from its start on play, as the drive in's lines are).
+ * - **The opening** (the scene's `opening`, `coldWorld.ts`'s `openingFor`), by the scene's played time from her first frame: she stands at
+ *   the dock's end, her feet held, and her look is set each frame (`setLook`) on the waking script (`wake.ts`: the sea, then the town's red
+ *   windows). From `sweepAt` the sweep (`sweep.ts`) has the camera: its pose is written to the stage each frame (`stage.sweep`, which the
+ *   renderer's part flies the camera by) until its end, her arms (the hand, the torch and the watch) kept down meanwhile and given back as
+ *   they were at its end, and her own look is held where the sweep will end (her eye facing home), turned by whole turns to lie within a
+ *   half turn of the look before it (`yawNear`), so neither the engine's blend between ticks nor the hand-over can spin a full turn. Home's
+ *   beam (`stage.beam`) fades in over `BEAM_FADE` from the sweep's `beamAt` (under calm, from her turn to home) and holds at 1 to the
+ *   scene's end, the catch and the scare's fade among it, its clock (`stage.beamClock`) the scene's played time, stepped after the catch
+ *   too while the scare still shows the game's frame. Her lines (`OPENING_LINES`) at `line1At` and `line2At`. The mouse, the stick and the
+ *   keys do nothing until `handOver` (the sweep's end): the look the sweep ended on is then the player's, so the controls come back with
+ *   no jump. Under the calm choice there is no sweep: her look turns to home, the beam fades in, then line 2 and the controls.
  * - **A visit** (`visit`): the view is turned to the creature's head over the visit's `turn` (`lookSteer.ts`: by the shorter way, starting
  *   and stopping softly), her feet stopped for it, and the look written each frame; the mouse and the stick do nothing while it turns, and
  *   what they did is dropped, not kept for after (the look is set again each frame). As the turn reaches the head (at once where the
@@ -78,14 +84,22 @@ import { resetHand } from "../hand/handSwitch.js";
 import { resetWatch } from "../hand/watchSeen.js";
 import type { GameSoundApi } from "../sound.js";
 import { flashChoice } from "../flashing.js";
+import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
+import { footGround } from "../../sim/footGround.js";
+import { CatchPicture } from "../forest/mineScare/caught.js";
+import { CAUGHT_S } from "../forest/mineInside/stealth.js";
+import { DEATH_BLACKOUT, WalkHome } from "./walkHome.js";
+import { WalkView } from "./walkView.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
 import type { ColdBeat, ColdBeatListener, SceneBeat } from "./coldCues.js";
 import { COLD_MIX, RATTLE_GAIN, RATTLE_SUM, SWELL_PEAK, bearingPan, dbGain, herLevel, overLevels, snapDb, swellLevel, voiceLevel, type VoiceReserve } from "./coldMix.js";
 import { MoveButton } from "@csarkosh/engine/sim/core";
-import { WALK_SPEED } from "@csarkosh/engine/sim/constants";
-import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
-import { DOOR_OPEN, barExitAt, doorClear, doorLeaves, doorOpenAt, widenLensAt, zoomLensAt } from "./barExit.js";
+import { HAND_SWITCH } from "../hand/handSwitch.js";
+import { WATCH_SEEN } from "../hand/watchSeen.js";
+import type { HerLineId } from "./herLines.js";
+import { sweepEnd, sweepPoseAt, type CameraPose } from "./sweep.js";
+import { SWEEP_AT, wakeLookAt } from "./wake.js";
 import type { ColdOpening } from "./coldWorld.js";
 import { createHerVoice, creatureTable, visitSeconds, type HerFiles } from "./herVoice.js";
 import { SEEN_GATE } from "./coldScore.js";
@@ -93,7 +107,7 @@ import { VISITS } from "./visits.js";
 import { aimAt, createLookSteer, type LookTarget } from "./lookSteer.js";
 import type { VisitsInput, VisitsState } from "./visits.js";
 import type { ColdPageAudio } from "./coldPageAudio.js";
-import { createRenderQueue, sceneRunner } from "./coldQueue.js";
+import { createRenderQueue, sceneRunner, WALK_RENDERS } from "./coldQueue.js";
 import { FINISH, catchFinish, splitsHere, type ColdScareMaker } from "./coldScare.js";
 import { coldSoundOf, type ColdFeed } from "./coldSound.js";
 import { jointAt } from "./creatureSkeleton.js";
@@ -107,10 +121,7 @@ import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import type { DirectorView, Placed, Stage } from "./director.js";
 import { homeFor, measuringRoute } from "./home.js";
-import { COLD_WINDOWS } from "./coldWindows.js";
-import { sceneRedFor } from "./coldWorld.js";
 import { createSceneAir, OPENING_MIST } from "../sceneAir.js";
-import { redWindowLights } from "../town/airWindows.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
 type ColdHost = SessionHost<WalkWorld, WalkRenderer, AmbientAudio & GameSoundApi, WalkHud>;
@@ -130,15 +141,15 @@ const SOUND_LOG = 300;
 /** The most time one frame hands the scene, seconds. */
 export const FRAME_MAX = 0.1;
 
-/** The doors' leaf as the opening draws it: its height (m), and how far out of the wall's line it is hung, clear of the front's own door. */
-export const DOOR_LEAF_HEIGHT = 2.1;
-const DOOR_LEAF_OUT = 0.04;
-/** The bar's murmur through its open door, at its loudest (of the room's own level), and of how many voices. */
-export const MURMUR_LEVEL = 0.8, MURMUR_VOICES = 5;
-/** How far ahead on her script the commands walk her (s), and how quickly they close on it (per s). */
-const WALK_LEAD = 0.25, WALK_GAIN = 4;
-/** How long her look eases back onto the opening's script as play comes back, s. */
-const RESUME_EASE = 1;
+/** How long home's beam takes to fade in, seconds of play (a smoothstep from nothing to whole). */
+export const BEAM_FADE = 1.2;
+/** Seconds of play for the window shafts and roadside fog to settle in after the camera returns. */
+const STREET_FADE = 2.4;
+/**
+ * Her two lines of the opening, by the keys her voice has: line 2's words ("Why are the windows red? ...") are those of the line her voice
+ * keys `opening`; line 1 ("Where... How did I get out here?") has no file or words under a key of its own yet (null: nothing said at its time).
+ */
+export const OPENING_LINES: Readonly<{ line1: HerLineId | null; line2: HerLineId | null }> = Object.freeze({ line1: null, line2: "opening" });
 /** With no turn (calm, in the frame), how long after the visit comes its voice is: her breath held first, s. */
 export const BREATH_CATCH = 0.12;
 /** How far ahead of now a rattle is played at its own step of the shake's clock, s: longer than a frame at 30 a second. */
@@ -147,6 +158,20 @@ export const RATTLE_LEAD = 0.05;
 export const RATTLE_MIN_GAP = 0.008;
 /** How long the distortion's gate stays open once the figure has left the frame, s of play: never more than a few opens a second. */
 export const SEEN_LINGER = 0.4;
+
+/** `yaw` turned by whole turns to lie within a half turn of `near`: a look kept with no full turn in it, so no blend or ease from `near` spins round. */
+export function yawNear(near: number, yaw: number): number {
+  return near + Math.atan2(Math.sin(yaw - near), Math.cos(yaw - near));
+}
+
+function fadeIn(t: number, duration: number): number {
+  const u = Math.min(1, Math.max(0, t / duration));
+  return u * u * (3 - 2 * u);
+}
+
+export function beamLevel(t: number): number {
+  return fadeIn(t, BEAM_FADE);
+}
 
 /** What steps the scene each frame (`visits.ts`, made at the first frame with a player): its beats, the stage it writes, its state, and the console's `coldnext`. */
 export type SceneDirector = {
@@ -159,7 +184,7 @@ export type SceneDirector = {
 /** What the scene is made with: what steps it (made at the first frame with a player), and who hears its beats. */
 export type ColdScene = {
   director(): SceneDirector;
-  /** The opening (`openingFor`, read at the first frame with a player); none: the controls are the player's from the first frame. */
+  /** The opening (`coldWorld.ts`'s `openingFor`, read at the first frame with a player); none: the controls are the player's from the first frame. */
   opening?: () => ColdOpening | null;
   /** Her lines' files, fetched and decoded as the side is made, a null for one that did not arrive; none: she is not heard (her captions still come). */
   voice?: (signal: AbortSignal) => Promise<HerFiles>;
@@ -198,8 +223,7 @@ export const FILES_LOOK_FRAMES = 30;
 
 /**
  * The way home on foot the scene plans for world `seed` (`homeFor`), as the route's flat list of x and z, or null where there is no home:
- * what the measuring hook reads. Its start goes round what stands on the first leg (`measuringRoute`), so a walker steered along it from
- * its first point is not stopped by a car parked before the bar's door.
+ * what the measuring hook reads (`measuringRoute`): walkable from its first point, the dock's start, to its last.
  */
 export function routeOf(seed: number): readonly number[] | null {
   return measuringRoute(seed);
@@ -281,30 +305,29 @@ export function createColdOpenSide(
   let spare = scene.spare !== undefined;
   let filesLook = 0;
   let director: SceneDirector | null = null;
-  /** The opening, once read (undefined before the first frame with a player); how much of it has been played; whether it is over. */
+  let walk: WalkHome | null = null;
+  let viewHome: WalkView | null = null;
+  let inside = false;
+  let deathPicture: CatchPicture | null = null;
+  /** The opening, once read (undefined before the first frame with a player); whether it is over; whether each of her lines has been said. */
   let opening: ColdOpening | null | undefined = undefined;
-  let openT = 0;
   let opened = false;
-  let lineSaid = false;
-  /** Whether the bar's door has been heard to shut, and its murmur given its last word; how long it has been shutting (null: still open). */
-  let shut = false;
-  let shutting: number | null = null;
-  /** The look the opening eases from as play comes back (her part spoken again from its start: its look may lie behind), and how far. */
-  let backFrom: LookTarget | null = null;
-  let backT = 0;
-  /** The lens the opening eases from as play comes back (null: none of its own), and the lens it widens back from once the controls are hers, and for how long it has. */
-  let backLens: number | null = null;
-  let widenFrom: number | null = null;
-  let widenT = 0;
-  let wasPlaying = false;
+  let streetFrom: number | null = null;
+  let line1Said = false;
+  let line2Said = false;
+  /** When home's beam begins to fade in, in played time (null: no beam: no home, or no opening). */
+  let beamFrom: number | null = null;
+  /** The sweep's pose as written to the stage (one record, in place), and her look held through it: where the sweep ends (null before it). */
+  const sweepPose: CameraPose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
+  let handLook: LookTarget | null = null;
+  /** Her arms as they were when the sweep took the camera, given back at its end (null: not put away). */
+  let armsKept: { readonly on: boolean; readonly forced: boolean; readonly watch: boolean } | null = null;
   /** Seconds of play, the scene's: when the last's hold began (null before). */
   let playedT = 0;
   let holdAt: number | null = null;
   /** The view as steered (`lookSteer.ts`), and the look written this frame (null: the player's). */
   const steer = createLookSteer();
   let lookNow: LookTarget | null = null;
-  /** Where the opening walks her to (null: nowhere). */
-  let walkTo: { x: number; z: number } | null = null;
   /**
    * The visit whose voice is still to come, how long its turn has to run (s of play), and whether the view reached the head on the frame
    * before (the voice then, on the frame that look is drawn); and whether the last's hold has begun.
@@ -357,14 +380,15 @@ export function createColdOpenSide(
     }) ?? null;
   // The render worker is made here, with the scene, so that its module loads while the world does; asked at the queue's first job (the
   // bus unlocked) and ended with the scene.
-  const runner = sceneRunner({ sound, motif: host.ambient, page });
+  const runner = sceneRunner({ sound, motif: host.ambient, page, list: WALK_RENDERS });
   // A start that fails after this has no `dispose`: the engine undoes what was made, and the worker, where there is one, is ended with it.
   if (runner.holds()) host.made(() => runner.end());
-  const queue = createRenderQueue(runner);
+  const queue = createRenderQueue(runner, WALK_RENDERS);
   /** The creature's shaking, by played time; the visit whose voice has come and is still on the stage (0: none); whether the scene is calm (read once). */
   const twitch = createTwitch(host.seed);
-  /** The scene's fog and the red windows' light in the air, set on the renderer at the first frame with a player and cleared with the scene (`sceneAir.ts`); home's own building left out, as it is washed white. */
-  const air = createSceneAir(() => ({ mist: OPENING_MIST, lights: redWindowLights(host.seed, COLD_WINDOWS, sceneRedFor(host.seed)?.keep ?? null, homeFor(host.seed)?.building) }));
+  // The shafts now draw in the world on every tier. A second copy in the
+  // post-process would paint the red light back over the black banks.
+  const air = createSceneAir(() => ({ mist: OPENING_MIST * 1.6, lights: null }));
   /** Whether the air is set: a measuring tool's `air(false)` (`coldDebug.ts`) clears it to time it, and `air(true)` has it set again. */
   let airOn = true;
   let twitchOn = 0;
@@ -475,89 +499,90 @@ export function createColdOpenSide(
         }),
       )
     : () => undefined;
+  /**
+   * The opening read, once: on the first command or the first frame with a player, whichever comes first, so that the keys and the mouse
+   * reach her on no frame before the hand-over. Home's beam from the sweep's `beamAt` (under calm, from her turn to home); none with no home.
+   */
+  const readOpening = (): void => {
+    if (opening !== undefined) return;
+    opening = scene.opening?.() ?? null;
+    opened = opening === null;
+    if (opening !== null && opening.home !== null) beamFrom = opening.sweep !== null && opening.sweepAt !== null ? opening.sweepAt + opening.sweep.beamAt : SWEEP_AT;
+  };
   /** Whether the scene has her feet: the opening, a turn under way, the last's hold. */
-  const feetHeld = (): boolean => opening !== undefined && (!opened || due !== null || holding);
-  /** The opening over: the controls the player's, from the look it left (written once more, so nothing moved meanwhile is kept); the door's leaf gone. */
+  const feetHeld = (): boolean => opening !== undefined && (!opened || due !== null || holding || walk?.won === true || walk?.frozen === true);
+  /** Her arms put away while the sweep has the camera (the cold open never raises them; the console's `hand on` or `watch on` might): kept as they were, once. */
+  const armsAway = (): void => {
+    armsKept ??= { on: HAND_SWITCH.on, forced: HAND_SWITCH.forced, watch: WATCH_SEEN.on };
+    HAND_SWITCH.on = false;
+    HAND_SWITCH.forced = false;
+    WATCH_SEEN.on = false;
+  };
+  /** Her arms given back as they were when the sweep took the camera. */
+  const armsBack = (): void => {
+    if (armsKept === null) return;
+    HAND_SWITCH.on = armsKept.on;
+    HAND_SWITCH.forced = armsKept.forced;
+    WATCH_SEEN.on = armsKept.watch;
+    armsKept = null;
+  };
+  /** The opening over: the camera hers again and her arms given back; the controls the player's, from the look it left (written once more, so nothing moved meanwhile is kept). */
   const endOpening = (stage: Stage): void => {
     if (opened) return;
     opened = true;
-    walkTo = null;
-    if (lookNow !== null) host.input.setLook(lookNow.yaw, lookNow.pitch);
-    lookNow = null;
-    stage.doors = null;
-    // The zoom, where it stands, widened back from here over played time.
-    widenFrom = stage.lens ?? null;
-    widenT = 0;
-    if (!shut) {
-      shut = true;
-      host.ambient.indoor(0, 0);
+    streetFrom = playedT;
+    stage.sweep = null;
+    // The sweep's way is let go by the town's streamed parts (`townParts.ts`'s `heldWhile`): the camera is hers from now.
+    stage.wayHeld = false;
+    armsBack();
+    if (lookNow !== null) {
+      if (walk) walk.dockLook = { ...lookNow };
+      host.input.setLook(lookNow.yaw, lookNow.pitch);
     }
+    lookNow = null;
+  };
+  /** Both fades use played time so pausing holds the scene in place. */
+  const lightStep = (stage: Stage): void => {
+    stage.streetReveal = !opened ? 0 : streetFrom === null ? 1 : fadeIn(playedT - streetFrom, STREET_FADE);
+    if (walk) walk.lights.reveal = stage.streetReveal;
+    stage.beamClock = playedT;
+    if (beamFrom !== null) stage.beam = beamLevel(playedT - beamFrom);
   };
   /**
-   * A frame of the opening: her line at its time; her place and look on its script at the scene's time, which is her line's own clock once
-   * it is under way (so the looks keep to her words through a pause, when a part is spoken again, and through a stall), eased back to it
-   * as play comes back; the door's leaves, shutting once she is clear of them, and the bar's murmur; and the controls the player's as her
-   * line ends.
+   * A frame of the opening at the scene's played time: her lines at their times; her look on the waking script, or, from `sweepAt` to the
+   * sweep's end, the sweep's pose on the stage and her look held where it ends (each look kept within a half turn of the one before it,
+   * `yawNear`); and the controls the player's at `handOver`.
    */
-  const stepOpening = (o: ColdOpening, dt: number, playing: boolean, stage: Stage, at: { x: number; z: number }): void => {
-    if (playing) openT += dt;
-    if (!lineSaid && openT >= o.lineAt) {
-      lineSaid = true;
-      voice.say("opening");
+  const stepOpening = (o: ColdOpening, stage: Stage, yaw: number): void => {
+    const t = playedT;
+    stage.wayHeld = true;
+    if (!line1Said && t >= o.line1At) {
+      line1Said = true;
+      if (OPENING_LINES.line1 !== null) voice.say(OPENING_LINES.line1);
     }
-    const line = voice.current();
-    const lineOn = line !== null && line.id === "opening";
-    // Her line over (or never in the build: the scene's own time).
-    const lineDone = lineSaid && !lineOn && voice.has("opening");
-    const sceneT = lineOn ? o.lineAt + line.time : lineDone ? Math.max(openT, o.handOver) : openT;
-    const here = barExitAt(o.keys, sceneT);
-    if (playing && !wasPlaying && lookNow !== null) {
-      backFrom = lookNow;
-      backLens = stage.lens ?? GAME_FOV;
-      backT = 0;
-    }
-    wasPlaying = playing;
-    let look = here.look;
-    // The zoom on home, by the same clock as the looks.
-    const zoom = o.zoom ?? null;
-    let lens = zoom === null ? null : zoomLensAt(zoom, sceneT);
-    if (backFrom !== null) {
-      const u = Math.min(1, backT / RESUME_EASE);
-      const e = u * u * (3 - 2 * u);
-      look = { yaw: backFrom.yaw + Math.atan2(Math.sin(look.yaw - backFrom.yaw), Math.cos(look.yaw - backFrom.yaw)) * e, pitch: backFrom.pitch + (look.pitch - backFrom.pitch) * e };
-      if (lens !== null && backLens !== null) lens = backLens + (lens - backLens) * e;
-      if (playing) backT += dt;
-      if (u >= 1) {
-        backFrom = null;
-        backLens = null;
+    const sweep = o.sweepAt === null ? null : o.sweep;
+    const sweepAt = o.sweepAt ?? Infinity;
+    if (sweep !== null && t >= sweepAt && t < sweepAt + sweepEnd(sweep) && t < o.handOver) {
+      if (handLook === null) {
+        // Her look from now to the hand-over: where the sweep ends, her eye facing home, by the shorter way from the look she had.
+        const end = sweepPoseAt(sweep, sweepEnd(sweep), { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 });
+        handLook = { yaw: yawNear(lookNow?.yaw ?? yaw, end.yaw), pitch: end.pitch };
       }
+      stage.sweep = sweepPoseAt(sweep, t - sweepAt, sweepPose);
+      lookNow = handLook;
+      armsAway();
+    } else {
+      // Before the sweep (or with none, under calm): the waking script. After it, the look it ends on until the hand-over.
+      stage.sweep = null;
+      armsBack();
+      const look = handLook ?? wakeLookAt(o.keys, t);
+      lookNow = { yaw: yawNear(lookNow?.yaw ?? yaw, look.yaw), pitch: look.pitch };
     }
-    lookNow = look;
-    if (zoom !== null) stage.lens = lens !== null && lens < GAME_FOV ? lens : null;
-    walkTo = barExitAt(o.keys, sceneT + WALK_LEAD).pos;
-    // The door: open until she stands clear of its sweep, then shut behind her.
-    const d = o.door;
-    if (shutting === null && doorClear(doorLeaves(d, DOOR_OPEN), at)) shutting = 0;
-    else if (shutting !== null && playing) shutting += dt;
-    const open = doorOpenAt(shutting);
-    stage.doors = doorLeaves(d, open).map((l) => ({
-      x: l.x + d.nx * DOOR_LEAF_OUT,
-      y: d.y,
-      z: l.z + d.nz * DOOR_LEAF_OUT,
-      yaw: Math.atan2(-l.uz, l.ux),
-      width: l.width,
-      height: DOOR_LEAF_HEIGHT,
-    }));
-    // The bar's murmur through the open door, going as it shuts; and its shutting heard, once.
-    if (!shut) {
-      if (open > 0) host.ambient.indoor(playing ? (MURMUR_LEVEL * open) / DOOR_OPEN : 0, MURMUR_VOICES);
-      else {
-        shut = true;
-        host.ambient.indoor(0, 0);
-        host.ambient.door();
-      }
+    if (!line2Said && t >= o.line2At) {
+      line2Said = true;
+      if (!walk && OPENING_LINES.line2 !== null) voice.say(OPENING_LINES.line2);
     }
-    if (sceneT >= o.handOver || lineDone) endOpening(stage);
+    if (t >= o.handOver) endOpening(stage);
   };
   /** A visit: the view turned to its head over its turn and her feet stopped for it, its voice to come as the turn reaches it. */
   const visitCame = (n: number, head: { x: number; y: number; z: number }, turn: number, current: LookTarget): void => {
@@ -664,35 +689,36 @@ export function createColdOpenSide(
       bare();
     },
     // No press is let through, and nobody pushes the player: the streets are empty. While the scene has her (the opening, a turn, the
-    // last's hold), her look is the scene's and her feet are its: walked on the opening's script, or stopped.
-    command: (sample, me) => {
+    // last's hold), her look is the scene's and her feet are stopped.
+    command: (sample) => {
       const out = { ...sample, buttons: sample.buttons & ~PRESSES };
       if (left) return out;
-      if (lookNow !== null) {
-        out.yaw = lookNow.yaw;
-        out.pitch = lookNow.pitch;
+      readOpening();
+      // Before the opening has written a look (its first command), the waking script's own at this moment: the mouse moves nothing.
+      const look = lookNow ?? (opening && !opened ? wakeLookAt(opening.keys, playedT) : null);
+      if (look !== null) {
+        out.yaw = lookNow === null ? yawNear(sample.yaw, look.yaw) : look.yaw;
+        out.pitch = look.pitch;
       }
-      if (!feetHeld()) return out;
+      if (!feetHeld()) {
+        if (walk) {
+          if (!played()) walk.controls.cancel();
+          walk.controls.move(out,walk.final);
+        }
+        return out;
+      }
       out.buttons &= ~(MoveButton.Jump | MoveButton.Sprint);
       out.moveX = 0;
       out.moveZ = 0;
-      if (walkTo !== null && me !== undefined) {
-        // Toward where the script has her a moment on, in the command's own frame (the engine's `wishDirection` turned back).
-        const dx = walkTo.x - me.pos.x;
-        const dz = walkTo.z - me.pos.z;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.02) {
-          const k = Math.min(1, (d * WALK_GAIN) / WALK_SPEED) / d;
-          const c = Math.cos(out.yaw);
-          const sn = Math.sin(out.yaw);
-          out.moveX = (dx * c - dz * sn) * k;
-          out.moveZ = (dx * sn + dz * c) * k;
-        }
-      }
       return out;
     },
     beforeSync(world, state, localId, dt) {
       base.beforeSync(world, state, localId, dt);
+      if (walk) {
+        if (!played() || feetHeld()) walk.controls.cancel();
+        else walk.controls.step(dt,performance.now());
+        walk.stage.eyeDrop = walk.controls.drop;
+      }
       framed = true;
       frameDt = Math.min(dt, FRAME_MAX);
       wholeDt = dt > 0 ? dt : 0;
@@ -748,13 +774,23 @@ export function createColdOpenSide(
     lampOn: () => false,
     afterSync(world, state, localId, self, cmd) {
       base.afterSync(world, state, localId, self, cmd);
+      // Whether the catch had begun as the frame began: the frame it begins in is stepped by the scene's own block, not again after it.
+      const caughtBefore = caught.begun;
       if (!left && !caught.begun && self !== undefined) {
-        if (airOn) air.frame(host.renderer);
-        director ??= scene.director();
-        if (opening === undefined) {
-          opening = scene.opening?.() ?? null;
-          opened = opening === null;
+        // The post-process mist reads opaque depth, including the shore
+        // behind a translucent draw. Fade it out in step with the banks
+        // just drawn by shot(), before advancing the stage again.
+        if (airOn) air.frame(host.renderer, 1 - (director?.stage.streetReveal ?? 0));
+        if (!director) {
+          director = scene.director();
+          if (director instanceof WalkHome) {
+            walk = director;
+            feed.surfaceAt = walk.surfaceAt;
+            viewHome = new WalkView(line => host.hud.setHeard(line), walk, host.touchStart, host.canvas,
+              () => !left && !caught.begun && played() && !feetHeld(), hooks.journey?.score());
+          }
         }
+        readOpening();
         const playing = played();
         const dt = frameDt;
         if (playing) playedT += dt;
@@ -782,19 +818,46 @@ export function createColdOpenSide(
             },
           });
         }
-        // Time counts only while the player plays: not under the opening's cover, not paused.
+        // Time counts only while the player plays: not before "Click to start", not paused.
         const view = cameraView(host.renderer, host.canvas);
         player = { x: self.pos.x, y: self.pos.y, z: self.pos.z, yaw: self.yaw };
         eye = view.eye;
-        if (!opened) stepOpening(opening as ColdOpening, dt, playing, director.stage, self.pos);
-        else if (widenFrom !== null) {
-          // The zoom widened back to the game's lens as the controls are hers, over played time.
-          if (playing) widenT += dt;
-          const lens = widenLensAt(widenFrom, widenT);
-          director.stage.lens = lens < GAME_FOV ? lens : null;
-          if (lens >= GAME_FOV) widenFrom = null;
-        }
+        if (!opened) stepOpening(opening as ColdOpening, director.stage, self.yaw);
+        if (walk) walk.opened = opened;
         const beats = director.step({ dt, playing, x: self.pos.x, z: self.pos.z, yaw: self.yaw, view });
+        if (walk && viewHome) {
+          hooks.journey?.frame(walk, self, playing, state.tick);
+          if (walk.frozen) {
+            if (playing && dt > 0 && walk.blackout === DEATH_BLACKOUT) {
+              sound?.coldImpact(walk.calm);
+            }
+            if (scare?.clipFrames) deathPicture ??= new CatchPicture(scare.clipFrames, walk.calm);
+            deathPicture?.step(playing && walk.death ? Math.max(0, CAUGHT_S - (DEATH_BLACKOUT - walk.blackout)) : 0);
+            if (walk.blackout < .75 && !walk.returned) {
+              const at = walk.recover();
+              const y = (world.ground ?? footGround(host.seed)).heightAt(at.x, at.z) + PLAYER_HALF.y;
+              const actor = world.state.players.get(localId) ?? self;
+              actor.pos = { x: at.x, y, z: at.z };
+              actor.vel = { x: 0, y: 0, z: 0 };
+              actor.yaw = at.yaw;
+              actor.pitch = at.pitch;
+              actor.grounded = true;
+              host.input.setLook(at.yaw, at.pitch);
+            }
+          } else deathPicture?.step(0);
+          if (walk.won && !inside) {
+            inside = true;
+            host.ambient.fadeWorld(hooks.journey ? 2.6 : .95);
+          }
+          const done = viewHome.frame(walk, playing ? dt : 0, sound?.coldMaster() ?? null, beamFrom);
+          if (done) {
+            hooks.catchBegun();
+            viewHome.stop();
+            endFor(true);
+            return;
+          }
+          if (walk.hunt.body) twitchOn = voiced = director.stage.figure ?? 1;
+        }
         for (const beat of beats) {
           if (beat.kind === "lull") {
             scare?.anchor("lull");
@@ -824,6 +887,7 @@ export function createColdOpenSide(
             hear({ kind: "lull" });
           }
           else if (beat.kind === "catch") {
+            viewHome?.stop();
             // Her scream is cut by the finale, and the distortion ends: from the catch on, the finale as it was. The gate is shut though
             // it never opened (the last out of the frame), so the picture's frames asked for from the visit's coming stop here too.
             voice.end();
@@ -855,6 +919,8 @@ export function createColdOpenSide(
         // The smoke by played time, calm as the shake is (read in it).
         director.stage.smoke ??= { visit: smokeVisit, clock: 0 };
         stepSmoke(director.stage.smoke, playing ? dt : 0, smokeVisit, twitchCalm === true);
+        // Home's beam: its fade, and its shimmer, motes and rain by played time too: still in a pause.
+        lightStep(director.stage);
         if (opened && !caught.begun) {
           const was = lookNow;
           lookNow = steer.step(dt, playing);
@@ -868,6 +934,11 @@ export function createColdOpenSide(
         }
         if (lookNow !== null) host.input.setLook(lookNow.yaw, lookNow.pitch);
       }
+      // From the catch on, while the scare still shows the game's frame, the beam's clock runs on by played time (held at its fade).
+      if (!left && caughtBefore && director !== null) {
+        if (played()) playedT += frameDt;
+        lightStep(director.stage);
+      }
       if (sound !== null) {
         feed.dt = frameDt;
         feed.playing = played() && self !== undefined && !left;
@@ -875,12 +946,12 @@ export function createColdOpenSide(
           feed.x = self.pos.x;
           feed.z = self.pos.z;
           feed.yaw = self.yaw;
-          feed.grounded = self.grounded;
+          feed.grounded = self.grounded && !walk?.frozen;
         }
         sound.coldFrame(feed);
       }
       frameDt = 0;
-      host.hud.setDark(caught.dark);
+      host.hud.setDark(caught.dark || !!walk?.frozen && walk.blackout < .88);
       // The scare's frame: its clock stands still while the scene is paused.
       scare?.step(played());
     },
@@ -906,14 +977,20 @@ export function createColdOpenSide(
     },
     dispose() {
       air.end();
+      deathPicture?.dispose();
+      viewHome?.dispose();
       unhook();
       loading.abort();
       voice.end();
-      // Nothing of the opening left on the game's stage for a session after this one.
+      // Nothing of the opening left on the game's stage for a session after this one, and her arms as they were.
       if (director !== null) {
-        director.stage.doors = null;
-        director.stage.lens = null;
+        director.stage.sweep = null;
+        director.stage.streetReveal = 0;
+        director.stage.beam = null;
+        director.stage.beamClock = 0;
+        director.stage.eyeDrop = 0;
       }
+      armsBack();
       // The catch first, so the scare's last word ends no scene; the scare before the scene's sound ends, so a duck it
       // holds is given back.
       caught.dispose();

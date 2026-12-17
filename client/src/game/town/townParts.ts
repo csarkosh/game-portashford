@@ -43,6 +43,7 @@ import { createBridgeStream, type BridgeStream } from "./bridgeParts.js";
 import { nearestBridgeLamps } from "./bridgeLamps.js";
 import { createJettyStream, type JettyStream } from "./jettyParts.js";
 import { createRoadsideStream, type RoadsideStream } from "./roadsideParts.js";
+import type { HeldPlace } from "./streamedPart.js";
 import { createPadStream, type PadStream } from "./padParts.js";
 import { createForestStream, type ForestStream } from "../forest/placeParts.js";
 import { BUILD_REACH as ROAD_REACH, createHighwayStream, type HighwayStream } from "./highwayParts.js";
@@ -123,6 +124,7 @@ import type { CarPose } from "../car/carPose.js";
 import type { Vehicle } from "../../sim/town/types.js";
 import { drawnKnockablesFor, fenceHeightsFor } from "./knockedDrawn.js";
 import { MAX_LAMPS, emptyLampList, fillLamps, type Lamp } from "./lampLight.js";
+import { writeStreet, type StreetLights } from "./watchLights.js";
 import { lampSites } from "./props/lamps.js";
 import { createWaterStreaks, type WaterStreaks } from "./waterStreaks.js";
 import type { GameLook } from "@csarkosh/engine/game/gameLook";
@@ -256,11 +258,11 @@ const ROAD_FIRST_FRAMES = 600;
 
 /**
  * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
- * no arm loaded before it is wanted (`armsAhead: false`), the town it builds kept for the next session of the page to have instead of building it again (`keep`: the cold open's; `keptTown.ts`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
+ * no arm loaded before it is wanted (`armsAhead: false`), a scripted camera's way for the streamed parts to hold from their making (`held`: the cold open's sweep, read once the town's seed is known, so what it passes is built under the loading cover and waited for; let go when `heldWhile`, asked each frame, turns false after it has been true, and when the part is let go), the town it builds kept for the next session of the page to have instead of building it again (`keep`: the cold open's; `keptTown.ts`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
  * asks nothing. `StartAway` is the drive in's.
  */
 export const townPartsWith = (
-  opts: { windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean; keep?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null } & StartAway,
+  opts: { paneLight?: import("@babylonjs/lite").MaterialPlugin; roadLight?: import("@babylonjs/lite").MaterialPlugin; staticVehicles?: boolean; street?: () => StreetLights | undefined; windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean; keep?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null; held?: (seed: number) => readonly HeldPlace[] | null; heldWhile?: () => boolean } & StartAway,
 ): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
@@ -279,7 +281,7 @@ export const townPartsWith = (
   const endJoins = (): void => {
     if (joinsEnding || lateJoin === null) return;
     joinsEnding = true;
-    const bodies = [vehicles?.settled, car?.settled, people?.settled];
+    const bodies = [vehicles?.settled, opts.staticVehicles ? undefined : car?.settled, people?.settled];
     void Promise.all(bodies).then(() => {
       lateJoin?.done();
       lateJoin = null;
@@ -358,6 +360,16 @@ export const townPartsWith = (
   // The highway's pull-offs (`padParts.ts`).
   let pads: PadStream | null = null;
   let forestPlaces: ForestStream | null = null;
+  /** Whether the streamed parts hold `opts.held`'s way, and whether `opts.heldWhile` has said so since (a false left from a scene before is not its end). */
+  let wayHeld = false;
+  let wayOn = false;
+  /** The way let go: each part streams by the camera alone from now. */
+  const letWayGo = (): void => {
+    wayHeld = false;
+    for (const part of [highway, inland, bridge, jetties, roadside, pads, forestPlaces]) part?.hold(null);
+  };
+  /** What the streamed parts' held places (`opts.held`) still want built. */
+  const heldWaiting = (): number => (highway?.holding() ?? 0) + (inland?.holding() ?? 0) + (bridge?.holding() ?? 0) + (jetties?.holding() ?? 0) + (roadside?.holding() ?? 0) + (pads?.holding() ?? 0) + (forestPlaces?.holding() ?? 0);
   // The parked vehicles that stand as real models (`props/vehicleParts.ts`), on the tiers above low: loaded once the town's geometry is made.
   let vehicles: VehicleParts | null = null;
   // The car the players drive (`../car/carParts.ts`): made with the town, loaded once it stands, posed from the state's cars each frame.
@@ -730,6 +742,9 @@ export const townPartsWith = (
             }
           }
         }
+        if (ready !== null && writeStreet(ready, opts.street?.())) {
+          for (const m of textured) markMaterialUboDirty(m);
+        }
         // A house washed in light (the cold open's home), at the eye's distance: the materials told only when it moves.
         if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z, fov))) for (const m of textured) markMaterialUboDirty(m);
       },
@@ -784,7 +799,7 @@ export const townPartsWith = (
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: PROP_ROUGHNESS, usePhysicalLightFalloff: true });
         m.plugins = [
           baseColourPlugin(), ...(wearsTextures && textures !== null ? [townSurfacePlugin(textures, readied, low, undefined, flat)] : []),
-          surfaceWetPlugin(wet, shared), ...(flat ? [ahead(FLAT_AHEAD_UNITS, FLAT_AHEAD_SLOPE)] : []), air(),
+          surfaceWetPlugin(wet, shared), ...(flat && opts.roadLight ? [opts.roadLight] : []), ...(flat ? [ahead(FLAT_AHEAD_UNITS, FLAT_AHEAD_SLOPE)] : []), air(),
         ];
         orders.take(m);
         if (wearsTextures) textured.push(m);
@@ -823,7 +838,7 @@ export const townPartsWith = (
       // The glass: blended over what is behind it (the rooms), after every opaque draw, with the town's plugin for the sky's reflection. It needs the plugin, so without the textures' arrays there is no glass drawn (the openings show their rooms).
       const glassMaterial = (): PbrMaterialProps => {
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.1, alphaBlend: true, usePhysicalLightFalloff: true });
-        m.plugins = [baseColourPlugin(), ...(textures !== null ? [townSurfacePlugin(textures, readied, low)] : []), air()];
+        m.plugins = [baseColourPlugin(), ...(textures !== null ? [townSurfacePlugin(textures, readied, low), ...(opts.paneLight ? [opts.paneLight] : [])] : []), air()];
         if (textures !== null) textured.push(m);
         return m;
       };
@@ -832,7 +847,7 @@ export const townPartsWith = (
       const throughMaterial = (): PbrMaterialProps | null => {
         if (!through || behind === undefined || textures === null) return null;
         const m = createPbrMaterial({ baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.1, usePhysicalLightFalloff: true });
-        m.plugins = [baseColourPlugin(), townSurfacePlugin(textures, readied, low), townBlurPlugin(behind, shared, low), air()];
+        m.plugins = [baseColourPlugin(), townSurfacePlugin(textures, readied, low), townBlurPlugin(behind, shared, low), ...(opts.paneLight ? [opts.paneLight] : []), air()];
         orders.take(m);
         textured.push(m);
         return m;
@@ -867,6 +882,20 @@ export const townPartsWith = (
       roadside = createRoadsideStream(host, railDraw, worldSeed, low);
       pads = createPadStream(host, railDraw, worldSeed, low);
       forestPlaces = createForestStream(host, railDraw, worldSeed, low);
+      // A scripted camera's way (the cold open's sweep): what it passes is asked for now, under the loading cover, and waited for (`waiting`).
+      // The railroad is not held: it builds to 4300 m on every tier, so the way is within its reach from the start.
+      const way = opts.held?.(worldSeed) ?? null;
+      if (way !== null) {
+        wayHeld = true;
+        wayOn = false;
+        highway.hold(way);
+        inland.hold(way);
+        bridge.hold(way);
+        jetties.hold(way);
+        roadside.hold(way);
+        pads.hold(way);
+        forestPlaces.hold(way);
+      }
 
       const ground = townGround(worldSeed);
       // The ground a car is drawn on and its camera kept over: the town's, with the decks and spans the simulation drives it over (`drivenGround.ts`).
@@ -878,7 +907,7 @@ export const townPartsWith = (
       lateJoin = joins;
       const joined = (meshes: readonly object[], gone?: () => boolean): Promise<void> => joins.joined(meshes, gone);
       joinsEnding = false;
-      if (!low) {
+      if (!low && !opts.staticVehicles) {
         vehicles = createVehicleParts({
           joined, engine, scene, tier: host.tier, shared, air, wet, jobs: host.jobs, eye: host.pose, uploaded: (bytes) => host.uploads.count("geometry", bytes, 4),
           ...(hardCover === undefined ? {} : { cover: hardCover, redrawCover: () => host.redrawCover() }),
@@ -1100,7 +1129,7 @@ export const townPartsWith = (
         // The town stands; now the vehicles' files are asked for, and each lands when it has.
         if (opts.from !== undefined) return;
         vehicles?.begin();
-        car?.begin();
+        if (!opts.staticVehicles) car?.begin();
         people?.begin();
         endJoins();
       }
@@ -1392,6 +1421,10 @@ export const townPartsWith = (
 
     seen(planes, cover) {
       base.side.seen(planes, cover);
+      if (wayHeld && opts.heldWhile !== undefined) {
+        if (opts.heldWhile()) wayOn = true;
+        else if (wayOn) letWayGo();
+      }
       rail?.seen(planes);
       highway?.seen(planes);
       inland?.seen(planes);
@@ -1461,7 +1494,7 @@ export const townPartsWith = (
       return whole;
     },
 
-    waiting: () => (building ? Math.max(1, left) : 0) + (textures?.pending() ?? 0),
+    waiting: () => (building ? Math.max(1, left) : 0) + (textures?.pending() ?? 0) + heldWaiting(),
 
     parts: () => partsTotal,
 
@@ -1477,6 +1510,8 @@ export const townPartsWith = (
 
     releaseBodies() {
       disposed = true;
+      // The way let go with the rest (each part's own dispose lets go of what it holds).
+      wayHeld = false;
       if (!looked) dropKeptTown();
       lateJoin?.done();
       lateJoin = null;

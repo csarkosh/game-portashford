@@ -64,13 +64,18 @@ vi.mock("@babylonjs/lite", async (original) => {
 const { composeMat4 } = await import("@babylonjs/lite");
 const { townParts, townPartsWith } = await import("../../src/game/town/townParts.js");
 const { COLD_TOWN } = await import("../../src/game/coldOpen/coldGame.js");
-const { COLD_CREATURE_MESH, COLD_DOOR_MESH, COLD_GLOW_MESH, creaturePartsWith, doorLeafGeometry, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
+const coldLightModule = await import("../../src/game/coldOpen/coldLight.js");
+const { COLD_CREATURE_MESH, COLD_GLOW_MESH, creaturePartsWith, yawQuaternion } = await import("../../src/game/coldOpen/creatureParts.js");
 const { emptyStage } = await import("../../src/game/coldOpen/director.js");
 const { SEE_THROUGH_ORDER } = await import("@csarkosh/engine/game/lite/drawOrder");
 const { creatureGeometry, placeCreature } = await import("../../src/game/coldOpen/creature.js");
 const { creatureSkeleton, posePlaces, restAngles } = await import("../../src/game/coldOpen/creatureSkeleton.js");
 const { COLD_SMEAR_MESH, SMEAR_OPACITY } = await import("../../src/game/coldOpen/creatureParts.js");
 const { SMEAR_LAGS, createTwitch } = await import("../../src/game/coldOpen/twitch.js");
+const { COLD_BEACON_MESH } = await import("../../src/game/coldOpen/creatureParts.js");
+const { beaconFootFor } = await import("../../src/game/beacon/beacon.js");
+const { homeFor } = await import("../../src/game/coldOpen/home.js");
+const { stepGround } = await import("../../src/sim/town/steps/field.js");
 
 const SEED = 20261121;
 
@@ -97,6 +102,161 @@ describe("the cold open's part of the renderer", () => {
     lite.dirtied.length = 0;
   });
 
+  it("activates the fog after the sweep without skipping Lite's lighting texture sample", async () => {
+    const { roadFog } = await import("../../src/game/coldOpen/roadFog.js");
+    const make = { ...fakeMake, behind: {} } as RenderMakeLate;
+    const fog = roadFog(make, () => 2.6)!;
+    const eye = { x: 0, z: 0 };
+    fog.frame(eye, undefined, 0);
+    expect(lite.visible.get("coldopen.roadFog")).toBe(false);
+    fog.frame(eye, [{ x:0, z:0, path:0 }, { x:0, z:80, path:80 }], 1);
+    expect(lite.visible.get("coldopen.roadFog")).toBe(true);
+    expect(fog.mesh.thinInstances!.count).toBeGreaterThan(0);
+
+    const plugin = named("coldopen.roadFog").material!.plugins[0]!;
+    const code = plugin.getCustomCode("fragment")!.CUSTOM_FRAGMENT_BEFORE_LIGHTS;
+    // Chrome rejects divergent exits before the implicit derivatives in
+    // the PBR shader. A missed bank must finish with transparent output.
+    expect(code).toContain("bankAlpha");
+    expect(fog.mesh.renderOrder).toBeGreaterThan(SEE_THROUGH_ORDER.glass + 1);
+    const route = [{ x:0, z:0, path:0 }, { x:0, z:80, path:80 }];
+    fog.frame(eye,route,2,0);
+    expect(lite.visible.get("coldopen.roadFog")).toBe(false);
+    fog.frame(eye,route,3,.25);
+    const level = new Float32Array(1);
+    plugin.writeUbo!(level,new Map([["streetReveal",0]]));
+    expect(level[0]).toBe(.25);
+    expect(code.replace(/\/\/[^\n]*/g, "")).not.toMatch(/\b(return|discard)\b/);
+  });
+
+  it("writes the harbour depth before blending river water and waterfront reflections", async () => {
+    const { harbourMesh } = await import("../../src/game/coldOpen/harbour.js");
+    const { RIVER_ORDER } = await import("@csarkosh/engine/game/lite/riverMeshes");
+    const { STREAK_ORDER } = await import("../../src/game/town/waterStreaks.js");
+    const make = { ...fakeMake, behind: {} } as RenderMakeLate;
+    for (const low of [true, false]) {
+      const { mesh } = harbourMesh(make, { time: 0, rain: 1, x: 120, z: -60 }, low)!;
+      expect(mesh.afterBreak).toBe(true);
+      expect(lite.made.at(-1)!.material!.props.alphaBlend).toBe(false);
+      expect(mesh.position.y).toBeGreaterThan(.105); // full swell amplitude
+      expect(mesh.renderOrder).toBeGreaterThan(RIVER_ORDER);
+      expect(mesh.renderOrder).toBeLessThan(STREAK_ORDER);
+    }
+  });
+
+  it("anchors each lantern at its lens and scales its shaft to the ground", async () => {
+    const { shelterLight } = await import("../../src/game/coldOpen/shelterLight.js");
+    const make = { ...fakeMake, behind: {} } as RenderMakeLate;
+    const lanterns = shelterLight(make, () => 3);
+    const lamps = [{x:5,y:10,z:2},{x:-8,y:9,z:6}];
+    lanterns.frame(lamps,1,0);
+    expect(lite.visible.get("coldopen.shelter")).toBe(false);
+    lanterns.frame(lamps,2,1);
+    const instances = lanterns.mesh.thinInstances!;
+    expect(instances.count).toBe(2);
+    expect([...instances.matrices.slice(12,15)]).toEqual([5,10,2]);
+    expect(instances.matrices[5]).toBe(7);
+    expect(instances.matrices[21]).toBe(6);
+    lanterns.frame([],3,1);
+    expect(lite.visible.get("coldopen.shelter")).toBe(false);
+  });
+
+  it("keeps the rainy harbour on the dock and follows the crossing window even on low", async () => {
+    const { harbourMesh } = await import("../../src/game/coldOpen/harbour.js");
+    const { windowMist } = await import("../../src/game/coldOpen/windowMist.js");
+    const { SEA_LEVEL } = await import("@csarkosh/engine/sim/olympic");
+    const make = { ...fakeMake, behind: {} } as RenderMakeLate;
+    const water = { time: 2, rain: 1, x: 20, z: 40 };
+    const surface = harbourMesh(make, water, true)!;
+    expect(surface.mesh.afterBreak).toBe(true);
+    expect(surface.mesh.position.y).toBeGreaterThan(SEA_LEVEL);
+    const data = new Float32Array(4);
+    const plugin = named("coldopen.harbour").material!.plugins[0]!;
+    plugin.writeUbo!(data, new Map([["harbourData", 0]]));
+    expect([...data]).toEqual([2, 1, 20, 40]);
+    water.time = 3;
+    water.rain = 0;
+    plugin.writeUbo!(data, new Map([["harbourData", 0]]));
+    expect([...data]).toEqual([3, 0, 20, 40]);
+
+    // More panes than the low tier can draw. The furthest is the active
+    // crossing and must disappear as its curtain shuts, even at rest.
+    const sources = Array.from({ length: 8 }, (_, i) => ({
+      x: 0, y: 3, z: 5 + 5*i, nx: 0, ny: 0, nz: -1, width: 2, height: 2,
+      strength: 1, radius: 2, r: 1, g: 0, b: 0,
+    }));
+    const pane = { ...sources[7]!, open: 1 };
+    const street = { windows: [pane], lamps: [], alarm: 0, focus: 0,
+      crossing: { x: 0, z: 30, dx: 0, dz: 1, center: 0, spread: 10, half: 3, strength: 1, shade: false } };
+    const mist = windowMist(make, sources, true, () => 5)!;
+    const eye = { x: 0, z: 0, yaw: 0 };
+    mist.frame(eye, 0, street, 0);
+    expect(lite.visible.get("coldopen.windowMist")).toBe(false);
+    expect(lite.visible.get("coldopen.watcher")).toBe(false);
+    mist.frame(eye, 1, street, .5);
+    const light = new Float32Array(2);
+    const read = () => named("coldopen.windowMist").material!.plugins[0]!.writeUbo!(light,new Map([["streetReveal",0],["crossLight",4]]));
+    read();
+    expect([...light]).toEqual([.5,1]);
+    const instances = mist.mesh.thinInstances!;
+    expect(instances.matrices[14]).toBe(pane.z);
+    // A window's opening stays upright as its light falls seven degrees.
+    const window = instances.matrices;
+    expect(window[13]).toBe(pane.y);
+    expect(window[5]).toBeGreaterThan(0);
+    expect(window[9]! / Math.hypot(window[8]!,window[10]!)).toBeCloseTo(-Math.tan(7*Math.PI/180),5);
+    // A separate descending shaft must fit even when all six nearby
+    // window slots are taken. Its contact patch follows a moving lane.
+    expect(instances.count).toBe(7);
+    const beam = instances.matrices.subarray(16*6, 16*7);
+    expect(beam[9]).toBeLessThan(0);
+    expect(beam[12]).toBeGreaterThan(10);
+    expect(beam[13]! + beam[9]!*28).toBeCloseTo(5);
+    expect(beam[14]! + beam[10]!*28).toBeCloseTo(30);
+    expect(beam[12]! + beam[8]!*28).toBeCloseTo(0);
+    expect(beam[0]!*(.94+.235*28)).toBeCloseTo(street.crossing.spread);
+    expect(beam[6]!*(1.12+.13*28)).toBeCloseTo(street.crossing.half);
+    const globe = named("coldopen.watcher");
+    expect(lite.visible.get(globe.name)).toBe(true);
+    const source = [...beam.subarray(12,15)];
+    expect([globe.position.x,globe.position.y,globe.position.z]).toEqual(source);
+    const aim = new Float32Array(4);
+    globe.material!.plugins[0]!.writeUbo!(aim,new Map([["watchAim",0]]));
+    [0,5,30].forEach((value,i)=>expect(aim[i]).toBeCloseTo(value));
+    street.focus = 1;
+    street.crossing.center = -3;
+    mist.frame(eye, 1.5, street);
+    expect(beam[12]! + beam[8]!*28).toBeCloseTo(-3);
+    expect([...beam.subarray(12,15)]).toEqual(source);
+    const mood = new Float32Array(4);
+    globe.material!.plugins[0]!.writeUbo!(mood,new Map([["watchMood",0]]));
+    expect(mood[1]).toBe(1);
+    expect(mood[3]).toBe(1.5);
+    read();
+    expect(light[1]).toBeGreaterThan(1);
+    pane.open = street.crossing.strength = 0;
+    mist.frame(eye, 2, street);
+    expect(lite.visible.get(globe.name)).toBe(false);
+    expect(instances.count).toBe(5);
+    for (let i = 0; i < instances.count; i++) expect(instances.matrices[16*i+14]).not.toBe(pane.z);
+
+    // The extra eyes light only side streets, even while the live eye locks on.
+    const route = [{x:0,z:0,path:0},{x:0,z:150,path:150}];
+    mist.frame(eye,3,street,1,route);
+    expect(instances.count).toBe(7);
+    for (let i=0;i<2;i++) {
+      const other = named("coldopen.distant."+i);
+      expect(lite.visible.get(other.name)).toBe(true);
+      other.material!.plugins[0]!.writeUbo!(mood,new Map([["watchMood",0]]));
+      other.material!.plugins[0]!.writeUbo!(aim,new Map([["watchAim",0]]));
+      expect(mood[1]).toBe(0);
+      expect(Math.abs(aim[0]!)).toBeGreaterThan(20);
+      expect(other.position.x * aim[0]!).toBeGreaterThan(0);
+    }
+    mist.frame(eye,4,street,0,route);
+    expect(lite.visible.get("coldopen.distant.0")).toBe(false);
+  });
+
   it("makes the creature and its glow, and no card at home (the town's part washes home in light); play's town part makes none of them", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
@@ -117,51 +277,6 @@ describe("the cold open's part of the renderer", () => {
     } finally {
       warn.mockRestore();
     }
-  }, timeLimit(120_000));
-
-  it("draws the bar's door's leaf while the stage has one: at its hinge, turned as it stands, the doorway's size; gone when the stage has none", () => {
-    const stage = emptyStage();
-    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
-    side.late(fakeMake);
-    side.begin(frame, 1, 0, 1 / 60);
-    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
-    stage.doors = [{ x: 4, y: 1.2, z: -3, yaw: 0.7, width: 1.3, height: 2.1 }];
-    side.begin(frame, 1, 0, 1 / 60);
-    const pair = lite.made.filter((m) => m.name === COLD_DOOR_MESH);
-    expect(pair).toHaveLength(2);
-    const leaf = pair[0]!;
-    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(true);
-    expect([leaf.position.x, leaf.position.y, leaf.position.z]).toEqual([4, 1.2, -3]);
-    expect([leaf.rotationQuaternion.x, leaf.rotationQuaternion.y, leaf.rotationQuaternion.z, leaf.rotationQuaternion.w]).toEqual(yawQuaternion(0.7));
-    expect([leaf.scaling.x, leaf.scaling.y, leaf.scaling.z]).toEqual([1.3, 2.1, 1]);
-    // A slab a metre along +x from its hinge and a metre up, a few centimetres thick, with flat faces.
-    const g = doorLeafGeometry();
-    const xs = Array.from(g.positions).filter((_, i) => i % 3 === 0);
-    const ys = Array.from(g.positions).filter((_, i) => i % 3 === 1);
-    const zs = Array.from(g.positions).filter((_, i) => i % 3 === 2);
-    expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([0, 1, 0, 1]);
-    expect(Math.max(...zs) - Math.min(...zs)).toBeLessThan(0.1);
-    expect(g.indices.length).toBe(36);
-    // Wound as the engine's meshes are (`propBoxes.ts`): the turn from a triangle's first edge to its second runs against its face's
-    // outward normal, so the face seen from outside is the front and survives the renderer's back-face culling.
-    for (let t = 0; t < g.indices.length; t += 3) {
-      const [a, b, c] = [g.indices[t]!, g.indices[t + 1]!, g.indices[t + 2]!].map((i) => [g.positions[3 * i]!, g.positions[3 * i + 1]!, g.positions[3 * i + 2]!]);
-      const e1 = [b![0]! - a![0]!, b![1]! - a![1]!, b![2]! - a![2]!];
-      const e2 = [c![0]! - a![0]!, c![1]! - a![1]!, c![2]! - a![2]!];
-      const turn = [e1[1]! * e2[2]! - e1[2]! * e2[1]!, e1[2]! * e2[0]! - e1[0]! * e2[2]!, e1[0]! * e2[1]! - e1[1]! * e2[0]!];
-      const i = g.indices[t]!;
-      const n = [g.normals[3 * i]!, g.normals[3 * i + 1]!, g.normals[3 * i + 2]!];
-      expect(turn[0]! * n[0]! + turn[1]! * n[1]! + turn[2]! * n[2]!, `triangle ${t / 3}`).toBeLessThan(0);
-    }
-    // A pair: both leaves, each where the stage has it.
-    stage.doors = [{ x: 4, y: 1.2, z: -3, yaw: 0.7, width: 0.9, height: 2.1 }, { x: 5.8, y: 1.2, z: -3, yaw: 0.7 + Math.PI, width: 0.9, height: 2.1 }];
-    side.begin(frame, 1, 0, 1 / 60);
-    expect([pair[0]!.position.x, pair[1]!.position.x]).toEqual([4, 5.8]);
-    expect([pair[0]!.scaling.x, pair[1]!.scaling.x]).toEqual([0.9, 0.9]);
-    stage.doors = null;
-    side.begin(frame, 1, 0, 1 / 60);
-    expect(lite.visible.get(COLD_DOOR_MESH)).toBe(false);
-    side.releaseBodies();
   }, timeLimit(120_000));
 
   it("places them each frame from the stage: the creature where it stands, its glow at its fade", () => {
@@ -199,24 +314,170 @@ describe("the cold open's part of the renderer", () => {
     side.releaseBodies();
   }, timeLimit(120_000));
 
-  it("asks the engine for the stage's lens while the stage has one, and for the town's own shot otherwise", () => {
+  it("asks the town's streamed parts for the sweep's way as it is made, under the cover, and waits for them: on the low tier, what the sweep passes beyond her eye's reach is begun before any frame (on this world, four cells of the road inland; the highway here is the town's strip, and no roadside, pull-off or forest place is near the way)", () => {
+    const { coldTown } = coldLightModule;
+    const opts = coldTown(null);
+    expect(typeof opts.held).toBe("function");
+    const way = opts.held!(SEED)!;
+    expect(way.length).toBeGreaterThan(40);
+    const begunBy = (withWay: boolean): string[] => {
+      const names: string[] = [];
+      const host = {
+        ...fakeHost(),
+        pose: { x: way[0]!.x, y: 0, z: way[0]!.z, yaw: 0, pitch: 0, roll: 0 },
+        jobs: { begin: (_o: object, _s: unknown, _w: boolean, name: string) => void names.push(name), cancel: () => undefined, idle: () => undefined },
+      } as unknown as RenderHost;
+      const { side } = creaturePartsWith(townPartsWith(withWay ? opts : { ...opts, held: undefined }), emptyStage())(host);
+      side.late(fakeMake);
+      const waiting = side.waiting();
+      side.releaseBodies();
+      names.push(`waiting ${waiting}`);
+      return names;
+    };
+    const without = begunBy(false);
+    const held = begunBy(true);
+    const count = (list: string[], name: string): number => list.filter((n) => n === name).length;
+    // More is begun with the way than from her eye alone, and the town part waits on it (its jobs here never run).
+    expect(held.length).toBeGreaterThan(without.length);
+    expect(Number(held.at(-1)!.split(" ")[1])).toBeGreaterThan(Number(without.at(-1)!.split(" ")[1]));
+    expect(count(held, "highway") + count(held, "roadside") + count(held, "pads")).toBeGreaterThanOrEqual(count(without, "highway") + count(without, "roadside") + count(without, "pads"));
+  }, timeLimit(240_000));
+
+  /** The cold open's town part on the low tier with the sweep's way held while `on()`, on a host whose jobs never run: what it began, by name, and what it cancelled. */
+  const heldTown = (on: () => boolean, withWay = true) => {
+    const opts = coldLightModule.coldTown(null);
+    const way = opts.held!(SEED)!;
+    const begun: { owner: object; name: string }[] = [];
+    const cancelled = new Set<object>();
+    const host = {
+      ...fakeHost(),
+      pose: { x: way[0]!.x, y: 0, z: way[0]!.z, yaw: 0, pitch: 0, roll: 0 },
+      jobs: { begin: (owner: object, _s: unknown, _w: boolean, name: string) => void begun.push({ owner, name }), cancel: (owner: object) => void cancelled.add(owner), idle: () => undefined },
+    } as unknown as RenderHost;
+    const { side } = creaturePartsWith(townPartsWith(withWay ? { ...opts, heldWhile: on } : { ...opts, held: undefined }), emptyStage())(host);
+    side.late(fakeMake);
+    return { side, begun, cancelled, seen: () => side.seen([], undefined as never) };
+  };
+
+  it("lets the sweep's way go at the hand-over: once the side has said it holds and then that it no longer does, the cells the way alone wanted are let go and nothing waits on them", () => {
+    const plain = heldTown(() => true, false);
+    plain.seen();
+    const alone = plain.side.waiting();
+    plain.side.releaseBodies();
+    let on = false;
+    const t = heldTown(() => on);
+    // A false left on the stage from a scene before is not the hand-over: still held.
+    t.seen();
+    expect(t.side.waiting()).toBeGreaterThan(alone);
+    on = true;
+    t.seen();
+    expect(t.side.waiting()).toBeGreaterThan(alone);
+    on = false;
+    t.seen();
+    // Nothing waits on the way now (its far cells, queued behind the jobs already begun, are dropped with no job to cancel): as with no way at all.
+    expect(t.side.waiting()).toBe(alone);
+    // And a later true does not hold it again: it is let go for the scene.
+    on = true;
+    t.seen();
+    expect(t.side.waiting()).toBe(alone);
+    t.side.releaseBodies();
+  }, timeLimit(240_000));
+
+  it("holds nothing under the calm choice, which has no sweep", () => {
+    const { coldTown } = coldLightModule;
+    expect(coldTown(null, () => true).held!(SEED)).toBeNull();
+    expect(coldTown(null, () => false).held!(SEED)!.length).toBeGreaterThan(40);
+  }, timeLimit(240_000));
+
+  it("lets the sweep's way go when the scene is let go before the hand-over (Back to the title, the scene's end)", () => {
+    const t = heldTown(() => true);
+    t.seen();
+    const forWay = t.begun.filter((b) => b.name === "highway");
+    expect(forWay.length).toBeGreaterThan(0);
+    t.side.releaseBodies();
+    // Every cell begun, the way's among them, cancelled: nothing of it left building or held.
+    expect(forWay.filter((b) => !t.cancelled.has(b.owner))).toEqual([]);
+  }, timeLimit(240_000));
+
+  it("places the camera on the stage's sweep while it has one, with no roll and the game's own lens; the town's shot otherwise", () => {
     const stage = emptyStage();
     const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
     side.late(fakeMake);
-    const pose = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, roll: 0 };
     const local = { id: 1, pos: { x: 0, y: 0.9, z: 0 }, yaw: 0, pitch: 0 } as never;
+    const pose = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, roll: 0 };
     const own = side.shot(1, pose, local, frame, 1, 0);
-    expect(own.fov).toBeNull();
-    stage.lens = 0.45;
-    const zoomed = side.shot(2, pose, local, frame, 1, 0);
-    expect(zoomed).toEqual({ fov: 0.45, centre: own.centre, coverAtEye: own.coverAtEye });
-    // One record, written in place each frame.
-    stage.lens = 0.9;
-    expect(side.shot(3, pose, local, frame, 1, 0)).toBe(zoomed);
-    expect(zoomed.fov).toBe(0.9);
-    stage.lens = null;
-    expect(side.shot(4, pose, local, frame, 1, 0).fov).toBeNull();
+    const town = { ...pose };
+    stage.sweep = { x: 12, y: 40, z: -30, yaw: 2.1, pitch: 0.4 };
+    const swept = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, roll: 0.2 };
+    const shot = side.shot(2, swept, local, frame, 1, 0);
+    expect(swept).toEqual({ x: 12, y: 40, z: -30, yaw: 2.1, pitch: 0.4, roll: 0 });
+    expect(shot.fov).toBeNull();
+    expect(shot.centre).toEqual(own.centre);
+    // Off the sweep: the town's own shot again, through the game's own lens.
+    stage.sweep = null;
+    const back = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, roll: 0 };
+    expect(side.shot(3, back, local, frame, 1, 0).fov).toBeNull();
+    expect(back).toEqual(town);
     side.releaseBodies();
+  }, timeLimit(120_000));
+
+  it("makes the beam over home with the figure, hidden, and draws it from the shot the stage brings it in, its fade and clock written to its material", () => {
+    const stage = emptyStage();
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage)(fakeHost());
+    side.late(fakeMake);
+    const beam = named(COLD_BEACON_MESH);
+    expect(beam, "the beam is made with the figure").toBeDefined();
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(false);
+    // On home's roof, first of the see-through draws at the figure's point, its plugin before the air's.
+    const foot = beaconFootFor(homeFor(SEED)!, stepGround(SEED));
+    expect([beam.position.x, beam.position.y, beam.position.z]).toEqual([foot.x, foot.y, foot.z]);
+    expect(beam.renderOrder).toBeLessThan(SEE_THROUGH_ORDER.motes - 3);
+    expect(beam.sortOrigin).toEqual([0, 0, 0]);
+    expect(beam.material!.plugins.map((p) => p.name)).toEqual(["Beacon", "air"]);
+    expect(beam.material!.props.alphaBlend).toBe(true);
+    const plugin = beam.material!.plugins[0]!;
+    const offsets = new Map([["beaconClock", 0], ["beaconFade", 4], ["beaconFoot", 16], ["beaconLow", 28]]);
+    const read = (): number[] => {
+      const data = new Float32Array(8);
+      plugin.writeUbo!(data, offsets);
+      return [...data];
+    };
+    // The fake host is the low tier: the low variant.
+    expect(read()[7]).toBe(1);
+    expect(read().slice(4, 7)).toEqual([...new Float32Array([foot.x, foot.y, foot.z])]);
+    const local = { id: 1, pos: { x: 0, y: 0.9, z: 0 }, yaw: 0, pitch: 0 } as never;
+    const pose = { x: 0, y: 1.6, z: 0, yaw: 0, pitch: 0, roll: 0 };
+    // No beam on the stage, or one at nothing: not drawn.
+    side.shot(1, pose, local, frame, 1, 0);
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(false);
+    stage.beam = 0;
+    side.shot(2, pose, local, frame, 1, 0);
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(false);
+    lite.dirtied.length = 0;
+    stage.beam = 0.5;
+    stage.beamClock = 2.25;
+    side.shot(3, pose, local, frame, 1, 0);
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(true);
+    expect(lite.dirtied).toContain(beam.material);
+    // Its clock is the scene's played time the side writes, never the renderer's seconds.
+    expect(read().slice(0, 2)).toEqual([2.25, 0.5]);
+    // Paused: the scene's time stands while the renderer's runs on, and nothing of the beam moves; its material is not written again.
+    lite.dirtied.length = 0;
+    for (const seconds of [3.5, 4, 9]) side.shot(seconds, pose, local, frame, 1, 0);
+    expect(read().slice(0, 2)).toEqual([2.25, 0.5]);
+    expect(lite.dirtied).not.toContain(beam.material);
+    // Held at 1 to the scene's end, on the sweep or off it: drawn, its clock running with played time.
+    stage.beam = 1;
+    stage.beamClock = 2.5;
+    stage.sweep = { x: 12, y: 40, z: -30, yaw: 2.1, pitch: 0.4 };
+    side.shot(9.5, pose, local, frame, 1, 0);
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(true);
+    expect(read().slice(0, 2)).toEqual([2.5, 1]);
+    stage.beam = null;
+    side.shot(5, pose, local, frame, 1, 0);
+    expect(lite.visible.get(COLD_BEACON_MESH)).toBe(false);
+    side.releaseBodies();
+    expect(lite.disposed).toContain(beam);
   }, timeLimit(120_000));
 
   it("fades the figure in and out with the stage's fade, as one with its glow; hidden at nothing, whole at full", () => {

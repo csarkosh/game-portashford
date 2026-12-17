@@ -1,9 +1,9 @@
 /**
  * The cold-open game: the session a device's first Play starts (`coldOpen.ts` chooses it). It is the empty game in the title's look, at
  * 19:30 in rain with the clock held (its rain drawn plainer: `COLD_RAIN`), its town dark but for a third of the title's red windows and home,
- * washed whole in a soft white light (`coldLight.ts`), and no people, with the creature, its glow and the bar's door's leaf added (`creatureParts.ts`), its world with no car, its wire acting on no
- * press, its walker started in the bar's doorway facing out (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none
- * of the detective's things and runs the scene: the opening out of the bar (`openingFor`, `barExit.ts`), her lines (`herVoice.ts`), the
+ * washed whole in a soft white light (`coldLight.ts`), and no people, with the creature, its glow and home's beam added (`creatureParts.ts`), its world with no car, its wire acting on no
+ * press, its walker started at the dock's end facing the sea (`coldWorld.ts`), and its own half of a session (`coldSide.ts`), which has none
+ * of the detective's things and runs the scene: the opening on the dock and the sweep to home (`openingFor`, `wake.ts`, `sweep.ts`), her lines (`herVoice.ts`), the
  * visits (`visits.ts`) on the town as it reads it (`coldTown.ts`), calm where the page's choice is (`flashChoice`), the beats heard by the motif's cues and
  * the scene's own sounds' (`coldCues.ts`, `coldSound.ts`, with the motif at the scene's mix, `coldMix.ts`), the gutter at the bar's
  * downpipe, the page's own audio for the title card's music (`coldPageAudio.ts`), and the catch, with the scare over the lull and the sting
@@ -38,7 +38,8 @@ import { COLD_TOWN, coldTown, homeLightKnob } from "./coldLight.js";
 import { creaturePartsWith } from "./creatureParts.js";
 import { emptyStage } from "./director.js";
 import { flashChoice } from "../flashing.js";
-import { creatureVoiced, loadHerLines } from "./herVoice.js";
+import { WalkHome } from "./walkHome.js";
+import { homeFor } from "./home.js";
 import { createVisits } from "./visits.js";
 
 /**
@@ -103,20 +104,39 @@ export function gutterOf(seed: number): { x: number; z: number } | null {
  */
 export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = null, look: GameLook = COLD_LOOK, scare: ColdScareMaker | null = null, filesIn?: () => void, spare?: () => boolean, askWorld?: () => void, loaded?: () => void): typeof EMPTY_GAME {
   const stage = emptyStage();
+  let walk: WalkHome | null = null;
   /** Home's wash's knob for the measuring hook, which the town's part draws it from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
+  const street = () => walk?.lights;
+  const town = townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep:!hooks.journey, staticVehicles:!!hooks.journey, street, heldWhile: () => stage.wayHeld !== false });
+  const render = walkRenderer(creaturePartsWith(town, stage, {
+    rain:look.weather.rain, street, ...(hooks.journey ? { partner: hooks.journey.partner } : {}),
+    fogRoute: () => walk?.opened && !walk.won && !walk.frozen ? walk.route : undefined,
+  }));
   return {
     ...EMPTY_GAME,
     look,
-    startOf: (seed) => coldSpawn(seed, flashChoice.calm()),
+    startOf: coldSpawn,
     // The town it builds is kept for the session after it, the same world's, which then builds none of it (`town/keptTown.ts`).
-    renderer: walkRenderer(creaturePartsWith(townPartsWith({ ...coldTown(light), keep: true }), stage)),
+    renderer(...args) {
+      const renderer = render(...args);
+      // Match the camera bob to the same hold as the movement command.
+      const sync = renderer.sync.bind(renderer);
+      renderer.sync = (state, id, alpha, frame) => sync(state, id, alpha,
+        walk && frame ? { ...frame, sprinting: walk.controls.running } : frame);
+      return renderer;
+    },
     audio: () => createAmbientAudio(coldGameSound),
     side: (host) =>
       createColdOpenSide(host, walkSide(host, true), hooks, {
-        director: () => createVisits(directorTown(host.seed, walkGround(host.seed)), { calm: flashChoice.calm(), stage, lastWords: creatureVoiced()[6] ?? 0 }),
+        director: () => {
+          const town = directorTown(host.seed, walkGround(host.seed));
+          const calm = flashChoice.calm();
+          if (!homeFor(host.seed)) return createVisits(town, { calm, stage });
+          walk = new WalkHome(host.seed, town, stage, calm);
+          return walk;
+        },
         opening: () => openingFor(host.seed, flashChoice.calm(), directorTown(host.seed, walkGround(host.seed))),
-        voice: (signal) => loadHerLines(signal),
         listeners: [
           motifCues(
             host.ambient,

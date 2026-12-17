@@ -1,23 +1,33 @@
 /**
  * "Home": the building the walk heads to, washed whole in a soft white light (`coldLight.ts`), chosen from each town's plan (a town is new at
- * every Play). Home must be seen from the start, so a building in sight is the rule, not a preference.
+ * every Play). She wakes at the end of the pier (`dock.ts`, `Home.start`), and home is the furthest dwelling straight inland from it, since the
+ * monster always catches her before she gets there.
  *
- * - **A flat in sight, well away from the bar** (`pickFlat`, the rule `flat`, tried first: `chooseFrom`). In the estuary town the houses
- *   stand 150 m and more behind the downtown's fronts, and from the bar's door a house is seldom in sight; its flats are. Of the open
+ * - **The corridor** (`pickDock`, the rules `dock` and `dockWide`, tried first). Of the open houses and flats (`FLAT_KINDS`) with a front, none
+ *   of them a place every town has (the office, the lodging, the bar, the cafe, the restaurant), those whose street door lies within
+ *   `DOCK_CORRIDOR` degrees (18) of the line from the dock's root inland (`withinCorridor`), at least `DOCK_HOME_LEAST` (250 m) from the
+ *   dock's start in a straight line, with an honest way along the streets from there (no longer than `ROUTE_STRETCH` times that distance):
+ *   home is the furthest off, ties to the one nearer the line. Where none qualifies, the same in the wide corridor, `DOCK_CORRIDOR_WIDE`
+ *   degrees (30). Seen or not does not matter: the sight tests below are for the rules after these. These rules measure their straight
+ *   distance from the dock's start; the rules after them, from the dock's root.
+ * - **Then the rules as they were, measured from the dock's root in place of the bar's door** (the eyes are the start, the root and the street
+ *   beside it; the straight distances run from the root; the ways along the streets, and the route, from the start).
+ * - **A flat in sight, well away from the dock** (`pickFlat`, the rule `flat`, tried after the corridor rules: `chooseFrom`). In the estuary town the houses
+ *   stand 150 m and more behind the downtown's fronts, and from the dock a house is seldom in sight; its flats are. Of the open
  *   apartment buildings, boarding houses and hotels (`FLAT_KINDS`) with a front, none of them a place every town has (the office, the
- *   lodging, the bar, the cafe, the restaurant), a flat qualifies whose building is in plain sight from the bar's door, whose street door is
+ *   lodging, the bar, the cafe, the restaurant), a flat qualifies whose building is in plain sight from the dock (its start, its root or the street beside it), whose street door is
  *   no further than `SIGHT_REACH` in a straight line, whose way along the streets is honest (no longer than `ROUTE_STRETCH` times the
- *   straight distance), and which is far enough off that the opening's zoom on it is a push in (its lens, `zoomLens` from where her look
- *   ends, no wider than `FLAT_LENS_MOST`: a flat next door to the bar is not home). Home is the nearest that qualifies at least `FLAT_LEAST`
+ *   straight distance), and which is far enough off (its lens, `zoomLens` from the dock's start, no wider than `FLAT_LENS_MOST`: a flat next
+ *   door to the dock is not home). Home is the nearest that qualifies at least `FLAT_LEAST`
  *   (150 m) from the door in a straight line, so the walk is long enough for the visits to close in; where none stands that far, the farthest
  *   that qualifies. Ties to the shorter way, then to the first in the plan.
- *   - *In plain sight* is the skyline's test (below) on the whole building: on a wall turned to an eye (the bar's door, or the street's
+ *   - *In plain sight* is the skyline's test (below) on the whole building: on a wall turned to an eye (the dock's start or root, or the street's
  *     middle beside it), points `SIGHT_OUT` out of it at five stations and four heights between its floor and its eave, and half of them
  *     (`PLAIN_SHARE`) or more clear from an eye they face.
  *   - *Its street door* is the one she walks to (`porch`, `light` "door"): its dwelling's front door where the plan gives one, else, of its
- *     stair's door and its units' street doors, the nearest the bar's; a metre out of the wall and `PORCH_LIFT` up, as a porch light, and
+ *     stair's door and its units' street doors, the nearest the dock's root; a metre out of the wall and `PORCH_LIFT` up, as a porch light, and
  *     past a porch's deck as a house's (`porchLight`).
- *   - *What she looks at* (`aim`) is the building's middle at half its height, so the opening's turn and zoom frame the building whole.
+ *   - *What she looks at* (`aim`) is the building's middle at half its height, so the opening's look and its sweep frame the building whole.
  * - **Where no flat qualifies, a house**, chosen as before (`pickHome`, its rules in order, `HOUSE_RULES`), the point weighed for it where a
  *   porch light would hang (`porch`), the house's front as the eye finds it, and looked at there (`aim` is `porch`).
  *   An open house with a front. In sight is the 2.5D skyline's clear line
@@ -41,17 +51,20 @@
  *   deck, under the roof's end, it stands along the wall clear of the end. Where the porch light is hidden but an upper window on that front would be in sight
  *   over the low fronts between, it stands at that window instead, `WINDOW_OUT` out from the wall and `WINDOW_BELOW_EAVE` under the eave (a
  *   warm lit window: houses of two storeys or more). The way and the straight line the choice weighs are both to the light as it stands,
- *   from the bar's door (`homeCandidates`), seen with the eye over the floor there.
- * - **The route** is the way there on foot (`planRoute`), and the start faces along it: toward its point `FACE_ALONG` metres on. A light
- *   on a porch's deck is come to up the porch's steps: the route's last legs go to their foot, up them and across the deck (`wayIn`),
- *   since a porch higher than a step holds a walker off its sides and its rails (`sim/town/steps/field.ts`).
+ *   from the dock's root (`homeCandidates`), seen with the eye over the floor there.
+ * - **The route** is the way there on foot from the dock's start, which faces the water, not along it: along the dock to its root, by
+ *   the streets (`planRoute`) to the middle of the street straight out of home's front (`streetInFront`), and straight in from there to the
+ *   foot of its porch's steps, up them and across the deck to the light (`wayIn`, since a porch higher than a step holds a walker off its
+ *   sides and its rails, `sim/town/steps/field.ts`), or to where a hull stands below its window (`standBelow`), the last step to the light
+ *   on its wall. Then every leg is taken round what stands on it (`walkable`: a bollard or gear on the dock, a car at the curb, a fence),
+ *   so that a hull steered along it from the start comes to its end with nothing in its way. A home no such way comes to (its front turned
+ *   to a street the town never laid, its yard fenced in behind) is passed over for the next choice (`homesPassedOver`), up to `PASSED_MOST`.
  *
  * Pure but for the town's caches: the plan, the map's data and graph, the skyline, all on the walk's ground (`walkGround`), and the steps.
  */
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { walkGround } from "../../sim/car/start.js";
 import { footGround } from "../../sim/footGround.js";
-import { arriveOut, fromRoom, insideRooms } from "../../sim/inside/rooms.js";
 import { planFor } from "../../sim/town/planFor.js";
 import { siteFor } from "../../sim/town/siteFor.js";
 import { houseEntry, type Porch } from "../../sim/town/steps/entries.js";
@@ -61,8 +74,10 @@ import { buildingLevels, roofHeights, wallsOf, type WallRef } from "../../sim/to
 import type { Building, BuildingUse } from "../../sim/town/types.js";
 import { porchRoof, porchRoofUnderside } from "../town/porchRoof.js";
 import { mapDataFor } from "../map/mapData.js";
-import { graphFor, planRoute, routeLengths, snapTo, type Route } from "../map/mapRoute.js";
-import { barExitStop, zoomLens } from "./barExit.js";
+import { finishRoute, graphFor, planRoute, routeLengths, snapTo, type Graph, type Route } from "../map/mapRoute.js";
+import { GAME_FOV } from "@csarkosh/engine/game/gameLens";
+import { dockFor, withinCorridor } from "./dock.js";
+import { CORRIDOR_DEGREES, FLAT_KINDS as SHARED_FLAT_KINDS } from "./dwellings.js";
 import { eaveOf, sightBlocked, townSkyline, type Skyline } from "./skyline.js";
 
 /** How far from the start in a straight line a light the skyline finds in sight is taken to be seen, metres. */
@@ -89,11 +104,31 @@ export const FACE_ALONG = 25;
 const EYE = 1.6;
 /** How far over the lamp its glow is looked for, metres. */
 export const HALO = 1.5;
-/** The kinds of building a flat may be home in: the plan's apartment buildings, boarding houses and hotels. */
-export const FLAT_KINDS: readonly Building["kind"][] = Object.freeze(["apartment", "boarding house", "hotel"] as const);
-/** How far from the bar's door in a straight line a flat is wanted, at the least, metres: the nearest that qualifies this far off is home, so the walk is long enough for the visits to close in. */
+/** The kinds of building a flat may be home in: the plan's apartment buildings, boarding houses and hotels (the list is `dwellings.ts`'s, shared with `dock.ts`). */
+export const FLAT_KINDS: readonly Building["kind"][] = SHARED_FLAT_KINDS;
+/** The narrow corridor straight inland from the dock that home is first looked for in, degrees: `dwellings.ts`'s, the one `dock.ts` uses. */
+export const DOCK_CORRIDOR = CORRIDOR_DEGREES;
+/** The wide corridor, tried where the narrow one holds none, degrees. */
+export const DOCK_CORRIDOR_WIDE = 30;
+/** How far from the dock's start in a straight line a home in a corridor is wanted, at the least, metres. */
+export const DOCK_HOME_LEAST = 250;
+/** How far from the dock's root in a straight line a flat is wanted, at the least, metres: the nearest that qualifies this far off is home, so the walk is long enough for the visits to close in. */
 export const FLAT_LEAST = 150;
-/** The widest lens the opening's zoom may narrow to on a flat for it to be home (radians, vertical; the game's own is 1.4): nearer than this frames, the push in is too slight. */
+/**
+ * How a flat's distance is measured for the flat rule: the lens that frames `ZOOM.frame` metres at its distance from the start, never narrower
+ * than `ZOOM.lens` (the old opening's push in on home, kept as the rule's measure: a flat whose lens is wider than `FLAT_LENS_MOST` is too
+ * near to be home).
+ */
+export const ZOOM = Object.freeze({ lens: 0.15, frame: 40 });
+
+/** The lens that frames `ZOOM.frame` metres at `home`'s distance from `stop` (radians): never narrower than `ZOOM.lens` and never wider than the game's own. */
+export function zoomLens(stop: { x: number; z: number }, home: { x: number; z: number }, normal: number = GAME_FOV): number {
+  const d = Math.hypot(home.x - stop.x, home.z - stop.z);
+  const framed = 2 * Math.atan(ZOOM.frame / 2 / Math.max(d, 1e-6));
+  return Math.min(normal, Math.max(ZOOM.lens, framed));
+}
+
+/** The widest lens (`zoomLens`) a flat may have for it to be home (radians, vertical; the game's own is 1.4): a flat nearer than this frames is too near. */
 export const FLAT_LENS_MOST = 0.7;
 /** How far out of a wall the points of the whole building's sight test stand, metres: off the wall's own face, which would hide them. */
 export const SIGHT_OUT = 0.3;
@@ -110,13 +145,13 @@ export type Home = {
   readonly kind: "flat" | "house";
   /** Where she walks to, in the world: a house's light, or a flat's street door (a metre out and `PORCH_LIFT` up, as a porch light). */
   readonly porch: { readonly x: number; readonly y: number; readonly z: number };
-  /** What the opening looks at and its zoom frames: a house's light; a flat's middle at half its height. */
+  /** What the opening looks at and its sweep holds on: a house's light; a flat's middle at half its height. */
   readonly aim: { readonly x: number; readonly y: number; readonly z: number };
   /** Where `porch` stands on the building's front: a house's porch or upper window, or a flat's street door. */
   readonly light: "porch" | "window" | "door";
   /** The way out of the building's front, a unit vector. */
   readonly front: { readonly x: number; readonly z: number };
-  /** The start: the street at the bar's door, and the facing along the route. */
+  /** The start: the dock start (`dockFor`: the seaward end of the pier, facing the water). The route runs from here. */
   readonly start: { readonly x: number; readonly z: number; readonly yaw: number };
   readonly route: Route;
   /** Whether its light is in sight from the start, as the plan's buildings stand. */
@@ -143,17 +178,21 @@ export function pointAlong(pts: readonly number[], along: number): { x: number; 
 /** The rules that choose a house, in the order they are tried: in sight within `SIGHT_REACH`, in sight beyond it (both with an honest way), hidden. */
 export const HOUSE_RULES = Object.freeze(["within", "beyond", "hidden"] as const);
 export type HouseRule = (typeof HOUSE_RULES)[number];
-/** The rules that choose home, in the order they are tried: a flat in sight (`pickFlat`), then the house rules. */
-export const HOME_RULES = Object.freeze(["flat", ...HOUSE_RULES] as const);
+/**
+ * The rules that choose home, in the order they are tried: the furthest dwelling in the narrow corridor straight inland from the dock
+ * (`dock`), then in the wide one (`dockWide`), then, as before but measured from the dock's root in place of the bar's door, a flat in sight
+ * (`pickFlat`), then the house rules.
+ */
+export const HOME_RULES = Object.freeze(["dock", "dockWide", "flat", ...HOUSE_RULES] as const);
 export type HomeRule = (typeof HOME_RULES)[number];
 
 /** A house as the choice weighs it: its way's length along the streets, its light's straight distance, and whether that light is in sight from the start. */
 export type HomeCandidate = { readonly length: number; readonly straight: number; readonly seen: boolean };
 
-/** A flat as the choice weighs it: its way's length along the streets and its street door's straight distance, whether the building is in plain sight from the start, and the opening's zoom's lens on it (radians). */
+/** A flat as the choice weighs it: its way's length along the streets and its street door's straight distance, whether the building is in plain sight from the start, and its lens (`zoomLens`, radians). */
 export type FlatCandidate = { readonly length: number; readonly straight: number; readonly seen: boolean; readonly lens: number };
 
-/** Whether a flat may be home: in plain sight within the reach, with an honest way, and its zoom a push in. */
+/** Whether a flat may be home: in plain sight within the reach, with an honest way, and far enough off (`FLAT_LENS_MOST`). */
 function qualifies(f: FlatCandidate): boolean {
   return f.seen && f.straight <= SIGHT_REACH && f.length <= ROUTE_STRETCH * f.straight && f.lens <= FLAT_LENS_MOST;
 }
@@ -177,6 +216,53 @@ export function pickFlat(flats: readonly FlatCandidate[]): number {
     }
   }
   return near >= 0 ? near : far;
+}
+
+/**
+ * A dwelling as the dock rules weigh it: its way along the streets from the dock's start and its street door's straight distance from the
+ * start, how far the door lies off the line inland from the dock's root (metres), and whether it lies in the narrow and in the wide corridor.
+ */
+export type DockCandidate = { readonly length: number; readonly straight: number; readonly off: number; readonly narrow: boolean; readonly wide: boolean };
+
+/**
+ * Which of `dwellings` is home by the corridor rule (its index), or -1 for none: of those in the corridor (`wide` or `narrow`) at least
+ * `DOCK_HOME_LEAST` from the start with an honest way (no longer than `ROUTE_STRETCH` times the straight distance), the furthest off. Ties
+ * to the one nearer the line, then the shorter way, then the first.
+ */
+export function pickDock(dwellings: readonly DockCandidate[], wide: boolean): number {
+  let best = -1;
+  for (let i = 0; i < dwellings.length; i++) {
+    const d = dwellings[i]!;
+    if (!(wide ? d.wide : d.narrow) || d.straight < DOCK_HOME_LEAST || d.length > ROUTE_STRETCH * d.straight) continue;
+    const b = best < 0 ? null : dwellings[best]!;
+    if (b === null || d.straight > b.straight || (d.straight === b.straight && (d.off < b.off || (d.off === b.off && d.length < b.length)))) best = i;
+  }
+  return best;
+}
+
+/**
+ * A dwelling's door `at` measured against a dock as `pickDock` weighs it: its straight distance from the dock's start, how far it lies off
+ * the line inland from the dock's root (the perpendicular distance, metres), and whether it lies in the narrow and in the wide corridor
+ * (`withinCorridor` on `inland`, a unit vector), with `length` the way to it along the streets.
+ */
+export function dockCandidate(dock: { readonly x: number; readonly z: number; readonly root: { readonly x: number; readonly z: number }; readonly inland: { readonly x: number; readonly z: number } }, at: { x: number; z: number }, length: number): DockCandidate {
+  const dx = at.x - dock.root.x;
+  const dz = at.z - dock.root.z;
+  return {
+    length,
+    straight: Math.hypot(at.x - dock.x, at.z - dock.z),
+    off: Math.abs(dx * dock.inland.z - dz * dock.inland.x),
+    narrow: withinCorridor(dock.root, dock.inland, at, DOCK_CORRIDOR),
+    wide: withinCorridor(dock.root, dock.inland, at, DOCK_CORRIDOR_WIDE),
+  };
+}
+
+/** Home by the corridor rules, in their order: the narrow corridor (`dock`), then the wide (`dockWide`); null for neither. The path `homeFor` takes. */
+export function pickCorridor(dwellings: readonly DockCandidate[]): { index: number; rule: "dock" | "dockWide" } | null {
+  const narrow = pickDock(dwellings, false);
+  if (narrow >= 0) return { index: narrow, rule: "dock" };
+  const wide = pickDock(dwellings, true);
+  return wide >= 0 ? { index: wide, rule: "dockWide" } : null;
 }
 
 /** Home among a town's flats and houses: the flat `pickFlat` chooses, else the house `pickHome` chooses; null for neither. */
@@ -306,22 +392,8 @@ export function porchLight(seed: number, b: Building, mx: number, mz: number, nx
   return { x, y, z, wayIn };
 }
 
-/** A route with the way in (`porchLight`) laid before its end: to the foot of the porch's steps, up them and across the deck to the light. */
-export function routeIn(route: Route, wayIn: readonly { x: number; z: number }[], to: { x: number; z: number }): Route {
-  if (wayIn.length === 0) return route;
-  const pts = route.pts.slice(0, -2);
-  for (const q of wayIn) pts.push(q.x, q.z);
-  pts.push(to.x, to.z);
-  let length = 0;
-  for (let i = 2; i < pts.length; i += 2) length += Math.hypot((pts[i] as number) - (pts[i - 2] as number), (pts[i + 1] as number) - (pts[i - 1] as number));
-  // One name a leg, as `planRoute` gives them: the new legs are off the streets, unnamed.
-  const names = [...route.names];
-  for (let k = 0; k < wayIn.length; k++) names.push("");
-  return { ...route, pts, names, length };
-}
-
 /** Whether a hull standing at (x, z) is pushed by nothing a walker is held by: the steps' sides, the props (a parked car), the walls. */
-function standsClear(seed: number, x: number, z: number): boolean {
+export function standsClear(seed: number, x: number, z: number): boolean {
   const foot = footGround(seed);
   const pos = { x, y: foot.heightAt(x, z) + PLAYER_HALF.y, z };
   const vel = { x: 0, y: 0, z: 0 };
@@ -331,77 +403,140 @@ function standsClear(seed: number, x: number, z: number): boolean {
 }
 
 /** Whether a hull walks from (ax, az) to (bx, bz) in a straight line with nothing in its way, tested every `CLEAR_STEP` metres. */
-function legClear(seed: number, ax: number, az: number, bx: number, bz: number): boolean {
+export function legClear(seed: number, ax: number, az: number, bx: number, bz: number): boolean {
   const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / CLEAR_STEP));
   for (let k = 0; k <= n; k++) if (!standsClear(seed, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n)) return false;
   return true;
 }
 const CLEAR_STEP = 0.1;
-/** How far along the bar's front a measuring walk looks for a way round, metres, and in what steps. */
+/** How far beside a leg a walk looks for a way round what stands on it, metres, and in what steps; how far before and after it the way round leaves and rejoins the leg. */
 const ROUND_REACH = 15;
 const ROUND_STEP = 0.5;
+const ROUND_MARGIN = 0.5;
+/** How many things one leg is taken round at most. */
+const ROUND_TRIES = 8;
+/** How far out of a building's front its route looks for the street it faces, metres, in what steps; how near a street's middle counts as on it. */
+const FRONT_REACH = 60;
+const FRONT_STEP = 0.5;
+const ON_STREET = 1;
+/** Where no street lies before a building's front, how far out of it the way comes round to before going in, metres. */
+const FRONT_OUT = 3;
 
 /**
- * The way home a measuring walker can walk from its first point (the measuring hook's `route()`; never the scene's start, facing or
- * director, which read `homeFor`). The route's first leg runs from the bar's door straight across the sidewalk to the street, and a car
- * parked at the curb before the door may stand on it: then the walk goes along the sidewalk, past it, out to the street there, and along the
- * street to the route's own point. The nearest such way round, either way along the front, whose legs are all clear; the route as planned
- * where its first leg is clear, or where there is no way round within `ROUND_REACH`.
+ * Where a hull first stands on the leg from (ax, az) to (bx, bz) with something in its way, and where that stops (metres along it, at
+ * `CLEAR_STEP`), or null where the leg is clear.
  */
-export function measuringRoute(seed: number): readonly number[] | null {
-  const home = homeFor(seed);
-  if (home === null) return null;
-  const pts = home.route.pts;
-  const bar = insideRooms(seed).find((room) => room.name === "bar");
-  if (bar === undefined || pts.length < 4) return pts;
-  const [sx, sz, px, pz] = pts as [number, number, number, number];
-  if (legClear(seed, sx, sz, px, pz)) return pts;
-  const out = (px - sx) * bar.nx + (pz - sz) * bar.nz;
-  for (let d = ROUND_STEP; d <= ROUND_REACH; d += ROUND_STEP) {
-    for (const way of [1, -1]) {
-      const wx = sx + bar.tx * d * way;
-      const wz = sz + bar.tz * d * way;
-      const ox = wx + bar.nx * out;
-      const oz = wz + bar.nz * out;
-      if (legClear(seed, sx, sz, wx, wz) && legClear(seed, wx, wz, ox, oz) && legClear(seed, ox, oz, px, pz)) return [sx, sz, wx, wz, ox, oz, ...pts.slice(2)];
-    }
+function blockedSpan(seed: number, ax: number, az: number, bx: number, bz: number): { s0: number; s1: number } | null {
+  const len = Math.hypot(bx - ax, bz - az);
+  const n = Math.max(1, Math.ceil(len / CLEAR_STEP));
+  let first = -1;
+  for (let k = 0; k <= n; k++) {
+    const clear = standsClear(seed, ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n);
+    if (!clear && first < 0) first = k;
+    else if (clear && first >= 0) return { s0: (first * len) / n, s1: ((k - 1) * len) / n };
   }
-  return pts;
+  return first < 0 ? null : { s0: (first * len) / n, s1: len };
 }
 
 /**
- * A flat's way in from the street, walkable: the route's leg from its last point on the streets to the door (or to the foot of a porch's
- * steps, `ways` points before its end) crosses the curb straight before the door, where a car may be parked. Where something stands on that
- * leg, the way goes along the street (`tx`, `tz`: along the front) to the nearest gap, either way within `ROUND_REACH`, in to the sidewalk
- * there and along it to the door, every leg clear; the route as planned where its leg is clear or no such gap is found.
+ * The way from the last point of `pts` to (bx, bz) added to it: straight where nothing stands on it; else round each thing that does, in
+ * turn (up to `ROUND_TRIES`): off the leg `ROUND_MARGIN` before it, along beside it at the nearest distance either side within
+ * `ROUND_REACH` that clears it, and back onto the leg `ROUND_MARGIN` after it, every leg of that clear. Straight on where no way round is
+ * found; whether the leg came out clear.
  */
-function pastTheCurb(seed: number, route: Route, ways: number, tx: number, tz: number): Route {
-  const pts = route.pts;
-  const at = pts.length - 2 * (ways + 1);
-  if (at < 2) return route;
-  const [px, pz, qx, qz] = pts.slice(at - 2, at + 2) as [number, number, number, number];
-  if (legClear(seed, px, pz, qx, qz)) return route;
-  for (let d = ROUND_STEP; d <= ROUND_REACH; d += ROUND_STEP) {
-    for (const way of [1, -1]) {
-      const ox = px + tx * d * way;
-      const oz = pz + tz * d * way;
-      const wx = qx + tx * d * way;
-      const wz = qz + tz * d * way;
-      if (!(legClear(seed, px, pz, ox, oz) && legClear(seed, ox, oz, wx, wz) && legClear(seed, wx, wz, qx, qz))) continue;
-      const next = [...pts.slice(0, at), ox, oz, wx, wz, ...pts.slice(at)];
-      const names = [...route.names];
-      names.splice(at / 2 - 1, 0, "", "");
-      let length = 0;
-      for (let i = 2; i < next.length; i += 2) length += Math.hypot((next[i] as number) - (next[i - 2] as number), (next[i + 1] as number) - (next[i - 1] as number));
-      return { ...route, pts: next, names, length };
+function goRound(seed: number, pts: number[], names: string[], bx: number, bz: number, name: string): boolean {
+  let clear = false;
+  for (let tries = 0; tries < ROUND_TRIES; tries++) {
+    const ax = pts[pts.length - 2] as number;
+    const az = pts[pts.length - 1] as number;
+    const span = blockedSpan(seed, ax, az, bx, bz);
+    if (span === null) {
+      clear = true;
+      break;
+    }
+    const len = Math.hypot(bx - ax, bz - az);
+    const ux = (bx - ax) / len;
+    const uz = (bz - az) / len;
+    // Off and back onto the leg where a hull stands clear: `ROUND_MARGIN` before and after, or further out where something stands there too.
+    let s0 = Math.max(0, span.s0 - ROUND_MARGIN);
+    while (s0 > 0 && !standsClear(seed, ax + ux * s0, az + uz * s0)) s0 = Math.max(0, s0 - CLEAR_STEP);
+    let s1 = Math.min(len, span.s1 + ROUND_MARGIN);
+    while (s1 < len && !standsClear(seed, ax + ux * s1, az + uz * s1)) s1 = Math.min(len, s1 + CLEAR_STEP);
+    const px = ax + ux * s0;
+    const pz = az + uz * s0;
+    const qx = ax + ux * s1;
+    const qz = az + uz * s1;
+    let round: number[] | null = null;
+    for (let d = ROUND_STEP; d <= ROUND_REACH && round === null; d += ROUND_STEP) {
+      for (const way of [1, -1]) {
+        const ox = -uz * d * way;
+        const oz = ux * d * way;
+        if (legClear(seed, px, pz, px + ox, pz + oz) && legClear(seed, px + ox, pz + oz, qx + ox, qz + oz) && legClear(seed, qx + ox, qz + oz, qx, qz)) {
+          round = [px, pz, px + ox, pz + oz, qx + ox, qz + oz, qx, qz];
+          break;
+        }
+      }
+    }
+    if (round === null) break;
+    for (let i = 0; i < round.length; i += 2) {
+      pts.push(round[i] as number, round[i + 1] as number);
+      names.push(name);
     }
   }
-  return route;
+  pts.push(bx, bz);
+  names.push(name);
+  return clear;
+}
+
+/**
+ * A route made walkable: each leg taken round what stands on it (`goRound`), so that a hull steered along it from its first point comes to
+ * its last with nothing in its way; with whether every leg came out clear. Where `wallEnd`, the last leg is left as it is: the last step
+ * to a window's light on its wall.
+ */
+function walkable(seed: number, route: Route, wallEnd: boolean): { route: Route; clear: boolean } {
+  const src = route.pts;
+  const pts: number[] = [src[0] as number, src[1] as number];
+  const names: string[] = [];
+  const legs = src.length / 2 - 1;
+  let clear = true;
+  for (let i = 1; i <= legs; i++) {
+    const bx = src[2 * i] as number;
+    const bz = src[2 * i + 1] as number;
+    const name = route.names[i - 1] ?? "";
+    if (wallEnd && i === legs) {
+      pts.push(bx, bz);
+      names.push(name);
+    } else if (!goRound(seed, pts, names, bx, bz, name)) clear = false;
+  }
+  return { route: finishRoute(pts, names, route.profile, route.offStreet, route.straight), clear };
+}
+
+/** The middle of the street straight out of a building's front from `from` (along the front's normal), or null where none of the walk's streets lies that way within `FRONT_REACH`. */
+function streetInFront(g: Graph, from: { x: number; z: number }, nx: number, nz: number): { x: number; z: number } | null {
+  for (let k = FRONT_STEP; k <= FRONT_REACH; k += FRONT_STEP) {
+    const at = snapTo(g, "foot", from.x + nx * k, from.z + nz * k);
+    if (at !== null && at.dist <= ON_STREET) return { x: at.x, z: at.z };
+  }
+  return null;
+}
+
+/** Where a hull stands nearest a window's light on its wall: out from it along the front's normal, at `CLEAR_STEP`; the light itself where nowhere within `FRONT_REACH` is clear. */
+function standBelow(seed: number, light: { x: number; z: number }, nx: number, nz: number): { x: number; z: number } {
+  for (let k = CLEAR_STEP; k <= FRONT_REACH; k += CLEAR_STEP) if (standsClear(seed, light.x + nx * k, light.z + nz * k)) return { x: light.x + nx * k, z: light.z + nz * k };
+  return { x: light.x, z: light.z };
+}
+
+/**
+ * The way home a measuring walker walks (the measuring hook's `route()`; never the scene's start, facing or director, which read `homeFor`):
+ * home's own route, which starts at the dock's start and is walkable from there to its end (`walkable`).
+ */
+export function measuringRoute(seed: number): readonly number[] | null {
+  return homeFor(seed)?.route.pts ?? null;
 }
 
 const HOMES = new Map<number, Home | null>();
 
-/** A world seed's home, chosen once on the walk's ground; null where the town has no bar, or no flat that qualifies and no house. */
+/** A world seed's home, chosen once on the walk's ground; null where the town has no dwelling that qualifies. */
 export function homeFor(seed: number): Home | null {
   if (HOMES.has(seed)) return HOMES.get(seed) ?? null;
   const home = chooseHome(seed);
@@ -418,7 +553,7 @@ export type HouseWeighed = HomeCandidate & { readonly building: number; readonly
 /**
  * A flat as weighed: its street door's point (`door`, where she would walk to) and the way up to it past a porch (`wayIn`), its middle at
  * half its height (`aim`), the way out of its front, the share of its best wall's points in sight from the start (`share`) and how far
- * that wall is turned to the eye that sees it most (`facing`, the cosine), and its way, straight line, sight and zoom's lens as `pickFlat`
+ * that wall is turned to the eye that sees it most (`facing`, the cosine), and its way, straight line, sight and lens as `pickFlat`
  * weighs them.
  */
 export type FlatWeighed = FlatCandidate & {
@@ -433,18 +568,28 @@ export type FlatWeighed = FlatCandidate & {
   readonly facing: number;
 };
 
-type Weighed = { door: { x: number; z: number }; g: ReturnType<typeof graphFor>; houses: HouseWeighed[]; flats: FlatWeighed[] };
+/** A dwelling the dock rules weigh: which of the houses or the flats it is, and how it is measured. */
+type DockWeighed = DockCandidate & { readonly kind: "flat" | "house"; readonly index: number };
+
+type Weighed = { door: { x: number; z: number; yaw: number }; g: ReturnType<typeof graphFor>; houses: HouseWeighed[]; flats: FlatWeighed[]; dock: DockWeighed[] };
 const WEIGHED = new Map<number, Weighed | null>();
 
-/** The houses a world seed's home is chosen from where no flat qualifies, in the plan's order, each measured to its light from the bar's door; null where the town has no bar or no house. */
+/** The houses a world seed's home is chosen from where no flat qualifies, in the plan's order, each measured to its light from the dock's root (the way from its start); null where the town has no house. */
 export function homeCandidates(seed: number): readonly HouseWeighed[] | null {
   const w = weigh(seed);
   return w === null || w.houses.length === 0 ? null : w.houses;
 }
 
-/** The flats a world seed's home is chosen from first, in the plan's order, each measured to its street door from the bar's door; null where the town has no bar. */
+/** The flats a world seed's home is chosen from after the corridor rules, in the plan's order, each measured to its street door from the dock's root (the way from its start); null where the town has neither house nor flat. */
 export function flatCandidates(seed: number): readonly FlatWeighed[] | null {
   return weigh(seed)?.flats ?? null;
+}
+
+/** The dwellings the corridor rules choose among (every open house and flat with a front, none of the places every town has), in the plan's order, the houses first; null where the town has none. */
+export function dockCandidates(seed: number): readonly (DockCandidate & { readonly building: number; readonly kind: "flat" | "house"; readonly door: Light })[] | null {
+  const w = weigh(seed);
+  if (w === null) return null;
+  return w.dock.map((d) => ({ ...d, building: d.kind === "flat" ? w.flats[d.index]!.building : w.houses[d.index]!.building, door: d.kind === "flat" ? w.flats[d.index]!.door : w.houses[d.index]!.light }));
 }
 
 function weigh(seed: number): Weighed | null {
@@ -484,7 +629,7 @@ function plainSight(seed: number, b: Building, sky: Skyline, eyes: readonly Ligh
 
 /**
  * A flat's street door, as a station of its front (`BuildingUse.frame`): its dwelling's front door where the plan gives one; else, of its
- * stair's door and its units' street doors, the nearest the bar's door (`from`) in a straight line (the first of equals); else its middle.
+ * stair's door and its units' street doors, the nearest the dock's root (`from`) in a straight line (the first of equals); else its middle.
  */
 function streetDoorS(use: BuildingUse, ox: number, oz: number, from: { x: number; z: number }): number {
   const f = use.frame!;
@@ -503,18 +648,19 @@ function streetDoorS(use: BuildingUse, ox: number, oz: number, from: { x: number
 }
 
 function weighTown(seed: number): Weighed | null {
-  const bar = insideRooms(seed).find((room) => room.name === "bar");
-  if (bar === undefined) return null;
+  const dock = dockFor(seed);
   const ground = walkGround(seed);
   const foot = footGround(seed);
-  const door = arriveOut(bar);
+  // The way is measured from the dock's start; the straight distances of the sight rules from its root, where the pier meets the town.
+  const door = { x: dock.x, z: dock.z };
+  const root = dock.root;
   const plan = planFor(seed);
   const { anchor } = siteFor(seed);
   const g = graphFor(mapDataFor(seed));
   const sky = townSkyline(seed, ground);
-  const mid = snapTo(g, "foot", door.x, door.z);
-  // The eye over what the player stands on there: the bar's door may open on to its steps.
-  const eyes = [door, ...(mid === null ? [] : [mid])].map((e) => ({ x: e.x, y: foot.heightAt(e.x, e.z) + EYE, z: e.z }));
+  const mid = snapTo(g, "foot", root.x, root.z);
+  // The eye over what the player stands on there: the dock's start and its root, and the street's middle beside the root.
+  const eyes = [door, root, ...(mid === null ? [] : [mid])].map((e) => ({ x: e.x, y: foot.heightAt(e.x, e.z) + EYE, z: e.z }));
   const inSight = (l: Light): boolean => eyes.some((e) => [0, HALO].some((up) => !sightBlocked(sky, e.x, e.y, e.z, l.x, l.y + up, l.z)));
 
   const houses: House[] = [];
@@ -545,9 +691,6 @@ function weighTown(seed: number): Weighed | null {
   // The flats: not a place every town has.
   const p = plan.places;
   const places = [p.office.building, p.lodging.building, p.bar.building, p.cafe.building, p.restaurant.building];
-  // Where her look ends, as the opening has it (`coldWorld.ts`, `coldOpening`): two metres out of the bar's doorway.
-  const wall = fromRoom(bar, bar.doorS, 0);
-  const lookDoor = { x: wall.x, z: wall.z, nx: bar.nx, nz: bar.nz, y: bar.streetY };
   type Flat = Omit<FlatWeighed, "length">;
   const flats: Flat[] = [];
   for (const b of plan.buildings) {
@@ -559,7 +702,7 @@ function weighTown(seed: number): Weighed | null {
     if (lv.onPiles || lv.xf === null) continue;
     const ox = anchor.x + f.origin.x;
     const oz = anchor.z + f.origin.z;
-    const s = streetDoorS(use, ox, oz, door);
+    const s = streetDoorS(use, ox, oz, root);
     const { wayIn, ...at } = porchLight(seed, b, ox + f.t.x * s, oz + f.t.z * s, f.n.x, f.n.z);
     const eave = eaveOf(b, anchor, ground);
     const aim = { x: lv.f.cx, y: (lv.floorY + eave) / 2, z: lv.f.cz };
@@ -573,47 +716,103 @@ function weighTown(seed: number): Weighed | null {
       nx: f.n.x,
       nz: f.n.z,
       ...sight,
-      straight: Math.hypot(at.x - door.x, at.z - door.z),
-      lens: zoomLens(barExitStop(lookDoor, aim).pos, aim),
+      straight: Math.hypot(at.x - root.x, at.z - root.z),
+      lens: zoomLens(door, aim),
     });
   }
   const flatLengths = routeLengths(g, "foot", door.x, door.z, flats.map((f) => f.door));
   if (houses.length === 0 && flats.length === 0) return null;
   return {
-    door: { x: door.x, z: door.z },
+    door: { x: door.x, z: door.z, yaw: dock.yaw },
     g,
     houses: houses.map((h, k) => {
       const l = lights[k]!;
-      return { building: h.building, light: l.light, at: l.at, wayIn: l.at === "porch" ? h.wayIn : [], nx: h.nx, nz: h.nz, seen: l.seen, length: lengths[k] as number, straight: Math.hypot(l.light.x - door.x, l.light.z - door.z) };
+      return { building: h.building, light: l.light, at: l.at, wayIn: l.at === "porch" ? h.wayIn : [], nx: h.nx, nz: h.nz, seen: l.seen, length: lengths[k] as number, straight: Math.hypot(l.light.x - root.x, l.light.z - root.z) };
     }),
     flats: flats.map((f, k) => ({ ...f, length: flatLengths[k] as number })),
+    dock: [
+      ...houses.map((h, k) => ({ kind: "house" as const, index: k, at: lights[k]!.light, length: lengths[k] as number })),
+      ...flats.map((f, k) => ({ kind: "flat" as const, index: k, at: f.door, length: flatLengths[k] as number })),
+    ].map((d) => ({ kind: d.kind, index: d.index, ...dockCandidate(dock, d.at, d.length) })),
   };
 }
+
+/** How many homes are passed over at most because no way comes to their light (`walkable`), before the last is kept as it is. */
+const PASSED_MOST = 4;
 
 function chooseHome(seed: number): Home | null {
   const w = weigh(seed);
   if (w === null) return null;
-  const { door, g, houses, flats } = w;
-  const pick = chooseFrom(flats, houses);
+  // A home no way comes to (its front turned to a street the town never laid, its yard fenced in behind) is passed over for the next choice.
+  const passed = new Set<number>();
+  const order: number[] = [];
+  PASSED.set(seed, order);
+  for (;;) {
+    const made = homeOf(seed, w, passed);
+    if (made === null) return null;
+    if (made.clear || passed.size >= PASSED_MOST) return made.home;
+    passed.add(made.home.building);
+    order.push(made.home.building);
+  }
+}
+
+const PASSED = new Map<number, number[]>();
+
+/** The buildings a world seed's home choice passed over because no way came to their light, in the order passed (`chooseHome`): for a test. */
+export function homesPassedOver(seed: number): readonly number[] {
+  homeFor(seed);
+  return PASSED.get(seed) ?? [];
+}
+
+/** Home among `w`'s candidates but those in `passed`, and its route; with whether every leg of the route is clear. */
+function homeOf(seed: number, w: Weighed, passed: ReadonlySet<number>): { home: Home; clear: boolean } | null {
+  const { door, g } = w;
+  const houses = w.houses.filter((h) => !passed.has(h.building));
+  const flats = w.flats.filter((f) => !passed.has(f.building));
+  const dock = w.dock.filter((d) => !passed.has(d.kind === "flat" ? w.flats[d.index]!.building : w.houses[d.index]!.building));
+  const corridor = pickCorridor(dock);
+  const chosen = corridor === null ? chooseFrom(flats, houses) : null;
+  const pick: { kind: "flat" | "house"; rule: HomeRule } | null = corridor === null ? chosen : { kind: dock[corridor.index]!.kind, rule: corridor.rule };
   if (pick === null) return null;
-  const h =
-    pick.kind === "flat"
-      ? { ...flats[pick.index]!, light: flats[pick.index]!.door, at: "door" as const }
-      : { ...houses[pick.index]!, aim: houses[pick.index]!.light };
-  const first = h.wayIn[0];
-  const planned = routeIn(planRoute(g, "foot", door.x, door.z, first?.x ?? h.light.x, first?.z ?? h.light.z), h.wayIn, h.light);
-  const route = pick.kind === "flat" ? pastTheCurb(seed, planned, h.wayIn.length, -h.nz, h.nx) : planned;
-  const ahead = pointAlong(route.pts, FACE_ALONG);
-  return {
+  const flat = corridor === null ? (chosen!.kind === "flat" ? flats[chosen!.index]! : null) : dock[corridor.index]!.kind === "flat" ? w.flats[dock[corridor.index]!.index]! : null;
+  const house = corridor === null ? (chosen!.kind === "house" ? houses[chosen!.index]! : null) : dock[corridor.index]!.kind === "house" ? w.houses[dock[corridor.index]!.index]! : null;
+  const h = flat !== null ? { ...flat, light: flat.door, at: "door" as const } : { ...house!, aim: house!.light };
+  // The way: along the dock to its root, by the streets to the middle of the one before home's front, straight in to the foot of its steps
+  // (or below its window), up them to the light; then each leg taken round what stands on it (`walkable`).
+  const root = dockFor(seed).root;
+  const window = h.at === "window";
+  const end = h.wayIn[0] ?? (window ? standBelow(seed, h.light, h.nx, h.nz) : { x: h.light.x, z: h.light.z });
+  // Where no street lies before the front (a house turned to a street the town never laid), the way comes round to `FRONT_OUT` before it.
+  const front = streetInFront(g, end, h.nx, h.nz);
+  const out = { x: end.x + h.nx * FRONT_OUT, z: end.z + h.nz * FRONT_OUT };
+  const before = front ?? (standsClear(seed, out.x, out.z) ? out : null);
+  const streets = planRoute(g, "foot", root.x, root.z, front?.x ?? end.x, front?.z ?? end.z);
+  const pts = [door.x, door.z, ...(front === null ? streets.pts.slice(0, -2) : streets.pts)];
+  const names = ["", ...(front === null ? streets.names.slice(0, -1) : streets.names)];
+  if (before !== null) {
+    pts.push(before.x, before.z);
+    names.push("");
+  }
+  pts.push(end.x, end.z);
+  names.push("");
+  for (const q of h.wayIn.slice(1)) {
+    pts.push(q.x, q.z);
+    names.push("");
+  }
+  pts.push(h.light.x, h.light.z);
+  names.push("");
+  const { route, clear } = walkable(seed, finishRoute(pts, names, streets.profile, streets.offStreet, streets.straight), window);
+  const home: Home = {
     building: h.building,
     kind: pick.kind,
     porch: { x: h.light.x, y: h.light.y, z: h.light.z },
     aim: { x: h.aim.x, y: h.aim.y, z: h.aim.z },
     light: h.at,
     front: { x: h.nx, z: h.nz },
-    start: { x: door.x, z: door.z, yaw: Math.atan2(ahead.x - door.x, ahead.z - door.z) },
+    start: { x: door.x, z: door.z, yaw: door.yaw },
     route,
     seen: h.seen,
     rule: pick.rule,
   };
+  return { home, clear };
 }
