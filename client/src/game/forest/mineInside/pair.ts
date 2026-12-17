@@ -8,7 +8,7 @@ import { SNEAK } from "./stealth.js";
 // the ordered channel at each irreversible transition. Only the host writes
 // the director, machinery and lift. Camera accessibility stays local.
 const guard = ["room","cleared","post","nextPost","alarm","caught","fade","departing","warning","shift","turn","recoil","seen","resting","age","cycle"] as const;
-const lift = ["phase","time","elapsed","pulse","distance","dawn","escape","beat","light","yaw","pitch","zoom","roll","x","y","z","camera","dark","rise","stage","monster","mx","my","mz","ms","md","step","retry","done"] as const;
+const lift = ["phase","time","elapsed","pulse","distance","dawn","escape","beat","light","yaw","pitch","zoom","roll","x","y","z","camera","dark","rise","stage","monster","mx","my","mz","ms","md","step","retry","done","changed","rang","vented","braked","steam","carrierGuest","waiting","fall","gateDrop"] as const;
 const HEAD = 9, EXTRA = 9;
 type Progress = { opened: number; finds: number; action: number; progress: number; lift: Float64Array; at: Float64Array };
 function valid(x: number, max: number, min = 0) {
@@ -104,7 +104,7 @@ export class MinePair {
     // never sends a pose at the entrance before adopting the live snapshot.
     this.otherActive = this.engaged && now - this.last <= 1500;
     if (this.waiting && (!engaged || !this.snapshot)) return 0;
-    const key = this.host ? [engaged,c.opened,c.finds,this.revision,SNEAK.room,SNEAK.caught>0,RACE.phase,RACE.done].join("/") : String(engaged);
+    const key = this.host ? [engaged,c.opened,c.finds,this.revision,SNEAK.room,SNEAK.caught>0,RACE.phase,RACE.done,RACE.rang,RACE.vented,RACE.braked,RACE.carrierGuest,!!RACE.fall].join("/") : String(engaged);
     if (!this.waiting && (now >= this.next || key !== this.transition)) {
       const data = [++this.seq,c.at[0]!,c.at[1]!,y,yaw,SNEAK.drop,SNEAK.stance,+SNEAK.under,+engaged];
       if (this.host) {
@@ -127,9 +127,15 @@ export class MinePair {
     const reset = this.revision !== a[HEAD+3];
     this.revision = a[HEAD+3]!;
     apply(SNEAK, guard, a, HEAD+EXTRA);
+    const fall=RACE.fall, rang=RACE.rang, vented=RACE.vented, braked=RACE.braked, changed=RACE.changed;
     const phase = RACE.phase, beat = RACE.beat, step = RACE.step;
     apply(RACE, lift, a, HEAD+EXTRA+guard.length);
-    if (RACE.phase !== phase) {
+    if (!changed && RACE.changed) RACE.cue=19;
+    else if(!fall && RACE.fall) RACE.cue=12;
+    else if(!rang && RACE.rang) RACE.cue=16;
+    else if(!vented && RACE.vented) RACE.cue=17;
+    else if(!braked && RACE.braked) RACE.cue=18;
+    else if (RACE.phase !== phase) {
       RACE.cue = RACE.phase === REVEAL ? 10 : RACE.phase === TURN || RACE.phase === RIDE ? 15 : RACE.phase === GRAB ? 14 : -1;
     }
     else if (RACE.step !== step) RACE.cue = RACE.phase === GRAB ? 5 : 10;

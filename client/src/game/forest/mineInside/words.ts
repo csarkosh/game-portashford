@@ -30,6 +30,11 @@ export const MINE_WORDS = {
   transferred: "Downloaded",
   failed: "The mine could not load.",
   missing: "The lift is missing a gear",
+  bell: "Ring the bell to draw it away",
+  steam: "Release the steam",
+  gate: "Drop the ore gate",
+  gather: "Meet at the lift with the gear",
+  openRail: "The rails are clear. Run for the lift.",
   fetch: "Get the gear beside the rails",
   take: "Click to take the gear",
   run: "Run back to the lift",
@@ -96,6 +101,10 @@ export function mineTouchPrompt(line: string): string {
 }
 
 export const MINE_SOUNDS = {
+  bell: "[A bell tolls]",
+  steam: "[Steam hisses]",
+  gate: "[The gate slams shut]",
+  cart: "[A cart breaks loose]",
   gear: "[A gear clanks]",
   step: "[Gravel shifts underfoot]",
   breath: "[A sharp breath in the dark]",

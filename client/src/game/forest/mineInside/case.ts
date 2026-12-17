@@ -3,6 +3,7 @@
 import type { MineRun } from "./pair.js";
 import { waterDepthAt } from "./water.js";
 import { flashChoice } from "../../flashing.js";
+import { machinery } from "./pursuit.js";
 import { RACE, GRAB, RIDE, raceHint, racing, resetRace, startRace, stepRace } from "./race.js";
 import { rememberLoss, resetThoughts, stepThoughts } from "./thoughts.js";
 import { MINE_WORDS } from "./words.js";
@@ -76,6 +77,10 @@ export function locate(work: Descent, at: Float64Array): void {
     const amount = t * t * (3 - 2 * t);
     CASE.space = Math.max(CASE.space, amount);
     if (v.style === "lake" || v.style === "rift") CASE.water = Math.max(CASE.water, amount);
+  }
+  if(work.finale && s>=116) {
+    CASE.space=Math.min(1,(s-116)*.12);
+    CASE.water=CASE.space*(work.finale.theme==="flood"?.8:.2);
   }
   const flooded = work.spurs[3]!;
   CASE.water = Math.max(CASE.water, 1 - ((s - flooded.s) ** 2 + (d - flooded.d) ** 2) / 32);
@@ -215,6 +220,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     wait = 2.1;
     flash(MINE_WORDS.office, 4400);
   };
+  let losses=0;
   const roll = (p: Walker): void => {
     CASE.film = 0;
     CASE.final = true;
@@ -224,6 +230,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     resetSneak();
     SNEAK.cleared = cleared;
     startRace(p.yaw, p.pitch, flashChoice.calm(), CASE.visit === 2);
+    RACE.relief=Math.min(3,losses);
   };
   const act = (world: WalkWorld, p: Walker): void => {
     if (atDesk) {
@@ -324,7 +331,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       }
       if (guest) {
         CASE.final = !!RACE.phase;
-        if (CASE.final) {
+        if (CASE.final && !racing()) {
           SNEAK.stance = SNEAK.drop = 0;
           SNEAK.enabled = false;
         }
@@ -372,14 +379,20 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       const worldDt = guestOnly ? elapsed : dt;
       const remote = team?.takePress();
       animateWorks(work, worldDt);
+      if (work.finale && (guest || !RACE.phase)) machinery(work.finale,RACE);
       locate(work, CASE.at);
       const facing = CASE.opened === 3 ? Math.sin(p.yaw) * room.tx + Math.cos(p.yaw) * room.tz : 0;
       stepThoughts(CASE, work, facing, dt);
       if (RACE.phase && !CASE.ended) {
-        const line = guest ? raceHint(work, CASE.at) :
-          stepRace(work, room, guestOnly?.at ?? CASE.at, p, worldDt, engaged && down, guestOnly ? undefined : partner?.at, remote);
+        SNEAK.enabled=!!work.finale && engaged && racing();
+        if (work.finale) stepPosture(work,CASE.at,dt,performance.now());
+        const line = guest ? raceHint(work, CASE.at,true) :
+          stepRace(work, room, work.finale ? CASE.at : guestOnly?.at ?? CASE.at, p, worldDt, engaged && down,
+            !work.finale && guestOnly ? undefined : partner?.at, remote, SNEAK.stance, partner?.stance, team?.visible ? team.other.at : undefined);
         down = false;
+        if(guest && RACE.monster) RACE.distance=Math.hypot(CASE.at[0]!-RACE.ms,CASE.at[1]!-RACE.md);
         if (RACE.retry && !guest) {
+          losses++;
           team?.reset(3);
           resetRace();
           CASE.final = false;
@@ -394,12 +407,15 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
           return MINE_WORDS.checkLift;
         }
         if (!racing()) {
+          SNEAK.enabled=false;
+          SNEAK.stance=SNEAK.drop=0;
           CASE.yaw = RACE.yaw;
           CASE.pitch = RACE.pitch;
           setLook(CASE.yaw, CASE.pitch);
         }
         CASE.darkness = RACE.dark;
         CASE.film = RACE.phase === GRAB ? 15 + RACE.time : RACE.phase === RIDE ? RACE.time : RACE.elapsed;
+        if (racing() && SNEAK.blocked && SNEAK.stance!==PRONE) return MINE_WORDS.crawl;
         if (!RACE.done) return line;
         CASE.ended = true;
         if (team?.host) team.tick(CASE, p.pos.y, p.yaw, engaged);

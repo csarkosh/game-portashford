@@ -211,3 +211,23 @@ describe("Down Below co-op", () => {
     expect(trace.progress()).toBe(1);
   });
 });
+
+it("sends a late joiner the live route changes and gear owner, then restores the checkpoint",()=>{
+  const a=channel(),b=channel();
+  const host=new MinePair(a.wire,true,437,"group"),guest=new MinePair(b.wire,false,437,"group");
+  const c={opened:3,finds:0,action:3,progress:350,lift:new Float64Array([1,1,1]),at:new Float64Array([178,96])};
+  RACE.phase=RETURN;
+  RACE.changed=RACE.rang=RACE.braked=RACE.vented=RACE.carrierGuest=true;
+  RACE.steam=2;RACE.fall=1;RACE.gateDrop=1;
+  host.tick(c,1,2,true);
+  resetRace();
+  b.event(a.packets[0]!);
+  expect(guest.tick(c,1,2,true)).toBe(-1);
+  expect(RACE).toMatchObject({phase:RETURN,changed:true,braked:true,rang:true,vented:true,carrierGuest:true,steam:2,fall:1,gateDrop:1});
+  resetRace();
+  host.reset(3);
+  host.tick(c,1,2,true);
+  b.event(a.packets[a.packets.length-1]!);
+  expect(guest.tick(c,1,2,true)).toBe(3);
+  expect(RACE).toMatchObject({phase:0,changed:false,braked:false,rang:false,vented:false,carrierGuest:false,steam:0,fall:0,gateDrop:0});
+});

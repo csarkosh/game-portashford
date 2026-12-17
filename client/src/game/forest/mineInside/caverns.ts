@@ -22,6 +22,7 @@ export function vaultRoof(work: Descent, s: number, d: number, roof: number, noi
     if (weight > 0) roof = Math.max(roof, 2.7 + weight * (v.lift + 1.35 * noise + 0.45 * Math.sin(3 * s + 1.8 * d)));
   }
   const lift = work.landings[3]!;
+  if (work.finale && s>=119) roof=Math.max(roof,STANDING+1.8+noise*.8+(work.finale.theme==="cathedral"?5:0));
   const apron = Math.max(0, lift.s - s - 46, s - lift.s - 3, Math.abs(d - lift.d) - 9);
   roof = Math.max(roof, STANDING + 1.4 + noise * 0.75 - apron * 0.62);
   const hall = 1 - ((s - lift.s + 13) / 16) ** 2 - ((d - lift.d) / 11) ** 2;

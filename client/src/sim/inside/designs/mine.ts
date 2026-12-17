@@ -5,6 +5,7 @@
  *
  * Simulation code: the arithmetic of AGENTS.md applies.
  */
+import { hallOpen, HALL_END } from "../../forest/finale.js";
 import { grade } from "../../forest/descent.js";
 import type { MinePlan } from "../../forest/mine.js";
 import { CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze } from "../../forest/mineMaze.js";
@@ -28,6 +29,7 @@ const openKind = (k: number): boolean => k === DRIFT || k === HAULAGE || k === C
 
 /** Whether a cell is open (outside the grid it is rock). */
 function openAt(maze: MineMaze, c: number, r: number): boolean {
+  if(c>=MAZE_COLS) return hallOpen(maze.descent?.finale,c,r);
   if (c < 0 || r < 0 || c >= MAZE_COLS || r >= MAZE_ROWS) return false;
   return openKind(maze.kind[r * MAZE_COLS + c] as number);
 }
@@ -35,11 +37,12 @@ function openAt(maze: MineMaze, c: number, r: number): boolean {
 /** The mine's design for a maze. `plan` is the mine the room is built over (read for nothing the maze does not hold: the portal is the room's frame, `mineRooms.ts`). */
 export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
   const blocks: Block[] = [];
+  const columns=maze.descent?.finale ? HALL_END : MAZE_COLS;
   for (let r = 0; r < MAZE_ROWS; r++) {
     let start = -1;
-    for (let c = 0; c <= MAZE_COLS; c++) {
+    for (let c = 0; c <= columns; c++) {
       let wall = false;
-      if (c < MAZE_COLS && !openAt(maze, c, r)) {
+      if (c < columns && !openAt(maze, c, r)) {
         for (let dr = -1; dr <= 1 && !wall; dr++) for (let dc = -1; dc <= 1; dc++) if ((dc !== 0 || dr !== 0) && openAt(maze, c + dc, r + dr)) wall = true;
       }
       if (wall) {
@@ -110,7 +113,7 @@ export function mineDesign(maze: MineMaze, plan: MinePlan): Design {
   return {
     name: "mine",
     legacy: false,
-    width: MINE_BOX,
+    width: MAZE_CELL*columns,
     depth: MINE_BOX,
     height: MINE_CEILING,
     doorS: cellS(MOUTH_COL),

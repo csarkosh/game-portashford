@@ -103,7 +103,7 @@ function makeRoom(seed: number, place: number, inclined = false, layout = 0, exp
     tx,
     tz,
     s0: 0,
-    s1: MINE_BOX,
+    s1: design.width,
     depth: MINE_BOX,
     ceiling: MINE_CEILING,
     doorS,

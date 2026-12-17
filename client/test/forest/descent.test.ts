@@ -149,13 +149,14 @@ describe("solo mine case", () => {
         p.pos.x=room.ox+room.tx*(q.s-back)-room.nx*q.d;
         p.pos.z=room.oz+room.tz*(q.s-back)-room.nz*q.d;
       };
+      const gearBack=q.s-(activeWorking.maze!.descent!.finale?.gear.s ?? q.s-GEAR_BACK);
       // Lose well away from the cage, keeping the original click held.
       // Return at the lift with the gate progress intact and wait for a new click.
       step();
       expect(mineThought.line).toBe(T.leave);
-      for (let f = 0; f < 90 && RACE.phase !== FETCH; f++) step();
+      for (let f = 0; f < 120 && RACE.phase !== FETCH; f++) step();
       expect(RACE.phase).toBe(FETCH);
-      stand(GEAR_BACK);
+      stand(gearBack);
       for (let f = 0; f < 240 && CASE.final; f++) step();
       expect(mineThought.line).toBe(T.lost);
       expect(CASE.final).toBe(false);
@@ -172,11 +173,11 @@ describe("solo mine case", () => {
       expect(p.pos.x).toBeCloseTo(room.ox + room.tx * q.s - room.nx * q.d);
       expect(p.pos.z).toBeCloseTo(room.oz + room.tz * q.s - room.nz * q.d);
       press();
-      for(let f=0;f<79;f++) step();
+      for(let f=0;f<120 && RACE.phase!==FETCH;f++) step();
       expect(RACE.phase).toBe(FETCH);
       press();
       expect(RACE.phase).toBe(FETCH);
-      stand(GEAR_BACK);
+      stand(gearBack);
       press();
       for(let f=0;f<11;f++) step();
       expect(RACE.phase).toBe(RETURN);

@@ -1,6 +1,7 @@
 /** The four workings share one grade table with the rock, rails and movement.
  * A landing wraps the turn onto the next incline. The seams between bands
  * fall in solid rock except at that landing, where both heights agree. */
+import { buildHall, HALL_END, type Finale } from "./finale.js";
 import { excavate, type Hunt } from "./hunt.js";
 import { CHAMBER, CAVED, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, type MineMaze, type MineChamber } from "./mineMaze.js";
 import { hashSeed, next, seededRng } from "../town/rng.js";
@@ -21,6 +22,9 @@ export const DECK_HALF = 1.18;
 export const LAKE_LEDGE = 1.5;
 
 export function overWater(work: Descent, s: number, d: number): boolean {
+  const bridge=work.finale?.bridge;
+  if(bridge && Math.abs(s-bridge.s)<1.5 && Math.abs(d-bridge.d)<1.5) return true;
+  if (work.finale && s>=120) for(const p of work.finale.pits) if(Math.abs(s-p.s)<1.5 && Math.abs(d-p.d)<1.5) return true;
   for (const v of work.vaults) {
     if (Math.abs(s - v.s) >= RIFT_HALF) continue;
     const z = d - v.d;
@@ -31,6 +35,7 @@ export function overWater(work: Descent, s: number, d: number): boolean {
 }
 
 export type Descent = {
+  finale?: Finale;
   posts: GuardPost[];
   stacks: OreStack[];
   beams: StopBlock[];
@@ -85,7 +90,7 @@ export function descentMaze(seed: number, hash: number, layout = 0, expanded = f
     d0 = 0;
   const west = 4 + (salt & 3);
   const east = 35 - ((salt >>> 2) & 3);
-  const width = MAZE_CELL * MAZE_COLS;
+  const width = MAZE_CELL * (expanded ? HALL_END : MAZE_COLS);
   for (let level = 0; level < 4; level++) {
     const row = 5 + 9 * level + ((salt >>> 4) & 1);
     const dir = level % 2 === 0 ? -1 : 1;
@@ -120,7 +125,7 @@ export function descentMaze(seed: number, hash: number, layout = 0, expanded = f
     work.landings.push({ s, d, y, dir, index: n });
     if (level < 3) work.gates.push({ s, d: d + 6, ax: 1, ad: 0, ha: 1.51, hb: 0.19, y0: y - 0.5, y1: y + 3 });
     // The winch, pump, breaker and cage flank the end of the track.
-    work.machines.push({ s: s + dir * 2.7, d, ax: 1, ad: 0, ha: 0.86, hb: level === 3 ? 1.52 : 1.1, y0: y - 0.3, y1: y + 2.8 });
+    work.machines.push({ s: s + dir * 2.7 + (expanded && level===3 ? 72 : 0), d, ax: 1, ad: 0, ha: 0.86, hb: level === 3 ? 1.52 : 1.1, y0: y - 0.3, y1: y + 2.8 });
     // Side workings vary with the seed. A short blind drift ends in loose rock.
     const side = (salt >>> 9) & 1 ? 1 : -1;
     const branch = expanded && level === 2 ? from-18 : expanded && level === 3 ? from+9 : level === 3 ? from + 11 : from + dir * (floor(Math.abs(end - from) / 2) + ((salt >>> (13 + level)) & 1));
@@ -240,6 +245,13 @@ export function descentMaze(seed: number, hash: number, layout = 0, expanded = f
     if (level === 3) {
       hollow(from + dir * 6, "lake", 3.8);
       hollow(end - (expanded ? 15 : 13), "teeth", 5.4);
+      if (expanded) {
+        kind[idx(39,r)]=CHAMBER;
+        depth[idx(39,r)]=n+2;
+        work.landings[3]!.s+=72;
+        work.landings[3]!.index+=24;
+        work.finale=buildHall(work,hashSeed(salt^0x4173656e,layout));
+      } else {
       // A flared ore hall beyond the second watch. Both routes flank
       // the rails. The narrow throat stops the hall bypassing the guard.
       for (let back = -1; back <= 9; back++) {
@@ -259,6 +271,7 @@ export function descentMaze(seed: number, hash: number, layout = 0, expanded = f
           work.outcrops.push({ s: x, d: z, radius, height: 0 });
           work.machines.push({ s: x, d: z, ax: 1, ad: 0, ha: radius * .86, hb: radius * .86, y0: h - 1, y1: h + 10 });
         }
+      }
       }
     }
     const stop = expanded && level === 3 ? from + 3 : branch + dir * (level === 3 ? 2 : 4);

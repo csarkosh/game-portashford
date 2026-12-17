@@ -1,4 +1,4 @@
-import { RACE, REVEAL, FETCH, RIDE, GEAR_BACK, GEAR_SIDE, SOCKET } from "./race.js";
+import { RACE, REVEAL, FETCH, RETURN, RIDE, GEAR_BACK, GEAR_SIDE, SOCKET } from "./race.js";
 import { DROP } from "./water.js";
 import { grade as floorHeight } from "../../../sim/forest/descent.js";
 /**
@@ -168,12 +168,12 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         const across = (at[0]! - room.ox) * room.tx + (at[2]! - room.oz) * room.tz;
         const plume = cave.uniforms.caveVent!;
         plume[3] = 0;
-        const vent = working.vaults[depth < working.landings[2]!.d+13 ? 2 : 4]!.hunt?.vent;
+        const vent = working.finale && across>=120 ? RACE.steam>0 ? working.finale.vent : RACE.changed && RACE.time<3 ? working.finale.cart : undefined : working.vaults[depth < working.landings[2]!.d+13 ? 2 : 4]!.hunt?.vent;
         if (vent && Math.abs(depth-vent.d)<21 && Math.abs(across-vent.s)<27) {
           plume[0] = room.ox + room.tx*vent.s - room.nx*vent.d;
           plume[1] = room.floorY + floorHeight(working,vent.s,vent.d);
           plume[2] = room.oz + room.tz*vent.s - room.nz*vent.d;
-          plume[3] = 1;
+          plume[3] = across<120 ? 1 : RACE.steam>0 ? Math.min(1,RACE.steam)*1.7 : Math.min(1,3-RACE.time);
         }
         for (let i = 0; i < working.floors.length; i++) {
           const ramp = working.floors[i]!;
@@ -191,7 +191,10 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
           body[3] = Math.min(1, Math.max(0, -floor / 36));
           break;
         }
-        for(let i=0;i<galleries.length;i++)setMeshVisible(galleries[i]!,Math.abs(depth-working.landings[i]!.d)<41);
+        for(let i=0;i<galleries.length;i++){
+          const visible=i===4 ? depth>66 && across>52 : Math.abs(depth-working.landings[i]!.d)<41 && (across<143 || i===3);
+          setMeshVisible(galleries[i]!,visible);
+        }
         if(glass)setMeshVisible(glass,depth<30);
         if(outsideMesh)setMeshVisible(outsideMesh,depth<30);
       }
@@ -209,12 +212,14 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       setMeshVisible(gear, !RACE.stage && (approach || fitted || (!RACE.phase && CASE.visit === 1 && CASE.opened === 3)));
       if (working && room && CASE.opened === 3 && !RACE.stage) {
         const q = working.landings[3]!;
-        const delta = SOCKET + GEAR_BACK;
+        const f=working.finale;
+        const back=f?q.s-f.gear.s:GEAR_BACK, side=f?f.gear.d-q.d:GEAR_SIDE;
+        const delta = SOCKET + back;
         const settle = fitted ? Math.max(0, 1-RACE.time/.37) : 0;
         gear.position.set(
-          fitted ? room.tx*(delta-.34*settle) + room.nx*GEAR_SIDE : 0,
-          fitted ? q.y-floorHeight(working,q.s-GEAR_BACK,q.d)+.34 : 0,
-          fitted ? room.tz*(delta-.34*settle) + room.nz*GEAR_SIDE : 0,
+          fitted ? room.tx*(delta-.34*settle) + room.nx*side : 0,
+          fitted ? q.y-floorHeight(working,q.s-back,q.d)+.34 : 0,
+          fitted ? room.tz*(delta-.34*settle) + room.nz*side : 0,
         );
       }
       twist[2] = approach ? .44+.17*Math.sin(mistTime*4) : 0;
@@ -224,6 +229,16 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       twist[3] = RACE.stage ? 1+RACE.rise : RACE.monster ? -RACE.light : 0;
       for(let i=6;i<=8;i++) setMeshVisible(moving[i]!,RACE.stage);
       moving[7]!.position.y=RACE.rise;
+      if(working?.finale && room) {
+        const u=RACE.changed?(RACE.phase===RETURN?Math.min(1,RACE.time/.68):1):0;
+        const drift=3.9*u*u;
+        moving[9]!.position.set(room.tx*drift,-1.35*u**5,room.tz*drift);
+        moving[10]!.position.y=-1.08*u*u;
+        moving[11]!.position.y=4*(1-RACE.gateDrop**2);
+        moving[12]!.position.y=RACE.phase?0:4;
+        if(moving[13]) moving[13].position.y=working.finale.bridge ? -9*RACE.fall**2 : .83*Math.sin(mistTime*1.36);
+        for(let i=9;i<moving.length;i++) setMeshVisible(moving[i]!,!RACE.stage && CASE.opened===3);
+      }
     }
     if (scare !== null) {
       // The scare's frame, from the camera's place and its facing in the ground's plane (the matrix's third column), and the lamps' master level it sets.
@@ -239,7 +254,14 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       // On each strike restore the bulb nearest the figure, even
       // where the ordinary alternating lamp pattern left it dead.
       if (!RACE.monster) lastStrike=-1;
-      if (RACE.monster && count && lamps.length>taskLights) {
+      const hall=activeWorking.maze?.descent?.finale;
+      if(hall && RACE.monster && count){
+        const j=(count-1)*LAMP_FLOATS;
+        nearest[j]=RACE.mx;
+        nearest[j+1]=RACE.my+6.85;
+        nearest[j+2]=RACE.mz;
+        nearest[j+3]=2.4;
+      } else if (RACE.monster && count && lamps.length>taskLights) {
         if (lastStrike!==RACE.beat) {
           lastStrike=RACE.beat;
           let closest = Infinity;
@@ -258,6 +280,21 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         nearest[slot+1]=lamp.y;
         nearest[slot+2]=lamp.z;
         nearest[slot+3]=2.4;
+      }
+      const chamber=activeWorking.room;
+      if (hall && chamber && RACE.phase===REVEAL && count>1) {
+        const j=(count-2)*LAMP_FLOATS;
+        nearest[j]=chamber.ox+chamber.tx*hall.gear.s-chamber.nx*hall.gear.d;
+        nearest[j+1]=chamber.floorY+hall.cart.y0+3.4;
+        nearest[j+2]=chamber.oz+chamber.tz*hall.gear.s-chamber.nz*hall.gear.d;
+        nearest[j+3]=2.5;
+      }
+      if(hall && chamber && RACE.changed && RACE.time<2.7 && RACE.phase===RETURN){
+        for(let i=0;i<count*LAMP_FLOATS;i+=LAMP_FLOATS){
+          const s=(nearest[i]!-chamber.ox)*chamber.tx+(nearest[i+2]!-chamber.oz)*chamber.tz;
+          const band=Math.abs(s-hall.gear.s-RACE.time*25);
+          if(band<10) nearest[i+3]=nearest[i+3]!*(1-(1-band/10)*(RACE.calm?.24:.86));
+        }
       }
       const master = scare.levelMilli();
       if (inclined) cave.uniforms.caveMist![3] = master / 1000;
@@ -364,7 +401,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   // What a measuring tool may read of the mine while this part lives (`globalThis.__portAshfordMine`): the place built, the lamps written last, the air's loops, and the way to the sound, for recording what is heard.
   (globalThis as { __portAshfordMine?: unknown }).__portAshfordMine = {
     built: () => built,
-    working: () => inclined ? {race:RACE.phase,elapsed:RACE.elapsed,beat:RACE.beat,rise:RACE.rise,stance:SNEAK.stance,drop:SNEAK.drop,watch:SNEAK.room,post:SNEAK.post,turn:SNEAK.turn,seen:SNEAK.seen,hidden:SNEAK.hidden,resting:SNEAK.resting,caught:SNEAK.caught,shift:SNEAK.shift,alert:SNEAK.alarm,cleared:SNEAK.cleared,visit:CASE.visit,progress:CASE.progress,station:CASE.station,opened:CASE.opened,spur:CASE.spur,final:CASE.final,film:CASE.film,paused:CASE.paused,
+    working: () => inclined ? {hall:activeWorking.maze?.descent?.finale?.theme,race:RACE.phase,elapsed:RACE.elapsed,beat:RACE.beat,rise:RACE.rise,stance:SNEAK.stance,drop:SNEAK.drop,watch:SNEAK.room,post:SNEAK.post,turn:SNEAK.turn,seen:SNEAK.seen,hidden:SNEAK.hidden,resting:SNEAK.resting,caught:SNEAK.caught,shift:SNEAK.shift,alert:SNEAK.alarm,cleared:SNEAK.cleared,visit:CASE.visit,progress:CASE.progress,station:CASE.station,opened:CASE.opened,spur:CASE.spur,final:CASE.final,film:CASE.film,paused:CASE.paused,
       theme:activeWorking.maze?.descent?.vaults[SNEAK.room===1?4:2]?.hunt?.theme,place:Array.from(CASE.at),gates:Array.from(CASE.lift),route:activeWorking.maze?.descent?.landings} : null,
     lamps: () => Array.from(nearest),
     air: () => air.seen(),

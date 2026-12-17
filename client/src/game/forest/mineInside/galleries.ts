@@ -7,7 +7,8 @@ import type { Descent } from "../../../sim/forest/descent.js";
 export function galleryMeshes(a: MeshArrays, room: InsideRoom, work: Descent): MeshArrays[] {
   const indices = a.indices;
   const band = new Uint8Array(indices.length / 3);
-  const counts = new Int32Array(4);
+  const chunks=work.finale?5:4;
+  const counts = new Int32Array(chunks);
   const n = a.positions.length / 3;
   const remap = new Int32Array(n);
   const from = new Int32Array(n);
@@ -15,12 +16,13 @@ export function galleryMeshes(a: MeshArrays, room: InsideRoom, work: Descent): M
   for (let i = 0; i < indices.length; i += 3) {
     const v = indices[i]! * 3;
     const d = -(a.positions[v]! - room.ox) * room.nx - (a.positions[v + 2]! - room.oz) * room.nz;
-    const j = Math.min(3, Math.max(0, Math.round((d - first) / 27)));
+    const s=(a.positions[v]!-room.ox)*room.tx+(a.positions[v+2]!-room.oz)*room.tz;
+    const j = work.finale && s>119 && d>80 ? 4 : Math.min(3, Math.max(0, Math.round((d - first) / 27)));
     band[i / 3] = j;
     counts[j] = counts[j]! + 3;
   }
   const out: MeshArrays[] = [];
-  for (let j = 0; j < 4; j++) {
+  for (let j = 0; j < chunks; j++) {
     remap.fill(-1);
     const ix = new Uint32Array(counts[j]!);
     let v = 0,

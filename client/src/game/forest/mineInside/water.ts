@@ -40,6 +40,11 @@ export function huntDepth(h: Hunt, s:number, d:number) {
 
 export function waterDepthAt(work: Descent, at: Float64Array, lift: Float64Array): number {
   const s = at[0]!, d = at[1]!, drained = lift[1]!;
+  if(work.finale && s>=120) for(const p of work.finale.wet) {
+    if(Math.abs(s-p.s)>1.6 || Math.abs(d-p.d)>1.6) continue;
+    const h=puddle(s,d,p.s,p.d,POOL_SIZE,POOL_DEPTH);
+    if(h>0) return h;
+  }
   const pump = work.landings[1]!;
   const x = Math.abs(s - pump.s), z = d - pump.d;
   const basin = x < 4.54 && Math.abs(z) < 4.54;

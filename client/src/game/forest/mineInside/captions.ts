@@ -5,6 +5,7 @@ import { MINE_SOUNDS as sound, MINE_WORDS as word } from "./words.js";
 const sounds: readonly string[] = [
   sound.step, sound.cry, sound.water, sound.cry, sound.cry, sound.cry, sound.near,
   sound.step, sound.breath, sound.cry, sound.cage, sound.key, sound.rock, sound.near, sound.breath, sound.gear,
+  sound.bell, sound.steam, sound.gate, sound.cart,
 ];
 export const mineCaption = { line: null as string | null, left: 0 };
 

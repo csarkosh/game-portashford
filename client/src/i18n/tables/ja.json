@@ -1,5 +1,14 @@
 {
  "words": {
+  "Ring the bell to draw it away": "鐘を鳴らしておびき寄せる",
+  "Release the steam": "蒸気を放つ",
+  "Drop the ore gate": "鉱石ゲートを下ろす",
+  "Meet at the lift with the gear": "歯車を持ってリフトに集合",
+  "The rails are clear. Run for the lift.": "線路が空いた。リフトへ走れ。",
+  "[A bell tolls]": "[鐘が鳴る]",
+  "[Steam hisses]": "[蒸気が噴き出す]",
+  "[The gate slams shut]": "[ゲートが閉まる轟音]",
+  "[A cart breaks loose]": "[トロッコが走り出す]",
   "How long have I been gone?": "どれくらい家を離れてたんだろう。",
   "That's my home.": "あそこが私の家。",
   "I'm alone.": "私はひとりぼっち。",

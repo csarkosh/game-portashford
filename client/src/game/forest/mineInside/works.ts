@@ -414,12 +414,103 @@ export function works(c: Ctx, work: Descent): MeshArrays[] {
   rod(c, [end.s + SOCKET + 0.09, 1.18, z], [end.s + SOCKET + 0.17, 1.18, z], 0.175, rust, 12);
   box(c, end.s + SOCKET, z, 0.26, 0.035, 1.22, 0.032, brass);
   // Spare parts hang on a rail-side timber pin, off the running line.
-  const rail = end.s - GEAR_BACK,
-    peg = end.d + GEAR_SIDE;
+  const rail = work.finale?.gear.s ?? end.s - GEAR_BACK,
+    peg = work.finale?.gear.d ?? end.d + GEAR_SIDE;
   box(c, rail - 0.21, peg, 0.18, 0.18, -0.04, 1.32, timber);
   box(c, rail - 0.21, peg, 0.31, 0.38, 0.01, 0.13, rust);
   rod(c, [rail - 0.25, 0.84, peg], [rail + 0.09, 0.84, peg], 0.04, iron);
   moving.push(gear(c, rail, peg));
   ride(c, end.s + 2.7, end.d, moving);
+  if(work.finale) windingHall(c,work.finale,moving);
   return moving;
+}
+
+// The four moving assemblies are built once in room coordinates. No
+// per-frame rebuilding of rock, rails or water during the collapse.
+function windingHall(c:Ctx,f:NonNullable<Descent["finale"]>,moving:MeshArrays[]) {
+  const d=f.gate.d;
+  for(const p of f.wet) pool(c,p.s,p.d,POOL_SIZE,POOL_SIZE,POOL_DEPTH);
+  for(const p of f.pits) winze(c,p.s,p.d);
+  for(const side of [-1,1]){
+    c.footing?.rail([116.5,0,d+side*.5],[188,0,d+side*.5]);
+    box(c,152.25,d+side*.5,71.5,.066,.028,.055);
+    for(let i=0;i<19;i++) {
+      const x=122+i*3.3;
+      box(c,x,d+side*.5,.19,.15,.06,.03,rust);
+    }
+  }
+  for(let i=0;i<73;i++) box(c,118+i*.94,d,.18,1.62,-.06,.094,timber);
+  // Narrow plank runs and suspended hangers above the winzes.
+  if(f.theme==="trestle" || f.theme==="foundry" || f.theme==="flood"){
+    for(const p of f.routes[1]!){
+      if(p.s===f.bridge?.s && p.d===f.bridge.d) continue;
+      for(let j=-4;j<=4;j++) box(c,p.s+j*.32,p.d,.30,1.58,.009,.067+.025*h01(c,j,p.s),timber);
+      for(const side of [-1,1]) {
+        box(c,p.s,p.d+side*.61,3,.14,-.03,.09);
+        if(f.theme==="trestle" && p.s%6<3) rod(c,[p.s,.08,p.d+side*.84],[p.s,7,p.d+side*1.17],.021);
+      }
+    }
+  }
+  for (const p of f.lamps) {
+    if(p.d===d) continue;
+    if(f.theme==="flood"){
+      const z=p.d+1.22;
+      rod(c,[p.s-1.44,.32,z],[p.s+1.44,.32,z],.19);
+      rod(c,[p.s-1.32,.32,z],[p.s-1.32,6,z],.16);
+      wheel(c,p.s-1.08,z,.75,.26);
+    }
+    if(f.theme==="cathedral"){
+      for(const sign of [-1,1]) rod(c,[p.s,4,p.d],[p.s+sign*1.4,10,p.d],.12,timber);
+    }
+  }
+  const bell=f.bell;
+  rod(c,[bell.s,1.86,bell.d],[bell.s,c.roofAt(bell.s,bell.d),bell.d],.035);
+  for(let j=0;j<7;j++)
+    rod(c,[bell.s,1.37+j*.072,bell.d],[bell.s,1.45+j*.072,bell.d],.12+.21*(1-j/7)**2,brass,10);
+  rod(c,[bell.s,.75,bell.d],[bell.s,1.55,bell.d],.026,timber);
+  rod(c,[bell.s,1.26,bell.d],[bell.s,1.37,bell.d],.075);
+  for(const p of [f.brake,f.vent]){
+    rod(c,[p.s,-.1,p.d],[p.s,1,p.d],.115);
+    rod(c,[p.s-.33,1,p.d],[p.s+.11,1,p.d],.105);
+    wheel(c,p.s+.12,p.d,1,.28);
+  }
+  const car={...c,b:new MeshBuilder(false)};
+  const x=f.cart.s;
+  for(const sign of [-1,1]){
+    box(car,x+sign*.81,d,.11,2.96,.17,.6,rust);
+    box(car,x,d+sign*1.4,1.66,.12,.17,.61,timber);
+    for (const z of [-1,1]) wheel(car,x+sign*.88,d+z,.18,.17);
+  }
+  box(car,x,d,1.68,2.95,.12,.11);
+  moving.push(car.b.take());
+  for (const p of [f.shutter,f.gate,f.seal]){
+    const g={...c,b:new MeshBuilder(false)};
+    const h=p===f.shutter?.74:3.6;
+    for(const side of [-1,1]) box(c,p.s,d+side*1.45,.22,.19,-.07,7.9,timber);
+    box(c,p.s,d,.35,3.1,7,.34,timber);
+    for(let i=-6;i<=6;i++) box(g,p.s,d+i*.225,.16,.115,.02,h);
+    for(const y of [.09,h-.12]) box(g,p.s,d,.24,2.96,y,.1,rust);
+    moving.push(g.b.take());
+  }
+  if(f.bridge){
+    const p=f.bridge;
+    const g={...c,b:new MeshBuilder(false)};
+    pool(c,p.s,p.d,1.52,1.52,-8.7);
+    for(const side of [-1,1]){
+      box(c,p.s,p.d+side*1.52,3.1,.14,-9,9,timber);
+      box(c,p.s+side*1.52,p.d,.14,3.1,-9,9,timber);
+      box(g,p.s,p.d+side*1.18,3.05,.2,-.23,.24,timber);
+    }
+    for(let i=-5;i<=5;i++) box(g,p.s+.278*i,p.d,.27,3.1,-.02,.1,timber);
+    moving.push(g.b.take());
+  }
+  if(f.theme==="crusher"){
+    const g={...c,b:new MeshBuilder(false)};
+    for(const p of f.cover){
+      for(const side of [-1,1]) rod(g,[p.s+side*.55,4.7,p.d],[p.s+side*.55,10,p.d],.046);
+      box(g,p.s,p.d,2.21,1.89,3.65,1.15);
+      box(g,p.s,p.d,2.33,2,3.64,.14,rust);
+    }
+    moving.push(g.b.take());
+  }
 }

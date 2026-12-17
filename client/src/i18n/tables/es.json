@@ -1,5 +1,14 @@
 {
  "words": {
+  "Ring the bell to draw it away": "Toca la campana para distraerlo",
+  "Release the steam": "Libera el vapor",
+  "Drop the ore gate": "Baja la compuerta",
+  "Meet at the lift with the gear": "Reuníos en el ascensor con el engranaje",
+  "The rails are clear. Run for the lift.": "La vía está libre. Corre al ascensor.",
+  "[A bell tolls]": "[Suena una campana]",
+  "[Steam hisses]": "[Silba el vapor]",
+  "[The gate slams shut]": "[La compuerta se cierra de golpe]",
+  "[A cart breaks loose]": "[Una vagoneta se suelta]",
   "How long have I been gone?": "¿Cuánto tiempo llevo fuera?",
   "That's my home.": "Esa es mi casa.",
   "I'm alone.": "Estoy sola.",

@@ -501,6 +501,25 @@ export function createMineScare(host: MineScareHost): MineScare {
                 break;
               case 8: play(ctx, bus, "draw", .36 * gain, 1.32, at, pan, metres, SNEAK.hidden, dx, dz); break;
               case 9: hit(ctx, bus, "caught", .58); break;
+              case 16:
+                play(ctx,bus,"key",.41*gain,.46,at,0,1.4);
+                play(ctx,bus,"strain",.24*gain,1.48,at+.035,.19,3);
+                play(ctx,bus,"key",.19*gain,.45,at+.46,-.24,7);
+                break;
+              case 17:
+                play(ctx,bus,"chain",.21*gain,1.19,at,0,1);
+                play(ctx,bus,"seep",.42*gain,.68,at+.12,0,1.4);
+                break;
+              case 18:
+                play(ctx,bus,"chain",.38*gain,.92,at,0,1.4);
+                play(ctx,bus,"timber",.36*gain,.58,at+.28,0,2);
+                break;
+              case 19:
+                play(ctx,bus,"key",.29*gain,.73,at,.1,1);
+                play(ctx,bus,"chain",.33*gain,.75,at+.14,-.27,3);
+                play(ctx,bus,"fall",.43*gain,.78,at+.62,.39,5);
+                play(ctx,bus,"strain",.27*gain,.59,at+1.24,.2,8);
+                break;
               case 15:
                 play(ctx, bus, "key", .23 * gain, .61, at, .08, 1);
                 play(ctx, bus, "chain", .21 * gain, 1.29, at + .043, -.12, 1.4);

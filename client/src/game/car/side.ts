@@ -376,9 +376,9 @@ export function createCapeSide(host: CapeHost, base: CapeSide, clock: () => numb
             out.pitch = CASE.pitch;
             out.buttons = 0;
           }
-          if (!CASE.final && requestSprint((out.buttons & MoveButton.Sprint) !== 0)) out.buttons |= MoveButton.Sprint;
+          if ((!CASE.final || run) && requestSprint((out.buttons & MoveButton.Sprint) !== 0)) out.buttons |= MoveButton.Sprint;
           else if (SNEAK.stance || SNEAK.caught) out.buttons &= ~MoveButton.Sprint;
-          const pace = standalone?.run.pair?.waiting ? 0 : run ? .78 : CASE.final || SNEAK.caught>0 ? 0 : SNEAK.stance===PRONE ? .125 : SNEAK.stance===CROUCH ? .205 : (out.buttons & MoveButton.Sprint) ? 0.43 : 0.29;
+          const pace = standalone?.run.pair?.waiting ? 0 : run ? !standalone ? .78 : SNEAK.stance===PRONE ? .18 : SNEAK.stance===CROUCH ? .32 : (out.buttons & MoveButton.Sprint) ? .56 : .49 : CASE.final || SNEAK.caught>0 ? 0 : SNEAK.stance===PRONE ? .125 : SNEAK.stance===CROUCH ? .205 : (out.buttons & MoveButton.Sprint) ? 0.43 : 0.29;
           const stride = pace * wadePace(CASE.depth);
           out.moveX *= stride;
           out.moveZ *= stride;

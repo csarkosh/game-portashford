@@ -1,5 +1,14 @@
 {
  "words": {
+  "Ring the bell to draw it away": "敲钟引开它",
+  "Release the steam": "释放蒸汽",
+  "Drop the ore gate": "放下矿闸",
+  "Meet at the lift with the gear": "带着齿轮在升降机前会合",
+  "The rails are clear. Run for the lift.": "铁轨畅通了。快跑向升降机。",
+  "[A bell tolls]": "[钟声响起]",
+  "[Steam hisses]": "[蒸汽嘶鸣]",
+  "[The gate slams shut]": "[闸门轰然关闭]",
+  "[A cart breaks loose]": "[矿车失控滑走]",
   "How long have I been gone?": "我离开多久了？",
   "That's my home.": "那是我家。",
   "I'm alone.": "我只有一个人。",

@@ -1,5 +1,14 @@
 {
  "words": {
+  "Ring the bell to draw it away": "종을 울려 유인하기",
+  "Release the steam": "증기 내뿜기",
+  "Drop the ore gate": "광석 수문 내리기",
+  "Meet at the lift with the gear": "톱니바퀴를 가지고 승강기 앞에 모이세요",
+  "The rails are clear. Run for the lift.": "선로가 뚫렸다. 승강기로 뛰어.",
+  "[A bell tolls]": "[종이 울린다]",
+  "[Steam hisses]": "[증기가 뿜어져 나온다]",
+  "[The gate slams shut]": "[철문이 쾅 닫힌다]",
+  "[A cart breaks loose]": "[광차가 굴러간다]",
   "How long have I been gone?": "내가 떠난 지 얼마나 됐지?",
   "That's my home.": "저기가 우리 집이야.",
   "I'm alone.": "난 혼자야.",

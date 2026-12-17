@@ -1,3 +1,4 @@
+import { machinery, pursue, toolHint } from "./pursuit.js";
 import type { Descent } from "../../../sim/forest/descent.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MINE_WORDS as W } from "./words.js";
@@ -15,7 +16,8 @@ export const GEAR_BACK = 16,
 export const SHAFT = -54,
   RISE = 36,
   IMPACT = 1.03;
-const START_BACK = 44, REACH = 2.6;
+const START_BACK = 44,
+  REACH = 2.6;
 const stride = [3.0, 2.7, 3.1, 2.9];
 const interval = [1.06, 0.91, 1.08, 0.98];
 
@@ -23,6 +25,7 @@ export const RACE = {
   phase: IDLE,
   time: 0,
   elapsed: 0,
+  gap: 0,
   pulse: 0,
   distance: 0,
   dawn: 0,
@@ -53,12 +56,34 @@ export const RACE = {
   step: 0,
   grabBack: 0,
   grabSide: 0,
+  fall: 0,
+  gateDrop: 0,
+  changed: false,
+  carrierGuest: false,
+  waiting: false,
+  rang: false,
+  vented: false,
+  braked: false,
+  bait: 0,
+  steam: 0,
+  delay: 0,
+  lastS: 0,
+  peerS: 0,
+  goalS: 0,
+  goalD: 0,
+  memory: 0,
+  exposed: 0,
+  relief: 0,
   retry: false,
   done: false,
 };
 
 export function resetRace(): void {
   const r = RACE;
+  r.gap = r.fall = r.gateDrop = 0;
+  r.changed = r.carrierGuest = r.waiting = r.rang = r.vented = r.braked = false;
+  r.bait = r.steam = r.delay = r.memory = r.exposed = r.relief = 0;
+  r.lastS = r.peerS = r.goalS = r.goalD = 0;
   r.phase = IDLE;
   r.time = r.elapsed = r.dark = r.roll = r.rise = r.step = 0;
   r.beat = r.cue = -1;
@@ -88,13 +113,6 @@ export function racing(): boolean {
   return RACE.phase === FETCH || RACE.phase === RETURN;
 }
 
-// Put each displacement in the trough of a lamp failure. Even the
-// reduced-flash cut shows the change of footing, with a gentler dip.
-function flicker(gap: number): void {
-  const x = Math.min(1, Math.abs(gap) / (RACE.calm ? 0.38 : 0.21));
-  RACE.light = 1 - (RACE.calm ? 0.32 : 0.94) * (1 - x * x * (3 - 2 * x));
-}
-
 // The race uses the last rail run in chamber coordinates. Sight lines,
 // reach and the monster's footing follow the generated ramp on every seed.
 export function stepRace(
@@ -106,6 +124,9 @@ export function stepRace(
   press: boolean,
   other?: Float64Array,
   partnerPress?: Float64Array | null,
+  stance = 0,
+  partnerStance = 0,
+  companion?: Float64Array,
 ): string | null {
   const r = RACE;
   const s = at[0]!,
@@ -117,18 +138,24 @@ export function stepRace(
   // connects the gear and the cage, so use its local grade directly.
   const ramp = work.floors[work.floors.length - 2]!;
   if (ramp.kind !== "ramp") throw Error("missing lift ramp");
-  const slope = (ramp.y0 - ramp.y1) / (ramp.s1 - ramp.s0);
+  const f = work.finale;
+  const slope = f ? 0 : (ramp.y0 - ramp.y1) / (ramp.s1 - ramp.s0);
   const back = q.s - s,
     side = d - q.d;
   const left = Math.atan2(-room.tx, -room.tz),
     right = Math.atan2(room.tx, room.tz);
   const base = room.floorY + q.y;
   r.time += dt;
-  const t = r.time;
-  const pickup = (press && nearGear(at, q)) || (partnerPress && nearGear(partnerPress, q));
+  const t = f && r.phase === REVEAL ? r.time * 0.7 : r.time;
+  const gearBack = f ? q.s - f.gear.s : GEAR_BACK;
+  const gearSide = f ? f.gear.d - q.d : GEAR_SIDE;
+  const startBack = f ? q.s - 124.5 : START_BACK;
+  if (f) machinery(f, r);
+  const pickup = (press && nearGear(at, q, work)) || (partnerPress && nearGear(partnerPress, q, work));
   const install = (press && nearSocket(at, q)) || (partnerPress && nearSocket(partnerPress, q));
   // Accumulate the shot locally so the frame loop keeps fractional
   // angles unboxed even when V8 disables function inlining.
+  let blackout = -1;
   let target = 0,
     tilt = 0,
     blend = -1,
@@ -138,10 +165,10 @@ export function stepRace(
   if (r.phase === REVEAL) {
     const a = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t / 1.04))),
       b = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 1.02) / 1.37)));
-    const dist = Math.sqrt((GEAR_BACK - back) ** 2 + (GEAR_SIDE - side) ** 2);
-    const drop = 1.6 - slope * Math.max(0, ramp.s1 - q.s + GEAR_BACK) - 0.84;
+    const dist = Math.sqrt((gearBack - back) ** 2 + (gearSide - side) ** 2);
+    const drop = 1.6 - slope * Math.max(0, ramp.s1 - q.s + gearBack) - 0.84;
     const socket = right + Math.atan2(side, SOCKET + back);
-    const gear = left + Math.atan2(GEAR_SIDE - side, GEAR_BACK - back);
+    const gear = left + Math.atan2(gearSide - side, gearBack - back);
     pan = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 1.25) / 1.23)));
     target = socket;
     tilt = Math.atan2(0.42, SOCKET + back);
@@ -156,19 +183,19 @@ export function stepRace(
         (1 - (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 5.11) / 0.86)))));
     // The player sees two advances before getting control of the run.
     const gap = t - 3.62;
-    flicker(Math.min(Math.abs(gap), Math.abs(gap - 0.86), Math.abs(gap - 1.72)));
+    blackout = Math.min(Math.abs(gap), Math.abs(gap - 0.86), Math.abs(gap - 1.72));
     const beat = gap < 0 ? -1 : gap < 0.86 ? 0 : gap < 1.72 ? 1 : 2;
     if (beat > r.beat) {
       r.monster = true;
       r.beat = beat;
-      r.ms = q.s - START_BACK + beat * 4;
-      r.md = q.d + (beat === 1 ? 0.26 : -0.32);
+      r.ms = q.s - startBack + beat * (f ? 3 : 4);
+      r.md = f ? q.d : q.d + (beat === 1 ? 0.26 : -0.32);
       r.cue = 13;
     }
     const lift = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 3.24) / 0.67)));
     const align = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 5.4) / 0.6)));
-    sweep -= Math.atan2(GEAR_SIDE - side, GEAR_BACK - back) * lift;
-    sweep += Math.atan2(-side, START_BACK - back) * lift * (1 - align);
+    sweep -= Math.atan2(gearSide - side, gearBack - back) * lift;
+    sweep += Math.atan2(-side, startBack - back) * lift * (1 - align);
     lower = lower * (1 - lift) - (0.055 + slope * 0.65) * lift * (1 - align);
     if (t >= 6) {
       r.zoom = 1;
@@ -178,6 +205,42 @@ export function stepRace(
     target = right + Math.atan2(side, SOCKET + back);
     blend = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t / 0.73)));
     if (t >= 0.73) cut(RETURN, target, 0);
+  } else if (f && racing()) {
+    // The remote body remains a boarding constraint even while its tab
+    // is paused. Only live bodies attract attention or take damage.
+    const mate = companion ?? other;
+    if (!mate) r.carrierGuest = false;
+    pursue(f, r, at, other, dt, press, partnerPress, stance, partnerStance, mate);
+    blackout = r.gap;
+    if (r.exposed > 0 && r.cue < 0 && r.exposed <= dt) r.cue = 14;
+    r.waiting = !!mate && ((mate[0]! - q.s) ** 2 + (mate[1]! - q.d) ** 2 > 3.8 ** 2 || (s - q.s) ** 2 + (d - q.d) ** 2 > 3.8 ** 2);
+    if (r.exposed > 0.53 + r.relief * 0.075) {
+      cut(GRAB, yaw, pitch);
+      r.grabBack = s - r.ms;
+      r.grabSide = r.md - d;
+      r.light = 0.14;
+      r.cue = 14;
+    } else if (pickup && r.phase === FETCH) {
+      cut(RETURN, yaw, pitch);
+      r.changed = true;
+      r.exposed = 0;
+      r.delay = 1;
+      r.carrierGuest = !!partnerPress && nearGear(partnerPress, q, work);
+      r.memory = 4;
+      r.goalS = f.gear.s;
+      r.goalD = f.gear.d;
+      r.cue = 19;
+    } else if (
+      install &&
+      r.phase === RETURN &&
+      !r.waiting &&
+      (r.carrierGuest ? partnerPress && nearSocket(partnerPress, q) : press && nearSocket(at, q))
+    ) {
+      cut(RIDE, yaw, pitch);
+      r.monster = false;
+      r.light = 1;
+      r.cue = 15;
+    }
   } else if (racing()) {
     r.elapsed += dt;
     // Footing drives capture. Staying by the gear is riskier than
@@ -194,9 +257,11 @@ export function stepRace(
       r.cue = s - r.ms < 4 ? 14 : 13;
     }
     const gap = Math.min(r.beat === 2 ? 1 : r.pulse, interval[r.beat % interval.length]! - r.pulse);
-    flicker(gap);
-    if ((s - r.ms) ** 2 + (d - r.md) ** 2 <= REACH ** 2 ||
-        (other && (other[0]!-r.ms)**2 + (other[1]!-r.md)**2 <= REACH ** 2)) {
+    blackout = gap;
+    if (
+      (s - r.ms) ** 2 + (d - r.md) ** 2 <= REACH ** 2 ||
+      (other && (other[0]! - r.ms) ** 2 + (other[1]! - r.md) ** 2 <= REACH ** 2)
+    ) {
       cut(GRAB, yaw, pitch);
       r.grabBack = Math.max(2.4, s - r.ms);
       r.grabSide = Math.max(-0.32, Math.min(0.32, r.md - d));
@@ -214,8 +279,14 @@ export function stepRace(
   } else if (r.phase === GRAB) {
     // Snap towards the real figure before it lunges into the full-frame cut.
     const reach = 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, (t - 0.47) / 0.54)));
-    r.ms = s - r.grabBack + (r.grabBack - 2) * reach;
-    r.md = d + r.grabSide * (1 - reach);
+    if (f) {
+      const scale = 1 + reach * (2 / Math.max(0.01, Math.hypot(r.grabBack, r.grabSide)) - 1);
+      r.ms = s - r.grabBack * scale;
+      r.md = d + r.grabSide * scale;
+    } else {
+      r.ms = s - r.grabBack + (r.grabBack - 2) * reach;
+      r.md = d + r.grabSide * (1 - reach);
+    }
     r.light = 0.17 + 0.83 * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t / 0.27))));
     target = left + Math.atan2(r.md - d, s - r.ms);
     tilt = -0.98 - 0.24 * reach;
@@ -267,6 +338,11 @@ export function stepRace(
     }
     r.done = t >= 10.1;
   }
+  // Keep fractional timing in the frame loop, including reduced flash.
+  if (blackout >= 0 && r.phase !== GRAB && r.phase !== RIDE) {
+    const x = Math.min(1, blackout / (r.calm ? 0.38 : 0.21));
+    r.light = 1 - (r.calm ? 0.32 : 0.94) * (1 - x * x * (3 - 2 * x));
+  }
   if (blend >= 0 && !r.stage && !racing()) {
     const delta = target - r.firstYaw;
     r.yaw = r.firstYaw + Math.atan2(Math.sin(delta), Math.cos(delta)) * blend + sweep;
@@ -281,17 +357,25 @@ export function stepRace(
   }
   return raceHint(work, at);
 }
-function nearGear(at: Float64Array, q: {s:number; d:number}) {
-  return (q.s-at[0]!-GEAR_BACK)**2 + (at[1]!-q.d-GEAR_SIDE)**2 < 1.75**2;
+function nearGear(at: Float64Array, q: { s: number; d: number }, work: Descent) {
+  const g = work.finale?.gear;
+  if (g) return (g.s - at[0]!) ** 2 + (g.d - at[1]!) ** 2 < 1.75 ** 2;
+  return (q.s - at[0]! - GEAR_BACK) ** 2 + (at[1]! - q.d - GEAR_SIDE) ** 2 < 1.75 ** 2;
 }
-function nearSocket(at: Float64Array, q: {s:number; d:number}) {
-  return (q.s-at[0]!+SOCKET)**2 + (at[1]!-q.d)**2 < 2.45**2;
+function nearSocket(at: Float64Array, q: { s: number; d: number }) {
+  return (q.s - at[0]! + SOCKET) ** 2 + (at[1]! - q.d) ** 2 < 2.45 ** 2;
 }
-export function raceHint(work: Descent, at: Float64Array) {
-  const r = RACE, q = work.landings[3]!;
+export function raceHint(work: Descent, at: Float64Array, guest = false) {
+  const r = RACE,
+    q = work.landings[3]!;
   if (r.phase === REVEAL && r.time < 1.83) return W.missing;
-  if (r.phase === FETCH && nearGear(at,q)) return W.take;
-  if (r.phase === RETURN && nearSocket(at,q)) return W.fit;
+  if (r.phase === FETCH && nearGear(at, q, work)) return W.take;
+  if (r.phase === RETURN && nearSocket(at, q)) return work.finale && (r.waiting || r.carrierGuest !== guest) ? W.gather : W.fit;
+  if (work.finale && r.phase === RETURN) {
+    const tool = toolHint(work.finale, r, at);
+    if (tool) return tool;
+    if (r.time < 3) return W.openRail;
+  }
   if (r.phase === FETCH || r.phase === REVEAL) return W.fetch;
   if (r.phase === TURN || r.phase === RETURN) return W.run;
   return null;

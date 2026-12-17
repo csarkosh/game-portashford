@@ -25,6 +25,7 @@ import { works } from "./works.js";
 import { caverns, vaultRoof } from "./caverns.js";
 import { grade, overWater } from "../../../sim/forest/descent.js";
 import type { MinePlan } from "../../../sim/forest/mine.js";
+import { hallOpen, HALL_END } from "../../../sim/forest/finale.js";
 import { CHAMBER, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
@@ -70,8 +71,7 @@ export type MineInsideOpts = {
 };
 
 /** The lattice's step, its squares along the room's side, its points, and the rows of a wall (the foot, five between, the roof's edge). */
-const N = MAZE_COLS * SQ;
-const P = N + 1;
+
 const ROWS = 7;
 const TOP = ROWS - 1;
 /** Where each row stands between the foot and the roof's edge, as a share of the wall's height. */
@@ -136,21 +136,24 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const p = (s: number, y: number, d: number): Vec3 => [room.ox + room.tx * s - room.nx * d, room.floorY + y + (maze.descent ? grade(maze.descent,s,d) : 0), room.oz + room.tz * s - room.nz * d];
   const v = (s: number, y: number, d: number): Vec3 => [room.tx * s - room.nx * d, y, room.tz * s - room.nz * d];
 
-  const openSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < N && isOpen(maze, i >> 2, j >> 2);
-  const chamberSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < N && (maze.kind[(j >> 2) * MAZE_COLS + (i >> 2)] as number) === CHAMBER;
+  const columns=maze.descent?.finale ? HALL_END : MAZE_COLS;
+  const N=columns*SQ, P=N+1, rows=MAZE_ROWS*SQ;
+  const opened=(c:number,r:number)=>c>=MAZE_COLS ? hallOpen(maze.descent?.finale,c,r):isOpen(maze,c,r);
+  const openSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < rows && opened(i >> 2, j >> 2);
+  const chamberSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < rows && ((i>>2)>=MAZE_COLS ? opened(i>>2,j>>2) : (maze.kind[(j >> 2) * MAZE_COLS + (i >> 2)] as number) === CHAMBER);
 
   // The lattice points (every step of the lattice): which are used, which way the rock lies from each, the roof's height, the floor's.
-  const used = new Uint8Array(P * P);
-  const dirS = new Float32Array(P * P);
-  const dirD = new Float32Array(P * P);
-  const corner = new Float32Array(P * P);
-  const convex = new Uint8Array(P * P);
-  const capAt = new Float32Array(P * P).fill(9);
-  const bonus = new Float32Array(P * P);
-  const roofH = new Float32Array(P * P);
-  const floorH = new Float32Array(P * P);
+  const used = new Uint8Array(P * (rows+1));
+  const dirS = new Float32Array(P * (rows+1));
+  const dirD = new Float32Array(P * (rows+1));
+  const corner = new Float32Array(P * (rows+1));
+  const convex = new Uint8Array(P * (rows+1));
+  const capAt = new Float32Array(P * (rows+1)).fill(9);
+  const bonus = new Float32Array(P * (rows+1));
+  const roofH = new Float32Array(P * (rows+1));
+  const floorH = new Float32Array(P * (rows+1));
   const front = (i: number, j: number): boolean => j === 0 && i >= MOUTH_COL * SQ && i <= (MOUTH_COL + 1) * SQ;
-  for (let j = 0; j < P; j++) {
+  for (let j = 0; j <= rows; j++) {
     for (let i = 0; i < P; i++) {
       const n = j * P + i;
       let sx = 0;
@@ -191,7 +194,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
     }
   }
   // A corner is pushed back a further 0.2 to 0.4 m on each axis, and the points along its walls follow, less at each step.
-  for (let j = 0; j < P; j++) {
+  for (let j = 0; j <= rows; j++) {
     for (let i = 0; i < P; i++) {
       const n = j * P + i;
       if (used[n] === 0 || (dirS[n] === 0 && dirD[n] === 0)) continue;
@@ -199,7 +202,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
       for (let dj = -2; dj <= 2; dj++) {
         for (let di = -2; di <= 2; di++) {
           const steps = abs(di) + abs(dj);
-          if (steps > 2 || i + di < 0 || j + dj < 0 || i + di >= P || j + dj >= P) continue;
+          if (steps > 2 || i + di < 0 || j + dj < 0 || i + di >= P || j + dj > rows) continue;
           best = max(best, (corner[(j + dj) * P + i + di] as number) * (FALL[steps] as number));
         }
       }
@@ -207,7 +210,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
       for (let dj = -1; dj <= 1; dj++) {
         for (let di = -1; di <= 1; di++) {
           const steps = abs(di) + abs(dj);
-          if (steps > 1 || i + di < 0 || j + dj < 0 || i + di >= P || j + dj >= P) continue;
+          if (steps > 1 || i + di < 0 || j + dj < 0 || i + di >= P || j + dj > rows) continue;
           if (convex[(j + dj) * P + i + di] === 1) capAt[n] = min(capAt[n] as number, steps === 0 ? CORNER_CAP : NEAR_CAP);
         }
       }
@@ -215,8 +218,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
     }
   }
   // The points, row by row (room frame): the foot is the floor's own, the rows above lean into the rock by the noise.
-  const at3 = new Float32Array(P * P * ROWS * 3);
-  for (let j = 0; j < P; j++) {
+  const at3 = new Float32Array(P * (rows+1) * ROWS * 3);
+  for (let j = 0; j <= rows; j++) {
     for (let i = 0; i < P; i++) {
       const n = j * P + i;
       if (used[n] === 0) continue;
@@ -254,7 +257,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
     const gi = clamp01(s / (N * Q)) * N;
     const gj = clamp01(d / (N * Q)) * N;
     const i = min(N - 1, floor(gi));
-    const j = min(N - 1, floor(gj));
+    const j = min(rows - 1, floor(gj));
     const fx = gi - i;
     const fy = gj - j;
     const r = (a: number, c: number): number => roofH[(j + c) * P + i + a] as number;
@@ -265,7 +268,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   /** The highest the floor stands in the lattice square round `(s, d)`: what a flat thing laid on the floor stands over. */
   const floorAt = (s: number, d: number): number => {
     const i = min(N - 1, max(0, floor(s / Q)));
-    const j = min(N - 1, max(0, floor(d / Q)));
+    const j = min(rows - 1, max(0, floor(d / Q)));
     return max(floorH[j * P + i] as number, floorH[j * P + i + 1] as number, floorH[(j + 1) * P + i] as number, floorH[(j + 1) * P + i + 1] as number);
   };
 
@@ -416,8 +419,8 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const underRaise = (i: number, j: number): boolean => raiseAt !== null && i === raiseAt.i && j === raiseAt.j;
 
   for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let c = 0; c < MAZE_COLS; c++) {
-      if (!isOpen(maze, c, r)) continue;
+    for (let c = 0; c < columns; c++) {
+      if (!opened(c, r)) continue;
       const cell = r * MAZE_COLS + c;
       const i0 = c * SQ;
       const j0 = r * SQ;
@@ -447,7 +450,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
         [0, -1, true, j0, 1],
       ];
       for (const [dc, dr, alongS, line, toward] of edges) {
-        if (isOpen(maze, c + dc, r + dr)) continue;
+        if (opened(c + dc, r + dr)) continue;
         // The mouth cell's front is the sleeve's (`sleeve`).
         if (c === MOUTH_COL && r === 0 && dr === -1) continue;
         const damp = h(c, r, 8 + (dc + 1) * 3 + (dr + 1)) < 0.4;

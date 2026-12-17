@@ -488,7 +488,7 @@ function cable(c: Ctx): void {
     // Keep three actual lamp sockets at 18, 12 and 6 m from the cage
     // for both parities of the rail run. The figure stands 1 m past them.
     const last = hl.length - 3 - (hl.length & 1);
-    const s = cage && k >= last - 4 && k <= last ? cage.s - cage.dir * (6 + 3 * (last - k)) : cs(q.c);
+    const s = !c.maze.descent?.finale && cage && k >= last - 4 && k <= last ? cage.s - cage.dir * (6 + 3 * (last - k)) : cs(q.c);
     const d = cs(q.r);
     const y = c.roofAt(s, d) - 0.11;
     const drop = 7.52;
@@ -868,7 +868,14 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
       if(style==="teeth")hang(s-.62,d-side*2.2,2.92);
     }
     const lift = m.descent.landings[3]!;
-    for (const side of [-1, 1]) {
+    const hall=m.descent.finale;
+    if(hall){
+      for(const p of hall.lamps) hang(p.s,p.d,p.d===lift.d?4.7:3.36);
+      hang(hall.gear.s,hall.gear.d,2.39);
+      hang(hall.bell.s+.54,hall.bell.d,2.85);
+      hang(hall.brake.s,hall.brake.d,2.82);
+      hang(hall.vent.s,hall.vent.d,2.82);
+    } else for (const side of [-1, 1]) {
       hang(lift.s - 6, lift.d + side * 4.3, 4.3);
       hang(lift.s - 18, lift.d + side * 4.7, 5.1);
     }
