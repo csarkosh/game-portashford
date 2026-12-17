@@ -635,13 +635,23 @@ describe("where the visits stand, on the heavy seeds' towns", () => {
     }
   }, timeLimit(240_000));
 
-  it("calm: each visit within the frame", () => {
+  it("calm: visits stay in frame on open ground and turn gently when the dock forces them outside it", () => {
+    const open = stand(fixtureTown(skylineOf([])), 320, 100, 0, true);
+    const visible = visitsOf(open.beats);
+    expect(visible).toHaveLength(7);
+    for (const v of visible) {
+      expect(open.view.inFrame(v.head.x, v.head.y, v.head.z, 0)).toBe(true);
+      expect(v.turn).toBe(0);
+    }
     for (const seed of HEAVY_SEEDS) {
       const r = runOf(seed, "start", true);
       const visits = visitsOf(r.beats);
+      // Retain the no-turn regression check on both unobstructed starts.
+      if (seed === 20261121 || seed === 8) expect(visits.every(v => v.turn === 0)).toBe(true);
       expect(visits.map((v) => v.n), `seed ${seed}`).toEqual([1, 2, 3, 4, 5, 6, 7]);
       for (const v of visits) {
-        expect(r.view.inFrame(v.head.x, v.head.y, v.head.z, 0), `seed ${seed}, visit ${v.n} at ${v.distance.toFixed(1)} m`).toBe(true);
+        const framed = r.view.inFrame(v.head.x, v.head.y, v.head.z, 0);
+        expect(v.turn, `seed ${seed}, visit ${v.n}`).toBe(framed ? 0 : CALM_TURN);
       }
     }
   }, timeLimit(240_000));
@@ -855,11 +865,14 @@ describe("the last, held off by nothing", () => {
     const want = Math.max(DIRECTOR.catchWait, CALM_TURN + 1, CALM_TURN + VOICE_DELAY + words + SCREAM_HEARD);
     expect(want).toBeGreaterThan(DIRECTOR.catchWait);
     expect(Math.abs(caught.at - last.at - want)).toBeLessThanOrEqual(DT + 1e-9);
-    // And where the calm last is in the frame, the hold is the visit's own.
+    // Without recorded words the four-second hold covers even the dock's
+    // out-of-frame turn and the second after it. Open ground needs no turn.
+    const open = stand(fixtureTown(skylineOf([])), 320, 100, 0, true);
+    expect(visitsOf(open.beats).at(-1)!.turn).toBe(0);
     for (const seed of HEAVY_SEEDS) {
       const s = runOf(seed, "start", true);
       const l = visitsOf(s.beats).find((b) => b.n === 7)!;
-      expect(l.turn, `seed ${seed}`).toBe(0);
+      expect(l.turn, `seed ${seed}`).toBe(s.view.inFrame(l.head.x, l.head.y, l.head.z, 0) ? 0 : CALM_TURN);
       expect(Math.abs(s.beats.find((b) => b.kind === "catch")!.at - l.at - DIRECTOR.catchWait), `seed ${seed}`).toBeLessThanOrEqual(DT + 1e-9);
     }
   }, timeLimit(240_000));
