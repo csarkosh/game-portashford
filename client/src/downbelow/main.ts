@@ -5,6 +5,8 @@ import { startLanguage, useLanguage } from "../i18n/load.js";
 import { renderLanguageChoice } from "../i18n/settingsWords.js";
 import { tr } from "../i18n/tr.js";
 import { identity, loading, title } from "./screens.js";
+import { renderAudioSettings } from "./audioSettings.js";
+import { enableOutput } from "./output.js";
 import "./screens.css";
 
 document.documentElement.classList.add("downbelow");
@@ -12,7 +14,11 @@ Object.assign(document.documentElement.dataset, { VITE_BUILD_SHA: import.meta.en
 document.title = identity.title;
 await useLanguage(startLanguage());
 setWords(tr);
-setSettingsExtra((panel, back, place) => renderLanguageChoice(panel, back, place, undefined, { stylePause: false, live: true }));
+enableOutput();
+setSettingsExtra((panel, back, place) => {
+  renderLanguageChoice(panel, back, place, undefined, { stylePause: false, live: true });
+  renderAudioSettings(panel, back);
+});
 
 // Keep the simulation, WebGPU, audio, and world workers off the title page.
 // A stable world contains a known entrance. Each attempt rolls a new layout.
