@@ -239,7 +239,7 @@ export function rubble(c: Ctx, kept: Kept, raiseAt: { i: number; j: number } | n
               if (mouthCells[floor(q[2] / MAZE_CELL) * MAZE_COLS + floor(q[0] / MAZE_CELL)] === 1) inMouth = true;
             }
             if (inMouth) continue;
-            lump(c, grid, pt, a, t, rr, high, id);
+            if (lump(c, grid, pt, a, t, rr, high, id)) c.footing?.rock(mid[0], mid[2], rr);
           }
         }
       }

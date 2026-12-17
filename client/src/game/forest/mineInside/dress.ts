@@ -10,6 +10,7 @@
  * **The lamps' bulbs** (for the stage that lights them): every dead bulb is one run of vertices of its own, `Lamp.first` for `Lamp.count` vertices of the arrays, with its centre at `(x, y, z)` in the world. A bulb is a small frustum of
  * eight sides and a bottom face on the town's `shutter` layer; its guard, socket and wire are outside the run.
  */
+import type { Footing } from "./footing.js";
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { CAP_R, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
 import { overWater } from "../../../sim/forest/descent.js";
@@ -30,6 +31,7 @@ export type DrawnFitting = { readonly kind: "car" | "heap" | "chute"; readonly i
 
 /** What the dressing is laid in. */
 export type Ctx = {
+  readonly footing: Footing | null;
   readonly b: MeshBuilder;
   readonly maze: MineMaze;
   readonly plan: MinePlan;
@@ -149,6 +151,8 @@ export function pole(c: Ctx, a: Vec3, b: Vec3, r: number, n: number, layer: Laye
  * A box standing on `y0` up to `y1`, centred `(cs, cd)`, its long axis along the unit `(as, ad)` of the floor, half lengths `hu` along it and `hv` across: its four sides and its top (no bottom).
  */
 export function obox(c: Ctx, cs: number, cd: number, as: number, ad: number, hu: number, hv: number, y0: number, y1: number, layer: LayerName, albedo: Rgb, more?: Partial<Pick<Surface, "wear" | "wearKind">>): void {
+  // Sleeper, bridge plank, incline tread or catwalk, including skew and jitter.
+  if (layer === "planks_weathered" && y1 > 0 && y1 <= .15) c.footing?.board(cs, cd, as, ad, hu, hv);
   const xs = -ad;
   const xd = as;
   const pt = (u: number, v: number, y: number): Vec3 => [cs + as * u + xs * v, y, cd + ad * u + xd * v];
@@ -167,6 +171,7 @@ export function obox(c: Ctx, cs: number, cd: number, as: number, ad: number, hu:
 /** An angular stone: a box of eight corners each jittered, six faces. `(s, d)` its centre on the floor, `y` its centre's height, half sizes `hs`, `hy`, `hd`. */
 function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number, hd: number, id: number, tone = 1): void {
   // Its corners are jittered by up to 1.2 of its half height: its centre is lifted so that none is under the floor.
+  if (yIn <= hy) c.footing?.rock(s, d, hs);
   const y = max(yIn, hy * 1.2);
   const j = (k: number): number => 0.7 + 0.5 * h01(c, id, 40 + k);
   // Turned a little about the vertical by its own hash, so that no two stones lie face to face in one plane.
@@ -365,6 +370,7 @@ function track(c: Ctx): void {
       const s: Vec3 = [sStart + px * sg * (GAUGE / 2), railY, dStart + pd * sg * (GAUGE / 2)];
       const e: Vec3 = [sEnd + px * sg * (GAUGE / 2), railY, dEnd + pd * sg * (GAUGE / 2)];
       rails.push({ s, e });
+      c.footing?.rail(s, e);
       // Break the rails at grade changes so they stay on the sleepers.
       let start = s;
       if (c.maze.descent && us !== 0) {
@@ -401,6 +407,7 @@ function track(c: Ctx): void {
     for (let k = 0; k < 2; k++) {
       const from = (A[k] as { e: Vec3 }).e;
       const to = (B[straight <= crossed ? k : 1 - k] as { s: Vec3 }).s;
+      c.footing?.rail(from, to);
       pole(c, from, to, 0.032, 5, "metal_aged", iron(900 + li * 2 + k), { wear: 0.35, wearKind: "grime" });
     }
     const f0 = (A[0] as { e: Vec3 }).e;
@@ -793,6 +800,7 @@ function puddles(c: Ctx): Pool[] {
         pts.push([ps, c.floorAt(ps, pd) + 0.015, pd]);
       }
       face(c, pts, [0, 1, 0], surf(c, "asphalt_dark", [0.045, 0.05, 0.055], [1, 0, 0], [0, 0, 1]));
+      c.footing?.puddle(sc, dc, rad);
       pools.push({ s: sc, d: dc, r: rad * 1.1 });
     }
   }

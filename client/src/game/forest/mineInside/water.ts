@@ -68,15 +68,21 @@ export class WetSteps {
   private carry = 0;
   speed = 0;
   side = -1;
+  landed = false;
+  footS = 0;
+  footD = 0;
 
   reset(): void {
+    this.landed = false;
     this.s = NaN;
     this.previous = this.distance = this.carry = this.since = this.speed = 0;
   }
 
   // Positive is displacement, negative is residual runoff from a boot.
   advance(s: number, d: number, depth: number, dt: number): number {
-    const travel = Math.hypot(s - this.s, d - this.d);
+    this.landed = false;
+    const ds = s - this.s, dd = d - this.d;
+    const travel = Math.hypot(ds, dd);
     this.s = s;
     this.d = d;
     if (!(travel < 1.6) || dt <= 0) {
@@ -95,6 +101,9 @@ export class WetSteps {
     this.distance = 0;
     this.since = 0;
     this.side *= -1;
+    this.landed = true;
+    this.footS = s + .105 * this.side * dd / travel;
+    this.footD = d - .105 * this.side * ds / travel;
     if (depth > .005) {
       this.carry = .24 + .54*depth;
       return depth;
