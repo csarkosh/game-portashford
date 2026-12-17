@@ -219,7 +219,12 @@ describe("the cold open's part of the renderer", () => {
     const globe = named("coldopen.watcher");
     expect(lite.visible.get(globe.name)).toBe(true);
     const source = [...beam.subarray(12,15)];
-    expect([globe.position.x,globe.position.y,globe.position.z]).toEqual(source);
+    // Share the shafts' sorting origin so fog can cover both consistently.
+    // The vertex shader places the globe at the actual source.
+    expect([globe.position.x,globe.position.y,globe.position.z]).toEqual([0,0,0]);
+    const origin = new Float32Array(4);
+    globe.material!.plugins[0]!.writeUbo!(origin,new Map([["watchOrigin",0]]));
+    expect([...origin.subarray(0,3)]).toEqual(source);
     const aim = new Float32Array(4);
     globe.material!.plugins[0]!.writeUbo!(aim,new Map([["watchAim",0]]));
     [0,5,30].forEach((value,i)=>expect(aim[i]).toBeCloseTo(value));
@@ -251,7 +256,8 @@ describe("the cold open's part of the renderer", () => {
       other.material!.plugins[0]!.writeUbo!(aim,new Map([["watchAim",0]]));
       expect(mood[1]).toBe(0);
       expect(Math.abs(aim[0]!)).toBeGreaterThan(20);
-      expect(other.position.x * aim[0]!).toBeGreaterThan(0);
+      other.material!.plugins[0]!.writeUbo!(origin,new Map([["watchOrigin",0]]));
+      expect(origin[0]! * aim[0]!).toBeGreaterThan(0);
     }
     mist.frame(eye,4,street,0,route);
     expect(lite.visible.get("coldopen.distant.0")).toBe(false);

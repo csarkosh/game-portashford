@@ -40,6 +40,7 @@ export const ASCENT_WORDS = [
   "They hear your steps. Crouch.",
   "Crouch under the light",
   "Go prone under the light",
+  "Clear · Stand up",
   "Pass between the eyes",
   "Watch the sweep",
   "Wait for the eye to turn away",
