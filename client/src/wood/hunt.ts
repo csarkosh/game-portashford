@@ -174,6 +174,8 @@ export class Hunt extends Lines {
     this.say("I lost it back there. What’s ahead of me?");
   }
   private until = 0;
+  // The repair whose splice started the scripted hunt now pending or running (-1 when none). A lone player caught in it wakes with that repair's last step undone.
+  private spliced = -1;
   private pressedAgainst = false;
   // `carry` is a lone player's director history from the attempt before, so the next attempt does not redraw the same timeline.
   constructor(save: Save = initial, carry?: Carry) {
@@ -230,7 +232,13 @@ export class Hunt extends Lines {
   }
   restart() {
     if (this.paired) return new Hunt(this.save);
-    return new Hunt(this.save, {
+    const save = this.save;
+    const i = this.spliced;
+    if (this.phase === "caught" && i >= 0 && this.complete(i)) {
+      save.lit &= ~(1 << i);
+      save.stages![i] = this.end(i) - 1;
+    }
+    return new Hunt(save, {
       step: this.step,
       lastThird: this.lastThird,
       lastFalse: this.lastFalse,
@@ -591,7 +599,8 @@ export class Hunt extends Lines {
     } else this.pendingReal = real;
   }
   // The local player's own repair rings the phone, groans and tolls. Never called for a partner's.
-  private splice() {
+  private splice(site: number) {
+    this.spliced = site;
     this.armed = true;
     this.kind = "script";
     this.everywhere = true;
@@ -635,6 +644,7 @@ export class Hunt extends Lines {
     this.sinceRing = unseen ? 99 : 0;
     if (!unseen) this.cues.push("return");
     this.kind = "roam";
+    this.spliced = -1;
     this.exposure = 0;
     this.pulling = null;
     this.crowd = [];
@@ -1054,6 +1064,7 @@ export class Hunt extends Lines {
     if (action.site < 3 && result.cue !== "wrong") this.guideFromPhone = false;
     if (result.cue === "answer") {
       this.phase = "won";
+      this.spliced = -1;
       this.elapsed = 0;
       this.speed = 0;
       this.active = false;
@@ -1068,7 +1079,7 @@ export class Hunt extends Lines {
     }
     if (result.cue === "connect") {
       this.connected();
-      this.splice();
+      this.splice(action.site);
     }
     if (result.cue !== "wrong") {
       if (action.site < 3 && !this.complete(action.site)) this.selected = action.site;

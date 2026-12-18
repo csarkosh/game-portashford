@@ -295,6 +295,17 @@ function repair(h, i, entry, verify = false) {
       expect(copy.save).toEqual(h.save);
       expect(copy.player).toEqual(h.checkpoint);
       expect(copy.active).toBe(false);
+      // The step that finishes the repair starts its hunt: caught in it, the player wakes with that one switch undone and nothing else changed.
+      if (h.complete(i)) {
+        const expected = h.save;
+        expected.lit &= ~(1 << i);
+        expected.stages[i] = h.end(i) - 1;
+        h.phase = "caught";
+        const woken = h.restart();
+        h.phase = "walk";
+        expect(woken.save).toEqual(expected);
+        expect(woken.player).toEqual(h.checkpoint);
+      }
     }
   }
   if (!h.open(i, entry)) step("gate");
@@ -397,6 +408,64 @@ it("a splice rings the phone, groans and tolls, every time", () => {
     expect(h.remaining).toBeGreaterThan(59); expect(h.remaining).toBeLessThanOrEqual(60);
     expect(h.target).toMatchObject({ x: 0, z: 0 }); expect(h.warning).toBe("Run for the church.");
   }
+});
+// Reaches a real capture in the scripted hunt a splice began: stands still at the site until the pursuit has caught the player.
+function caughtInScript(h) {
+  for (let n = 0; n < 400 && h.phase === "walk"; n++) run(h, 0.1);
+  expect(h.phase).toBe("caught");
+}
+function expectUndone(w, i, lit) {
+  expect(w.phase).toBe("walk"); expect(w.complete(i)).toBe(false); expect(w.stages[i]).toBe(w.end(i) - 1);
+  expect(w.lit).toBe(lit); expect(w.active).toBe(false); expect(w.monsters).toHaveLength(0); expect(w.crowd).toHaveLength(0);
+  expect(w.cues).toEqual([]); expect(w.player).toEqual(markers[i].desk);
+}
+it("caught in a repair's scripted hunt, the player wakes at its site with the last switch undone, and pulling it again hunts again", () => {
+  const h = fresh(); splice(h, 0); expect(h.kind).toBe("script");
+  caughtInScript(h);
+  const w = h.restart();
+  expectUndone(w, 0, 0); expect(w.count).toBe(0); expect(w.target).toEqual(markers[0].desk);
+  use(w); run(w, 0.04);
+  expect(w.complete(0)).toBe(true); expect(w.kind).toBe("script"); expect(w.cues).toContain("phone");
+  run(w, 3.5); expect(w.cues).not.toContain("toll"); expect(untilCue(w, "toll", 2)).toBeLessThan(1.5);
+  expect(w.active).toBe(true); expect(w.remaining).toBeGreaterThan(54);
+});
+it("caught in two scripted hunts in a row, the repair is undone and redone each time", () => {
+  let h = fresh(); splice(h, 0);
+  for (let n = 0; n < 2; n++) {
+    caughtInScript(h);
+    h = h.restart(); expectUndone(h, 0, 0);
+    use(h); run(h, 0.04); expect(h.complete(0)).toBe(true); expect(h.kind).toBe("script");
+  }
+});
+it("caught in a roaming hunt that a splice turned scripted, the repair is undone", () => {
+  const h = fresh(); h.player = { ...markers[0].desk }; h.stages[0] = h.end(0) - 1;
+  h.tollIn(0.02); run(h, 0.05); expect(h.kind).toBe("roam");
+  use(h); run(h, 0.04); expect(h.kind).toBe("script");
+  caughtInScript(h); expectUndone(h.restart(), 0, 0);
+});
+it("caught again at the site before the switch is redone, the repair stays one step short", () => {
+  const h = fresh(); splice(h, 0); caughtInScript(h);
+  const w = h.restart(); w.tollIn(0.02); caughtInScript(w);
+  expect(w.kind).toBe("roam");
+  const v = w.restart(); expectUndone(v, 0, 0);
+});
+it("caught in a roaming hunt after the repair's own hunt has cleared, the repair stays complete", () => {
+  const h = fresh(); splice(h, 0); run(h, 4.8); expect(h.active).toBe(true);
+  h.player = { x: 0, z: -11.5 }; for (let n = 0; n < 200 && h.kind === "script"; n++) run(h, 0.1);
+  expect(h.kind).toBe("roam"); expect(h.active).toBe(false);
+  h.player = { ...markers[0].desk }; h.tollIn(0.02); caughtInScript(h);
+  const w = h.restart(); expect(w.complete(0)).toBe(true); expect(w.stages[0]).toBe(w.end(0)); expect(w.lit).toBe(1);
+});
+it("a death in the third repair's hunt undoes it, the phone cannot win until it is pulled again, then the game is won", () => {
+  const h = new Hunt({ seed: 19, read: true, last: 1, lit: 3 }); h.gates = 3;
+  splice(h, 2); expect(h.lit).toBe(7); caughtInScript(h);
+  const w = h.restart(); expectUndone(w, 2, 3); expect(w.count).toBe(2);
+  w.player = { x: 0, z: -1.2 }; use(w); expect(w.phase).toBe("walk");
+  w.player = { ...markers[2].desk }; use(w); run(w, 0.04); expect(w.lit).toBe(7); expect(w.kind).toBe("script");
+  run(w, 4.8); expect(w.active).toBe(true);
+  for (let i = 0; i < 70; i++) { run(w, 0.1); quiet(w); }
+  w.player = { x: 0, z: -1.2 }; run(w, 0.05); expect(w.active).toBe(false);
+  use(w); expect(w.phase).toBe("won");
 });
 it("a scripted hunt lasts until the player is on church ground", () => {
   const h = fresh(); splice(h); run(h, 4.8); expect(h.active).toBe(true);

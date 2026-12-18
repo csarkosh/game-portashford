@@ -146,6 +146,14 @@ it("crossing beats settle on one step", () => {
   expect(h.active).toBe(true); expect(g.active).toBe(true); expect(h.step).toBe(g.step);
   expect(h.cues.filter((c) => c === "toll")).toHaveLength(1); expect(g.cues.filter((c) => c === "toll")).toHaveLength(1);
 });
+it("a paired player caught in a repair's scripted hunt keeps the repair complete", () => {
+  const { h, g, pump } = two();
+  h.stages[0] = h.end(0) - 1; h.player = { x: 32, z: -7 };
+  for (let i = 0; i < 54; i++) h.tick(1 / 60, { forward: 0, right: 0, yaw: 0, sprint: false, held: true });
+  pump(0.1); expect(h.complete(0)).toBe(true); expect(h.paired).toBe(true);
+  g.phase = "caught"; h.phase = "caught";
+  for (const x of [h, g]) { const back = x.restart(); expect(back.complete(0)).toBe(true); expect(back.stages[0]).toBe(back.end(0)); }
+});
 it("a caught partner returns into the hunt still running", () => {
   const { b, h, g, pump } = two();
   h.tollIn(0.05); pump(0.3); expect(g.active).toBe(true); expect(g.paired).toBe(true);
