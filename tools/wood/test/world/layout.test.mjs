@@ -16,6 +16,7 @@ function check(l, opts, label) {
   expect(cells.length, say("cell count")).toBeLessThanOrEqual(9);
   expect(main.length, say("main length")).toBeGreaterThanOrEqual(3);
   expect(main.length, say("main length")).toBeLessThanOrEqual(5);
+  expect(Math.min(...cells.map((c) => c.v)), say("cells toward the church")).toBeGreaterThanOrEqual(0);
   expect(cells[main[0]].role).toBe("entrance");
   expect(cells[main[main.length - 1]].role).toBe("break");
   expect(main.includes(l.record), say("record off main")).toBe(false);

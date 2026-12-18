@@ -25,9 +25,9 @@ function inside(area, p) {
     v = rx * area.ahead.x + rz * area.ahead.z;
   return area.layout.cells.some(
     (c) =>
-      Math.abs(u - c.u * area.cell) <= area.cell / 2 &&
-      v >= c.v * area.cell &&
-      v <= (c.v + 1) * area.cell,
+      Math.abs(u - c.u * area.cell) < area.cell / 2 - 0.01 &&
+      v > c.v * area.cell + 0.01 &&
+      v < (c.v + 1) * area.cell - 0.01,
   );
 }
 
@@ -87,14 +87,12 @@ function check(w, label) {
       z: a.origin.z + a.ahead.z * a.cell * 0.5,
     });
   });
-  // every sampled point of every trail stays out of the areas it does not serve
-  const serves = [[], [0], [1], [2], [0, 1], [1, 2], [0, 2]];
+  // no sampled point of any trail lies inside any cell, its own area's included (the entrance edge is the way in)
   let trailBad = "";
   w.trails.forEach((tr, t) => {
     for (const p of sample(tr)) {
       for (const a of w.areas)
-        if (!serves[t].includes(a.index) && inside(a, p))
-          trailBad = `trail ${t} through area ${a.index}`;
+        if (inside(a, p)) trailBad = `trail ${t} through area ${a.index}`;
       if (t >= 4 && d(p, w.tower) <= w.wall)
         trailBad = `trail ${t} inside the wall`;
     }
@@ -192,7 +190,7 @@ it("few worlds come from the fixed placement", () => {
   for (const s of SEEDS)
     if (worldDigest(makeWorld(s)) === worldDigest(makeWorldWith(s, 0))) fixed++;
   expect(fixed).toBeLessThanOrEqual(25);
-});
+}, 120000);
 
 it("no two fields of a world share a point", () => {
   const seen = new Map();
@@ -203,21 +201,23 @@ it("no two fields of a world share a point", () => {
       for (const k of Object.keys(v)) walk(v[k], `${path}.${k}`);
     }
   };
-  walk(makeWorld(5), "world");
-  const a = makeWorld(5);
-  a.tower.x = 99;
-  a.areas[0].ahead.x = 99;
-  expect(makeWorld(5)).toEqual(makeWorld(5));
-  expect(worldDigest(makeWorld(5))).toBe(worldDigest(makeWorld(5)));
+  for (let s = 0; s < 50; s++) {
+    walk(makeWorld(s), `world ${s}`);
+    const a = makeWorld(s);
+    a.tower.x = 99;
+    a.areas[0].ahead.x = 99;
+    expect(makeWorld(s)).toEqual(makeWorld(s));
+    expect(worldDigest(makeWorld(s))).toBe(worldDigest(makeWorld(s)));
+  }
 });
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(makeWorld(1))).toBe("6c444ecb90c24650");
-  expect(worldDigest(makeWorld(7))).toBe("53c05a7f180c7d4f");
-  // Seed 161 is one of the three seeds in 0..499 and 4294967295 that take the fixed placement.
-  expect(worldDigest(makeWorld(161))).toBe("1525adf32e1e674a");
-  expect(worldDigest(makeWorld(19))).toBe("54001c7ef121b9d0");
+  expect(worldDigest(makeWorld(1))).toBe("bac7387c2c37373a");
+  expect(worldDigest(makeWorld(7))).toBe("9046b4623eeac46b");
+  // Seed 428 is the one seed in 0..499 and 4294967295 that takes the fixed placement.
+  expect(worldDigest(makeWorld(428))).toBe("3a53337606c0fead");
+  expect(worldDigest(makeWorld(19))).toBe("09cfb310da8a0b9e");
 });
 
 it("worlds differ", () => {

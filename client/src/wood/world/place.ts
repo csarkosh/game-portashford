@@ -15,13 +15,16 @@ import { WORLD_GEN } from "./version.js";
 
 const THEMES: Theme[] = ["mill", "well", "lodge"];
 const CELL = 6;
-const RADIUS = 84;
+const RADIUS = 66;
 const SPARE = 6;
 const GATE_HALF = 1.5;
 const RING = churchGround + 6;
 const TRIES = 60;
-const DMIN = 30,
-  DMAX = 42;
+const FAR = 32,
+  SMIN = 22,
+  SMAX = 44;
+const DMIN = 18,
+  DMAX = 26;
 
 // Sixteen directions a sixteenth of a turn apart; index 0 points along +z, then clockwise.
 const C = 0.9238795325112867,
@@ -95,11 +98,11 @@ function areasFit(cs: Point[][], radius: number): boolean {
   for (let i = 0; i < 3; i++) {
     for (const p of cs[i] as Point[]) {
       const r = dist(p, tower);
-      if (r <= churchGround + CELL * 2 || r >= radius - SPARE - CELL)
+      if (r <= churchGround + CELL + 1 || r >= radius - SPARE - CELL)
         return false;
       for (let j = i + 1; j < 3; j++)
         for (const q of cs[j] as Point[])
-          if (dist(p, q) < CELL * 3) return false;
+          if (dist(p, q) < CELL * 2.5) return false;
     }
   }
   return true;
@@ -185,12 +188,43 @@ function trailsFor(
 }
 
 // Trails and the trailhead keep clear of every area but their own.
+// Whether a point lies strictly inside one of an area's cells (the entrance edge itself does not count).
+function inCell(f: Frame, layout: AreaLayout, p: Point): boolean {
+  const rx = p.x - f.origin.x,
+    rz = p.z - f.origin.z;
+  const u = rx * f.right.x + rz * f.right.z,
+    v = rx * f.ahead.x + rz * f.ahead.z;
+  return layout.cells.some(
+    (c) =>
+      Math.abs(u - c.u * CELL) < CELL / 2 - 0.01 &&
+      v > c.v * CELL + 0.01 &&
+      v < (c.v + 1) * CELL - 0.01,
+  );
+}
+
 function trailsFit(
   start: Point,
   cs: Point[][],
   trails: Point[][],
   radius: number,
+  frames: Frame[],
+  layouts: AreaLayout[],
 ): boolean {
+  for (const tr of trails)
+    for (let k = 1; k < tr.length; k++) {
+      const a = tr[k - 1] as Point,
+        b = tr[k] as Point;
+      const n = Math.max(1, Math.ceil(dist(a, b) / 0.25));
+      for (let m = 0; m <= n; m++) {
+        const p = {
+          x: a.x + ((b.x - a.x) * m) / n,
+          z: a.z + ((b.z - a.z) * m) / n,
+        };
+        for (let i = 0; i < 3; i++)
+          if (inCell(frames[i] as Frame, layouts[i] as AreaLayout, p))
+            return false;
+      }
+    }
   const r = dist(start, tower);
   if (r < churchGround + 6 || r > radius - SPARE) return false;
   for (const a of cs)
@@ -313,7 +347,7 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     let bearings: [number, number, number], distances: [number, number, number];
     if (fallback) {
       bearings = [0, 5, 11];
-      const far = 44 + (t - tries) * 4;
+      const far = FAR + (t - tries) * 4;
       distances = [far, far, far];
     } else {
       bearings = [
@@ -339,10 +373,10 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     // the trailhead: drawn a few times, or at the middle of the widest gap in the fallback
     for (let k = 0; k < (fallback ? 1 : 12) && !made; k++) {
       const st = fallback
-        ? at(tower, D(8), 39)
-        : at(tower, D(between(walk, 0, 15)), between(walk, 30, 54));
+        ? at(tower, D(8), 30)
+        : at(tower, D(between(walk, 0, 15)), between(walk, SMIN, SMAX));
       const m = trailsFor(st, fr, bearings);
-      if (trailsFit(st, c, m.trails, radius)) {
+      if (trailsFit(st, c, m.trails, radius, fr, layouts)) {
         made = m;
         start = st;
       }
@@ -353,10 +387,11 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     }
   }
   if (!made) {
-    // Last resort, valid for every layout. A layout has at most 9 cells joined from the entrance, so a cell centre
-    // lies within 8.5 cells (51 m) of the origin. At 80 m the cells clear the wall (80 - 51 > 24), the areas, a
-    // third of a turn or more apart, clear each other (chord of 133 m > 2 * 51 + 18), and the ring (18 m) and the
-    // trailhead (40 m out, midway between two areas) keep more than 15 m from every cell. The radius follows.
+    // Last resort, valid for every layout. No cell lies toward the church past the entrance row (v >= 0), and a
+    // layout has at most 9 cells joined from the entrance, so a cell centre lies within 8.5 cells (51 m) of the
+    // origin. At 80 m the cells clear the wall (80 - 51 > 24), the areas, a third of a turn or more apart, clear each
+    // other (chord of 133 m > 2 * 51 + 18), and the ring (18 m) and the trailhead (40 m out, midway between two
+    // areas) keep at least 11 m from every cell of an area they do not serve. The radius follows.
     const bearingsMade = [0, 5, 11];
     frames = bearingsMade.map((b) => frameOf(b, 80));
     cs = centres(frames, layouts);

@@ -20,14 +20,16 @@ type Plan = {
 
 const P = (pos: Pos[], i: number): Pos => pos[i] as Pos;
 const at = (pos: Pos[], u: number, v: number) => {
-  for (let i = 0; i < pos.length; i++) if (P(pos, i).u === u && P(pos, i).v === v) return i;
+  for (let i = 0; i < pos.length; i++)
+    if (P(pos, i).u === u && P(pos, i).v === v) return i;
   return -1;
 };
-const sideOf = (du: number, dv: number): Side => (du === 0 ? (dv > 0 ? 0 : 2) : du > 0 ? 1 : 3);
+const sideOf = (du: number, dv: number): Side =>
+  du === 0 ? (dv > 0 ? 0 : 2) : du > 0 ? 1 : 3;
 const linked = (links: [number, number][], a: number, b: number) =>
   links.some((l) => (l[0] === a && l[1] === b) || (l[0] === b && l[1] === a));
-// The cell below the entrance must stay empty: that is where the way in is.
-const free = (pos: Pos[], u: number, v: number) => at(pos, u, v) < 0 && !(u === 0 && v === -1);
+// An area's front is its entrance row: no cell lies toward the church past it, so the way in stays open ground.
+const free = (pos: Pos[], u: number, v: number) => v >= 0 && at(pos, u, v) < 0;
 
 function finish(p: Plan): AreaLayout {
   const { pos, links, main } = p;
@@ -38,7 +40,10 @@ function finish(p: Plan): AreaLayout {
     const a = main[main.length - 2] as number,
       b = main[main.length - 1] as number;
     locked.push({ cell: first, side: 2 });
-    locked.push({ cell: a, side: sideOf(P(pos, b).u - P(pos, a).u, P(pos, b).v - P(pos, a).v) });
+    locked.push({
+      cell: a,
+      side: sideOf(P(pos, b).u - P(pos, a).u, P(pos, b).v - P(pos, a).v),
+    });
     lockedLinks.push([a, b]);
   }
   const cells: Cell[] = pos.map((c, i) => {
@@ -48,11 +53,23 @@ function finish(p: Plan): AreaLayout {
       if (!linked(links, i, n)) return "wall";
       return linked(lockedLinks, i, n) ? "locked" : "open";
     });
-    return { u: c.u, v: c.v, role: p.roles[i] as Role, edges: edges as Cell["edges"] };
+    return {
+      u: c.u,
+      v: c.v,
+      role: p.roles[i] as Role,
+      edges: edges as Cell["edges"],
+    };
   });
   (cells[first] as Cell).edges[2] = p.barred ? "locked" : "entrance";
   (cells[p.shortcut.cell] as Cell).edges[p.shortcut.side] = "shortcut";
-  return { cells, main, record: p.record, tool: p.tool, locked, shortcut: p.shortcut };
+  return {
+    cells,
+    main,
+    record: p.record,
+    tool: p.tool,
+    locked,
+    shortcut: p.shortcut,
+  };
 }
 
 // A shape that is always valid, for the rare seed whose draws cannot be placed.
@@ -73,7 +90,14 @@ function fixed(tool: boolean, barred: boolean): AreaLayout {
     [2, 5],
     [5, 0],
   ];
-  const roles: Role[] = ["entrance", "passage", "passage", "break", "record", "passage"];
+  const roles: Role[] = [
+    "entrance",
+    "passage",
+    "passage",
+    "break",
+    "record",
+    "passage",
+  ];
   if (tool) {
     pos.push({ u: 2, v: 1 });
     links.push([2, 6]);
@@ -91,7 +115,11 @@ function fixed(tool: boolean, barred: boolean): AreaLayout {
   });
 }
 
-function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout | null {
+function attempt(
+  next: () => number,
+  tool: boolean,
+  barred: boolean,
+): AreaLayout | null {
   const extraTool = tool ? 1 : 0;
   const total = between(next, 6, 9);
   const len = between(next, 3, Math.min(5, total - 1 - extraTool));
@@ -99,7 +127,9 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
   const links: [number, number][] = [];
   for (let i = 1; i < len; i++) {
     const last = P(pos, i - 1);
-    const options = SIDES.filter((s) => free(pos, last.u + DU[s], last.v + DV[s]));
+    const options = SIDES.filter((s) =>
+      free(pos, last.u + DU[s], last.v + DV[s]),
+    );
     if (options.length === 0) return null;
     const s = pick(next, options);
     pos.push({ u: last.u + DU[s], v: last.v + DV[s] });
@@ -110,7 +140,9 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
   const grow = (parents: number[]) => {
     const options: [number, Side][] = [];
     for (const parent of parents)
-      for (const s of SIDES) if (free(pos, P(pos, parent).u + DU[s], P(pos, parent).v + DV[s])) options.push([parent, s]);
+      for (const s of SIDES)
+        if (free(pos, P(pos, parent).u + DU[s], P(pos, parent).v + DV[s]))
+          options.push([parent, s]);
     if (options.length === 0) return -1;
     const [parent, s] = pick(next, options);
     pos.push({ u: P(pos, parent).u + DU[s], v: P(pos, parent).v + DV[s] });
@@ -135,7 +167,10 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
   for (let i = 0; i < pos.length; i++)
     for (let j = i + 1; j < pos.length; j++) {
       if (i === len - 1 || j === len - 1) continue;
-      const near = Math.abs(P(pos, i).u - P(pos, j).u) + Math.abs(P(pos, i).v - P(pos, j).v) === 1;
+      const near =
+        Math.abs(P(pos, i).u - P(pos, j).u) +
+          Math.abs(P(pos, i).v - P(pos, j).v) ===
+        1;
       if (near && !linked(links, i, j)) pairs.push([i, j]);
     }
   if (pairs.length === 0) return null;
@@ -160,14 +195,23 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
     else if (i === toolCell) roles.push("tool");
     else {
       const degree = links.filter((l) => l[0] === i || l[1] === i).length;
-      roles.push(pick(next, degree >= 2 ? (["passage", "small", "large"] as const) : (["dead", "small", "large"] as const)));
+      roles.push(
+        pick(
+          next,
+          degree >= 2
+            ? (["passage", "small", "large"] as const)
+            : (["dead", "small", "large"] as const),
+        ),
+      );
     }
   }
   // The shortcut leaves the area from the break, or from a cell beside it; toward the church when that side is free.
   const brk = len - 1;
   const outer = (cell: number) =>
     SIDES.filter(
-      (s) => at(pos, P(pos, cell).u + DU[s], P(pos, cell).v + DV[s]) < 0 && !(cell === 0 && s === 2),
+      (s) =>
+        at(pos, P(pos, cell).u + DU[s], P(pos, cell).v + DV[s]) < 0 &&
+        !(cell === 0 && s === 2),
     ).map((s): { cell: number; side: Side } => ({ cell, side: s }));
   let options = outer(brk);
   if (options.length === 0) {
@@ -177,10 +221,23 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
   if (options.length === 0) return null;
   const towards = options.filter((o) => o.side === 2);
   const shortcut = pick(next, towards.length > 0 ? towards : options);
-  return finish({ pos, links, main, record, tool: toolCell, barred, roles, shortcut });
+  return finish({
+    pos,
+    links,
+    main,
+    record,
+    tool: toolCell,
+    barred,
+    roles,
+    shortcut,
+  });
 }
 
-export function layoutArea(seed: number, theme: Theme, opts: { tool: boolean; barred: boolean }): AreaLayout {
+export function layoutArea(
+  seed: number,
+  theme: Theme,
+  opts: { tool: boolean; barred: boolean },
+): AreaLayout {
   const next = stream(seed >>> 0, KIND.layout, THEMES.indexOf(theme));
   for (let i = 0; i < 40; i++) {
     const layout = attempt(next, opts.tool, opts.barred);
@@ -218,7 +275,11 @@ export function shapeKey(layout: AreaLayout): string {
         minV = Math.min(minV, c.v);
       }
       moved.sort((a, b) => a.v - b.v || a.u - b.u);
-      const key = moved.map((c) => `${c.u - minU},${c.v - minV},${c.role},${c.edges.join(".")}`).join(";");
+      const key = moved
+        .map(
+          (c) => `${c.u - minU},${c.v - minV},${c.role},${c.edges.join(".")}`,
+        )
+        .join(";");
       if (best === "" || key < best) best = key;
     }
   }
