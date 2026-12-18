@@ -579,7 +579,8 @@ it("each repair adds shadows and time to the same hunt, even after restart", () 
       h.tollIn(0.001);
       run(h, 0.02);
       expect(h.monsters.map((m) => m.kind)).toEqual(["sexton"]);
-      expect(h.crowd.length).toBeGreaterThan(size + 35);
+      // was 35 before church ground became safe: formations aimed at the tower now lose the spawns that fall inside it
+      expect(h.crowd.length).toBeGreaterThan(size + (lit === 7 ? 20 : 35));
       expect(h.crowd.length).toBeLessThanOrEqual(crowdLimit);
       if (size) { expect(h.remaining).toBeLessThanOrEqual(lengthTop[h.count]); expect(h.remaining).toBeGreaterThan(5.9); }
       size = h.crowd.length;
