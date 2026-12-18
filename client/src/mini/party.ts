@@ -1,3 +1,4 @@
+import type { Direction, PartyTransfer } from "./carousel.js";
 import { acceptAsHost, connectAsClient } from "@csarkosh/engine/net/peer";
 import { createSignalingClient } from "@csarkosh/engine/net/signaling";
 import { signalingUrl } from "@csarkosh/engine/net/signalingUrl";
@@ -17,6 +18,9 @@ export interface Peer {
 }
 const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 export type LobbyEvents<P extends Peer> = {
+  resume?: PartyTransfer;
+  left?(): void;
+  navigate?(dir: Direction, destination?: string): void;
   opened(): void;
   prepared(text: string): void;
   member(name: string): void;
@@ -28,9 +32,9 @@ export function connect<P extends Peer>(
   protocol: string, url: string | undefined, invitation: string, self: string, ui: LobbyEvents<P>, hostLayout?: number) {
   const host = !invitation, kind = host ? "invite" : "join";
   const signal = createSignalingClient(signalingUrl({ VITE_SIGNALING_URL: url }, location));
-  const room = invitation || createLobbyId();
+  const room = invitation || ui.resume?.room || createLobbyId();
   // The analytics join key is unrelated to the private invitation.
-  let lobby = createLobbyId(), layout = hostLayout ?? crypto.getRandomValues(new Uint32Array(1))[0]!;
+  let lobby = ui.resume?.lobby ?? createLobbyId(), layout = hostLayout ?? crypto.getRandomValues(new Uint32Array(1))[0]!;
   let selected = "", busy = false, stopped = false, playing = false;
   let pair: P | undefined;
   const started = performance.now();
@@ -38,6 +42,11 @@ export function connect<P extends Peer>(
   let wire: Transport | undefined;
   let ready: ReturnType<typeof readyRoom> | undefined;
   const control = {
+    // A zero-length reliable message explicitly leaves the party. Closing
+    // just the game connection allows both players to return to the menu.
+    leaveParty() { if (pair && wire?.open) wire.sendEvent(new ArrayBuffer(0)); },
+    transfer(): PartyTransfer { return { room, lobby, host, paired: !!ready }; },
+    move(dir: Direction) { ready?.move(dir); },
     rename(name: string) { self = name; ready?.rename(name); },
     start() { playing = true; ready?.start(); },
     dispose() {
@@ -91,10 +100,20 @@ export function connect<P extends Peer>(
       ui.member(name);
     }, (local, remote) => {
       window.removeEventListener("pagehide", stop);
-      pair = new Pair(transport, host, layout, lobby);
+      const gameWire: Transport = {
+        ...transport,
+        get open() { return transport.open; },
+        onEvent(handler) {
+          transport.onEvent(data => {
+            if (data.byteLength === 0) ui.left?.();
+            else handler(data);
+          });
+        },
+      };
+      pair = new Pair(gameWire, host, layout, lobby);
       pair.names = { self: local, other: remote };
       ui.play(pair);
-    });
+    }, ui.navigate);
     if (playing) ready.start();
   }
   window.addEventListener("pagehide", stop);
@@ -102,9 +121,10 @@ export function connect<P extends Peer>(
   signal.setRole(host ? "host" : "client");
   signal.onSignal((from, payload) => {
     if (stopped || busy || !payload || typeof payload !== "object") return;
-    const msg = payload as { hello?: string; accept?: string; lobby?: string; layout?: number; sdp?: RTCSessionDescriptionInit; full?: boolean };
+    const msg = payload as { hello?: string; redirect?: string; accept?: string; lobby?: string; layout?: number; sdp?: RTCSessionDescriptionInit; full?: boolean };
     if (host && msg.hello) {
-      if (selected || msg.hello !== protocol) return signal.send(from, { full: true });
+      if (selected) return signal.send(from, { full: true });
+      if (msg.hello !== protocol) return signal.send(from, { full: true, redirect: protocol.split("/")[0] });
       selected = from;
       clearTimeout(timer);
       timer = window.setTimeout(() => fail("timeout"), 25000);
@@ -113,7 +133,12 @@ export function connect<P extends Peer>(
       if (host && msg.sdp?.type === "offer") {
         busy = true;
         void acceptAsHost(signal, from, msg.sdp, lost).then(begin, () => fail("ice_failed"));
-      } else if (!host && msg.full) fail("full");
+      } else if (!host && msg.full) {
+        // A previously copied invitation may still point at the old game.
+        if (ui.navigate && typeof msg.redirect === "string" && ["redhunt","downbelow","ascentfromdarkness"].includes(msg.redirect)
+          && msg.redirect !== protocol.split("/")[0]) ui.navigate(1, msg.redirect);
+        else fail("full");
+      }
       else if (!host && msg.accept === protocol && msg.lobby && id.test(msg.lobby)
         && typeof msg.layout === "number" && (msg.layout >>> 0) === msg.layout) {
         busy = true;
@@ -130,7 +155,8 @@ export function connect<P extends Peer>(
     if (host) {
       clearTimeout(timer);
       report("lobby_joined", { lobby, kind, members: 1, role: "host", ms: elapsed() });
-      ui.prepared(inviteLink(new URL(import.meta.env.BASE_URL, location.href), room));
+      const base = protocol.startsWith("redhunt/") ? "/redhunt/" : import.meta.env.BASE_URL;
+      ui.prepared(inviteLink(new URL(base, location.href), room));
     } else {
       selected = info.hostId;
       signal.send(selected, { hello: protocol });

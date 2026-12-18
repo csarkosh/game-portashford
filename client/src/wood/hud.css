@@ -1,0 +1,423 @@
+/* Down Below prompts, captions and controls from the shared walk HUD. */
+.walk-hud .heards {
+  position: absolute;
+  left: 50%;
+  bottom: 13%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 28em;
+}
+.walk-hud .heard {
+  max-width: 28em;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: #0b0d10b8;
+  color: #e4e3dc;
+  font:
+    italic 13px/1.3 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  text-shadow: 0 1px 1px #000;
+  transition: opacity 400ms ease;
+  opacity: 0;
+}
+.walk-hud .mine-line:not(:empty) {
+  --ink: #bca887;
+  width: fit-content;
+  max-width: min(46ch, 76%);
+  margin-inline: auto;
+  box-sizing: border-box;
+  padding: 0.38em 1.35em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  background: linear-gradient(90deg, transparent, #090d10df 7%, #090d10df 93%, transparent);
+  color: #f0ece2;
+  font:
+    500 clamp(14px, 1.32vw, 19px)/1.35 ui-sans-serif,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0.018em;
+  text-shadow: 0 1px 3px #000;
+  border-radius: 0;
+}
+.walk-hud .mine-line:not(:empty)::before,
+.walk-hud .mine-line:not(:empty)::after {
+  content: "";
+  position: absolute;
+  top: 19%;
+  bottom: 19%;
+  width: 5px;
+  border-block: 1px solid var(--ink);
+  pointer-events: none;
+}
+.walk-hud .mine-line::before {
+  left: 0.36em;
+  border-left: 2px solid var(--ink);
+}
+.walk-hud .mine-line::after {
+  right: 0.36em;
+  border-right: 2px solid var(--ink);
+}
+.walk-hud .prompt.mine-line:not(:empty) {
+  top: auto;
+  bottom: 22%;
+  max-width: min(42ch, 68%);
+}
+.walk-hud .prompt.pressable.mine-line:not(:empty) {
+  padding-block: 0.7em;
+}
+.walk-hud .mine-line.danger:not(:empty) {
+  --ink: #dc5843;
+  color: #fff2e5;
+  font-weight: 650;
+  background: linear-gradient(90deg, transparent, #220909ee 8%, #100809ed 90%, transparent);
+  text-shadow:
+    1px 0 #9d3129,
+    0 1px 3px #000;
+}
+.walk-hud .pause .key,
+.walk-hud .horn .key {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 3px 5px;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.walk-hud .horn {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(106px + env(safe-area-inset-bottom, 0px));
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 8px;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #fff;
+  background: rgba(16, 16, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 22px;
+  font:
+    500 13px/1 system-ui,
+    sans-serif;
+  opacity: 0.35;
+  transition:
+    opacity 300ms ease-out,
+    box-shadow 300ms ease-out;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.walk-hud .horn.shown {
+  display: flex;
+}
+.walk-hud .horn.lit,
+.walk-hud .horn.held {
+  opacity: 1;
+  box-shadow: 0 0 0 1px #ffd24d;
+}
+.walk-hud .horn:hover,
+.walk-hud .horn:focus-visible {
+  opacity: 1;
+}
+.walk-hud .horn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 3px;
+}
+.walk-hud .horn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+.walk-hud .pause {
+  /* Under the mute button, 44px tall at 14px from the corner. */
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  top: calc(68px + env(safe-area-inset-top, 0px));
+  display: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px 0 10px;
+  pointer-events: auto;
+  cursor: pointer;
+  color: #fff;
+  background: rgba(16, 16, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 22px;
+  font:
+    500 13px/1 system-ui,
+    sans-serif;
+  opacity: 0.35;
+  transition: opacity 120ms ease-out;
+}
+.walk-hud .pause.shown {
+  display: flex;
+}
+.walk-hud .pause:hover,
+.walk-hud .pause:focus-visible {
+  opacity: 1;
+}
+.walk-hud .pause:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.7);
+  outline-offset: 3px;
+}
+.walk-hud .pause svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+#stick {
+  position: absolute;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  background: radial-gradient(circle, rgba(16, 16, 20, 0.55) 0%, rgba(16, 16, 20, 0.3) 62%, rgba(16, 16, 20, 0) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  opacity: 0.55;
+  transition:
+    opacity 180ms ease-out,
+    border-color 180ms ease-out,
+    box-shadow 180ms ease-out;
+}
+#stick.live {
+  opacity: 1;
+  border-color: rgba(255, 255, 255, 0.4);
+  transition:
+    opacity 120ms ease-out,
+    border-color 120ms ease-out;
+}
+/* Sprinting (double-tap and hold): the ring lights with the mist-light the
+     landing's tagline wears, so a sprint that took is visible at a glance. */
+#stick.sprint {
+  border-color: #dbe2e2;
+  box-shadow:
+    0 0 18px rgba(198, 222, 222, 0.45),
+    inset 0 0 22px rgba(198, 222, 222, 0.18);
+}
+#stick .notch {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 1px;
+}
+#stick .notch.n,
+#stick .notch.s {
+  left: 50%;
+  width: 2px;
+  height: 8px;
+  margin-left: -1px;
+}
+#stick .notch.e,
+#stick .notch.w {
+  top: 50%;
+  width: 8px;
+  height: 2px;
+  margin-top: -1px;
+}
+#stick .notch.n {
+  top: 5px;
+}
+#stick .notch.s {
+  bottom: 5px;
+}
+#stick .notch.e {
+  right: 5px;
+}
+#stick .notch.w {
+  left: 5px;
+}
+#stick .thumb {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin: -28px 0 0 -28px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 36% 30%, rgba(255, 255, 255, 0.24) 0%, rgba(16, 16, 20, 0.9) 62%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.55),
+    0 0 12px rgba(198, 222, 222, 0.2);
+  transition:
+    transform 180ms cubic-bezier(0.2, 1.4, 0.4, 1),
+    box-shadow 120ms ease-out;
+}
+#stick.live .thumb {
+  transition: box-shadow 120ms ease-out;
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.6),
+    0 0 16px rgba(198, 222, 222, 0.45);
+}
+#hud {
+  z-index: 4;
+  pointer-events: none;
+  color: #fff7de;
+  text-shadow:
+    0 1px 4px black,
+    0 0 9px #000;
+  font: 500 clamp(13px, 1.5vw, 16px)/1.4 system-ui;
+  text-align: center;
+}
+#bearing {
+  display: block;
+  margin: auto;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  text-shadow: inherit;
+}
+#needle {
+  display: block;
+  margin: calc(18px + env(safe-area-inset-top)) auto 8px;
+  width: 24px;
+  height: 24px;
+  font: 23px/24px system-ui;
+}
+#needle[hidden] {
+  display: block !important;
+  visibility: hidden;
+}
+#place {
+  display: block;
+  margin: 0 auto 9px;
+  font: 600 11px/1.2 system-ui;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+#hint {
+  max-width: min(74%, 36em);
+  margin: auto;
+  text-wrap: balance;
+}
+#moves {
+  position: absolute;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  left: calc(14px + env(safe-area-inset-left));
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+#moves .horn {
+  position: static;
+}
+.walk-hud .line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  border: none;
+}
+#interact {
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: none;
+  min-height: 44px;
+}
+#thought:not(:empty) {
+  opacity: 1;
+}
+.walk-hud .heards {
+  width: 70%;
+  text-wrap: balance;
+}
+#stick {
+  display: none;
+}
+.touching #stick {
+  display: block;
+}
+.touching #moves {
+  left: calc(154px + env(safe-area-inset-left));
+}
+.touching .walk-hud .key,
+.touching .mute .key {
+  display: none;
+}
+.touching #hud .horn,
+.touching #pause,
+.touching .mute.keyed {
+  padding: 0;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  backdrop-filter: blur(4px);
+}
+.touching #hud .horn.held {
+  transform: scale(0.92);
+  background: #ffffff2e;
+}
+.touching .walk-hud .heards {
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  left: max(50%, calc(210px + (100% - 210px) / 2));
+  width: calc(100% - 228px);
+}
+@media (max-width: 760px) {
+  #place,
+  #hint {
+    max-width: calc(100vw - 214px);
+    white-space: normal;
+    text-wrap: balance;
+  }
+  #place {
+    min-width: 112px;
+  }
+  #hint {
+    min-width: 52vw;
+  }
+  #bearing {
+    max-width: 58vw;
+  }
+  .touching .walk-hud .heards {
+    bottom: calc(156px + env(safe-area-inset-bottom));
+    left: 50%;
+    width: 85%;
+  }
+  .touching .walk-hud .prompt.mine-line:not(:empty) {
+    bottom: calc(225px + env(safe-area-inset-bottom));
+    max-width: 88%;
+  }
+}
+@media (max-height: 530px) {
+  #needle {
+    margin-block: 8px 4px;
+  }
+  #hint {
+    max-width: 51vw;
+  }
+  .walk-hud .heards,
+  .touching .walk-hud .heards {
+    bottom: 6%;
+    left: 56%;
+    width: 52%;
+  }
+  .walk-hud .prompt.mine-line:not(:empty),
+  .touching .walk-hud .prompt.mine-line:not(:empty) {
+    bottom: 26%;
+    max-width: 55%;
+  }
+  .touching .walk-hud .prompt.mine-line:not(:empty) {
+    left: 140px;
+  }
+}
+#veil.grasp {
+  background: radial-gradient(ellipse at center, rgba(1, 2, 6, 0.24), rgba(0, 1, 5, 0.83) 47%, black 80%);
+}

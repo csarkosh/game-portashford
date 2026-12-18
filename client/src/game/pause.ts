@@ -72,6 +72,20 @@ body .pausemenu .page button:is(:hover,:focus-visible):enabled {
   background: #fff8e7; color: var(--ink); box-shadow: none; transform: none;
 }
 body .pausemenu .page button:active:enabled { transform: scale(.98); background: #d4c7ac; }
+body .pausemenu .page.settings button {
+  color: var(--episode-button-text, var(--paper));
+}
+body .pausemenu .page.settings button:is(:first-of-type,.apply):enabled {
+  background: var(--episode-action, var(--paper));
+  color: var(--episode-button-text, var(--ink));
+}
+body .pausemenu .page.settings button:is(:hover,:focus-visible):enabled {
+  background: var(--episode-action-hover, #fff8e7);
+  color: var(--episode-button-text, var(--ink));
+}
+body .pausemenu .page.settings button:active:enabled {
+  background: var(--episode-action-press, #d4c7ac);
+}
 body .pausemenu .panel .page.settings {
   inset: 0; width: 100%; height: 100%; max-width: none; background: rgba(9,14,16,.94); gap: 0;
   padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left));

@@ -358,6 +358,20 @@ export const OPENING_STYLE = `
     height: 100%; background: ${TITLE_CREAM};
     transform-origin: left center; transform: scaleX(0); transition: transform 0.3s linear;
   }
+  .opening-stages .opening-readout { min-width: min(26rem, calc(100vw - 32px)); }
+  .opening-line .opening-phase {
+    grid-column: 2 / -1; width: 100%; height: 2px; margin: 0.05rem 0 0.45rem;
+    border: 0; appearance: none; color: ${TITLE_CREAM}; background: #ede4cc33;
+  }
+  .opening-phase::-webkit-progress-bar { background: transparent; }
+  .opening-phase::-webkit-progress-value { background: ${TITLE_CREAM}; }
+  .opening-phase::-moz-progress-bar { background: ${TITLE_CREAM}; }
+  .opening-live { background: rgba(0, 0, 0, .35); }
+  .opening-failure {
+    position: absolute; top: 43%; left: 50%; translate: -50% 0; max-width: 84vw; width: max-content;
+    margin: 0; padding: 1rem 1.4rem; color: ${TITLE_CREAM}; background: #101014e8; text-align: center;
+  }
+  .opening.failed .opening-readout { visibility: hidden; }
   @media (max-width: 480px) {
     .opening-readout { font-size: 0.8rem; right: 16px; }
     .opening-line { grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: 0.5rem; }

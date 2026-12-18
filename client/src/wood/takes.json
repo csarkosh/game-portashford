@@ -1,0 +1,167 @@
+{
+  "arrival": {
+    "text": "I need to answer the phone.",
+    "start": 0.25,
+    "duration": 1.437125
+  },
+  "repairNext1": {
+    "text": "Fixed. Now let's do the next.",
+    "start": 1.937125,
+    "duration": 2.454083333333333
+  },
+  "repairNext2": {
+    "text": "That one's back on. On to the next.",
+    "start": 4.641208333333333,
+    "duration": 2.714166666666667
+  },
+  "repairNext3": {
+    "text": "There we go. Time for the next one.",
+    "start": 7.605375,
+    "duration": 2.3005
+  },
+  "repairFinal1": {
+    "text": "All done. Let's go try the phone now.",
+    "start": 10.155875,
+    "duration": 2.504125
+  },
+  "repairFinal2": {
+    "text": "That's the last one. Back to the phone.",
+    "start": 12.91,
+    "duration": 2.5010416666666666
+  },
+  "repairFinal3": {
+    "text": "Power's back. Let's see if the phone works.",
+    "start": 15.661041666666666,
+    "duration": 3.651625
+  },
+  "phoneReminder1": {
+    "text": "It's still ringing. I should pick up.",
+    "start": 19.562666666666665,
+    "duration": 2.4572083333333334
+  },
+  "phoneReminder2": {
+    "text": "Whoever it is, they're still waiting.",
+    "start": 22.269875,
+    "duration": 2.2095
+  },
+  "phoneReminder3": {
+    "text": "Come on. Just answer it.",
+    "start": 24.729375,
+    "duration": 1.9083333333333334
+  },
+  "phoneHello": {
+    "text": "Hello..? Anyone there?",
+    "start": 26.887708333333332,
+    "duration": 1.746
+  },
+  "phonePower": {
+    "text": "Looks like the power's out. I'll need to restore it.",
+    "start": 28.883708333333335,
+    "duration": 3.119291666666667
+  },
+  "offTrack1": {
+    "text": "This isn't the way.",
+    "start": 32.253,
+    "duration": 1.55425
+  },
+  "offTrack2": {
+    "text": "I got turned around. I should head back.",
+    "start": 34.05725,
+    "duration": 2.6027916666666666
+  },
+  "offTrack3": {
+    "text": "Come on. Back toward the repair site.",
+    "start": 36.910041666666665,
+    "duration": 2.877125
+  },
+  "millLocked": {
+    "text": "I need to get in.",
+    "start": 40.037166666666664,
+    "duration": 1.0883333333333334
+  },
+  "yardLocked": {
+    "text": "How can I get in?",
+    "start": 41.3755,
+    "duration": 1.5334166666666667
+  },
+  "wellLocked": {
+    "text": "I'll get in.",
+    "start": 43.15891666666667,
+    "duration": 0.7914583333333334
+  },
+  "mill": {
+    "text": "I’d promised I’d be there.",
+    "start": 44.200375,
+    "duration": 1.5050416666666666
+  },
+  "churchyard": {
+    "text": "I've missed so much.",
+    "start": 45.955416666666665,
+    "duration": 1.3052916666666667
+  },
+  "well": {
+    "text": "They said they'd wait for me.",
+    "start": 47.51070833333333,
+    "duration": 1.277875
+  },
+  "return": {
+    "text": "It’s still ringing. I have to answer.",
+    "start": 49.038583333333335,
+    "duration": 2.666375
+  },
+  "answer": {
+    "text": "We were worried about you.",
+    "start": 51.95495833333333,
+    "duration": 1.6557916666666668
+  },
+  "church": {
+    "text": "Me? I've been good. I'm nearby.",
+    "start": 53.86075,
+    "duration": 3.0814166666666667
+  },
+  "apology": {
+    "text": "I'm sorry I left.",
+    "start": 57.192166666666665,
+    "duration": 1.220875
+  },
+  "piano": {
+    "text": "We could’ve used your hand.",
+    "start": 58.663041666666665,
+    "duration": 2.1763333333333335
+  },
+  "home": {
+    "text": "I'm here now. Can I come over?",
+    "start": 61.089375,
+    "duration": 2.233875
+  },
+  "door": {
+    "text": "We’re where we've always been.",
+    "start": 63.57325,
+    "duration": 1.8992916666666666
+  },
+  "key": {
+    "text": "You're always welcome.",
+    "start": 65.72254166666667,
+    "duration": 1.2346666666666666
+  },
+  "shadow1": {
+    "text": "You promised.",
+    "start": 67.60720833333333,
+    "duration": 1.1005416666666668
+  },
+  "shadow2": {
+    "text": "Still waiting.",
+    "start": 69.35775,
+    "duration": 1.0707083333333334
+  },
+  "shadow3": {
+    "text": "You left us.",
+    "start": 71.07845833333333,
+    "duration": 1.1224166666666666
+  },
+  "shadow4": {
+    "text": "Stay a little longer.",
+    "start": 72.850875,
+    "duration": 1.3750416666666667
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "rewrites": [{ "source": "/redhunt/**", "destination": "/redhunt/index.html" }],
+  "headers": [
+    {
+      "source": "/redhunt/assets/**",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/redhunt/sw.js",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+    }
+  ]
+}

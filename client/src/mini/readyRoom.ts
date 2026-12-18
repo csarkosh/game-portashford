@@ -1,3 +1,4 @@
+import type { Direction } from "./carousel.js";
 import { sanitiseName } from "@csarkosh/engine/net/lobby";
 import { isValidLobbyId } from "@csarkosh/engine/game/router";
 import type { Transport } from "@csarkosh/engine/net/transport";
@@ -20,18 +21,35 @@ export function invitationOf(value: string): string | null {
 // The first hello can precede the other side installing its handler. Each
 // hello therefore gets one reply, even if we already know the other name.
 export function readyRoom(wire: Transport, host: boolean, initial: string,
-  member: (name: string) => void, launch: (self: string, other: string) => void) {
+  member: (name: string) => void, launch: (self: string, other: string) => void,
+  navigate?: (dir: Direction) => void) {
   let self = sanitiseName(initial), other = "", started = false, requested = false;
   const send = (value: string) => wire.sendEvent(new TextEncoder().encode(value).buffer);
+  let leaving = false;
+  function move(dir: Direction) {
+    if (!navigate || !wire.open || started || leaving || !other) return;
+    send((host ? "move:" : "request:") + dir);
+    if (host) {
+      leaving = true;
+      navigate(dir);
+    }
+  }
   const start = () => {
-    if (started || !other || !wire.open) return;
+    if (leaving || started || !other || !wire.open) return;
     started = true;
     if (host) send("start");
     launch(self, other);
   };
   wire.onEvent(data => {
-    if (started || data.byteLength > 128) return;
+    if (leaving || started || data.byteLength > 128) return;
     const message = new TextDecoder().decode(data);
+    if (other && navigate) {
+      if (host && (message === "request:1" || message === "request:-1")) return move(message === "request:1" ? 1 : -1);
+      if (!host && (message === "move:1" || message === "move:-1")) {
+        leaving = true;
+        return navigate(message === "move:1" ? 1 : -1);
+      }
+    }
     if (message === "start" && !host) return start();
     if (!message.startsWith("hello") && !message.startsWith("name:")) return;
     if (message.startsWith("hello")) send("name:" + self);
@@ -44,6 +62,7 @@ export function readyRoom(wire: Transport, host: boolean, initial: string,
   });
   send("hello" + self);
   return {
+    move,
     start: () => { if (host) { requested = true; start(); } },
     rename(name: string) {
       self = sanitiseName(name);

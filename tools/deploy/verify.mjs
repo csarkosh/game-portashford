@@ -18,17 +18,18 @@ import {
   isNoCache, loadFileProblems, loadFileSample, loadListAddress, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
 } from './lib/verifyChecks.mjs';
 
+const redhunt = process.argv[2] === "--redhunt";
 const ascent = process.argv[2] === "--ascent";
 const below = process.argv[2] === "--downbelow";
-const args = parseVerifyArgs(process.argv.slice(ascent || below ? 3 : 2));
+const args = parseVerifyArgs(process.argv.slice(ascent || below || redhunt ? 3 : 2));
 if ('error' in args) {
   console.error(`\n✗ ${args.error}. ${VERIFY_USAGE}\n`);
   process.exit(1);
 }
 
 const prod = production();
-if (ascent || below) {
-  prod.site_url = new URL(ascent ? '/ascentfromdarkness' : '/downbelow', prod.site_url).href;
+if (redhunt || ascent || below) {
+  prod.site_url = redhunt ? 'https://game.csarko.sh/redhunt' : new URL(ascent ? '/ascentfromdarkness' : '/downbelow', prod.site_url).href;
   delete prod.signaling_url;
 }
 const siteUrl = checkedBase(prod.site_url, args.base);
@@ -55,7 +56,7 @@ async function verify() {
   check(page.status === 200, `${pageUrl} answers 200`, `got ${page.status}`);
   const html = page.status === 200 ? await page.text() : '';
   check(isHtml(page), 'the page is HTML', `content-type: ${type(page)}`);
-  const title = ascent ? "The Ascent from Darkness" : below ? "There's something down below" : TITLE;
+  const title = redhunt ? "The Red Hunt" : ascent ? "The Ascent from Darkness" : below ? "There's something down below" : TITLE;
   check(pageTitle(html) === title, `the page's title is ${title}`, `title was ${JSON.stringify(pageTitle(html))}`);
   check(isNoCache(page.headers.get('cache-control')), 'the page is not cached', `cache-control: ${page.headers.get('cache-control')}`);
 

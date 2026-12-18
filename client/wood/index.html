@@ -1,0 +1,68 @@
+<!doctype html>
+<html class="downbelow wood" lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+    <meta name="theme-color" content="#060d10" />
+    <meta name="description" content="A Port Ashford horror episode about regret, change and finding your way back to family." />
+    <title>The Red Hunt</title>
+    <style>
+      body {
+        margin: 0;
+        background: #060d10;
+        color: ivory;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="world" aria-label="The forest around the old church"></canvas>
+    <main class="episode-title live-title" id="menu">
+      <div class="landing" id="title-layout">
+        <section class="panel home" id="title-home">
+          <header class="episode-heading">
+            <p class="episode-series">Port Ashford</p>
+            <h1><span class="title-lead">The Red</span><span class="title-name">Hunt</span></h1>
+          </header>
+          <section class="flashing" aria-label="Warning">
+            <span class="sign" aria-hidden="true">⚠︎</span>
+            <div>
+              <h2>Warning</h2>
+              <p>This game contains flashing images, sudden sounds, and horror imagery.</p>
+              <label><input type="checkbox" id="calm" /> Play without flashing</label>
+            </div>
+          </section>
+          <nav class="controls">
+            <button type="button" id="start">New Game</button>
+            <button type="button" class="secondary" id="settings">Settings</button>
+            <button type="button" class="secondary" id="credits">Credits</button>
+          </nav>
+        </section>
+        <section class="panel settings" id="title-settings" inert></section>
+        <section class="panel credits" id="title-credits" inert></section>
+      </div>
+    </main>
+    <div id="veil"></div>
+    <div id="hud" class="walk-hud" hidden>
+      <div id="readout">
+        <button id="bearing" aria-label="Cycle destination" aria-keyshortcuts="Q">
+          <span id="needle">↑</span><span id="place"></span>
+        </button>
+        <div id="hint" role="status"></div>
+      </div>
+      <button id="pause" class="pause shown" aria-label="Pause" aria-keyshortcuts="Escape"><span class="key">Esc</span></button>
+      <div id="moves">
+        <button id="sprint" class="horn shown" aria-label="Hold to run" aria-keyshortcuts="Shift"><span class="key">Shift</span></button>
+        <button id="lower" class="horn shown" aria-label="Crouch" aria-keyshortcuts="C"><span class="key">C</span></button>
+      </div>
+      <div id="stick"><i class="thumb"></i><i class="notch n"></i><i class="notch w"></i><i class="notch e"></i><i class="notch s"></i></div>
+      <button id="interact" class="line prompt pressable mine-line" hidden></button>
+      <div id="escape" class="line prompt mine-line danger" role="alert" hidden></div>
+      <div class="heards"><div id="thought" class="heard" role="status"></div></div>
+    </div>
+    <div id="wood-pause"></div>
+    <section class="db-screen db-win" id="thanks" hidden>
+      <div class="db-card"><p>Thanks for playing</p></div>
+    </section>
+    <script type="module" src="../src/wood/main.ts"></script>
+  </body>
+</html>

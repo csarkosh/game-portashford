@@ -4,7 +4,7 @@ import { pageStorage } from "@csarkosh/engine/game/tierChoice";
 
 // The title can be the entire visit. Share a page id with the shell when
 // play starts without downloading the engine or installing two error hooks.
-const title = import.meta.env.BASE_URL === "/ascentfromdarkness/" ? "ascentfromdarkness" : "downbelow";
+const title = import.meta.env.BASE_URL === "/redhunt/" ? "redhunt" : import.meta.env.BASE_URL === "/ascentfromdarkness/" ? "ascentfromdarkness" : "downbelow";
 let current: Telemetry | undefined;
 let sid = "";
 let pair: { host: boolean; lobby: string; closed: boolean } | undefined;
