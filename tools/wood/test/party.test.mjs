@@ -1,17 +1,17 @@
 import { expect, it } from "vitest";
 import { Hunt } from "../../../client/src/wood/hunt.ts";
-import { WoodPair } from "../../../client/src/wood/pair.ts";
+import { WoodPair, encodeBeat, decodeBeat } from "../../../client/src/wood/pair.ts";
 
 function link() {
-  const packets = [];
+  const packets = [], events = [];
   const wire = {
     open: true, close() { this.open = false; },
     onEvent(fn) { this.event = fn; },
     onState(fn) { this.state = fn; },
     sendState(value) { packets.push(value); },
-    sendEvent(value) { this.last = value; },
+    sendEvent(value) { this.last = value; events.push(value); },
   };
-  return { wire, packets, pair: new WoodPair(wire, true, 19, "lobby") };
+  return { wire, packets, events, pair: new WoodPair(wire, true, 19, "lobby") };
 }
 
 it("combines concurrent repairs without transferring the other player's checkpoint", () => {
@@ -57,4 +57,108 @@ it("keeps newer motion, rejects malformed progress and shares the first phone pi
   a.pair.update(h,115,1,0);
   expect(h.read).toBe(true);
   expect(h.selected).toBeGreaterThanOrEqual(0);
+});
+
+const outside = { x: 0, z: -19 };
+const idle = { forward: 0, right: 0, yaw: 0, sprint: false, held: false };
+function two() {
+  const a = link(), b = link();
+  const h = new Hunt({ seed: 19, read: true, lit: 0, last: -1 }), g = new Hunt({ seed: 19, read: true, lit: 0, last: -1 });
+  h.player = { ...outside }; g.player = { x: 5, z: -19 };
+  let now = 0;
+  const pump = (seconds) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      now += 1000 / 60;
+      for (const x of [h, g]) x.tick(1 / 60, { forward: 0, right: 0, yaw: 0, sprint: false, held: false });
+      a.pair.update(h, now, 0, 0); b.pair.update(g, now, 0, 0);
+      for (const e of a.events.splice(0)) b.wire.event(e);
+      for (const e of b.events.splice(0)) a.wire.event(e);
+      for (const s of a.packets.splice(0)) b.wire.state(s);
+      for (const s of b.packets.splice(0)) a.wire.state(s);
+    }
+  };
+  return { a, b, h, g, pump };
+}
+
+it("a beat survives the wire and malformed ones are dropped", () => {
+  const beat = { step: 7, phase: "hunt", script: true, real: true, seconds: 60 };
+  expect(decodeBeat(encodeBeat(beat))).toEqual(beat);
+  expect(encodeBeat(beat).byteLength).toBe(8);
+  const bad = new DataView(encodeBeat(beat)); bad.setUint8(2, 3);
+  expect(decodeBeat(bad.buffer)).toBeNull();
+  bad.setUint8(2, 2); bad.setFloat32(4, 111);
+  expect(decodeBeat(bad.buffer)).toBeNull();
+});
+it("both players get the groan, the toll and the clearing together, each with their own pursuers", () => {
+  const { h, g, pump } = two();
+  h.tollIn(1); pump(0.2);
+  expect(g.warned).toBe(true); expect(g.step).toBe(h.step);
+  pump(1); expect(h.active).toBe(true); expect(g.active).toBe(true);
+  expect(g.monsters).toHaveLength(1); expect(g.monsters[0]).not.toBe(h.monsters[0]);
+  expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.1);
+  h.tollIn(0.05); pump(0.2);
+  expect(h.active).toBe(false); expect(g.active).toBe(false); expect(g.crowd).toHaveLength(0);
+  expect(g.step).toBe(h.step); expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.1);
+});
+it("a partner's splice hunts both, and a repair arriving alone hunts nobody", () => {
+  const { h, g, pump } = two();
+  h.stages[0] = h.end(0) - 1; h.player = { x: 32, z: -7 };
+  for (let i = 0; i < 54; i++) h.tick(1 / 60, { forward: 0, right: 0, yaw: 0, sprint: false, held: true });
+  expect(h.complete(0)).toBe(true);
+  pump(0.1); expect(g.complete(0)).toBe(true); expect(g.kind).toBe("script");
+  pump(4.7); expect(g.active).toBe(true); expect(h.active).toBe(true);
+  const lone = new Hunt({ seed: 19, read: true, lit: 0, last: -1 });
+  lone.shareRepairs({ read: true, gates: 0, stages: [4, 0, 0], won: false });
+  expect(lone.complete(0)).toBe(true); expect(lone.kind).toBe("roam");
+  for (let i = 0; i < 360; i++) lone.tick(1 / 60, { forward: 0, right: 0, yaw: 0, sprint: false, held: false });
+  expect(lone.active).toBe(false);
+});
+it("a scripted hunt waits for both players, and the timer runs while either is outside", () => {
+  const { h, g, pump } = two();
+  h.player = { x: 0, z: -5 }; pump(0.1);
+  const left = h.remaining; pump(2);
+  expect(h.remaining).toBeCloseTo(left - 2, 1);        // g is still outside
+  h.tollIn(0.05); pump(0.1); h.kind = "script"; g.kind = "script";
+  pump(1); expect(h.active).toBe(true);                // h is home, g is not
+  g.player = { x: 3, z: -5 }; pump(0.2);
+  expect(h.active).toBe(false); expect(g.active).toBe(false);
+});
+it("a silent partner cannot hold a scripted hunt open", () => {
+  const { a, h, pump } = two();
+  pump(0.1); expect(h.partner).not.toBeNull();          // g is outside and has been heard from
+  let now = 1e6;                                         // g falls silent: only h's side runs from here
+  const alone = (seconds) => { for (let i = 0; i < Math.round(seconds * 60); i++) { now += 1000 / 60; h.tick(1 / 60, idle); a.pair.update(h, now, 0, 0); } };
+  alone(0.1); expect(h.partner).toBeNull();              // nothing heard for over 2 s
+  h.tollIn(0.02); alone(0.05); h.kind = "script"; expect(h.active).toBe(true);
+  h.player = { x: 0, z: -5 }; alone(0.05);
+  expect(h.active).toBe(false);
+});
+it("crossing beats settle on one step", () => {
+  const { h, g, pump } = two();
+  h.tollIn(0.5); g.tollIn(0.5); pump(1);
+  expect(h.active).toBe(true); expect(g.active).toBe(true); expect(h.step).toBe(g.step);
+  expect(h.cues.filter((c) => c === "toll")).toHaveLength(1); expect(g.cues.filter((c) => c === "toll")).toHaveLength(1);
+});
+it("a caught partner returns into the hunt still running", () => {
+  const { h, g, pump } = two();
+  h.tollIn(0.05); pump(0.3); expect(g.active).toBe(true); expect(g.paired).toBe(true);
+  g.phase = "caught"; pump(1);
+  const back = g.restart();
+  expect(back.paired).toBe(true); expect(back.step).toBe(g.step); expect(back.monsters).toHaveLength(0);
+  back.tick(1 / 60, idle);
+  expect(back.active).toBe(true); expect(back.monsters).toHaveLength(1);
+});
+
+it("step moves only when a beat is recorded, and only a paired save carries the director", () => {
+  const h = new Hunt({ seed: 19, read: true, lit: 0, last: -1 });
+  h.player = { ...outside };
+  expect(h.save.director).toBeUndefined();
+  h.tollIn(3);
+  expect(h.step).toBe(1); expect(h.takeBeat()).toEqual({ step: 1, phase: "warn", script: false, real: true, seconds: 3 });
+  expect(h.takeBeat()).toBeNull();
+  for (let i = 0; i < 60; i++) h.tick(1 / 60, idle);   // crosses 2.65 s inside a committed countdown
+  expect(h.step).toBe(1); expect(h.takeBeat()).toBeNull();
+  h.paired = true;
+  expect(h.save.director).toMatchObject({ step: 1, active: false, kind: "roam" });
+  expect(new Hunt(h.save).paired).toBe(true);
 });

@@ -10,6 +10,16 @@ export type Save = {
   gates?: number;
   checkpoint?: Point;
   seen?: number;
+  director?: {
+    step: number;
+    active: boolean;
+    kind: "roam" | "script";
+    remaining: number;
+    real: boolean;
+    lastThird: number;
+    lastFalse: boolean;
+    lastEcho: boolean;
+  };
 };
 export const tools = ["block and tackle", "bolt cutters", "valve handle"];
 export const entrances = [

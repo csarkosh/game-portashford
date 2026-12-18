@@ -14,7 +14,7 @@ import {
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
-import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, type Third } from "./director.js";
+import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, thirdOf, type Beat, type Third } from "./director.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -105,7 +105,9 @@ export class Hunt extends Lines {
   cycle = 0;
   remaining = 36;
   kind: "roam" | "script" = "roam"; // which sort of hunt is running or pending
-  step = 0; // groans + tolls + clearings so far
+  step = 0; // beats recorded so far: committed warnings, tolls and clearings (a settled false groan is a clearing)
+  paired = false; // a partner's wire is open; set by WoodPair
+  partner: Point | null = null; // the partner's place if heard from in the last 2 s
   // The director's bookkeeping, kept together so a shared session can save and restore it.
   private armed = false; // idle until the receiver is first lifted
   private everywhere = false; // a forced change counts down on church ground too
@@ -114,6 +116,11 @@ export class Hunt extends Lines {
   private lastFalse = false;
   private lastEcho = false;
   private lastLength = Infinity;
+  private committed = false; // a toll is already committed for this countdown, so its groan records nothing
+  private resumeHunt = false; // a restored hunt that is on starts its pursuers at the first tick
+  private heading = 0;
+  private moving = false;
+  private outbox: Beat | null = null;
   private groaned = false; // the first groan has happened
   private realGroan = true; // the groan now sounding ends in a toll (or a clearing)
   sinceRing = 99;
@@ -158,7 +165,24 @@ export class Hunt extends Lines {
   constructor(save: Save = initial) {
     super(save);
     this.player = save.checkpoint ? { ...save.checkpoint } : { ...start };
-    if (this.read) this.arm();
+    const d = save.director;
+    if (d) {
+      this.paired = true;
+      this.step = d.step;
+      this.active = d.active;
+      this.kind = d.kind;
+      this.remaining = d.remaining;
+      this.realGroan = d.real;
+      this.lastThird = d.lastThird as Third | -1;
+      this.lastFalse = d.lastFalse;
+      this.lastEcho = d.lastEcho;
+      this.armed = true;
+      this.groaned = d.step > 0;
+      this.everywhere = d.active;
+      this.lastLength = d.active ? d.remaining : Infinity;
+      this.committed = !d.active && d.remaining <= groan;
+      this.resumeHunt = d.active;
+    } else if (this.read) this.arm();
     this.chooseNearest();
     if (!this.read || this.lit === 7) this.nextRing = 0.65;
     this.returnThought = this.lit === 7;
@@ -183,6 +207,21 @@ export class Hunt extends Lines {
   }
   restart() {
     return new Hunt(this.save);
+  }
+  override get save(): Save {
+    const s = super.save;
+    if (this.paired)
+      s.director = {
+        step: this.step,
+        active: this.active,
+        kind: this.kind,
+        remaining: this.remaining,
+        real: this.realGroan,
+        lastThird: this.lastThird,
+        lastFalse: this.lastFalse,
+        lastEcho: this.lastEcho,
+      };
+    return s;
   }
   get count() {
     return (this.lit & 1) + ((this.lit >> 1) & 1) + ((this.lit >> 2) & 1);
@@ -498,6 +537,11 @@ export class Hunt extends Lines {
   // Force the next change after `seconds`, counting everywhere. `real` false makes it a groan that settles.
   tollIn(seconds: number, real = true) {
     this.armed = true;
+    if (!this.active && !this.committed) {
+      this.committed = true;
+      this.step++;
+      this.put("warn", seconds, real);
+    }
     this.remaining = seconds;
     this.everywhere = true;
     // A forced value belongs to the groan this call decides: one already sounding takes it now,
@@ -516,64 +560,147 @@ export class Hunt extends Lines {
       // Already hunting: the same hunt becomes the scripted one, with no second toll.
       this.warned = false;
       this.remaining = scriptCap;
+      this.step++;
+      this.put("hunt", scriptCap, true);
     } else if (this.warned) {
       // A groan already sounding, real or false, becomes real and keeps its own toll.
       this.realGroan = true;
       this.pendingReal = null;
+      this.lastFalse = false;
+      this.step++;
+      this.put("warn", this.remaining, true);
     } else {
       this.phoneRingStarted = this.time;
       this.cues.push("phone");
       this.remaining = ringLead + groan;
       this.pendingReal = true;
+      this.committed = true;
+      this.step++;
+      this.put("warn", this.remaining, true);
+    }
+  }
+  private put(phase: Beat["phase"], seconds: number, real: boolean) {
+    this.outbox = { step: this.step, phase, script: this.kind === "script", real, seconds };
+  }
+  // The newest beat not yet sent, then null until the next change.
+  takeBeat(): Beat | null {
+    const beat = this.outbox;
+    this.outbox = null;
+    return beat;
+  }
+  private clearHunt() {
+    this.active = false;
+    this.sinceRing = 0;
+    this.cues.push("return");
+    this.kind = "roam";
+    this.exposure = 0;
+    this.pulling = null;
+    this.crowd = [];
+    this.monsters = [];
+  }
+  private toll(seconds: number) {
+    this.active = true;
+    this.warned = false;
+    this.committed = false;
+    this.sinceRing = 0;
+    if (this.lineKind === "filler") this.until = 0;
+    this.remaining = this.lastLength = seconds;
+    this.everywhere = true;
+    this.cues.push("toll");
+    this.startHunt(this.heading, this.moving);
+    this.cycle++;
+  }
+  // Take a partner's beat. Never sent back, and never taken twice.
+  adopt(beat: Beat) {
+    if (beat.step <= this.step || !this.read) return;
+    this.step = beat.step;
+    this.armed = true;
+    this.kind = beat.script ? "script" : "roam";
+    if (beat.phase === "warn") {
+      if (this.active) this.clearHunt();
+      this.everywhere = true;
+      this.committed = true;
+      this.groaned = true;
+      this.lastFalse = !beat.real;
+      this.remaining = beat.seconds;
+      if (this.warned) {
+        this.realGroan = beat.real;
+        this.pendingReal = null;
+      } else this.pendingReal = beat.real;
+      if (beat.script && beat.seconds > groan) {
+        this.phoneRingStarted = this.time;
+        this.cues.push("phone");
+      }
+    } else if (beat.phase === "hunt") {
+      if (this.active) {
+        this.warned = false;
+        this.remaining = this.lastLength = beat.seconds;
+      } else this.toll(beat.seconds);
+    } else {
+      if (this.active) this.clearHunt();
+      this.warned = false;
+      this.committed = false;
+      this.pendingReal = null;
+      this.everywhere = false;
+      this.lastThird = thirdOf(beat.seconds);
+      this.lastEcho = thirdOf(beat.seconds) === -1;
+      this.remaining = beat.seconds;
     }
   }
   private bell(dt: number, yaw: number, moving: boolean) {
     this.sinceRing += dt;
+    this.heading = yaw;
+    this.moving = moving;
     if (!this.armed) {
       if (!this.read) return;
       this.arm();
     }
-    if (this.active || this.warned || this.everywhere || !onChurchGround(this.player)) this.remaining -= dt;
+    if (this.resumeHunt) {
+      this.resumeHunt = false;
+      this.sinceRing = 0;
+      this.startHunt(yaw, moving);
+    }
+    const near = !onChurchGround(this.player) || (this.partner !== null && !onChurchGround(this.partner));
+    if (this.active || this.warned || this.everywhere || near) this.remaining -= dt;
     if (!this.warned && this.remaining <= groan) {
       this.warned = true;
       if (this.active) this.realGroan = true;
-      else {
-        this.realGroan = this.pendingReal ?? !drawFalse(this.seed, this.step, this.lastFalse, !this.groaned);
+      else if (this.committed) {
+        this.realGroan = this.pendingReal ?? this.realGroan;
         this.lastFalse = !this.realGroan;
+      } else {
+        this.realGroan = !drawFalse(this.seed, this.step + 1, this.lastFalse, !this.groaned);
+        this.lastFalse = !this.realGroan;
+        this.committed = true;
+        this.step++;
+        this.put("warn", groan, this.realGroan);
       }
       this.pendingReal = null;
       this.groaned = true;
-      this.step++;
       this.cues.push("chain");
     }
-    if (this.active && this.kind === "script" && onChurchGround(this.player)) this.remaining = 0;
+    if (this.active && this.kind === "script" && onChurchGround(this.player) && (this.partner === null || onChurchGround(this.partner)))
+      this.remaining = 0;
     if (this.remaining > 0) return;
     this.warned = false;
+    this.committed = false;
     if (!this.active && !this.realGroan) {
       // A false groan settles without a toll.
       this.step++;
       this.remaining = this.nextGap(false);
+      this.put("quiet", this.remaining, true);
       return;
     }
-    this.active = !this.active;
-    this.sinceRing = 0;
-    this.step++;
-    if (this.active) {
-      if (this.lineKind === "filler") this.until = 0;
-      this.remaining = this.lastLength =
-        this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, this.count);
-      this.everywhere = true;
-      this.cues.push("toll");
-      this.startHunt(yaw, moving);
-      this.cycle++;
+    if (!this.active) {
+      this.step++;
+      const seconds = this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, this.count);
+      this.put("hunt", seconds, true);
+      this.toll(seconds);
     } else {
+      this.step++;
       this.remaining = this.nextGap(drawEcho(this.seed, this.step, this.count, this.lastLength, this.lastEcho));
-      this.cues.push("return");
-      this.kind = "roam";
-      this.exposure = 0;
-      this.pulling = null;
-      this.crowd = [];
-      this.monsters = [];
+      this.put("quiet", this.remaining, true);
+      this.clearHunt();
     }
   }
   private outsideYards(p: Point) {
