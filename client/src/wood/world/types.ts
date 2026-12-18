@@ -32,18 +32,38 @@ export type Area = {
   tool: ToolId | -1;
   puzzle: Puzzle;
 };
+export type PathTheme = Theme | "road";
+export type PathKind = "main" | "braid" | "link" | "spur" | "shortcut" | "road";
+export type Path = {
+  id: number; // its index in world.paths
+  kind: PathKind;
+  theme: PathTheme; // the site it leads to; "road" for the way in from the trailhead
+  site: number; // the area index the theme comes from, -1 for the road
+  line: Point[]; // centre line, consecutive points at most 3 m apart, from junction `from` to junction `to`
+  from: number; // junction id
+  to: number; // junction id
+  length: number; // summed length of `line`
+};
+export type JunctionKind = "glade" | "fork" | "clearing" | "entrance" | "shortcut" | "end" | "trailhead";
+export type Junction = { id: number; kind: JunctionKind; at: Point; r: number }; // r: radius of open ground here
+export type Mark = { at: Point; path: number; theme: PathTheme; kind: 0 | 1 | 2 | 3; side: -1 | 1 }; // a waymark beside a path
 export type Gate = { at: Point; half: number };
 export type World = {
   gen: number;
   seed: number;
-  radius: number;
+  radius: number; // the farthest point of anything from the tower, and 10 m
+  glade: number; // radius of the open ground round the church, from the tower
+  half: number; // a path's half-width
   tower: Point;
   wall: number; // churchGround
-  gates: [Gate, Gate, Gate]; // church gate i faces area i's trail
+  gates: [Gate, Gate, Gate]; // church gate i faces the mouth of main path i
   start: Point; // the trailhead
   areas: [Area, Area, Area];
   barred: 0 | 1 | 2;
-  trails: Point[][]; // trailhead to a church gate; church gate i to area i; then between neighbouring areas
+  trails: Point[][]; // trailhead to a church gate; church gate i along main path i to area i; then every other path
+  paths: Path[];
+  junctions: Junction[];
+  marks: Mark[];
   poles: Point[][]; // run i: from church gate i to area i's break, nearest the church first
   trees: Solid[];
 };

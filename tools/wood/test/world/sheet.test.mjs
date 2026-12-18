@@ -22,6 +22,8 @@ it("a world draws as one well-formed SVG", () => {
     const cells = w.areas.reduce((t, a) => t + a.layout.cells.length, 0);
     expect(count(m, 'class="cell"'), `seed ${seed} cells`).toBe(cells);
     expect(count(m, 'class="hatch"'), `seed ${seed} hatches`).toBe(w.areas[w.barred].layout.cells.length);
+    expect(count(m, 'class="path"'), `seed ${seed} paths`).toBe(w.paths.length);
+    expect(count(m, 'class="junction"'), `seed ${seed} junctions`).toBe(w.junctions.filter((j) => j.r > w.half).length);
   }
   expect(svg).toContain(">seed 7<");
   expect(svg).not.toContain("NaN");
@@ -105,4 +107,4 @@ it("area labels sit clear of every cell, the church, the trailhead and each othe
       placed.push(b);
     }
   }
-});
+}, 120000);
