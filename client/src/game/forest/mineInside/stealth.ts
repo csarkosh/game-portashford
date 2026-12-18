@@ -2,7 +2,7 @@ import { Search, inHall } from "./search.js";
 import { HUNT_EDGE } from "../../../sim/forest/hunt.js";
 import { EYES } from "./stature.js";
 import { MINE_WORDS } from "./words.js";
-import { GUARD_OFFSETS, type Descent, type GuardPost, type Vault } from "../../../sim/forest/descent.js";
+import { GUARD_OFFSETS, type Descent, type GuardPost, type StopBlock, type Vault } from "../../../sim/forest/descent.js";
 
 export const STAND = 0,
   CROUCH = 1,
@@ -15,6 +15,7 @@ export const SNEAK = {
   sprintHeld: false,
   drop: 0,
   under: false,
+  lowTimber: false,
   pressed: -1,
   source: 0,
   held: false,
@@ -60,6 +61,8 @@ export function resetSneak(work?: Descent): void {
   SNEAK.sprintHeld = false;
   SNEAK.enabled = SNEAK.under = SNEAK.blocked = SNEAK.departing = SNEAK.warning = false;
   SNEAK.room = -1;
+  SNEAK.lowTimber = false;
+  if(work?.opening) for(const b of [work.opening.timber,work.opening.collapse]) b.y1=b.y0+3;
   SNEAK.interrupted = SNEAK.seen = SNEAK.hidden = SNEAK.resting = false;
   SNEAK.aim = SNEAK.hold = SNEAK.recoil = SNEAK.turn = SNEAK.shift = SNEAK.age = SNEAK.interest = SNEAK.cycle = SNEAK.pressure = SNEAK.post = SNEAK.nextPost = 0;
   SNEAK.drop = SNEAK.alarm = SNEAK.caught = SNEAK.fade = SNEAK.cleared = SNEAK.stance = 0;
@@ -124,6 +127,11 @@ export function bindCrouch(target: Window): () => void {
   };
 }
 
+function beneathHeader(b: StopBlock, s: number, d: number): boolean {
+  return Math.abs(b.ax ? s - b.s : d - b.d) < b.ha + 0.38 &&
+    Math.abs(b.ax ? d - b.d : s - b.s) < b.hb + 0.38 && b.y1 === b.y0;
+}
+
 export function stepPosture(work: Descent, at: Float64Array, dt: number, now: number): void {
   const s = at[0]!,
     d = at[1]!;
@@ -138,11 +146,23 @@ export function stepPosture(work: Descent, at: Float64Array, dt: number, now: nu
     if (side && delta < 0.36 && b.y1 === b.y0) under = true;
     if (side && delta < 1.14) blocked = true;
   }
-  SNEAK.under = under;
+  SNEAK.lowTimber=false;
+  if(work.opening){
+    const {timber,collapse}=work.opening;
+    SNEAK.lowTimber = beneathHeader(timber, s, d);
+    under ||= beneathHeader(collapse, s, d);
+  }
+  SNEAK.under = under || SNEAK.lowTimber;
+  if(SNEAK.lowTimber && !SNEAK.stance) SNEAK.stance=CROUCH;
   SNEAK.blocked = blocked;
   if (under) SNEAK.stance = PRONE;
   const target = SNEAK.stance === PRONE ? 1.15 : SNEAK.stance === CROUCH ? 0.57 : 0;
   SNEAK.drop += Math.max(-dt * 3.1, Math.min(dt * 3.1, target - SNEAK.drop));
+  if(work.opening){
+    const {timber,collapse}=work.opening;
+    timber.y1=timber.y0+(SNEAK.stance && SNEAK.drop>.43?0:3);
+    collapse.y1=collapse.y0+(SNEAK.stance===PRONE && SNEAK.drop>1.02?0:3);
+  }
   // Only release the collider once the eye is below the header.
   for (let i = 0; i < work.beams.length; i++) {
     const b = work.beams[i]!;
@@ -186,7 +206,7 @@ export function screened(work: Descent, post: GuardPost, at: Float64Array, body:
 export const CAUGHT_S = 1.34;
 export const RETRY = MINE_WORDS.retry;
 
-function crossed(v:Vault,pos:Float64Array) {
+export function crossed(v:Vault,pos:Float64Array) {
   return (pos[0]!-v.s)*v.dir > HUNT_EDGE && Math.abs(pos[1]!-v.d)<14;
 }
 

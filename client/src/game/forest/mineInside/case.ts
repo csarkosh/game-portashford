@@ -22,6 +22,8 @@ const OPEN = [MINE_WORDS.chain, MINE_WORDS.water, MINE_WORDS.light];
 export const CASE = {
   visit: 0,
   opened: 0,
+  trail: { s:0, d:0, strength:0 },
+  lesson: "approach" as "approach" | "hide" | "hidden" | "past",
   finds: 0,
   progress: 0,
   space: 0,
@@ -50,6 +52,8 @@ export function resetVisit(visit: number, work: Descent): void {
   CASE.visit = visit;
   CASE.collected = false;
   CASE.opened = 0;
+  CASE.trail.strength=0;
+  CASE.lesson = "approach";
   CASE.progress = CASE.space = CASE.water = CASE.depth = CASE.film = 0;
   CASE.station = -1;
   CASE.spur = -1;
@@ -146,7 +150,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
     insidePut(world, p, room.id);
     setLook(faceYaw(room, "back"), 0);
     atDesk = false;
-    flash(visit === 1 ? descentLine : MINE_WORDS.investigation, 4500);
+    if (!onEscape) flash(visit === 1 ? descentLine : MINE_WORDS.investigation, 4500);
   };
   const start = (world: WalkWorld, p: Walker): void => {
     started = true;
@@ -313,7 +317,7 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       if (!CASE.visit) CASE.visit = 2;
       if (!informed && engaged) {
         informed = true;
-        flash(CASE.visit === 1 ? descentLine : MINE_WORDS.investigation, 4500);
+        if (!onEscape) flash(CASE.visit === 1 ? descentLine : MINE_WORDS.investigation, 4500);
       }
       const x = p.pos.x - room.ox,
         z = p.pos.z - room.oz;
