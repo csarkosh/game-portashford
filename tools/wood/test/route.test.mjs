@@ -467,6 +467,28 @@ it("a death in the third repair's hunt undoes it, the phone cannot win until it 
   w.player = { x: 0, z: -1.2 }; run(w, 0.05); expect(w.active).toBe(false);
   use(w); expect(w.phase).toBe("won");
 });
+it("caught after a step at another repair during the hunt, the player wakes at the undone repair's desk and the other step stays done", () => {
+  const h = fresh(); splice(h, 0); const at = { ...h.checkpoint }; const last = h.last;
+  h.player = { ...markers[1].desk }; use(h); run(h, 0.04);
+  expect(h.stages[1]).toBeGreaterThan(0); expect(h.checkpoint).not.toEqual(at);
+  caughtInScript(h);
+  const w = h.restart();
+  expectUndone(w, 0, 0); expect(w.checkpoint).toEqual(at); expect(w.last).toBe(last);
+  expect(w.stages[1]).toBe(h.stages[1]);
+});
+it("the second pull is an ordinary splice for the director: its history carried and advanced", () => {
+  const h = fresh(); splice(h, 0); caughtInScript(h);
+  const w = h.restart(); expect(w.step).toBe(h.step);
+  use(w); run(w, 0.04);
+  expect(w.complete(0)).toBe(true); expect(w.kind).toBe("script"); expect(w.step).toBeGreaterThan(h.step);
+});
+it("a second splice during one scripted hunt, caught after it: only the later repair is undone", () => {
+  const h = fresh(); splice(h, 0); run(h, 0.5);
+  h.stages[1] = h.end(1) - 1; h.player = { ...markers[1].desk }; use(h); run(h, 0.04);
+  expect(h.complete(1)).toBe(true); expect(h.complete(0)).toBe(true);
+  caughtInScript(h);
+  const w = h.restart(); expectUndone(w, 1, 1); expect(w.complete(0)).toBe(true); expect(w.stages[0]).toBe(w.end(0));
+});
 it("a scripted hunt lasts until the player is on church ground", () => {
   const h = fresh(); splice(h); run(h, 4.8); expect(h.active).toBe(true);
   h.player = { x: 0, z: -12.5 }; run(h, 1); expect(h.active).toBe(true);
