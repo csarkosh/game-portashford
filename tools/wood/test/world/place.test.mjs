@@ -140,9 +140,9 @@ it("the fixed placement is laid out without collisions", () => {
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(makeWorld(1))).toBe("6e6865241a2da876");
-  expect(worldDigest(makeWorld(7))).toBe("7359a6351e5e0bb4");
-  expect(worldDigest(makeWorld(19))).toBe("9e18562436f2c279");
+  expect(worldDigest(makeWorld(1))).toBe("6c444ecb90c24650");
+  expect(worldDigest(makeWorld(7))).toBe("53c05a7f180c7d4f");
+  expect(worldDigest(makeWorld(19))).toBe("54001c7ef121b9d0");
 });
 
 it("worlds differ", () => {

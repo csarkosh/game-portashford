@@ -14,12 +14,14 @@ import type {
 import { WORLD_GEN } from "./version.js";
 
 const THEMES: Theme[] = ["mill", "well", "lodge"];
-const CELL = 4;
-const RADIUS = 80;
+const CELL = 6;
+const RADIUS = 84;
 const SPARE = 6;
 const GATE_HALF = 1.5;
-const RING = churchGround + 4;
+const RING = churchGround + 6;
 const TRIES = 60;
+const DMIN = 30,
+  DMAX = 42;
 
 // Sixteen directions a sixteenth of a turn apart; index 0 points along +z, then clockwise.
 const C = 0.9238795325112867,
@@ -260,7 +262,7 @@ function treesFor(
 ): Solid[] {
   const out: Solid[] = [];
   const all = cs.flat();
-  for (let n = 0; n < 420; n++) {
+  for (let n = 0; n < 900; n++) {
     const x = (next() * 2 - 1) * RADIUS,
       z = (next() * 2 - 1) * RADIUS,
       r = 0.18 + 0.32 * next();
@@ -305,7 +307,7 @@ export function makeWorldWith(seed: number, tries: number): World {
     let bearings: [number, number, number], distances: [number, number, number];
     if (fallback) {
       bearings = [0, 5, 11];
-      const far = 29 + (t - tries) * 3;
+      const far = 44 + (t - tries) * 4;
       distances = [far, far, far];
     } else {
       bearings = [
@@ -314,9 +316,9 @@ export function makeWorldWith(seed: number, tries: number): World {
         between(place, 0, 15),
       ];
       distances = [
-        between(place, 24, 34),
-        between(place, 24, 34),
-        between(place, 24, 34),
+        between(place, DMIN, DMAX),
+        between(place, DMIN, DMAX),
+        between(place, DMIN, DMAX),
       ];
       if (
         apart(bearings[0], bearings[1]) < 4 ||
@@ -331,8 +333,8 @@ export function makeWorldWith(seed: number, tries: number): World {
     // the trailhead: drawn a few times, or at the middle of the widest gap in the fallback
     for (let k = 0; k < (fallback ? 1 : 12) && !made; k++) {
       const st = fallback
-        ? at(tower, D(8), 26)
-        : at(tower, D(between(walk, 0, 15)), between(walk, 20, 36));
+        ? at(tower, D(8), 39)
+        : at(tower, D(between(walk, 0, 15)), between(walk, 30, 54));
       const m = trailsFor(st, fr, bearings);
       if (trailsFit(st, c, m.trails)) {
         made = m;
