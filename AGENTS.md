@@ -182,6 +182,7 @@ This repository's own skills, in `.agents/skills/`:
 - `coordinate-sessions` — coordinating several sessions that work on the game at once: who ships next, the rigs, reserved numbers, shared files, and keeping worktrees and processes tidy.
 - `deploy-production` — shipping this repository to production: deploying the client to its path on the shared Firebase Hosting site, and verifying what's live.
 - `github-push` — pushing work to the `game-portashton` GitHub repository, and writing the commit message before a push.
+- `horror-mini-games` — designing, building and reviewing a standalone horror episode (The Ascent from Darkness, Down Below, The Red Hunt): the rules that keep an episode on the shared shell (`client/src/mini/`, the engine's `startShell`), what to call for each screen, the list every episode is checked against, and the look and sound to match.
 - `scare-scene` — designing, building and judging a scare in a scene: the creature's clip laid over the live picture, a build-up and a sudden finish (`client/src/game/scare/`), with its sound and calm variant.
 
 Shared skills, imported from the [`csarkosh/skills-general`](https://github.com/csarkosh/skills-general) plugin marketplace rather than copied here:

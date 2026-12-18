@@ -1,0 +1,121 @@
+# The shell's wiring
+
+Every path is from the repository's root. Read the file before calling it: names move, and the code is the authority. If
+a path here is gone, find where it went and correct this file in the same change.
+
+## How an episode is put together
+
+```
+client/src/<slug>/main.ts      the page: language, settings extras, title, and import("./session.js") on New Game
+client/src/<slug>/screens.ts   identity, logo, title and loading films  →  screens(...) from client/src/mini/screens.ts
+client/src/<slug>/session.ts   launch(): the scene's game handed to the engine's startShell
+client/src/game/<scene>/       the scene itself: the place, the rule, the creature, sound, captions, checkpoints
+```
+
+- **`main.ts`** in Ascent and Down Below are near copies (about 70 lines). It keeps the simulation, WebGPU, audio and
+  the world's workers off the title page by importing `session.js` only when the player starts.
+- **`session.ts`** makes a `game` from `EMPTY_GAME` (`client/src/game.ts`), wraps its `side`, `renderer` and `audio`,
+  and calls `startShell`. From that one call the episode gets the pause menu, settings, the graphics tier probe,
+  keyboard, mouse and touch input, mute, audio unlock, routing and the walk HUD.
+  - Ascent wraps a whole scene game: `coldOpenGame(...)` from `client/src/game/coldOpen/coldGame.ts`.
+  - Down Below builds on the walk game directly: `walkSide(host, true)` inside `createCapeSide(...)`, and a renderer
+    made with `createLiteRenderer(canvas, level, null, options, underground(...))`. `underground`
+    (`client/src/downbelow/renderer.ts`) is a scene with no terrain, forest, vehicles or town, built on `noParts`. Use
+    this shape for a new place that should not load the town.
+- **The scene** runs its rules from the side's `report(state, self, sprinting)`, once a tick, and draws through the
+  renderer's parts. Down Below's is `client/src/game/forest/mineInside/` (stealth, race, captions, thoughts, geometry)
+  and `mineScare/` (the figure, the capture, acoustics, score). Ascent's is `client/src/game/coldOpen/`.
+- **Where it is in the world.** The simulation owns the seed. Down Below plays a fixed world with a known mine
+  (`navigateToGame("qabtrmqem")`) and rolls a new layout each attempt. Ascent picks its route from the lobby's layout
+  (`visit(run.layout)`, `client/src/ascent/night.ts`).
+- **Which shape to start from.** There are two, and the choice goes in the brief to the owner:
+  - *An enclosed place* (a mine, a building, a flooded interior): Down Below's shape. A fixed world, a scene of its own
+    on `noParts` with no terrain, forest or town, and a layout rolled per attempt. This is the cheaper one, and nothing
+    of `client/src/sim/` changes.
+  - *A place out in the world* (a street, a dock, open forest): Ascent's shape. The engine draws the world at a chosen
+    seed and start, and the scene adds its parts, light and rules over it. If the place must exist in the world's own
+    plan (as cabins, towers and mines do), it belongs in `client/src/sim/forest/` and `client/src/game/forest/` and is
+    held to the simulation's rules in `AGENTS.md`. That is the expensive one; say so before choosing it.
+
+## Every shared piece
+
+| The player sees | Call this | Where | Worked example |
+| --- | --- | --- | --- |
+| Title screen: series line, logo, film, New Game, flashing warning, carousel, donation link, Settings, Credits | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, victory?)` → `title(...)` | `client/src/mini/screens.ts` over `titleLayout.ts`, `carousel.ts`, `credits.ts` | `client/src/ascent/screens.ts` |
+| Loading film with the three progress bars, and the hand-off into play | the same call → `loading(...)`; the session returns `screen.opening` from `openingFor()` | `client/src/mini/loading.ts` | `ascent/session.ts` |
+| The episode's colours and title lettering | Set `--menu-paper`, `--menu-accent`, `--menu-night`, `--episode-ink`, `--episode-action`, `--episode-action-hover`, `--episode-action-press`, `--episode-button-text`, `--episode-secondary` on `html.<slug>` | the episode's own `screens.css` | `client/src/ascent/screens.css` |
+| Pause menu, settings panel, graphics tiers, mute | `startShell(...)`; extras through `setSettingsExtra` in `main.ts`; `layoutPauseSettings` for the pause layout | `@csarkosh/engine/shell`, `client/src/game/pause.ts` | `client/src/downbelow/main.ts` |
+| Language choice, live | `await useLanguage(startLanguage())`, `setWords(tr)`, `renderLanguageChoice(panel, back, place, undefined, { live: true })`, `onLanguageChange(translateShell)`; every string shown goes through `tr()` | `client/src/i18n/` (read its `README.md`), `client/src/mini/translateShell.ts` | both `main.ts` and `session.ts` |
+| Walking, looking, sprint, crouch and prone on keys, mouse and touch | Comes with the walk game: `EMPTY_GAME`, `walkSide(host)`. Posture is `WalkControls` | `client/src/game.ts`, `client/src/game/coldOpen/walkControls.ts`, `client/src/hudIcons.ts` | Down Below's `SNEAK` in `game/forest/mineInside/stealth.ts` |
+| HUD: status line, pause button, posture and sprint buttons, touch stick | `createWalkHud`, `createStatusLine` | `client/src/hud.ts` | passed as `statusLine` in both sessions |
+| Captions for speech and self-talk | `host.hud.setHeard(...)` | `client/src/hud.ts` | `game/coldOpen/coldSide.ts`; `game/forest/mineInside/captions.ts`, `thoughts.ts` |
+| Objective pointer, HUD objective, first-minute teaching | `createGuide(touch)` then `step(...)` and `project(...)` each frame | `client/src/downbelow/guide.ts`, `guideSettings.ts`, `guide.css` | `downbelow/session.ts`. A second episode that needs it moves it to `client/src/mini/` in the same change (rule 3), keeping `client/test/forest/mineGuide.test.ts` passing |
+| Reduced flashing | `flashChoice` | `client/src/game/flashing.ts` | `game/coldOpen/coldGame.ts` |
+| Capture scare over the live picture | `createScare` and a score; read the `scare-scene` skill first | `client/src/game/scare/` | `game/coldOpen/coldScare.ts` (`makeColdScare`), `game/forest/mineScare/` |
+| Death returns to the last checkpoint with no screen | The scene resets its own state and keeps earned progress | scene code | `game/coldOpen/walkHome.ts` (`checkpoint`), `game/forest/mineInside/race.ts` |
+| Two players by invite link: lobby, names, ready room, party kept across episodes | `lobbyFor<Pair>({ key, prefix }, () => import("./party.js"), words, layout)`; `connect(Pair, "<slug>/<n>", signalingUrl, ...)` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts`, `partyTab.ts` | `client/src/ascent/lobby.ts`, `party.ts`; the episode writes only its `pair.ts` and `partner.ts` |
+| Analytics | `report(name, fields)`, `titleEvents(landing)`, `shellEvents(page.telemetry)`, `membership(pair)`; a progress trace for checkpoints, deaths and the win | `client/src/mini/events.ts` | `client/src/ascent/journey.ts`, `client/src/downbelow/trace.ts` |
+| Credits: the owner first, then only the works this episode ships | export `creditsEntries()` from the episode's `credits.ts`; it is rendered by `renderEpisodeCredits` | `client/src/mini/credits.ts`, `client/src/game/credits.ts` | `client/src/ascent/credits.ts` |
+| Sound on phones, and mute across the whole mix | wrap the game's bus in `gameAudio(...)`; `claimTouch` on the canvas | `client/src/mini/mobile.ts` | both sessions |
+| Audio output setting (speakers, headphones, surround, auto) | `enableOutput()`, `renderAudioSettings(panel, back)` | `client/src/downbelow/output.ts`, `audioSettings.ts`, `mix.ts` | `downbelow/main.ts`. Moved to `client/src/mini/` by the change that first reuses it, as the guide is |
+| Ending: voiced exchange, score, "Thanks for playing", back to the title | `finale(done)` from `screens(...)` for the card; Down Below's `Victory` for a voiced, scored ending | `client/src/mini/screens.ts`, `client/src/downbelow/victory.ts` | `ascent/session.ts` (`escaped`), `downbelow/session.ts` |
+| Push and deploy | the repo's `github-push` and `deploy-production` skills | `.agents/skills/` | |
+
+## The episode folder
+
+Start from Ascent's glue, which is the smallest complete set:
+
+| File | Keep or rewrite |
+| --- | --- |
+| `main.ts` | Keep. Change the class added to `<html>` (it keeps `downbelow`, which the shared CSS is keyed on, and adds the episode's own) and the dev-only ending preview. |
+| `screens.ts` | Rewrite `identity`, `logo()`, `media()`, the two lines of words and the donations path. |
+| `screens.css` | Rewrite the tokens and the title lettering. Nothing else. |
+| `session.ts` | Keep the `startShell` call and its `side`. Replace the scene's game. |
+| `lobby.ts`, `party.ts` | Keep. Change the storage key, the name prefix, the two lobby lines, the party id and the signaling variable. |
+| `pair.ts`, `partner.ts` | Rewrite for what two players share in this scene and how the partner is drawn. |
+| `credits.ts` | Rewrite the list of works. |
+| `assets.ts` | Rewrite for the scene's files. |
+| `night.ts`, `journey.ts` | Rewrite: the route's seed and layout, and the analytics trace. |
+| `fog*.ts`, `*.wgsl`, `homeScore.ts`, `endingPreview.ts` | Ascent's own scene pieces. Take them only if the new scene uses them. |
+
+## Registering an episode
+
+There is no single registry yet, so an episode's name is written in each of these. Search each file for `ascent` and add
+the new episode beside it.
+
+- `client/vite.config.ts`: the flag read from `PORTASHTON_BASE`, the `standalone-entry` plugin (entry file, and the
+  page's title and description, which are `.replace(...)` strings there) and `episodeSurfaces`, the files the loader
+  counts: the texture layers this episode draws (`TOWN_LAYERS` for Ascent, `mineLayers` for Down Below).
+  `client/ascentAssets.mjs` is Ascent's own and is not needed by an episode that ships no town.
+- `client/src/mini/carousel.ts`: the `games` list.
+- `client/src/mini/events.ts`: the analytics title chosen from `BASE_URL`.
+- `client/src/mini/party.ts`: the list of episodes a party may be redirected to.
+- `client/src/i18n/load.ts`: the language's storage key. `client/src/i18n/catalog.ts` and every table in
+  `client/src/i18n/tables/`: each new string (`client/test/i18n/tables.test.ts` fails until every table has it). The
+  tables are machine translations made from the English line and its context, as `client/src/i18n/README.md` says; fill
+  them the same way before a push. A local preview does not wait for them.
+- `client/src/downbelow/screens.css`: the selectors written `.downbelow:not(.ascent):not(.wood)`.
+- Root `package.json`: `deploy:<slug>` and `verify:<slug>`.
+- `tools/deploy/client.mjs`, `tools/deploy/verify.mjs`, `tools/deploy/lib/buildEnv.mjs` (the signaling address),
+  `tools/deploy/lib/siteDeploy.mjs`, a new `tools/deploy/<slug>.rules.json`, and the tests in `tools/deploy/test/`.
+- `ARCHITECTURE.md` (a section like "There's something down below"), `AGENTS.md`, `CREDITS.md`, and
+  `docs/episodes/YYYY-MM-DD-<slug>.md` for the episode's design and its editable dialogue.
+- Tests go in `client/test/<scene>/` with the rest of the client suite (see `client/test/forest/mine*.test.ts`), not
+  under `tools/`.
+
+If this list is being edited for a fourth episode, offer the owner one registry that the carousel, analytics, the build
+and the deploy all read, before adding a fourth copy of each line.
+
+## What The Red Hunt does differently, and must not be copied
+
+The Red Hunt is to be rebuilt on the engine's shell and renderer (the owner's ruling, 2026-12-18): every row below is
+something that move removes. Until it lands, nothing new is built on these files (SKILL.md, rule 4).
+
+| Piece | The Red Hunt | Consequence |
+| --- | --- | --- |
+| Renderer | three.js in `client/src/wood/view.ts` | None of the engine's air, wet surfaces, rain or finish; each was rebuilt by hand |
+| Page | `client/wood/index.html` with static title and HUD markup, `client/vite.wood.config.ts` | Title, loading, settings and pause each had to be matched to the shared ones later |
+| Shell | `main.ts` (743 lines) calls `createPauseMenu`, `createInputSampler`, `createTouchModel`, `createMuteButton` itself | Fixed graphics tier, no `shellEvents` |
+| HUD | `hud.css` (423 lines), copied from the walk HUD | Two copies to keep alike |
+| Languages | none | English only |
+| Tests | `tools/wood/test/` | Outside the client suite |
