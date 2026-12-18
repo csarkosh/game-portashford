@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import {
   cellCentre,
@@ -10,6 +11,7 @@ import {
   GATE_HALF,
   inChurch,
   POLE_R,
+  ROUTE_R,
   route,
 } from "../../../../client/src/wood/world/walk.ts";
 
@@ -427,4 +429,286 @@ it("poles and trees are solid", () => {
   const tree = w.trees[0];
   const t = constrain(w, SHUT, tree, { x: tree.x, z: tree.z + 6 }, R);
   expect(dist(t, tree)).toBeGreaterThanOrEqual(tree.r + R - 1e-6);
+});
+
+// ---- a body can walk every route ----
+
+const ROUTE_CLEAR = 0.35;
+const isFree = (w, p) => {
+  const q = constrain(w, OPEN, p, p, R);
+  return q.x === p.x && q.z === p.z;
+};
+const lengthOf = (from, r) => {
+  let sum = 0,
+    a = from;
+  for (const b of r) {
+    sum += dist(a, b);
+    a = b;
+  }
+  return sum;
+};
+// Walks a body of radius R from `from` to each waypoint in turn in straight 0.1 m steps; returns what went wrong, or "".
+function follow(w, doors, from, r) {
+  let pos = from;
+  const limit = lengthOf(from, r) / 0.1 + 20 * r.length;
+  let steps = 0;
+  for (const wp of r) {
+    for (;;) {
+      const dx = wp.x - pos.x,
+        dz = wp.z - pos.z,
+        d = Math.sqrt(dx * dx + dz * dz);
+      if (d <= 0.05) break;
+      if (++steps > limit)
+        return `too many steps near ${pos.x.toFixed(2)},${pos.z.toFixed(2)}`;
+      const s = Math.min(0.1, d);
+      pos = constrain(
+        w,
+        doors,
+        { x: pos.x + (dx / d) * s, z: pos.z + (dz / d) * s },
+        pos,
+        R,
+      );
+    }
+  }
+  return "";
+}
+function points(w) {
+  const out = [w.start, w.tower];
+  for (const area of w.areas)
+    area.layout.cells.forEach((_, ci) => {
+      const c = cellCentre(area, ci);
+      if (isFree(w, c)) out.push(c);
+    });
+  return out;
+}
+
+it("a body can walk every route", () => {
+  const fails = [];
+  let routes = 0;
+  for (const seed of seeds(31)) {
+    const w = worldOf(seed);
+    const pts = points(w);
+    for (const doors of [SHUT, OPEN])
+      pts.forEach((a, i) =>
+        pts.forEach((b, j) => {
+          if ((i * 7 + j) % 3 !== 0 || i === j) return;
+          const r = route(w, doors, a, b);
+          if (r.length === 0) return;
+          routes++;
+          const bad = follow(w, doors, a, r);
+          if (bad)
+            fails.push(
+              `seed ${seed} doors ${doors.gates}/${doors.done} ${i}->${j}: ${bad}`,
+            );
+        }),
+      );
+  }
+  expect(
+    fails.length,
+    `${fails.length} of ${routes} routes stuck\n` +
+      fails.slice(0, 5).join("\n"),
+  ).toBe(0);
+  expect(routes).toBeGreaterThan(3000);
+}, 600000);
+
+function stream(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(1664525, s) + 1013904223) | 0;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+it("a body can walk from any free point to the tower and each break cell", () => {
+  const fails = [];
+  let routes = 0;
+  for (const seed of seeds(31)) {
+    const w = worldOf(seed);
+    const next = stream(seed ^ 0x9e3779b9);
+    const targets = [w.tower];
+    for (const area of w.areas) {
+      const c = cellCentre(area, area.layout.main[area.layout.main.length - 1]);
+      if (isFree(w, c)) targets.push(c);
+    }
+    for (let k = 0; k < 200; k++) {
+      const p = { x: (next() - 0.5) * 120, z: (next() - 0.5) * 120 };
+      if (dist(p, w.tower) > w.radius - 3 || !isFree(w, p)) continue;
+      for (const t of targets) {
+        const r = route(w, OPEN, p, t);
+        if (r.length === 0) {
+          fails.push(
+            `seed ${seed} no route from ${p.x.toFixed(2)},${p.z.toFixed(2)}`,
+          );
+          continue;
+        }
+        routes++;
+        const bad = follow(w, OPEN, p, r);
+        if (bad)
+          fails.push(
+            `seed ${seed} from ${p.x.toFixed(2)},${p.z.toFixed(2)}: ${bad}`,
+          );
+      }
+    }
+  }
+  expect(
+    fails.length,
+    `${fails.length} failures over ${routes} routes\n` +
+      fails.slice(0, 5).join("\n"),
+  ).toBe(0);
+  expect(routes).toBeGreaterThan(5000);
+}, 600000);
+
+// Wall pieces, rebuilt from the layout: solid parts, and the shut gateway spans.
+function pieces(w, doors) {
+  const out = [];
+  w.areas.forEach((area) => {
+    area.layout.cells.forEach((c, ci) => {
+      const ctr = cellCentre(area, ci);
+      for (let s = 0; s < 4; s++) {
+        const kind = c.edges[s];
+        const nb = nbOf(area, ci, s);
+        if (kind === "open" && nb >= 0) continue;
+        const d = dirOf(area, s),
+          t = s % 2 === 0 ? area.right : area.ahead;
+        const m = { x: ctr.x + d.x * 3, z: ctr.z + d.z * 3 };
+        const at = (o) => ({ x: m.x + t.x * o, z: m.z + t.z * o });
+        if (kind === "wall" || kind === "open") out.push([at(-3), at(3)]);
+        else {
+          out.push([at(-3), at(-GATE_HALF)], [at(GATE_HALF), at(3)]);
+          const open =
+            kind === "entrance" ||
+            (kind === "locked" &&
+              ((doors.gates >>
+                area.layout.locked.findIndex(
+                  (l) =>
+                    (l.cell === ci && l.side === s) ||
+                    (l.cell === nb && l.side === (s + 2) % 4),
+                )) &
+                1) ===
+                1) ||
+            (kind === "shortcut" && ((doors.done >> area.index) & 1) === 1);
+          if (!open) out.push([at(-GATE_HALF), at(GATE_HALF)]);
+        }
+      }
+    });
+  });
+  return out;
+}
+const ptSeg = (p, a, b) => {
+  const dx = b.x - a.x,
+    dz = b.z - a.z,
+    l2 = dx * dx + dz * dz;
+  const t =
+    l2 === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l2));
+  return dist(p, { x: a.x + dx * t, z: a.z + dz * t });
+};
+const cross2 = (a, b, c) =>
+  (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+const segSeg = (a, b, c, d) => {
+  if (
+    cross2(a, b, c) * cross2(a, b, d) < 0 &&
+    cross2(c, d, a) * cross2(c, d, b) < 0
+  )
+    return 0;
+  return Math.min(
+    ptSeg(a, c, d),
+    ptSeg(b, c, d),
+    ptSeg(c, a, b),
+    ptSeg(d, a, b),
+  );
+};
+// The church wall's solid part as points and its gate posts, sampled finely.
+function ringPoints(w) {
+  const out = [];
+  for (let k = 0; k < 6283; k++) {
+    const a = k * 0.001;
+    const p = {
+      x: w.tower.x + Math.cos(a) * w.wall,
+      z: w.tower.z + Math.sin(a) * w.wall,
+    };
+    if (!w.gates.some((g) => dist(p, g.at) < g.half)) out.push(p);
+  }
+  return out;
+}
+const ringCache = new Map();
+const legGap = (w, ps, solids, ring, a, b) => {
+  let m = Infinity;
+  for (const [c, d] of ps) m = Math.min(m, segSeg(a, b, c, d));
+  for (const o of solids) m = Math.min(m, ptSeg(o, a, b) - o.r);
+  for (const p of ring)
+    if (dist(p, w.tower) > 0) m = Math.min(m, ptSeg(p, a, b));
+  return m;
+};
+
+it("every leg keeps clear", () => {
+  const fails = [];
+  let legs = 0;
+  for (const seed of seeds(10)) {
+    const w = worldOf(seed);
+    if (!ringCache.has(seed)) ringCache.set(seed, ringPoints(w));
+    const ring = ringCache.get(seed);
+    const solids = [
+      ...w.trees,
+      ...w.poles.flat().map((p) => ({ x: p.x, z: p.z, r: POLE_R })),
+    ];
+    const pts = points(w);
+    for (const doors of [SHUT, OPEN]) {
+      const ps = pieces(w, doors);
+      const own = (p) => {
+        let m = Infinity;
+        for (const [c, d] of ps) m = Math.min(m, ptSeg(p, c, d));
+        for (const o of solids) m = Math.min(m, dist(p, o) - o.r);
+        for (const q of ring) m = Math.min(m, dist(p, q));
+        return Math.min(ROUTE_CLEAR, m - 1e-6);
+      };
+      pts.forEach((a, i) =>
+        pts.forEach((b, j) => {
+          if ((i * 7 + j) % 3 !== 0 || i === j) return;
+          const r = route(w, doors, a, b);
+          let from = a;
+          r.forEach((to, k) => {
+            let clr = ROUTE_CLEAR;
+            if (k === 0) clr = Math.min(clr, own(a));
+            if (k === r.length - 1) clr = Math.min(clr, own(b));
+            // the ring is sampled every 0.012 m, so a sample's gap may overstate by 0.006 m
+            const gap = legGap(w, ps, solids, ring, from, to);
+            legs++;
+            if (gap < clr - 0.007)
+              fails.push(
+                `seed ${seed} ${i}->${j} leg ${k}: ${gap.toFixed(3)} < ${clr.toFixed(3)}`,
+              );
+            from = to;
+          });
+        }),
+      );
+    }
+  }
+  expect(legs).toBeGreaterThan(1000);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 600000);
+
+it("route is fast on a warm world", () => {
+  const w = worldOf(5);
+  const next = stream(77);
+  const pts = [];
+  while (pts.length < 2000) {
+    const p = { x: (next() - 0.5) * 110, z: (next() - 0.5) * 110 };
+    if (isFree(w, p) && dist(p, w.tower) < w.radius - 3) pts.push(p);
+  }
+  route(w, OPEN, pts[0], pts[1]);
+  const t0 = performance.now();
+  let found = 0;
+  for (let i = 0; i < 1000; i++)
+    found += route(w, OPEN, pts[2 * i], pts[2 * i + 1]).length > 0 ? 1 : 0;
+  const mean = (performance.now() - t0) / 1000;
+  if (process.env.WALK_REPORT)
+    writeFileSync(process.env.WALK_REPORT, `mean ${mean} found ${found}`);
+  expect(found).toBeGreaterThan(900);
+  expect(mean).toBeLessThan(2);
+}, 120000);
+
+it("a route keeps a clearance of ROUTE_R", () => {
+  expect(ROUTE_R).toBe(0.35);
 });
