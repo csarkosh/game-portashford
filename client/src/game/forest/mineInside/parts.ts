@@ -301,6 +301,30 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       if (master !== 1000) for (let i = 0; i < count; i++) nearest[i * LAMP_FLOATS + 3] = ((nearest[i * LAMP_FLOATS + 3] as number) * master) / 1000;
       air.quiet(CASE.ended || scare.silent() ? 0 : 1);
     }
+    if (activeWorking.maze?.descent?.opening && !CASE.opened && CASE.visit && count) {
+      // The nearest lights recede behind the runner, with a steady pool ahead.
+      const along=CASE.at[1]!;
+      const room=activeWorking.room;
+      if(room && along>3 && along<14 && CASE.at[0]!>60){
+        const weight=Math.min(1,(along-3)/3,(14-along)/2);
+        for(let i=0;i<count;i++){
+          const slot=i*LAMP_FLOATS;
+          const behind=(nearest[slot]!-at[0]!)*room.nx+(nearest[slot+2]!-at[2]!)*room.nz;
+          nearest[slot+3]!*=1-.84*weight*Math.min(1,Math.max(0,behind/2));
+        }
+      }
+    }
+    // A lost player's cue borrows the farthest lamp slot. The pool moves
+    // over the route near the floor without increasing the lighting budget.
+    const chamber=activeWorking.room, descent=activeWorking.maze?.descent;
+    if (count>1 && chamber && descent && CASE.trail.strength>0 && !CASE.paused) {
+      const {s,d,strength}=CASE.trail;
+      const slot=(count-1)*LAMP_FLOATS;
+      nearest[slot]=chamber.ox+chamber.tx*s-chamber.nx*d;
+      nearest[slot+1]=chamber.floorY+floorHeight(descent,s,d)+1.15;
+      nearest[slot+2]=chamber.oz+chamber.tz*s-chamber.nz*d;
+      nearest[slot+3]=strength;
+    }
     light(count);
     if (count === 0) {
       litMean = 1;

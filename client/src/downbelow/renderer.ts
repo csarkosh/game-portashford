@@ -1,3 +1,4 @@
+import type {CameraPose} from "@csarkosh/engine/game/lite/cameraPose";
 /** The shared mine material and actors, in a scene with no outdoor terrain,
  * forest, vehicles, wildlife or town streaming. The sim still owns the seed. */
 import { addToScene, createPbrMaterial, disposeMeshGpu, markMaterialUboDirty, removeFromScene, setMeshVisible, type Mesh, type SceneContext } from "@babylonjs/lite";
@@ -20,7 +21,7 @@ import { partner } from "./partner.js";
 import { mobileMineSurface } from "./mobileSurface.js";
 import { mineLayers } from "./layers.js";
 
-export function underground(seed: number, count: (left: number, total: number) => void, run: MineRun): RenderGame<WalkState, Walker, NoPartsApi> {
+export function underground(seed: number, count: (left: number, total: number) => void, run: MineRun, project?: (pose:CameraPose,fov:number)=>void): RenderGame<WalkState, Walker, NoPartsApi> {
   return host => {
     const base = noParts(host);
     const controller = new AbortController();
@@ -89,6 +90,7 @@ export function underground(seed: number, count: (left: number, total: number) =
           }
           shot.fov = host.lens.fov * RACE.zoom;
         }
+        project?.(pose,shot.fov ?? host.lens.fov);
         return shot;
       },
       releaseBodies() {
