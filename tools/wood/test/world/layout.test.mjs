@@ -1,0 +1,117 @@
+import { expect, it } from "vitest";
+import { layoutArea, shapeKey } from "../../../../client/src/wood/world/layout.ts";
+
+const THEMES = ["mill", "well", "lodge"];
+const SEEDS = [];
+for (let s = 0; s < 500; s++) SEEDS.push(s);
+SEEDS.push(4294967295);
+const DU = [0, 1, 0, -1];
+const DV = [1, 0, -1, 0];
+const find = (cells, u, v) => cells.findIndex((c) => c.u === u && c.v === v);
+
+function check(l, opts, label) {
+  const { cells, main } = l;
+  const say = (m) => `${label}: ${m}`;
+  expect(cells.length, say("cell count")).toBeGreaterThanOrEqual(6);
+  expect(cells.length, say("cell count")).toBeLessThanOrEqual(9);
+  expect(main.length, say("main length")).toBeGreaterThanOrEqual(3);
+  expect(main.length, say("main length")).toBeLessThanOrEqual(5);
+  expect(cells[main[0]].role).toBe("entrance");
+  expect(cells[main[main.length - 1]].role).toBe("break");
+  expect(main.includes(l.record), say("record off main")).toBe(false);
+  expect(main.includes(l.tool), say("tool off main")).toBe(false);
+  expect(l.tool === -1, say("tool presence")).toBe(!opts.tool);
+  if (opts.tool) expect(cells[l.tool].role).toBe("tool");
+  expect(cells[l.record].role).toBe("record");
+  const seen = new Set(cells.map((c) => `${c.u},${c.v}`));
+  expect(seen.size, say("distinct cells")).toBe(cells.length);
+  // shared edges agree, and passages are counted once
+  let passages = 0;
+  const reached = new Set([main[0]]);
+  const queue = [main[0]];
+  cells.forEach((c, i) => {
+    for (let s = 0; s < 4; s++) {
+      const j = find(cells, c.u + DU[s], c.v + DV[s]);
+      if (j >= 0) {
+        expect(cells[j].edges[(s + 2) % 4], say("shared edge")).toBe(c.edges[s]);
+        if (c.edges[s] === "open" || c.edges[s] === "locked") {
+          if (i < j) passages++;
+        } else expect(c.edges[s], say("between cells")).toBe("wall");
+      } else expect(["wall", "entrance", "locked", "shortcut"], say("outer edge")).toContain(c.edges[s]);
+    }
+  });
+  while (queue.length) {
+    const i = queue.pop();
+    for (let s = 0; s < 4; s++) {
+      const e = cells[i].edges[s];
+      if (e !== "open" && e !== "locked") continue;
+      const j = find(cells, cells[i].u + DU[s], cells[i].v + DV[s]);
+      if (j >= 0 && !reached.has(j)) { reached.add(j); queue.push(j); }
+    }
+  }
+  expect(reached.size, say("all reached")).toBe(cells.length);
+  expect(passages, say("one loop")).toBe(cells.length);
+  expect(cells[main[0]].edges[2], say("way in")).toBe(opts.barred ? "locked" : "entrance");
+  expect(l.locked.length).toBe(opts.barred ? 2 : 0);
+  for (const k of l.locked) {
+    expect(main.includes(k.cell)).toBe(true);
+    expect(cells[k.cell].edges[k.side]).toBe("locked");
+  }
+  if (opts.barred) {
+    expect(l.locked[0]).toEqual({ cell: main[0], side: 2 });
+    expect(l.locked[1].cell).toBe(main[main.length - 2]);
+  }
+  expect(cells[l.shortcut.cell].edges[l.shortcut.side]).toBe("shortcut");
+  const sc = cells[l.shortcut.cell];
+  expect(find(cells, sc.u + DU[l.shortcut.side], sc.v + DV[l.shortcut.side]), say("shortcut leaves")).toBe(-1);
+}
+
+it("every layout keeps the kit's rules", () => {
+  let n = 0;
+  for (const seed of SEEDS)
+    for (const theme of THEMES)
+      for (const tool of [true, false])
+        for (const barred of [true, false]) {
+          check(layoutArea(seed, theme, { tool, barred }), { tool, barred }, `${seed} ${theme} ${tool} ${barred}`);
+          n++;
+        }
+  expect(n).toBe(501 * 12);
+});
+
+it("the same seed gives the same layout", () => {
+  const o = { tool: true, barred: false };
+  expect(layoutArea(7, "mill", o)).toEqual(layoutArea(7, "mill", o));
+});
+
+it("layouts differ", () => {
+  for (const theme of THEMES) {
+    const keys = [];
+    for (let s = 0; s < 200; s++) keys.push(shapeKey(layoutArea(s, theme, { tool: true, barred: false })));
+    expect(new Set(keys).size).toBeGreaterThanOrEqual(40);
+    for (let s = 1; s < keys.length; s++) expect(keys[s]).not.toBe(keys[s - 1]);
+  }
+});
+
+it("a turned or mirrored copy has the same key", () => {
+  const sideOf = (du, dv) => (du === 0 ? (dv > 0 ? 0 : 2) : du > 0 ? 1 : 3);
+  const turns = [(u, v) => [u, v], (u, v) => [-v, u], (u, v) => [-u, -v], (u, v) => [v, -u]];
+  for (let seed = 0; seed < 30; seed++) {
+    const l = layoutArea(seed, "well", { tool: true, barred: seed % 2 === 0 });
+    const key = shapeKey(l);
+    let copies = 0;
+    for (const mirror of [false, true])
+      for (const turn of turns) {
+        const move = (u, v) => turn(mirror ? -u : u, v);
+        const map = [0, 1, 2, 3].map((s) => sideOf(...move(DU[s], DV[s])));
+        const cells = l.cells.map((c) => {
+          const [u, v] = move(c.u, c.v);
+          const edges = [];
+          for (let s = 0; s < 4; s++) edges[map[s]] = c.edges[s];
+          return { ...c, u: u + 7, v: v - 3, edges };
+        });
+        expect(shapeKey({ ...l, cells })).toBe(key);
+        copies++;
+      }
+    expect(copies).toBe(8);
+  }
+});
