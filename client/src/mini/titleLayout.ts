@@ -180,12 +180,12 @@ export function titlePanels(landing: HTMLElement, home: HTMLElement, settings: H
 
 /** Retire the title controls as the opening takes over the picture. */
 export function fadeTitle(root: HTMLElement, finish: () => void): () => void {
-  root.classList.add("leaving");
-  root.inert = true;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
     finish();
     return () => undefined;
   }
+  root.classList.add("leaving");
+  root.inert = true;
   let cancelled = false;
   const fade = root.animate([{ opacity: 1 }, { opacity: 0 }], {
     duration: READOUT_OUT_MS, easing: "ease-out", fill: "forwards",

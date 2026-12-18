@@ -1,0 +1,183 @@
+[hidden] {
+  display: none !important;
+}
+html.wood {
+  --ash: #e1e6e7;
+  --brass: #dcb382;
+  --dim: #a8b1bb;
+}
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#world,
+#hud,
+#veil {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.series {
+  display: flex;
+  gap: 1.5em;
+  align-items: center;
+  color: #c5a989;
+  letter-spacing: 0.43em;
+  font: 500 clamp(10px, 1vw, 16px) system-ui;
+  text-transform: uppercase;
+  margin-bottom: 4vh;
+}
+.series i {
+  width: 3.4em;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #c49b7b);
+}
+.series i + i {
+  transform: rotate(180deg);
+}
+.wood :where(.episode-title, #thanks) h1 {
+  font:
+    normal min(5.1vw, 8.7vh)/1 "Times New Roman",
+    serif;
+  text-transform: uppercase;
+  margin: 0;
+  background: linear-gradient(#edeeeb, #ced5d6 54%, #849098);
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 3px 17px #03070b);
+}
+.wood :where(.episode-title, #thanks) h1 em {
+  font-size: 0.71em;
+  text-transform: none;
+}
+.wood :where(.episode-title, #thanks) h1 span {
+  font-size: 1.65em;
+  letter-spacing: 0.06em;
+}
+.wood .db-dialog {
+  color: var(--ash);
+  touch-action: pan-y;
+  background: linear-gradient(145deg, #0f151c, #080b0ff7);
+  padding: clamp(22px, 4vw, 48px);
+}
+.wood .db-dialog h2 {
+  color: #e1c6a4;
+  margin-bottom: 0.6em;
+  font-size: 1.8rem;
+}
+.wood .db-dialog :is(p, label, details) {
+  font: 15px/1.55 system-ui;
+  color: #bcc5cd;
+  display: block;
+}
+.wood .db-dialog label {
+  cursor: pointer;
+  padding-block: 8px;
+}
+.wood .db-dialog input {
+  margin-right: 14px;
+  accent-color: var(--brass);
+}
+.wood .db-dialog button {
+  font-size: 19px;
+}
+.wood .db-dialog button + button {
+  margin-top: 0;
+}
+.wood .db-dialog pre {
+  font: 12px/1.4 monospace;
+  white-space: pre-wrap;
+}
+#veil {
+  opacity: 0;
+  background: #030405;
+  z-index: 3;
+  pointer-events: none;
+}
+#veil.danger {
+  background: radial-gradient(ellipse at center, transparent 34%, #6a000064 83%, #260000 100%);
+}
+#thanks {
+  background: radial-gradient(ellipse, #25343a, #090e11 80%);
+}
+#thanks .series {
+  justify-content: center;
+}
+#thanks h1 {
+  font-size: min(7vw, 7vh);
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+.wood .episode-title {
+  --episode-ink: #f0c1b7;
+  --episode-button-text: #fff0e7;
+  --episode-action: #713144;
+  --episode-action-hover: #874255;
+  --episode-action-press: #5d2637;
+  --episode-secondary: #2c171b;
+}
+/* The Sexton stays in the trees at the edge of the title picture. */
+.wood .episode-title::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: url("../../assets/video/wood.beak.png") 79% 45% / auto 92% no-repeat;
+  opacity: .22; filter: brightness(.55) sepia(.42) hue-rotate(320deg);
+  mask-image: radial-gradient(ellipse at 74% 49%, #000 8%, transparent 55%);
+}
+@media (max-width: 599px) {
+  .wood .episode-title::before { background-position: 72% 55%; background-size: auto 70%; }
+}
+/* The loading shot is rendered on the world canvas beneath the opening controls. */
+.wood .episode-title .landing,
+.wood .opening-live {
+  background: radial-gradient(ellipse at 50% 38%, #512b2e80, #15090ed9 78%);
+}
+.wood .opening-up #world {
+  filter: sepia(1) hue-rotate(-45deg) saturate(2.4);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wood #world {
+    transition: filter 1.5s ease-out;
+  }
+  .wood .opening-up #world {
+    transition: none;
+  }
+}
+.wood .episode-title .landing h1 {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: normal;
+}
+.wood .episode-title .title-lead { color: #f3d7c8; }
+.wood .episode-title .panel.credits details { max-width: 90vw; }
+.wood .episode-title .panel.credits pre {
+  font-size: .75rem; white-space: pre-wrap; max-height: 18vh; overflow: auto;
+}
+.wood .db-dialog {
+  max-height: 89dvh;
+  overflow-y: auto;
+}
+.wood .db-dialog dl {
+  text-align: left;
+  font: 14px/1.45 system-ui;
+  color: #ccd2d6;
+}
+.wood .db-dialog dt {
+  font: 19px Georgia;
+  color: #e3bf90;
+  margin: 12px 0 3px;
+}
+.wood .db-dialog dd {
+  margin: 0;
+}
+.wood .db-dialog a {
+  font: 14px system-ui;
+  color: #c0d5df;
+  text-underline-offset: 4px;
+}
+
+.wood .episode-title .settings select.choice { min-height: 44px; }

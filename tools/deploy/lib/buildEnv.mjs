@@ -66,6 +66,9 @@ export function productionEnv(production, tag, channel = null) {
     const endpoint = channel === 'ascent-look' ? production.ascent_look_signaling_url : production.downbelow_signaling_url;
     if (endpoint) env.VITE_ASCENT_SIGNALING_URL = signalingWsUrl(endpoint);
   }
+  if (env.PORTASHTON_BASE === "/redhunt/" && production.downbelow_signaling_url) {
+    env.VITE_REDHUNT_SIGNALING_URL = signalingWsUrl(production.downbelow_signaling_url);
+  }
   if (production.signaling_url) env.VITE_SIGNALING_URL = signalingWsUrl(production.signaling_url);
   if (production.telemetry_url && !env.VITE_ASCENT_PREVIEW) env.VITE_TELEMETRY_URL = telemetryPostUrl(production.telemetry_url);
   return env;

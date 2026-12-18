@@ -50,7 +50,7 @@ export function deployRefusal({ dirty, channel, dryRun, mode = null }) {
  * @returns {string[]}
  */
 export function siteDeployArgs({ project, site, path, tag, channel, dryRun }) {
-  const rules = path === '/ascentfromdarkness' ? 'tools/deploy/ascent.rules.json' : path === '/downbelow' ? 'tools/deploy/downbelow.rules.json' : SITE_RULES;
+  const rules = path === '/redhunt' ? 'tools/deploy/redhunt.rules.json' : path === '/ascentfromdarkness' ? 'tools/deploy/ascent.rules.json' : path === '/downbelow' ? 'tools/deploy/downbelow.rules.json' : SITE_RULES;
   const args = ['--project', project, '--site', site, '--path', path, '--dir', CLIENT_DIST, '--rules', rules];
   if (channel !== null) args.push('--channel', channel);
   if (dryRun) args.push('--dry-run');

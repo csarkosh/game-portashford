@@ -211,6 +211,8 @@ jobs:
         env:
           PORTASHTON_BASE: /portashford/
         run: npm run build
+      - name: build The Red Hunt
+        run: npm run build:redhunt
 
   # The one status to require and to read: it fails unless every job above succeeded, every shard of `client` among them
   # (a matrix job's result is success only when all of its runs are). `always()`

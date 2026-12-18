@@ -1,0 +1,194 @@
+# Edit the words under text. Keep the indentation and cue names.
+# You can wrap a sentence across indented lines.
+
+# Arrival
+
+arrival:
+  speaker: Player
+  text: >-
+    I need to answer the phone.
+
+# Repair confirmations — the final source has its own set
+
+repairNext1:
+  speaker: Player
+  text: >-
+    Fixed. Now let's do the next.
+
+repairNext2:
+  speaker: Player
+  text: >-
+    That one's back on. On to the next.
+
+repairNext3:
+  speaker: Player
+  text: >-
+    There we go. Time for the next one.
+
+repairFinal1:
+  speaker: Player
+  text: >-
+    All done. Let's go try the phone now.
+
+repairFinal2:
+  speaker: Player
+  text: >-
+    That's the last one. Back to the phone.
+
+repairFinal3:
+  speaker: Player
+  text: >-
+    Power's back. Let's see if the phone works.
+
+# Reminders while the first call keeps ringing
+
+phoneReminder1:
+  speaker: Player
+  text: >-
+    It's still ringing. I should pick up.
+
+phoneReminder2:
+  speaker: Player
+  text: >-
+    Whoever it is, they're still waiting.
+
+phoneReminder3:
+  speaker: Player
+  text: >-
+    Come on. Just answer it.
+
+# First pickup — spoken into the dead receiver
+
+phoneHello:
+  speaker: Player
+  text: >-
+    Hello..? Anyone there?
+
+phonePower:
+  speaker: Player
+  text: >-
+    Looks like the power's out. I'll need to restore it.
+
+# After the first pickup, if the player heads away from the indicated repair
+
+offTrack1:
+  speaker: Player
+  text: >-
+    This isn't the way.
+
+offTrack2:
+  speaker: Player
+  text: >-
+    I got turned around. I should head back.
+
+offTrack3:
+  speaker: Player
+  text: >-
+    Come on. Back toward the repair site.
+
+# First pickup — only the locked location plays
+
+millLocked:
+  speaker: Player
+  text: >-
+    I need to get in.
+
+yardLocked:
+  speaker: Player
+  text: >-
+    How can I get in?
+
+wellLocked:
+  speaker: Player
+  text: >-
+    I'll get in.
+
+# Memories — heard in repair order
+
+mill:
+  speaker: Player
+  text: >-
+    I’d promised I’d be there.
+
+churchyard:
+  speaker: Player
+  text: >-
+    I've missed so much.
+
+well:
+  speaker: Player
+  text: >-
+    They said they'd wait for me.
+
+# Return to the church
+
+return:
+  speaker: Player
+  text: >-
+    It’s still ringing. I have to answer.
+
+# Final call — at is the number of seconds since pickup
+
+answer:
+  speaker: Mum
+  at: 0
+  text: >-
+    We were worried about you.
+
+church:
+  speaker: Player
+  at: 3.6
+  text: >-
+    Me? I've been good. I'm nearby.
+
+apology:
+  speaker: Player
+  at: 7.4
+  text: >-
+    I'm sorry I left.
+
+piano:
+  speaker: Mum
+  at: 12.0
+  text: >-
+    We could’ve used your hand.
+
+home:
+  speaker: Player
+  at: 14.9
+  text: >-
+    I'm here now. Can I come over?
+
+door:
+  speaker: Mum
+  at: 17.6
+  text: >-
+    We’re where we've always been.
+
+key:
+  speaker: Mum
+  at: 21.2
+  text: >-
+    You're always welcome.
+
+# Shadow whispers
+
+shadow1:
+  speaker: Shadows
+  text: >-
+    You promised.
+
+shadow2:
+  speaker: Shadows
+  text: >-
+    Still waiting.
+
+shadow3:
+  speaker: Shadows
+  text: >-
+    You left us.
+
+shadow4:
+  speaker: Shadows
+  text: >-
+    Stay a little longer.
