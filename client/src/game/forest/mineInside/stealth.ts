@@ -2,7 +2,7 @@ import { Search, inHall } from "./search.js";
 import { HUNT_EDGE } from "../../../sim/forest/hunt.js";
 import { EYES } from "./stature.js";
 import { MINE_WORDS } from "./words.js";
-import { GUARD_OFFSETS, type Descent, type GuardPost, type Vault } from "../../../sim/forest/descent.js";
+import { GUARD_OFFSETS, type Descent, type GuardPost, type StopBlock, type Vault } from "../../../sim/forest/descent.js";
 
 export const STAND = 0,
   CROUCH = 1,
@@ -127,6 +127,11 @@ export function bindCrouch(target: Window): () => void {
   };
 }
 
+function beneathHeader(b: StopBlock, s: number, d: number): boolean {
+  return Math.abs(b.ax ? s - b.s : d - b.d) < b.ha + 0.38 &&
+    Math.abs(b.ax ? d - b.d : s - b.s) < b.hb + 0.38 && b.y1 === b.y0;
+}
+
 export function stepPosture(work: Descent, at: Float64Array, dt: number, now: number): void {
   const s = at[0]!,
     d = at[1]!;
@@ -144,10 +149,8 @@ export function stepPosture(work: Descent, at: Float64Array, dt: number, now: nu
   SNEAK.lowTimber=false;
   if(work.opening){
     const {timber,collapse}=work.opening;
-    const beneath=(b:typeof timber)=>Math.abs(b.ax?s-b.s:d-b.d)<b.ha+.38 &&
-      Math.abs(b.ax?d-b.d:s-b.s)<b.hb+.38 && b.y1===b.y0;
-    SNEAK.lowTimber=beneath(timber);
-    under ||= beneath(collapse);
+    SNEAK.lowTimber = beneathHeader(timber, s, d);
+    under ||= beneathHeader(collapse, s, d);
   }
   SNEAK.under = under || SNEAK.lowTimber;
   if(SNEAK.lowTimber && !SNEAK.stance) SNEAK.stance=CROUCH;
