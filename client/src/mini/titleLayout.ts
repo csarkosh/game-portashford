@@ -46,8 +46,8 @@ const EPISODE_TITLE_STYLE = `
   .episode-title .landing .settings .back { flex-shrink: 0; }
   .episode-title .landing button,
   .episode-title .landing button:is(.secondary, :disabled),
-  .episode-title .db-lobby .db-roster button,
-  .episode-title .db-lobby .db-roster button:is(:hover, :active, :focus-visible) {
+  .db-lobby.db-framed .db-roster button,
+  .db-lobby.db-framed .db-roster button:is(:hover, :active, :focus-visible) {
     color: var(--episode-button-text, #0c0f11);
   }
   .episode-title .landing button:disabled { opacity: .55; }
@@ -114,7 +114,10 @@ const EPISODE_TITLE_STYLE = `
     bottom: calc(var(--title-bottom) + var(--party-clearance));
   }
   .episode-title .landing .home { padding-bottom: 7rem; }
-  .episode-title > .db-lobby {
+  /* The party box, on the title and through loading (lobby.ts moves it to the
+     body for the load and keeps db-framed until play begins): one look, one place. */
+  .db-lobby.db-framed {
+    --title-bottom: max(.75rem, env(safe-area-inset-bottom));
     position: absolute; right: max(.75rem, env(safe-area-inset-right));
     bottom: var(--title-bottom);
     width: min(16rem, calc(50vw - 1rem)); box-sizing: border-box;
@@ -124,8 +127,9 @@ const EPISODE_TITLE_STYLE = `
     border: none; border-right: 2px solid #ede4cc59; box-shadow: none;
     font: .78rem/1.3 ui-monospace, monospace;
   }
-  .episode-title > .db-lobby p { font: inherit; }
-  .episode-title > .db-lobby .db-roster { font: inherit; }
+  .db-lobby.db-framed p { font: inherit; }
+  .db-lobby.db-framed .db-roster { font: inherit; }
+  body > .db-lobby.db-framed { position: fixed; z-index: 31; }
   .episode-title:has(.show-settings, .show-credits) > .db-lobby { visibility: hidden; }
   html.downbelow body:has(.episode-title:not([hidden]):not(.leaving)) .mute { z-index: 10001; }
   .episode-title.leaving { background: transparent; pointer-events: none; }
@@ -140,7 +144,7 @@ const EPISODE_TITLE_STYLE = `
     .episode-title .landing .panel.home { padding-bottom: calc(6rem + var(--party-clearance)); }
     .episode-title .landing .panel { padding-top: calc(var(--title-top) + 1.5rem); }
     .episode-title .landing > .tokens { right: max(1rem, env(safe-area-inset-right)); font-size: .85rem; }
-    .episode-title > .db-lobby { width: min(16rem, calc(100vw - 1.5rem)); }
+    .db-lobby.db-framed { width: min(16rem, calc(100vw - 1.5rem)); }
   }
   @media (max-height: 600px) and (max-width: 599px) {
     .episode-title .landing .panel.home { padding-bottom: calc(1rem + var(--party-clearance)); }
@@ -159,7 +163,7 @@ export function installTitleLayout() {
   if (document.getElementById("episode-title-layout")) return;
   const style = document.createElement("style");
   style.id = "episode-title-layout";
-  style.textContent = LANDING_STYLE.replaceAll("body .roster", ".episode-title .roster") + EPISODE_TITLE_STYLE;
+  style.textContent = LANDING_STYLE.replaceAll("body .roster", ".db-framed .roster") + EPISODE_TITLE_STYLE;
   document.head.append(style);
 }
 

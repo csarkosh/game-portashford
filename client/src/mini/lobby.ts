@@ -91,6 +91,8 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         if (next && document.body.classList.contains("opening-up")) next = false;
         if (playing === next) return;
         playing = next;
+        // The title's look and place hold through loading, until play begins.
+        if (next) box.classList.remove("db-framed");
         paint();
       },
       dispose() {
@@ -110,7 +112,7 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       },
     };
     const box = document.createElement("section");
-    box.className = "db-lobby";
+    box.className = title ? "db-lobby db-framed" : "db-lobby";
     const status = document.createElement("p"), error = document.createElement("p");
     status.setAttribute("role","status");
     error.setAttribute("role","alert");

@@ -114,7 +114,8 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
-.wood .episode-title {
+/* The party box keeps these through loading, when it is the body's (lobby.ts). */
+.wood .episode-title, .wood .db-lobby.db-framed {
   --episode-ink: #f0c1b7;
   --episode-button-text: #fff0e7;
   --episode-action: #713144;
