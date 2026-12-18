@@ -520,6 +520,8 @@ function overlay(h: Hunt) {
 }
 
 function frame(now: number) {
+  // The party can keep this document alive after its game has been replaced.
+  if (!canvas.isConnected) return;
   const dt = Math.min(0.1, Math.max(0.0001, (now - last) / 1000));
   last = now;
   requestAnimationFrame(frame);
@@ -634,6 +636,8 @@ function mountLobby() {
   return createLobby({ root: menu, start, invitation, play: loadWood });
 }
 let lobby = mountLobby();
+// Reveal the static markup only after the title styles and entry animation are installed.
+menu.hidden = false;
 function loadWood() {
   if (active) return;
   const pair = lobby.pair;
