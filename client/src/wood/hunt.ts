@@ -17,7 +17,8 @@ import {
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
-import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, scriptFloor, thirdOf, type Beat, type Third } from "./director.js";
+import type { Beat } from "./director.js";
+import { Bell, type BellCarry, type BellEvent } from "./bell.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -79,7 +80,6 @@ export const gripDelay = 0.48,
   gripDeath = 3.15;
 
 const clearings = stations;
-type Carry = { step: number; lastThird: Third | -1; lastFalse: boolean; lastEcho: boolean; lastLength: number; groaned: boolean };
 type Shadow = Point & { kind: "shadow"; origin: Point; pace: number; yard: number; born: number };
 export class Hunt extends Lines {
   player: Point;
@@ -113,30 +113,88 @@ export class Hunt extends Lines {
   private offTrackLine = 0;
   private nextOffTrackLine = 0;
   private acquiredUntil = 0;
-  active = false;
-  cycle = 0;
-  remaining = 36;
-  kind: "roam" | "script" = "roam"; // which sort of hunt is running or pending
-  step = 0; // beats recorded so far: committed warnings, tolls and clearings (a settled false groan is a clearing)
-  paired = false; // a partner's wire is open; set by WoodPair
+  // The bell's timing lives in `Bell`; these read and write it so the rest of the game keeps its names.
+  private readonly bell: Bell;
+  // How many tolls the pursuers of the one now starting have not yet seen: startHunt reads the cycle as it stood before that toll.
+  private cycleLag = 0;
+  get active() {
+    return this.bell.active;
+  }
+  set active(v: boolean) {
+    this.bell.active = v;
+  }
+  get cycle() {
+    return this.bell.cycle - this.cycleLag;
+  }
+  set cycle(v: number) {
+    this.bell.cycle = v + this.cycleLag;
+  }
+  get remaining() {
+    return this.bell.remaining;
+  }
+  set remaining(v: number) {
+    this.bell.remaining = v;
+  }
+  get kind() {
+    return this.bell.kind;
+  }
+  set kind(v: "roam" | "script") {
+    this.bell.kind = v; // which sort of hunt is running or pending
+  }
+  get step() {
+    return this.bell.step; // beats recorded so far: committed warnings, tolls and clearings (a settled false groan is a clearing)
+  }
+  get paired() {
+    return this.bell.paired; // a partner's wire is open; set by WoodPair
+  }
+  set paired(v: boolean) {
+    this.bell.paired = v;
+  }
+  get sinceRing() {
+    return this.bell.sinceRing;
+  }
+  set sinceRing(v: number) {
+    this.bell.sinceRing = v;
+  }
+  get warned() {
+    return this.bell.warned;
+  }
+  set warned(v: boolean) {
+    this.bell.warned = v;
+  }
+  get armed() {
+    return this.bell.armed;
+  }
+  get everywhere() {
+    return this.bell.everywhere;
+  }
+  get pendingReal() {
+    return this.bell.pendingReal;
+  }
+  get lastThird() {
+    return this.bell.lastThird;
+  }
+  get lastFalse() {
+    return this.bell.lastFalse;
+  }
+  get lastEcho() {
+    return this.bell.lastEcho;
+  }
+  get lastLength() {
+    return this.bell.lastLength;
+  }
+  get committed() {
+    return this.bell.committed;
+  }
+  get groaned() {
+    return this.bell.groaned;
+  }
+  get realGroan() {
+    return this.bell.realGroan;
+  }
   partner: Point | null = null; // the partner's place if heard from in the last 2 s
-  // The director's bookkeeping, kept together so a shared session can save and restore it.
-  private armed = false; // idle until the receiver is first lifted
-  private everywhere = false; // a forced change counts down on church ground too
-  private pendingReal: boolean | null = null; // set by tollIn: whether the next groan is followed by a toll
-  private lastThird: Third | -1 = -1;
-  private lastFalse = false;
-  private lastEcho = false;
-  private lastLength = Infinity;
-  private committed = false; // a toll is already committed for this countdown, so its groan records nothing
-  private resumeHunt = false; // a restored hunt that is on starts its pursuers at the first tick
   private heading = 0;
   private moving = false;
-  private outbox: Beat | null = null;
-  private groaned = false; // the first groan has happened
-  private realGroan = true; // the groan now sounding ends in a toll (or a clearing)
-  sinceRing = 99;
-  warned = false;
   monsters: Demon[] = [];
   private flankAfter = 0;
   private flankWave = 0;
@@ -180,35 +238,11 @@ export class Hunt extends Lines {
   private splicedAt: { checkpoint: Point | undefined; last: number } | null = null;
   private pressedAgainst = false;
   // `carry` is a lone player's director history from the attempt before, so the next attempt does not redraw the same timeline.
-  constructor(save: Save = initial, carry?: Carry) {
+  constructor(save: Save = initial, carry?: BellCarry) {
     super(save);
     this.player = save.checkpoint ? { ...save.checkpoint } : { ...start };
-    const d = save.director;
-    if (carry && !d) {
-      this.step = carry.step;
-      this.lastThird = carry.lastThird;
-      this.lastFalse = carry.lastFalse;
-      this.lastEcho = carry.lastEcho;
-      this.lastLength = carry.lastLength;
-      this.groaned = carry.groaned;
-    }
-    if (d) {
-      this.paired = true;
-      this.step = d.step;
-      this.active = d.active;
-      this.kind = d.kind;
-      this.remaining = d.remaining;
-      this.realGroan = d.real;
-      this.lastThird = d.lastThird as Third | -1;
-      this.lastFalse = d.lastFalse;
-      this.lastEcho = d.lastEcho;
-      this.armed = true;
-      this.groaned = d.step > 0;
-      this.everywhere = d.active;
-      this.lastLength = d.lastLength ?? Infinity;
-      this.resumeHunt = d.active;
-      if (d.active) this.sinceRing = 0; // a restored hunt is as old as the respawn
-    } else if (this.read) this.arm();
+    this.bell = new Bell(this.seed, { record: save.director && { ...save.director, lastLength: save.director.lastLength ?? null }, carry });
+    if (!save.director && this.read) this.bell.arm(this.count);
     this.chooseNearest();
     if (!this.read || this.lit === 7) this.nextRing = 0.65;
     this.returnThought = this.lit === 7;
@@ -244,29 +278,11 @@ export class Hunt extends Lines {
         save.last = this.splicedAt.last;
       }
     }
-    return new Hunt(save, {
-      step: this.step,
-      lastThird: this.lastThird,
-      lastFalse: this.lastFalse,
-      lastEcho: this.lastEcho,
-      lastLength: this.lastLength,
-      groaned: this.groaned,
-    });
+    return new Hunt(save, this.bell.carry);
   }
   override get save(): Save {
     const s = super.save;
-    if (this.paired)
-      s.director = {
-        step: this.step,
-        active: this.active,
-        kind: this.kind,
-        remaining: this.remaining,
-        real: this.realGroan,
-        lastThird: this.lastThird,
-        lastFalse: this.lastFalse,
-        lastEcho: this.lastEcho,
-        lastLength: Number.isFinite(this.lastLength) ? this.lastLength : null,
-      };
+    if (this.paired) s.director = this.bell.record;
     return s;
   }
   get count() {
@@ -298,7 +314,7 @@ export class Hunt extends Lines {
     return this.phase === "won" ? smooth(1, 17, this.elapsed) : 0;
   }
   get hell() {
-    return this.active ? smooth(0, 0.58, this.sinceRing) : 1 - smooth(0, 1.3, this.sinceRing);
+    return this.bell.hell;
   }
   get close() {
     let near = Infinity;
@@ -576,81 +592,33 @@ export class Hunt extends Lines {
     this.firstApproach = undefined;
     this.cues.push("sexton", "shadows");
   }
-  private arm() {
-    this.armed = true;
-    this.remaining = Math.max(firstGapFloor, this.nextGap(false));
-  }
-  private nextGap(echo: boolean) {
-    const gap = drawGap(this.seed, this.step, this.count, this.lastThird, echo);
-    this.lastThird = gap.third;
-    this.lastEcho = echo;
-    this.everywhere = false;
-    return gap.seconds;
-  }
   // Force the next change after `seconds`, counting everywhere. `real` false makes it a groan that settles.
   tollIn(seconds: number, real = true) {
-    this.armed = true;
-    if (!this.active && !this.committed) {
-      this.committed = true;
-      this.step++;
-      this.put("warn", seconds, real);
-    }
-    this.remaining = seconds;
-    this.everywhere = true;
-    // A forced value belongs to the groan this call decides: one already sounding takes it now,
-    // otherwise it waits for the next groan. It never outlives that groan.
-    if (this.warned) {
-      this.realGroan = real;
-      this.pendingReal = null;
-    } else this.pendingReal = real;
+    this.bell.tollIn(seconds, real);
   }
   // The local player's own repair rings the phone, groans and tolls. Never called for a partner's.
   private splice(site: number) {
     this.spliced = site;
     this.splicedAt = { checkpoint: this.checkpoint && { ...this.checkpoint }, last: this.last };
-    this.armed = true;
-    this.kind = "script";
-    this.everywhere = true;
-    if (this.active) {
-      // Already hunting: the same hunt becomes the scripted one, with no second toll.
-      this.warned = false;
-      this.remaining = this.lastLength = scriptCap;
-      this.step++;
-      this.put("hunt", scriptCap, true);
-    } else if (this.warned) {
-      // A groan already sounding, real or false, becomes real and keeps its own toll.
-      this.realGroan = true;
-      this.pendingReal = null;
-      this.lastFalse = false;
-      this.step++;
-      this.put("warn", this.remaining, true);
-    } else {
-      this.phoneRingStarted = this.time;
-      this.cues.push("phone");
-      this.remaining = ringLead + groan;
-      this.pendingReal = true;
-      this.committed = true;
-      this.step++;
-      this.put("warn", this.remaining, true);
-    }
-  }
-  private put(phase: Beat["phase"], seconds: number, real: boolean) {
-    this.outbox = { step: this.step, phase, script: this.kind === "script", real, seconds };
+    this.react(this.bell.splice(this.count));
   }
   // The newest beat not yet sent, then null until the next change.
   takeBeat(): Beat | null {
-    const beat = this.outbox;
-    this.outbox = null;
-    return beat;
+    return this.bell.takeBeat();
+  }
+  // What the bell's events do to the rest of the game, in the order they came.
+  private react(events: BellEvent[]) {
+    for (const event of events) {
+      if (event === "phone") {
+        this.phoneRingStarted = this.time;
+        this.cues.push("phone");
+      } else if (event === "chain") this.cues.push("chain");
+      else if (event === "toll") this.toll();
+      else this.clearHunt();
+    }
   }
   private clearHunt() {
-    // A restored hunt that never started clears without a sound or a flash.
-    const unseen = this.resumeHunt;
-    this.resumeHunt = false;
-    this.active = false;
-    this.sinceRing = unseen ? 99 : 0;
-    if (!unseen) this.cues.push("return");
-    this.kind = "roam";
+    if (!this.bell.clearedUnseen) this.cues.push("return");
     this.spliced = -1;
     this.splicedAt = null;
     this.exposure = 0;
@@ -658,139 +626,42 @@ export class Hunt extends Lines {
     this.crowd = [];
     this.monsters = [];
   }
-  private toll(seconds: number) {
-    this.active = true;
-    this.warned = false;
-    this.committed = false;
-    this.sinceRing = 0;
+  private toll() {
     if (this.lineKind === "filler") this.until = 0;
-    this.remaining = this.lastLength = seconds;
-    this.everywhere = true;
     this.cues.push("toll");
+    this.cycleLag = 1; // the pursuers are laid out by the toll before this one
     this.startHunt(this.heading, this.moving);
-    this.cycle++;
+    this.cycleLag = 0;
   }
   // Take a partner's beat. Never sent back, and never taken twice.
-  // At an equal step a scripted beat wins over a roaming state: a repair is never lost to a groan that landed in the same latency.
   adopt(beat: Beat) {
-    const tie = beat.step === this.step && beat.script && this.kind !== "script";
-    if ((beat.step <= this.step && !tie) || !this.read) return;
-    this.step = beat.step;
-    this.armed = true;
-    this.groaned = true;
-    // Leave every director field as the game that recorded this beat holds it.
-    if (beat.phase === "warn") {
-      if (this.active) this.clearHunt();
-      this.kind = beat.script ? "script" : "roam";
-      this.everywhere = true;
-      this.committed = true;
-      this.lastFalse = !beat.real;
-      this.realGroan = beat.real;
-      this.pendingReal = null;
-      this.remaining = beat.seconds;
-      if (beat.script && beat.seconds > groan) {
-        this.phoneRingStarted = this.time;
-        this.cues.push("phone");
-      }
-    } else if (beat.phase === "hunt") {
-      this.kind = beat.script ? "script" : "roam";
-      this.lastFalse = false;
-      this.realGroan = true;
-      this.pendingReal = null;
-      this.everywhere = true;
-      this.committed = false;
-      if (this.active) {
-        this.warned = false;
-        this.remaining = this.lastLength = beat.seconds;
-      } else this.toll(beat.seconds);
-    } else {
-      if (this.active) this.clearHunt();
-      this.kind = "roam";
-      this.warned = false;
-      this.committed = false;
-      this.pendingReal = null;
-      this.everywhere = false;
-      this.lastFalse = !beat.real; // a settled false groan sends real = false
-      this.realGroan = beat.real;
-      this.lastThird = thirdOf(beat.seconds);
-      this.lastEcho = thirdOf(beat.seconds) === -1;
-      this.remaining = beat.seconds;
-    }
+    if (!this.read) return;
+    this.react(this.bell.adopt(beat));
   }
   // Starts the pursuers of a hunt restored from a paired save, if it is still on.
   startRestored() {
-    if (!this.resumeHunt) return;
-    this.resumeHunt = false;
-    if (!this.active) return;
-    this.sinceRing = 0;
+    if (!this.bell.startedRestored()) return;
     this.startHunt(this.heading, this.moving);
   }
   // The director's present state as a beat, for a partner who has just paired. Records nothing: the step stays as it is.
   snapshot(): Beat {
-    const script = this.kind === "script";
-    if (this.active) return { step: this.step, phase: "hunt", script, real: true, seconds: Math.max(0, this.remaining) };
-    if (this.warned || this.committed)
-      return { step: this.step, phase: "warn", script, real: this.warned ? this.realGroan : (this.pendingReal ?? this.realGroan), seconds: Math.max(0, this.remaining) };
-    return { step: this.step, phase: "quiet", script: false, real: !this.lastFalse, seconds: Math.max(0, this.remaining) };
+    return this.bell.snapshot();
   }
-  private bell(dt: number, yaw: number, moving: boolean) {
-    this.sinceRing += dt;
+  private ring(dt: number, yaw: number, moving: boolean) {
     this.heading = yaw;
     this.moving = moving;
-    if (!this.armed) {
-      if (!this.read) return;
-      this.arm();
-    }
-    // On a paired game WoodPair starts a restored hunt once it has applied any beat held for it.
-    if (this.resumeHunt && !this.paired) this.startRestored();
-    const near = !onChurchGround(this.player) || (this.partner !== null && !onChurchGround(this.partner));
-    if (this.active || this.warned || this.everywhere || near) this.remaining -= dt;
-    if (!this.warned && this.remaining <= groan) {
-      this.warned = true;
-      if (this.active) this.realGroan = true;
-      else if (this.committed) {
-        this.realGroan = this.pendingReal ?? this.realGroan;
-        this.lastFalse = !this.realGroan;
-      } else {
-        this.realGroan = !drawFalse(this.seed, this.step + 1, this.lastFalse, !this.groaned);
-        this.lastFalse = !this.realGroan;
-        this.committed = true;
-        this.step++;
-        this.put("warn", groan, this.realGroan);
-      }
-      this.pendingReal = null;
-      this.groaned = true;
-      this.cues.push("chain");
-    }
-    if (
-      this.active &&
-      this.kind === "script" &&
-      this.sinceRing >= scriptFloor &&
-      onChurchGround(this.player) &&
-      (this.partner === null || onChurchGround(this.partner))
-    )
-      this.remaining = 0;
-    if (this.remaining > 0) return;
-    this.warned = false;
-    this.committed = false;
-    if (!this.active && !this.realGroan) {
-      // A false groan settles without a toll.
-      this.step++;
-      this.remaining = this.nextGap(false);
-      this.put("quiet", this.remaining, false);
-      return;
-    }
-    if (!this.active) {
-      this.step++;
-      const seconds = this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, this.count);
-      this.put("hunt", seconds, true);
-      this.toll(seconds);
-    } else {
-      this.step++;
-      this.remaining = this.nextGap(drawEcho(this.seed, this.step, this.count, this.lastLength, this.lastEcho));
-      this.put("quiet", this.remaining, true);
-      this.clearHunt();
-    }
+    this.react(
+      this.bell.tick(
+        {
+          dt,
+          repairs: this.count,
+          read: this.read,
+          safe: onChurchGround(this.player),
+          partnerSafe: this.partner === null ? null : onChurchGround(this.partner),
+        },
+        () => this.startHunt(this.heading, this.moving),
+      ),
+    );
   }
   private outsideYards(p: Point) {
     for (let i = 0; i < stations.length; i++) {
@@ -961,7 +832,7 @@ export class Hunt extends Lines {
     const inputHeading = input.yaw + Math.atan2(input.right, input.forward);
     if (moving) this.travelHeading = inputHeading;
     const heading = this.travelHeading ?? input.yaw;
-    this.bell(dt, heading, moving);
+    this.ring(dt, heading, moving);
     if (this.pickupTime !== null) {
       this.pickupTime += dt;
       if (this.warned || this.pickupTime >= pickupDuration) this.pickupTime = null;
@@ -1076,9 +947,7 @@ export class Hunt extends Lines {
       this.splicedAt = null;
       this.elapsed = 0;
       this.speed = 0;
-      this.active = false;
-      this.warned = false;
-      this.sinceRing = 99;
+      this.bell.silence();
       this.exposure = 0;
       this.pulling = null;
       this.crowd = [];
