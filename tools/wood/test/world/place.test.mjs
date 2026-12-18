@@ -128,7 +128,31 @@ function check(w, label) {
         }
       }),
     );
-  for (const p of w.poles) {
+  expect(w.poles.length, say("pole runs")).toBe(3);
+  w.poles.forEach((run, i) => {
+    const a = w.areas[i];
+    expect(run.length, say("run length")).toBeGreaterThanOrEqual(2);
+    // nearest the church first: the run starts at the gate end of its trail
+    // (a pole 7 m along it, or the first cell of the main path when the trail
+    // is short), so it begins no farther than the area's entrance plus two cells
+    expect(d(run[0], w.gates[i].at), say("run start")).toBeLessThanOrEqual(
+      d(w.gates[i].at, a.origin) + 2 * a.cell,
+    );
+    const last = run[run.length - 1];
+    const b = a.layout.cells.findIndex((c) => c.role === "break");
+    const m = cellCentre(a, b);
+    const dx = last.x - m.x,
+      dz = last.z - m.z;
+    expect(
+      Math.abs(dx * a.right.x + dz * a.right.z),
+      say("last pole off break (right)"),
+    ).toBeLessThanOrEqual(a.cell / 2);
+    expect(
+      Math.abs(dx * a.ahead.x + dz * a.ahead.z),
+      say("last pole off break (ahead)"),
+    ).toBeLessThanOrEqual(a.cell / 2);
+  });
+  for (const p of w.poles.flat()) {
     expect(d(p, w.tower), say("pole outside radius")).toBeLessThan(
       w.radius - 6,
     );
@@ -213,11 +237,11 @@ it("no two fields of a world share a point", () => {
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(makeWorld(1))).toBe("bac7387c2c37373a");
-  expect(worldDigest(makeWorld(7))).toBe("9046b4623eeac46b");
+  expect(worldDigest(makeWorld(1))).toBe("d2d8e82b412bc485");
+  expect(worldDigest(makeWorld(7))).toBe("7086a90d76fcd881");
   // Seed 428 is the one seed in 0..499 and 4294967295 that takes the fixed placement.
-  expect(worldDigest(makeWorld(428))).toBe("3a53337606c0fead");
-  expect(worldDigest(makeWorld(19))).toBe("09cfb310da8a0b9e");
+  expect(worldDigest(makeWorld(428))).toBe("925648b76a7d406a");
+  expect(worldDigest(makeWorld(19))).toBe("0118dc79609d574e");
 });
 
 it("worlds differ", () => {

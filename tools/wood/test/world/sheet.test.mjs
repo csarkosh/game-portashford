@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { makeWorld } from "../../../../client/src/wood/world/place.ts";
-import { sheetSvg, worldSvg } from "../../../../client/src/wood/world/svg.ts";
+import { cellCentre, makeWorld } from "../../../../client/src/wood/world/place.ts";
+import { areaLabel, mapView, sheetSvg, trailheadBox, worldSvg } from "../../../../client/src/wood/world/svg.ts";
 
 const count = (hay, needle) => hay.split(needle).length - 1;
 const from = Number(process.env.WOOD_SHEET_FROM ?? 1);
@@ -51,4 +51,51 @@ it("writes the sheet when asked", () => {
     page += `<h2>seed ${w.seed}</h2><img src="world-${w.seed}.svg" alt="world ${w.seed}" width="900">`;
   }
   writeFileSync(`${dir}/index.html`, page + `</body></html>`);
+});
+
+it("area labels sit clear of every cell, the church, the trailhead and each other, inside the view", () => {
+  const inside = (b, q, m) => b.x0 - m < q.x && q.x < b.x1 + m && b.z0 - m < q.z && q.z < b.z1 + m;
+  for (let seed = 1; seed <= 40; seed++) {
+    const world = makeWorld(seed);
+    const view = mapView(world);
+    const placed = [];
+    for (const area of world.areas) {
+      const label = areaLabel(world, area, 420, placed);
+      const say = `seed ${seed} ${area.theme}`;
+      const b = label.box;
+      expect(Math.min(b.x0, b.z0), say).toBeGreaterThanOrEqual(-view);
+      expect(Math.max(b.x1, b.z1), say).toBeLessThanOrEqual(view);
+      expect(label.x >= b.x0 - 1e-9 && label.x <= b.x1 + 1e-9, say).toBe(true);
+      const t = trailheadBox(world);
+      expect(b.x0 < t.x1 && t.x0 < b.x1 && b.z0 < t.z1 && t.z0 < b.z1, `${say} trailhead`).toBe(false);
+      for (const o of placed)
+        expect(b.x0 < o.x1 && o.x0 < b.x1 && b.z0 < o.z1 && o.z0 < b.z1, `${say} label`).toBe(false);
+      // nearest point of the box to the tower is outside the church wall
+      const nx = Math.min(Math.max(0, b.x0), b.x1),
+        nz = Math.min(Math.max(0, b.z0), b.z1);
+      expect(Math.sqrt(nx * nx + nz * nz), `${say} church`).toBeGreaterThan(world.wall);
+      const mids = [
+        { x: b.x0, z: b.z0 }, { x: b.x1, z: b.z0 }, { x: b.x0, z: b.z1 }, { x: b.x1, z: b.z1 },
+        { x: (b.x0 + b.x1) / 2, z: b.z0 }, { x: (b.x0 + b.x1) / 2, z: b.z1 },
+        { x: b.x0, z: (b.z0 + b.z1) / 2 }, { x: b.x1, z: (b.z0 + b.z1) / 2 },
+        { x: (b.x0 + b.x1) / 2, z: (b.z0 + b.z1) / 2 },
+      ];
+      for (const other of world.areas)
+        for (let i = 0; i < other.layout.cells.length; i++) {
+          const c = cellCentre(other, i);
+          const hh = other.cell / 2 + 1;
+          const R = other.right, A = other.ahead;
+          for (const q of mids) {
+            const dx = q.x - c.x, dz = q.z - c.z;
+            const clear = Math.abs(dx * R.x + dz * R.z) >= hh || Math.abs(dx * A.x + dz * A.z) >= hh;
+            expect(clear, `${say} over a cell`).toBe(true);
+          }
+          for (const k of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) {
+            const q = { x: c.x + R.x * (other.cell / 2) * k[0] + A.x * (other.cell / 2) * k[1], z: c.z + R.z * (other.cell / 2) * k[0] + A.z * (other.cell / 2) * k[1] };
+            expect(inside(b, q, 0), `${say} cell inside label`).toBe(false);
+          }
+        }
+      placed.push(b);
+    }
+  }
 });

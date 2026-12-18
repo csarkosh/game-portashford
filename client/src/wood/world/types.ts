@@ -44,6 +44,6 @@ export type World = {
   areas: [Area, Area, Area];
   barred: 0 | 1 | 2;
   trails: Point[][]; // trailhead to a church gate; church gate i to area i; then between neighbouring areas
-  poles: Point[];
+  poles: Point[][]; // run i: from church gate i to area i's break, nearest the church first
   trees: Solid[];
 };

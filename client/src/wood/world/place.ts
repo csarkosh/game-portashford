@@ -277,9 +277,10 @@ function polesFor(
   layouts: AreaLayout[],
   gates: Gate[],
   cs: Point[][],
-): Point[] {
-  const out: Point[] = [];
-  frames.forEach((f, i) => {
+): Point[][] {
+  const doors = doorways(frames, layouts, cs).concat(gates.map((g) => g.at));
+  return frames.map((f, i) => {
+    const out: Point[] = [];
     const g = (gates[i] as Gate).at,
       len = dist(g, f.origin);
     const dir = { x: (f.origin.x - g.x) / len, z: (f.origin.z - g.z) / len };
@@ -287,9 +288,8 @@ function polesFor(
     const main = (layouts[i] as AreaLayout).main;
     for (let m = 1; m < main.length; m++)
       out.push((cs[i] as Point[])[main[m] as number] as Point);
+    return out.filter((p) => doors.every((q) => dist(p, q) >= 1.6));
   });
-  const doors = doorways(frames, layouts, cs).concat(gates.map((g) => g.at));
-  return out.filter((p) => doors.every((q) => dist(p, q) >= 1.6));
 }
 
 function treesFor(
@@ -297,7 +297,7 @@ function treesFor(
   radius: number,
   cs: Point[][],
   trails: Point[][],
-  poles: Point[],
+  poles: Point[][],
   start: Point,
 ): Solid[] {
   const out: Solid[] = [];
@@ -311,7 +311,7 @@ function treesFor(
     if (d + r > radius - SPARE || d < churchGround + r + 2) continue;
     if (all.some((c) => dist(p, c) < CELL * 1.6)) continue;
     if (nearTrail(p, trails) < r + 3 || dist(p, start) < r + 3) continue;
-    if (poles.some((q) => dist(p, q) < r + 2)) continue;
+    if (poles.some((run) => run.some((q) => dist(p, q) < r + 2))) continue;
     if (out.some((t) => dist(p, t) < t.r + r + 0.5)) continue;
     out.push({ x, z, r });
   }
