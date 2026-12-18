@@ -19,6 +19,7 @@ export type Save = {
     lastThird: number;
     lastFalse: boolean;
     lastEcho: boolean;
+    lastLength?: number | null; // the hunt's length for the next echo draw; null when none has run
   };
 };
 export const tools = ["block and tackle", "bolt cutters", "valve handle"];

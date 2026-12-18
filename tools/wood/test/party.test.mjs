@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { Hunt } from "../../../client/src/wood/hunt.ts";
 import { WoodPair, encodeBeat, decodeBeat } from "../../../client/src/wood/pair.ts";
+import { markers } from "../../../client/src/wood/lines.ts";
 
 function link() {
   const packets = [], events = [];
@@ -60,6 +61,8 @@ it("keeps newer motion, rejects malformed progress and shares the first phone pi
 });
 
 const outside = { x: 0, z: -19 };
+// An idle player is killed in about five seconds; thinning the pursuers lets a test wait out the six-second floor.
+const quiet = (...games) => { for (const x of games) { x.crowd.length = 0; x.monsters.length = 0; } };
 const idle = { forward: 0, right: 0, yaw: 0, sprint: false, held: false };
 function two(lit = 0) {
   const a = link(), b = link();
@@ -120,6 +123,7 @@ it("a scripted hunt waits for both players, and the timer runs while either is o
   expect(h.remaining).toBeCloseTo(left - 2, 1);        // g is still outside
   h.tollIn(0.05); pump(0.1); h.kind = "script"; g.kind = "script";
   pump(1); expect(h.active).toBe(true);                // h is home, g is not
+  for (let i = 0; i < 52; i++) { pump(0.1); quiet(h, g); }
   g.player = { x: 3, z: -5 }; pump(0.2);
   expect(h.active).toBe(false); expect(g.active).toBe(false);
 });
@@ -131,6 +135,9 @@ it("a silent partner cannot hold a scripted hunt open", () => {
   alone(0.1); expect(h.partner).toBeNull();              // nothing heard for over 2 s
   h.tollIn(0.02); alone(0.05); h.kind = "script"; expect(h.active).toBe(true);
   h.player = { x: 0, z: -5 }; alone(0.05);
+  for (let i = 0; i < 56; i++) { alone(0.1); quiet(h); }
+  expect(h.active).toBe(true);                           // the six-second floor still holds it
+  alone(0.5);
   expect(h.active).toBe(false);
 });
 it("crossing beats settle on one step", () => {
@@ -140,12 +147,12 @@ it("crossing beats settle on one step", () => {
   expect(h.cues.filter((c) => c === "toll")).toHaveLength(1); expect(g.cues.filter((c) => c === "toll")).toHaveLength(1);
 });
 it("a caught partner returns into the hunt still running", () => {
-  const { h, g, pump } = two();
+  const { b, h, g, pump } = two();
   h.tollIn(0.05); pump(0.3); expect(g.active).toBe(true); expect(g.paired).toBe(true);
   g.phase = "caught"; pump(1);
   const back = g.restart();
   expect(back.paired).toBe(true); expect(back.step).toBe(g.step); expect(back.monsters).toHaveLength(0);
-  back.tick(1 / 60, idle);
+  back.tick(1 / 60, idle); b.pair.update(back, 7e6, 0, 0);   // the pair starts a restored hunt once it has applied any held beat
   expect(back.active).toBe(true); expect(back.monsters).toHaveLength(1);
 });
 
@@ -174,7 +181,10 @@ it("a splice during a hunt leaves both games drawing the same next numbers", () 
   h.tollIn(0.05); pump(0.3); expect(h.active && g.active).toBe(true);
   h.splice(); pump(0.1);
   expect(g.kind).toBe("script"); expect(g.lastLength).toBe(h.lastLength);
-  h.player = { x: 0, z: -5 }; g.player = { x: 3, z: -5 }; pump(0.5);
+  h.player = { x: 0, z: -5 }; g.player = { x: 3, z: -5 };
+  for (let i = 0; i < 50; i++) { pump(0.1); quiet(h, g); }
+  expect(h.active).toBe(true); expect(g.active).toBe(true);   // the floor
+  pump(1);
   expect(h.active).toBe(false); expect(g.active).toBe(false);
   expect(g.step).toBe(h.step); expect(g.kind).toBe(h.kind);
   expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.1);
@@ -186,7 +196,8 @@ it("a splice during a hunt leaves both games drawing the same next numbers", () 
 it("a game that sat out a scripted hunt comes back to a roaming one", () => {
   const { h, g, pump } = two();
   g.phase = "caught"; h.player = { x: 0, z: -5 };
-  h.splice(); pump(6);
+  h.splice();
+  for (let i = 0; i < 110; i++) { pump(0.1); quiet(h); }
   expect(h.active).toBe(false); expect(h.step).toBeGreaterThan(2);
   g.phase = "walk"; pump(0.1);
   expect(g.step).toBe(h.step); expect(g.kind).toBe("roam");
@@ -204,4 +215,105 @@ it("a hunt beat adopted without its warn leaves the same director state", () => 
   h.tollIn(0.05); pump(0.2);
   expect(g.active).toBe(true);
   expect(director(g)).toEqual(director(h));
+});
+
+// Final review fixes.
+function joined(h, g, held = {}) {
+  const a = link(), b = link();
+  let now = 1000;
+  const beats = { a: 0, b: 0 };
+  const frame = (x = h, y = g) => {
+    now += 1000 / 60;
+    x.tick(1 / 60, { ...idle, ...(held.h ?? {}) }); y.tick(1 / 60, { ...idle, ...(held.g ?? {}) });
+    a.pair.update(x, now, 0, 0); b.pair.update(y, now, 0, 0);
+    beats.a += a.events.filter((e) => e.byteLength === 8).length; beats.b += b.events.filter((e) => e.byteLength === 8).length;
+    for (const e of a.events.splice(0)) b.wire.event(e);
+    for (const e of b.events.splice(0)) a.wire.event(e);
+    for (const s of a.packets.splice(0)) b.wire.state(s);
+    for (const s of b.packets.splice(0)) a.wire.state(s);
+  };
+  const pump = (seconds) => { for (let i = 0; i < Math.round(seconds * 60); i++) frame(); };
+  return { a, b, frame, pump, beats };
+}
+const reader = (seed = 19) => new Hunt({ seed, read: true, lit: 0, last: -1 });
+const settle = (h, seconds = 0.6) => { for (let i = 0; i < seconds * 60; i++) h.tick(1 / 60, idle); };
+
+it("a caught partner who returns after the hunt ended sees no hunt start and stop", () => {
+  const { h, g, pump, b } = two();
+  h.tollIn(0.05); pump(0.3); expect(g.active).toBe(true);
+  g.phase = "caught"; h.tollIn(0.05); pump(0.5);
+  expect(h.active).toBe(false);
+  const back = g.restart();
+  let now = 5e6;
+  for (let i = 0; i < 5; i++) { now += 17; back.tick(1 / 60, idle); b.pair.update(back, now, 0, 0); }
+  for (const cue of ["sexton", "shadows", "toll", "return"]) expect(back.cues).not.toContain(cue);
+  expect(back.active).toBe(false); expect(back.hell).toBeLessThan(0.01); expect(back.monsters).toHaveLength(0);
+  expect(back.step).toBe(h.step);
+});
+it("a caught partner returns into a hunt that is still running on its first frame", () => {
+  const { h, g, pump, b } = two();
+  h.tollIn(0.05); pump(0.3); g.phase = "caught"; pump(1);
+  expect(h.active).toBe(true);
+  const back = g.restart();
+  back.tick(1 / 60, idle); b.pair.update(back, 6e6, 0, 0);
+  expect(back.active).toBe(true); expect(back.monsters).toHaveLength(1); expect(back.crowd.length).toBeGreaterThan(0);
+});
+it("a game that pairs with nothing waiting is brought into the other's running hunt", () => {
+  const h = reader(), g = reader();
+  h.player = { ...outside }; g.player = { x: 5, z: -19 };
+  for (let cycle = 0; cycle < 2; cycle++) {
+    h.tollIn(0.05); settle(h, 0.3); expect(h.active).toBe(true);
+    if (cycle === 0) { h.tollIn(0.05); settle(h, 0.3); expect(h.active).toBe(false); }
+  }
+  expect(h.step).toBe(5); h.takeBeat();                  // the last beat was sent long ago and the wire dropped since
+  const { pump } = joined(h, g);
+  pump(0.2);
+  expect(g.active).toBe(true); expect(g.step).toBe(5); expect(g.monsters).toHaveLength(1);
+  expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.2);
+  expect(h.step).toBe(5);
+});
+it("a game that pairs with nothing waiting takes the other's quiet moment and is not hunted alone", () => {
+  const h = reader(), g = reader();
+  h.player = { ...outside }; g.player = { x: 5, z: -19 };
+  for (let cycle = 0; cycle < 2; cycle++) { h.tollIn(0.05); settle(h, 0.3); h.tollIn(0.05); settle(h, 0.3); }
+  expect(h.active).toBe(false); expect(h.step).toBe(6); h.takeBeat();
+  const { pump } = joined(h, g);
+  pump(0.2);
+  expect(g.step).toBe(6); expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.2); expect(g.active).toBe(false);
+  pump(h.remaining - 3.5); expect(g.cues).not.toContain("chain");
+  pump(1.2); expect(h.warned && g.warned).toBe(true);
+  expect(h.step).toBe(g.step);
+});
+it("a snapshot does not raise the step and is not echoed back", () => {
+  const h = reader(), g = reader();
+  h.player = { ...outside }; g.player = { x: 5, z: -19 };
+  h.tollIn(3); h.takeBeat();
+  const { pump, beats } = joined(h, g);
+  pump(0.5);
+  expect(h.step).toBe(1); expect(g.step).toBe(1); expect(g.warned || g.committed).toBe(true);
+  expect(beats.a).toBe(1); expect(beats.b).toBe(0);
+});
+it("a scripted beat wins an equal-step tie, and no game takes the other's beat back", () => {
+  const h = reader(), g = reader();
+  for (const x of [h, g]) { x.stages[0] = x.end(0) - 1; x.player = { ...markers[0].desk }; }
+  // Hold the repair until it completes on h (the real action), then g's natural groan lands in that same frame.
+  for (let n = 0; !h.complete(0) && n < 200; n++) { h.tick(1 / 60, { ...idle, held: true }); g.tick(1 / 60, idle); }
+  expect(h.complete(0)).toBe(true); expect(h.kind).toBe("script"); expect(h.step).toBe(1);
+  g.tollIn(4); expect(g.step).toBe(1); expect(g.kind).toBe("roam");
+  const { pump } = joined(h, g);
+  pump(0.1);
+  expect(g.kind).toBe("script"); expect(h.kind).toBe("script"); expect(g.step).toBe(1); expect(h.step).toBe(1);
+  expect(g.takeBeat()).toBeNull();
+  pump(6);
+  expect(h.active && g.active).toBe(true); expect(g.kind).toBe("script"); expect(g.step).toBe(h.step);
+  expect(h.cues.filter((c) => c === "toll")).toHaveLength(1); expect(g.cues.filter((c) => c === "toll")).toHaveLength(1);
+});
+it("a paired save keeps the hunt's length, not the time left, for the next echo draw", () => {
+  const h = reader(); h.player = { ...outside };
+  h.tollIn(0.05); settle(h, 0.3); settle(h, 3);
+  expect(h.active).toBe(true); expect(h.lastLength).toBeGreaterThan(h.remaining + 2);
+  h.paired = true;
+  expect(h.save.director.lastLength).toBe(h.lastLength);
+  expect(new Hunt(h.save).lastLength).toBe(h.lastLength);
+  h.paired = false;
 });

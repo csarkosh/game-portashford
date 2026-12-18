@@ -9,7 +9,7 @@ import {
   pickupPowerAt,
   pickupDuration,
 } from "../../../client/src/wood/hunt.ts";
-import { lengthTop } from "../../../client/src/wood/director.ts";
+import { lengthTop, scriptFloor, groan } from "../../../client/src/wood/director.ts";
 import { distance, stations, tower, radius, start, sitePoint, localPoint } from "../../../client/src/wood/region.ts";
 
 import { script } from "../../../client/src/wood/story.ts";
@@ -23,6 +23,14 @@ function travel(h, p, limit = 1.9) {
     run(h, 1 / 60, { forward: 1, yaw: bearing(h.player, p), sprint: true });
   expect(h.phase, JSON.stringify({ player: h.player, p, time: h.time, k: h.killer?.kind })).toBe("walk");
   expect(distance(h.player, p), JSON.stringify({ player: h.player, p, time: h.time })).toBeLessThanOrEqual(limit);
+}
+// An idle player is killed in about five seconds; clearing the pursuers keeps one alive so a longer clock can be read.
+const quiet = (h) => { h.crowd.length = 0; h.monsters.length = 0; };
+// Stands at the church through the scripted hunt a splice began (the six-second floor), the pursuers thinned so a still player lives.
+function waitOutHunt(h) {
+  expect(h.kind).toBe("script");
+  for (let n = 0; n < 200 && h.kind === "script"; n++) { run(h, 0.1); quiet(h); }
+  expect(h.phase).toBe("walk"); expect(h.kind).toBe("roam"); expect(h.active).toBe(false);
 }
 const use = (h) => run(h, holdTime + 0.04, { held: true });
 
@@ -393,6 +401,8 @@ it("a splice rings the phone, groans and tolls, every time", () => {
 it("a scripted hunt lasts until the player is on church ground", () => {
   const h = fresh(); splice(h); run(h, 4.8); expect(h.active).toBe(true);
   h.player = { x: 0, z: -12.5 }; run(h, 1); expect(h.active).toBe(true);
+  for (let i = 0; i < 55; i++) { run(h, 0.1); quiet(h); }   // past the six-second floor, still outside
+  expect(h.active).toBe(true);
   h.player = { x: 0, z: -11.5 }; run(h, 0.05);
   expect(h.active).toBe(false); expect(h.cues).toContain("return"); expect(h.monsters).toHaveLength(0);
   expect(h.kind).toBe("roam"); expect(h.remaining).toBeGreaterThanOrEqual(12);
@@ -415,6 +425,8 @@ it("the third splice hunts the player home and the phone answers there", () => {
   const h = new Hunt({ seed: 19, read: true, last: 1, lit: 3 });
   h.gates = 3; splice(h, 2); expect(h.lit).toBe(7);
   run(h, 4.8); expect(h.active).toBe(true); expect(h.goal).toBe("Answer the phone");
+  for (let i = 0; i < 60; i++) { run(h, 0.1); quiet(h); }   // past the six-second floor
+  expect(h.active).toBe(true);
   h.player = { x: 0, z: -1.2 }; run(h, 0.05); expect(h.active).toBe(false);
   use(h); expect(h.phase).toBe("won");
 });
@@ -429,9 +441,11 @@ it("a continuous run crosses both worlds and answers Mum, the splices hunting it
   enter(0, 1);
   repair(h, 0, 1);
   go(0, -3.7);
+  waitOutHunt(h);
   enter(2, 0);
   repair(h, 2, 0);
   go(-3, -3);
+  waitOutHunt(h);
   // Draw the first cutoff up the middle before cutting west. Bend back
   // around the churchyard as the two flankers reappear.
   for (const [x, z] of [
@@ -457,7 +471,14 @@ it("a continuous run crosses both worlds and answers Mum, the splices hunting it
   go(-2, 27);
   enter(1, 0);
   repair(h, 1, 0);
-  travel(h, tower);
+  // The last repair is further from home than the toll is, so the hunt meets the runner. Thin the pursuers on the way
+  // (a straight sprint meets the first hunter by design) and wait out the six-second floor at the church.
+  for (let n = 0; n < 1000 && distance(h.player, tower) > 1.9 && h.phase === "walk"; n++) {
+    run(h, 1 / 60, { forward: 1, yaw: bearing(h.player, tower), sprint: true });
+    quiet(h);
+  }
+  expect(h.phase).toBe("walk"); expect(distance(h.player, tower)).toBeLessThanOrEqual(1.9);
+  waitOutHunt(h);
   expect(h.cues.filter((c) => c === "toll").length).toBeGreaterThanOrEqual(3);
   use(h);
   expect(h.phase).toBe("won");
@@ -769,4 +790,80 @@ it("keeps a repair line across a toll and suppresses filler at that same transit
   }
   expect(h.thought).toBe(script.repairNext1.text);
   expect(filler.thought).not.toBe(script.arrival.text);
+});
+
+// Final review fixes.
+it("a lone player's timeline differs after every capture, within the spec's bounds", () => {
+  for (const seed of [7, 19]) {
+    let h = new Hunt({ seed, read: true, lit: 0, last: -1, checkpoint: { ...outside } });
+    const firsts = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect(h.player).toEqual(outside);
+      let t = 0, first = null, seen = 0;
+      const sequence = [];
+      for (let n = 0; n < 60 * 400 && h.phase === "walk"; n++, t += 1 / 60) {
+        run(h, 1 / 60);
+        for (; seen < h.cues.length; seen++) {
+          const c = h.cues[seen];
+          if (c === "chain" || c === "toll" || c === "return") sequence.push(c);
+          if (c === "chain" && first === null) first = t;
+        }
+      }
+      expect(h.phase).toBe("caught");
+      expect(first).not.toBeNull();
+      expect(first + groan).toBeGreaterThanOrEqual(12); expect(first + groan).toBeLessThanOrEqual(110);
+      expect(sequence.join()).not.toContain("chain,chain,chain");
+      firsts.push(Math.round(first * 100));
+      h = h.restart();
+      expect(h.active).toBe(false); expect(h.cues).toHaveLength(0); expect(h.crowd).toHaveLength(0); expect(h.monsters).toHaveLength(0);
+    }
+    expect(new Set(firsts).size, seed + ": " + firsts).toBeGreaterThan(1);
+  }
+});
+it("a scripted hunt runs at least six seconds before the church can end it", () => {
+  const h = fresh(); splice(h); h.player = { x: 0, z: -5 };
+  untilCue(h, "toll", 8); expect(h.active).toBe(true);
+  run(h, 0.5); expect(h.monsters.length).toBeGreaterThan(0); expect(h.crowd.length).toBeGreaterThan(0);
+  // An idle player is killed at about 5 s, which is not what this measures: thin the pursuers until the last second.
+  for (let i = 0; i < 45; i++) { run(h, 0.1); quiet(h); }
+  run(h, scriptFloor - 0.1 - 5);
+  expect(h.phase).toBe("walk"); expect(h.active).toBe(true); expect(h.sinceRing).toBeLessThan(scriptFloor);
+  expect(h.warning).toBe("Stay at the church.");
+  run(h, 0.2);
+  expect(h.active).toBe(false); expect(h.cues).toContain("return");
+});
+it("the arrow points home from the ring, with the warning to match", () => {
+  const h = fresh();
+  expect(h.target).not.toMatchObject({ x: 0, z: 0 });
+  splice(h); h.cues.length = 0; run(h, 1 / 60);
+  expect(h.target).toMatchObject({ x: 0, z: 0 }); expect(h.warning).toBe("Run for the church.");
+  run(h, 1); expect(h.warned).toBe(false); expect(h.warning).toBe("Run for the church.");
+  run(h, 1.5); expect(h.warned).toBe(true); expect(h.warning).toBe("Run for the church."); expect(h.target).toMatchObject({ x: 0, z: 0 });
+  untilCue(h, "toll", 4); expect(h.active).toBe(true); expect(h.warning).toBe("Run for the church.");
+});
+it("a scripted hunt that nobody ends stops at the cap and leaves a full gap", () => {
+  const h = fresh(); splice(h); h.player = { ...outside };
+  untilCue(h, "toll", 8); expect(h.active).toBe(true);
+  for (let i = 0; i < 59 * 10; i++) { run(h, 0.1); quiet(h); }
+  expect(h.phase).toBe("walk"); expect(h.active).toBe(true); expect(h.kind).toBe("script");
+  for (let i = 0; i < 20; i++) { run(h, 0.1); quiet(h); }
+  expect(h.active).toBe(false); expect(h.kind).toBe("roam"); expect(h.remaining).toBeGreaterThanOrEqual(12);
+});
+it("false groans reach the bell, push a chain and never toll or come twice running", () => {
+  let falses = 0;
+  for (const seed of [2, 5, 9, 13, 17, 21]) {
+    const h = new Hunt({ seed, read: true, lit: 0, last: -1, checkpoint: { ...outside } });
+    h.player = { ...outside };
+    let seen = 0; const sequence = [];
+    for (let n = 0; n < 20 * 1800; n++) {
+      h.tick(1 / 20, { forward: 0, right: 0, yaw: 0, sprint: false, held: false }); quiet(h);
+      for (; seen < h.cues.length; seen++) { const c = h.cues[seen]; if (c === "chain" || c === "toll" || c === "return") sequence.push(c); }
+    }
+    expect(h.phase).toBe("walk");
+    const text = sequence.join(",");
+    expect(text).not.toContain("chain,chain,chain");
+    expect(text).toContain("toll");
+    falses += (text.match(/chain,chain/g) ?? []).length;
+  }
+  expect(falses).toBeGreaterThan(0);
 });

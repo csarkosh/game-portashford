@@ -3,8 +3,9 @@ import { seedStream } from "./region.js";
 export const groan = 2.65; // seconds of axle warning before a toll
 export const ringLead = 2; // the phone's one ring before a scripted groan
 export const scriptCap = 60; // a scripted hunt never outlasts this
+export const scriptFloor = 6; // a scripted hunt runs at least this long, however fast the player gets home
 export const firstGapFloor = 25;
-export const lengthTop: number[] = [18, 24, 30, 40]; // longest roaming hunt by repairs done
+export const lengthTop: readonly number[] = [18, 24, 30, 40]; // longest roaming hunt by repairs done
 
 export type Third = 0 | 1 | 2; // 20–50, 50–80, 80–110 s
 export type Gap = { seconds: number; third: Third | -1 }; // -1 marks an echo gap of 12–20 s

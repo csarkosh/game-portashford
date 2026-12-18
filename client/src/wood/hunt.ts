@@ -14,7 +14,7 @@ import {
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
-import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, thirdOf, type Beat, type Third } from "./director.js";
+import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, scriptFloor, thirdOf, type Beat, type Third } from "./director.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -68,6 +68,7 @@ export const gripDelay = 0.48,
   gripDeath = 3.15;
 
 const clearings = [...stations, tower];
+type Carry = { step: number; lastThird: Third | -1; lastFalse: boolean; lastEcho: boolean; lastLength: number; groaned: boolean };
 type Shadow = Point & { kind: "shadow"; origin: Point; pace: number; yard: number; born: number };
 export class Hunt extends Lines {
   player: Point;
@@ -162,10 +163,19 @@ export class Hunt extends Lines {
   }
   private until = 0;
   private pressedAgainst = false;
-  constructor(save: Save = initial) {
+  // `carry` is a lone player's director history from the attempt before, so the next attempt does not redraw the same timeline.
+  constructor(save: Save = initial, carry?: Carry) {
     super(save);
     this.player = save.checkpoint ? { ...save.checkpoint } : { ...start };
     const d = save.director;
+    if (carry && !d) {
+      this.step = carry.step;
+      this.lastThird = carry.lastThird;
+      this.lastFalse = carry.lastFalse;
+      this.lastEcho = carry.lastEcho;
+      this.lastLength = carry.lastLength;
+      this.groaned = carry.groaned;
+    }
     if (d) {
       this.paired = true;
       this.step = d.step;
@@ -179,9 +189,9 @@ export class Hunt extends Lines {
       this.armed = true;
       this.groaned = d.step > 0;
       this.everywhere = d.active;
-      this.lastLength = d.active ? d.remaining : Infinity;
-      this.committed = !d.active && d.remaining <= groan;
+      this.lastLength = d.lastLength ?? Infinity;
       this.resumeHunt = d.active;
+      if (d.active) this.sinceRing = 0; // a restored hunt is as old as the respawn
     } else if (this.read) this.arm();
     this.chooseNearest();
     if (!this.read || this.lit === 7) this.nextRing = 0.65;
@@ -206,7 +216,15 @@ export class Hunt extends Lines {
     this.firstApproach = bearing(this.player, tower) + (behind ? Math.PI : 0);
   }
   restart() {
-    return new Hunt(this.save);
+    if (this.paired) return new Hunt(this.save);
+    return new Hunt(this.save, {
+      step: this.step,
+      lastThird: this.lastThird,
+      lastFalse: this.lastFalse,
+      lastEcho: this.lastEcho,
+      lastLength: this.lastLength,
+      groaned: this.groaned,
+    });
   }
   override get save(): Save {
     const s = super.save;
@@ -220,6 +238,7 @@ export class Hunt extends Lines {
         lastThird: this.lastThird,
         lastFalse: this.lastFalse,
         lastEcho: this.lastEcho,
+        lastLength: Number.isFinite(this.lastLength) ? this.lastLength : null,
       };
     return s;
   }
@@ -227,7 +246,7 @@ export class Hunt extends Lines {
     return (this.lit & 1) + ((this.lit >> 1) & 1) + ((this.lit >> 2) & 1);
   }
   get target() {
-    if (this.active && this.kind === "script") return tower;
+    if (this.kind === "script") return tower; // from the ring on: a hunt that follows a repair ends at the church
     return this.guide(this.selected, this.player);
   }
   get goal() {
@@ -280,6 +299,10 @@ export class Hunt extends Lines {
   }
   get warning() {
     if (this.escaping) return "Run away from the shadows!";
+    if (this.kind === "script") {
+      if (!this.active) return "Run for the church.";
+      if (onChurchGround(this.player)) return "Stay at the church.";
+    }
     if (this.warned) return this.active ? "The chain is lifting. Keep moving." : "The bell is about to turn the wood.";
     if (this.sinceRing < 2.8) {
       if (!this.active) return "They’re gone. For now.";
@@ -589,9 +612,12 @@ export class Hunt extends Lines {
     return beat;
   }
   private clearHunt() {
+    // A restored hunt that never started clears without a sound or a flash.
+    const unseen = this.resumeHunt;
+    this.resumeHunt = false;
     this.active = false;
-    this.sinceRing = 0;
-    this.cues.push("return");
+    this.sinceRing = unseen ? 99 : 0;
+    if (!unseen) this.cues.push("return");
     this.kind = "roam";
     this.exposure = 0;
     this.pulling = null;
@@ -611,8 +637,10 @@ export class Hunt extends Lines {
     this.cycle++;
   }
   // Take a partner's beat. Never sent back, and never taken twice.
+  // At an equal step a scripted beat wins over a roaming state: a repair is never lost to a groan that landed in the same latency.
   adopt(beat: Beat) {
-    if (beat.step <= this.step || !this.read) return;
+    const tie = beat.step === this.step && beat.script && this.kind !== "script";
+    if ((beat.step <= this.step && !tie) || !this.read) return;
     this.step = beat.step;
     this.armed = true;
     this.groaned = true;
@@ -655,6 +683,22 @@ export class Hunt extends Lines {
       this.remaining = beat.seconds;
     }
   }
+  // Starts the pursuers of a hunt restored from a paired save, if it is still on.
+  startRestored() {
+    if (!this.resumeHunt) return;
+    this.resumeHunt = false;
+    if (!this.active) return;
+    this.sinceRing = 0;
+    this.startHunt(this.heading, this.moving);
+  }
+  // The director's present state as a beat, for a partner who has just paired. Records nothing: the step stays as it is.
+  snapshot(): Beat {
+    const script = this.kind === "script";
+    if (this.active) return { step: this.step, phase: "hunt", script, real: true, seconds: Math.max(0, this.remaining) };
+    if (this.warned || this.committed)
+      return { step: this.step, phase: "warn", script, real: this.warned ? this.realGroan : (this.pendingReal ?? this.realGroan), seconds: Math.max(0, this.remaining) };
+    return { step: this.step, phase: "quiet", script: false, real: !this.lastFalse, seconds: Math.max(0, this.remaining) };
+  }
   private bell(dt: number, yaw: number, moving: boolean) {
     this.sinceRing += dt;
     this.heading = yaw;
@@ -663,11 +707,8 @@ export class Hunt extends Lines {
       if (!this.read) return;
       this.arm();
     }
-    if (this.resumeHunt) {
-      this.resumeHunt = false;
-      this.sinceRing = 0;
-      this.startHunt(yaw, moving);
-    }
+    // On a paired game WoodPair starts a restored hunt once it has applied any beat held for it.
+    if (this.resumeHunt && !this.paired) this.startRestored();
     const near = !onChurchGround(this.player) || (this.partner !== null && !onChurchGround(this.partner));
     if (this.active || this.warned || this.everywhere || near) this.remaining -= dt;
     if (!this.warned && this.remaining <= groan) {
@@ -687,7 +728,13 @@ export class Hunt extends Lines {
       this.groaned = true;
       this.cues.push("chain");
     }
-    if (this.active && this.kind === "script" && onChurchGround(this.player) && (this.partner === null || onChurchGround(this.partner)))
+    if (
+      this.active &&
+      this.kind === "script" &&
+      this.sinceRing >= scriptFloor &&
+      onChurchGround(this.player) &&
+      (this.partner === null || onChurchGround(this.partner))
+    )
       this.remaining = 0;
     if (this.remaining > 0) return;
     this.warned = false;

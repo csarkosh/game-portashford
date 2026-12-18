@@ -32,6 +32,7 @@ export class WoodPair {
   private beat?: Beat;
   private hunt?: Hunt;
   private fresh = false;
+  private announced = false; // the snapshot for a partner who may have no beat waiting has gone
   private heardAt = -Infinity;
   private sent = "";
   private sequence = 0;
@@ -62,6 +63,7 @@ export class WoodPair {
   update(h: Hunt, now: number, yaw: number, drop: number) {
     this.hunt = h;
     if (this.closed || !this.wire.open) {
+      this.announced = false;
       this.unpair();
       return;
     }
@@ -85,8 +87,16 @@ export class WoodPair {
       this.sent = key;
       this.wire.sendEvent(new Uint8Array(state).buffer);
     }
+    // Held beats are applied above; a restored hunt that is still on starts only now.
+    h.startRestored();
+    // The first update on an open wire sends where this game stands, so a partner with nothing waiting is brought in.
+    // It supersedes any beat still unsent: both describe the same moment.
     const beat = h.takeBeat();
-    if (beat) this.wire.sendEvent(encodeBeat(beat));
+    if (!this.announced) {
+      this.announced = true;
+      if (h.step > 0) this.wire.sendEvent(encodeBeat(h.snapshot()));
+      else if (beat) this.wire.sendEvent(encodeBeat(beat));
+    } else if (beat) this.wire.sendEvent(encodeBeat(beat));
     if (now < this.next) return;
     this.next = now + 50;
     this.wire.sendState(new Float32Array([++this.sequence,h.player.x,h.player.z,yaw,drop,Number(h.phase === "walk")]).buffer);
