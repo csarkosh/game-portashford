@@ -61,6 +61,38 @@ function check(l, opts, label) {
     expect(l.locked[0]).toEqual({ cell: main[0], side: 2 });
     expect(l.locked[1].cell).toBe(main[main.length - 2]);
   }
+  // consecutive main cells are adjacent and joined by an open or locked edge on both
+  for (let k = 1; k < main.length; k++) {
+    const a = cells[main[k - 1]], b = cells[main[k]];
+    const s = [0, 1, 2, 3].find((t) => a.u + DU[t] === b.u && a.v + DV[t] === b.v);
+    expect(s, say("main adjacent")).toBeDefined();
+    expect(["open", "locked"], say("main edge")).toContain(a.edges[s]);
+    expect(["open", "locked"], say("main edge back")).toContain(b.edges[(s + 2) % 4]);
+  }
+  // the record and the tool sit on different side branches
+  if (opts.tool) {
+    const off = (i) => !main.includes(i);
+    const comp = [l.record];
+    for (let k = 0; k < comp.length; k++)
+      for (let s = 0; s < 4; s++) {
+        const e = cells[comp[k]].edges[s];
+        if (e !== "open" && e !== "locked") continue;
+        const j = find(cells, cells[comp[k]].u + DU[s], cells[comp[k]].v + DV[s]);
+        if (j >= 0 && off(j) && !comp.includes(j)) comp.push(j);
+      }
+    expect(comp.includes(l.tool), say("record and tool on different branches")).toBe(false);
+  }
+  // the shortcut is on the break or on a cell joined to it, and prefers side 2
+  {
+    const bi = main[main.length - 1];
+    const sci = l.shortcut.cell;
+    const b = cells[bi];
+    const joined = sci === bi || ["open", "locked"].some((e) => [0, 1, 2, 3].some((t) => b.edges[t] === e && find(cells, b.u + DU[t], b.v + DV[t]) === sci));
+    expect(joined, say("shortcut on or beside break")).toBe(true);
+    if (find(cells, b.u, b.v - 1) < 0) {
+      expect(l.shortcut, say("shortcut side 2")).toEqual({ cell: bi, side: 2 });
+    }
+  }
   expect(cells[l.shortcut.cell].edges[l.shortcut.side]).toBe("shortcut");
   const sc = cells[l.shortcut.cell];
   expect(find(cells, sc.u + DU[l.shortcut.side], sc.v + DV[l.shortcut.side]), say("shortcut leaves")).toBe(-1);

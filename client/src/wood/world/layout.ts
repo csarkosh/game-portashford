@@ -140,6 +140,18 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
     }
   if (pairs.length === 0) return null;
   links.push(pick(next, pairs));
+  // The record and the tool stay on different side branches: off the main path, their rooms are never joined.
+  if (tool) {
+    const reach = [record];
+    for (let k = 0; k < reach.length; k++)
+      for (const l of links)
+        for (const [a, b] of [
+          [l[0], l[1]],
+          [l[1], l[0]],
+        ] as [number, number][])
+          if (a === reach[k] && b >= len && !reach.includes(b)) reach.push(b);
+    if (reach.includes(toolCell)) return null;
+  }
   const roles: Role[] = [];
   for (let i = 0; i < pos.length; i++) {
     if (i === 0) roles.push("entrance");
@@ -160,7 +172,7 @@ function attempt(next: () => number, tool: boolean, barred: boolean): AreaLayout
   let options = outer(brk);
   if (options.length === 0) {
     for (let i = 0; i < pos.length; i++)
-      if (Math.abs(P(pos, i).u - P(pos, brk).u) + Math.abs(P(pos, i).v - P(pos, brk).v) === 1) options = options.concat(outer(i));
+      if (linked(links, i, brk)) options = options.concat(outer(i));
   }
   if (options.length === 0) return null;
   const towards = options.filter((o) => o.side === 2);
