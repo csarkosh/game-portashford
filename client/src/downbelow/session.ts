@@ -1,4 +1,6 @@
 import "../terrain.js";
+import { createGuide } from "./guide.js";
+import "./guide.css";
 import { membership, report, shellEvents } from "./events.js";
 import { createLobby, type Lobby } from "./lobby.js";
 import { mineTrace } from "./trace.js";
@@ -29,8 +31,11 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
   onLanguageChange(translateShell);
   let screen: typeof first | undefined = first;
   let playing = true;
+  let guide: ReturnType<typeof createGuide> | undefined;
   let victory:Victory|undefined;
   const leave = () => {
+    guide?.close();
+    guide=undefined;
     victory?.dispose();
     victory=undefined;
     run?.dispose();
@@ -50,14 +55,20 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
     audio: () => gameAudio(EMPTY_GAME.audio()),
     side: host => {
       const trace = mineTrace(report);
+      const localGuide = guide = createGuide(!!host.touchStart);
       const roster = run ??= createLobby();
       const side = createCapeSide(host, walkSide(host, true), undefined, { escaped, run: roster, ready: () => screen?.finished() === true });
       return {
         ...side, progress: trace.progress, matchEnd: trace.end,
+        dispose() {
+          localGuide.close();
+          side.dispose();
+        },
         report(state, self, sprinting) {
           side.report(state, self, sprinting);
           if(RACE.phase===RIDE) (victory??=new Victory()).prepare(MINE_AIR_ROUTE.ctx);
           roster.update(host.input.engaged);
+          localGuide.step(self?.yaw ?? 0, sprinting || SNEAK.sprintHeld, host.input.engaged);
           trace.step(state.tick, self?.yaw ?? 0, sprinting || SNEAK.sprintHeld);
         },
       };
@@ -70,7 +81,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
       const paced = options.paced === true && options.tier === "low";
       const view = createLiteRenderer<WalkState, Walker, NoPartsApi>(
         canvas, level, null, { ...options, wildlife: false, ...(paced ? { paced: false } : {}) },
-        underground(forest?.seed ?? 0, run ??= createLobby()));
+        underground(forest?.seed ?? 0, run ??= createLobby(), (pose, fov) => guide?.project(pose, fov)));
       if (!paced) return view;
       return paceLowLoop(view, () => {
         const now = canvas.ownerDocument.timeline?.currentTime;

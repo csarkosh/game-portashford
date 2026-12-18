@@ -1,3 +1,4 @@
+import { guideControl } from "./guideSettings.js";
 import { pageStorage } from "@csarkosh/engine/game/tierChoice";
 import { readMuted } from "@csarkosh/engine/game/muteButton";
 import { onLanguageChange, tr, trf } from "../i18n/tr.js";
@@ -73,6 +74,7 @@ class AudioSettings extends HTMLElement {
       }
     };
     this.replaceChildren(label, select, status, test);
+    const clearGuide = guideControl(this);
     const observer = new MutationObserver(() => {
       if (panel.inert) finish();
       else void refreshOutput();
@@ -80,7 +82,7 @@ class AudioSettings extends HTMLElement {
     observer.observe(panel, { attributes: true, attributeFilter: ["inert"] });
     const unwatch = onOutput(paint);
     const untranslate = onLanguageChange(paint);
-    this.dispose = () => { observer.disconnect(); unwatch(); untranslate(); finish(); };
+    this.dispose = () => { clearGuide(); observer.disconnect(); unwatch(); untranslate(); finish(); };
     paint();
     if (!panel.inert) void refreshOutput();
   }

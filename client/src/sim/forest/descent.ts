@@ -36,6 +36,7 @@ export function overWater(work: Descent, s: number, d: number): boolean {
 
 export type Descent = {
   finale?: Finale;
+  opening?: { timber: StopBlock; collapse: StopBlock; bin: OreStack };
   posts: GuardPost[];
   stacks: OreStack[];
   beams: StopBlock[];
@@ -279,6 +280,20 @@ export function descentMaze(seed: number, hash: number, layout = 0, expanded = f
       kind[idx(stop, r - side * j)] = j === 3 ? CAVED : DRIFT;
       depth[idx(stop, r - side * j)] = at + Math.abs(stop - branch) + j;
     }
+  }
+  if (expanded) {
+    const bend = work.vaults[0]!;
+    const header = (s: number, d: number, ax: number): StopBlock => {
+      const y = grade(work,s,d);
+      return { s,d,ax,ad:1-ax,ha:.65,hb:1.62,y0:y-1,y1:y+2 };
+    };
+    const timber = header(mid(MOUTH_COL),12,0);
+    const collapse = header(mid(MOUTH_COL)-4.5,bend.d,1);
+    // Cover the rail on the closed side, leaving the wider cavern flank open.
+    const bin = { s:bend.s,d:bend.d+.67*work.spurs[0]!.dir,ha:.62,hb:.87,height:1.52 };
+    work.stacks.push(bin);
+    work.machines.push(timber,collapse,{...bin,ax:1,ad:0,y0:bend.y-1,y1:bend.y+bin.height});
+    work.opening={timber,collapse,bin};
   }
   let open = 0;
   for (let i = 0; i < kind.length; i++) if (kind[i] !== 0 && kind[i] !== CAVED) open++;

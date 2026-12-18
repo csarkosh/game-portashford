@@ -200,6 +200,26 @@ export function caverns(c: Ctx, work: Descent): void {
       obox(c, b.s, b.d, 1, 0, b.ha, b.hb, top - 0.038, top, "metal_aged", slate);
     }
   }
+  if (work.opening) {
+    const {timber,collapse}=work.opening;
+    // Keep the low edge legible against the light beyond each obstruction.
+    for(const b of [timber,collapse]){
+      const low=b===timber?1.36:.79;
+      for(const sign of [-1,1]){
+        obox(c,b.s-sign*b.ad*1.44,b.d+sign*b.ax*1.44,b.ax,b.ad,.16,.11,-.14,2.65,"planks_weathered",iron);
+      }
+      for(let j=-2;j<=2;j++){
+        const offset=j*.26;
+        obox(c,b.s+b.ax*offset,b.d+b.ad*offset,b.ax,b.ad,.127,1.64,low+.03*Math.abs(j),low+.26,"planks_weathered",[.3,.19,.105]);
+      }
+      for(let k=-2;k<=2;k++){
+        const s=b.s-b.ad*k*.58,d=b.d+b.ax*k*.58;
+        if(b===collapse) flute(c,s,d,low+.24,1.35+.58*h01(c,k+4,71),.72,321+k);
+        else obox(c,s,d,1,0,.27,.31,low+.25,2.76,"planks_weathered",[.24,.17,.12]);
+      }
+      obox(c,b.s-b.ax*.66,b.d-b.ad*.66,b.ax,b.ad,.036,1.54,low+.08,low+.15,"rust",iron);
+    }
+  }
   // Crushed headers over the optional low passage. Footings match the
   // solid posts in the walk design. The centre stays clear at crawl height.
   for (const b of work.beams) {

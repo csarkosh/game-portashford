@@ -48,6 +48,7 @@ export function sight(eye: Float64Array, lamps: Lamps, want: number, last: boole
 }
 export class Encounter {
   private seen = 0;
+  private sheltered = 0;
   private phase = 0;
   private elapsed = 0;
   private step = 0;
@@ -87,6 +88,7 @@ export class Encounter {
   }
   reset(): void {
     this.near = -1;
+    this.sheltered = 0;
     this.phase = this.seen = this.rest = this.step = this.elapsed = 0;
     this.mill = 1000;
     this.cue = this.lamp = -1;
@@ -106,6 +108,43 @@ export class Encounter {
     const work = activeWorking.maze?.descent;
     const room = activeWorking.room;
     if (!work || !room) return;
+    // The first sighting is local to each player. It teaches sight lines
+    // without entering the shared hunt or punishing a player who walks past.
+    if (work.opening && CASE.opened && (CASE.lesson === "hide" || CASE.lesson === "hidden")) {
+      CASE.lesson = "past";
+      this.visible = false;
+      this.lamp = -1;
+    }
+    if(work.opening && !CASE.opened && CASE.lesson!=="past" && !RACE.phase){
+      const {bin}=work.opening;
+      const s=CASE.at[0]!, d=CASE.at[1]!;
+      const near=s-bin.s;
+      if(near<-.2) CASE.lesson="past";
+      else if(near<6 && Math.abs(d-bin.d)<5){
+        if(CASE.lesson==="approach"){
+          const lamp=sight(eye,lamps,13,false);
+          if(lamp<0) return;
+          this.lamp=lamp;
+          this.cue=7;
+          const l=lamps[lamp]!;
+          const x=l.x-room.ox,z=l.z-room.oz;
+          this.floor=room.floorY+grade(work,x*room.tx+z*room.tz,-x*room.nx-z*room.nz);
+          CASE.lesson="hide";
+        }
+        const covered=SNEAK.stance!==0 && near<3.8 && Math.abs(d-bin.d)<bin.hb+.1;
+        CASE.lesson=covered?"hidden":"hide";
+        this.sheltered=covered?this.sheltered+dt:0;
+        this.visible=true;
+        if(this.sheltered<1.6) return;
+        CASE.lesson="past";
+      } else if(CASE.lesson!=="approach") CASE.lesson="past";
+      if(CASE.lesson==="past"){
+        this.lamp=-1;
+        this.visible=false;
+        this.rest=2;
+      }
+      return;
+    }
     if (this.near >= 0) {
       this.near += dt;
       if (this.near >= .5 || RACE.phase || SNEAK.room >= 0) this.near = -1;
@@ -166,7 +205,7 @@ export class Encounter {
       const level = work.landings;
       let id = -1;
       if (this.rest <= 0) {
-        if (CASE.visit === 1 && p > 24 && p < level[0]!.index * 3 - 13) id = 0;
+        if (!work.opening && CASE.visit === 1 && p > 24 && p < level[0]!.index * 3 - 13) id = 0;
         else if (CASE.opened === 1 && p > level[0]!.index * 3 + 32 && p < level[1]!.index * 3 - 24) id = 1;
         else if (CASE.visit === 1 && CASE.opened === 1 && p > level[1]!.index * 3 - 17) id = 2;
         else if (CASE.opened === 2 && p < level[1]!.index * 3 + 14 && eye[3]! * room.tx + eye[4]! * room.tz < -0.7) id = 3;
