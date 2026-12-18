@@ -12,3 +12,38 @@ export type AreaLayout = {
   locked: { cell: number; side: Side }[]; // 0 or 2 entries, both on the main path, in walking order
   shortcut: { cell: number; side: Side }; // on or beside the break cell, side 2 unless the cell has none free
 };
+
+import type { Point, Solid } from "../region.js";
+
+export type Puzzle =
+  | { kind: "sluices"; gates: 2 | 3 | 4; fault: number } // mill: which sluice is the faulty one
+  | { kind: "winch"; pawls: 2 | 3 | 4; fault: number; turns: 3 }
+  | { kind: "trace"; runs: 2 | 3 | 4; line: number }; // lodge: which run is the phone line
+export type ToolId = 0 | 1;
+export type Area = {
+  index: 0 | 1 | 2;
+  theme: Theme; // areas[0] mill, [1] well, [2] lodge
+  origin: Point; // world position of the entrance edge's midpoint
+  ahead: Point; // unit vector: +v, away from the church
+  right: Point; // unit vector: +u
+  cell: number; // cell width in metres
+  layout: AreaLayout;
+  barred: boolean;
+  tool: ToolId | -1;
+  puzzle: Puzzle;
+};
+export type Gate = { at: Point; half: number };
+export type World = {
+  gen: number;
+  seed: number;
+  radius: number;
+  tower: Point;
+  wall: number; // churchGround
+  gates: [Gate, Gate, Gate]; // church gate i faces area i's trail
+  start: Point; // the trailhead
+  areas: [Area, Area, Area];
+  barred: 0 | 1 | 2;
+  trails: Point[][]; // trailhead to a church gate; church gate i to area i; then between neighbouring areas
+  poles: Point[];
+  trees: Solid[];
+};
