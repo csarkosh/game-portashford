@@ -17,6 +17,21 @@ function length(from: Point, way: Point[]): number {
   return total;
 }
 
+const WHAT: Record<string, string> = {
+  phone: "the phone",
+  record: "the record",
+  tool: "the tool",
+  gate: "the gate",
+  work: "the work",
+  splice: "the splice",
+};
+function describe(a: Action): string {
+  if (a.kind === "phone") return "the phone under the bell";
+  if (a.kind === "tool") return "the tool for gate " + a.part + " in area " + a.area;
+  if (a.kind === "gate") return "gate " + a.part + " in area " + a.area;
+  return (WHAT[a.kind] as string) + " in area " + a.area;
+}
+
 // Play the world as a player would: lift the phone, then mend the areas in the given order, always doing the
 // nearest thing that can be reached and is allowed. Ends at the phone's answer, or says what it could not reach.
 export function solve(
@@ -62,7 +77,12 @@ export function solve(
     const doors = doorsOf(world, pr);
     let pick: Action | null = null,
       pickLen = Infinity;
-    for (const a of wanted) {
+    // A route is never shorter than the straight line, so the far ones need not be walked out once a near one is found.
+    const byLine = wanted
+      .map((a) => ({ a, d: dist(pos, a.at) }))
+      .sort((x, y) => x.d - y.d);
+    for (const { a, d } of byLine) {
+      if (d >= pickLen) break;
       const way = route(world, doors, pos, a.at);
       if (way.length === 0) continue;
       const len = length(pos, way);
@@ -71,7 +91,15 @@ export function solve(
         pickLen = len;
       }
     }
-    if (!pick) return { ok: false, stuck: "cannot reach " + trying + ": a gate or a wall is in the way" };
+    if (wanted.length > 0) trying = wanted.map(describe).join(" or ");
+    if (!pick)
+      return {
+        ok: false,
+        stuck:
+          wanted.length > 0
+            ? "cannot reach " + trying + ": a locked gate or a wall is in the way"
+            : "nothing can be done toward " + trying + ": a locked gate may seal it",
+      };
     walked += pickLen;
     pos = pick.at;
     steps.push(pick);

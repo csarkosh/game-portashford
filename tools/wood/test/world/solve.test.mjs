@@ -7,11 +7,13 @@ import {
   doorsOf,
   mended,
   newProgress,
+  spotStats,
 } from "../../../../client/src/wood/world/progress.ts";
 import { solve } from "../../../../client/src/wood/world/solve.ts";
 import {
   cellAt,
   constrain,
+  inChurch,
   POLE_R,
   route,
 } from "../../../../client/src/wood/world/walk.ts";
@@ -62,6 +64,7 @@ const solveOf = (seed, oi) => {
 
 it("every seed finishes in every order", () => {
   const t0 = performance.now();
+  const bad = [];
   for (const seed of seedList(500)) {
     const w = worldOf(seed);
     for (let oi = 0; oi < 6; oi++) {
@@ -69,16 +72,18 @@ it("every seed finishes in every order", () => {
       expect(r.ok, `seed ${seed} order ${ORDERS[oi]} ${r.stuck ?? ""}`).toBe(true);
       const last = r.steps[r.steps.length - 1];
       expect(last.kind).toBe("phone");
-      expect(apply(w, replay(w, r.steps).pr, last).cue).toBe("answer");
       const { states, pr } = replay(w, r.steps);
+      expect(apply(w, pr, last).cue).toBe("answer");
       expect(mended(w, pr)).toBe(7);
       for (const s of states) {
-        expect(s.listed.some((l) => same(l, s.a)), `seed ${seed} ${s.a.kind}`).toBe(true);
-        expect(route(w, doorsOf(w, s.pr), s.pos, s.a.at).length, `seed ${seed} order ${ORDERS[oi]} to ${s.a.kind} ${s.a.area}`).toBeGreaterThan(0);
+        if (!s.listed.some((l) => same(l, s.a))) bad.push(`seed ${seed} ${s.a.kind} not listed`);
+        if (route(w, doorsOf(w, s.pr), s.pos, s.a.at).length === 0)
+          bad.push(`seed ${seed} order ${ORDERS[oi]} to ${s.a.kind} ${s.a.area} unreachable`);
       }
       expect(r.walked).toBeGreaterThan(0);
     }
   }
+  expect(bad.slice(0, 10)).toEqual([]);
   timeNote.push("finish sweep " + Math.round(performance.now() - t0) + " ms");
 }, 120000);
 
@@ -111,55 +116,95 @@ it("a solve ends on any input", () => {
 
 it("every action stands on free ground", () => {
   const unique = new Map();
+  let worstPair = Infinity;
+  let pairWhere = "";
   for (const seed of seedList(500)) {
     const w = worldOf(seed);
     for (let oi = 0; oi < 6; oi++) {
-      const r = solveOf(seed, oi);
-      const { states } = replay(w, r.steps);
+      const { states } = replay(w, solveOf(seed, oi).steps);
       for (const s of states) {
         const L = s.listed;
         for (let i = 0; i < L.length; i++)
-          for (let j = i + 1; j < L.length; j++)
-            expect(dist(L[i].at, L[j].at), `seed ${seed} ${L[i].kind}/${L[j].kind}`).toBeGreaterThanOrEqual(1.6);
+          for (let j = i + 1; j < L.length; j++) {
+            const d = dist(L[i].at, L[j].at);
+            if (d < worstPair) {
+              worstPair = d;
+              pairWhere = `seed ${seed} ${L[i].kind}/${L[j].kind}`;
+            }
+          }
         for (const a of L) unique.set(seed + ":" + a.area + a.kind + a.part, [w, a]);
       }
     }
   }
+  expect(worstPair, pairWhere).toBeGreaterThanOrEqual(1.6);
   expect(unique.size).toBeGreaterThan(5000);
+  const bad = [];
   for (const [name, [w, a]] of unique) {
     const p = a.at;
     for (const doors of [SHUT, OPEN]) {
       const q = constrain(w, doors, p, p, R);
-      expect(q.x === p.x && q.z === p.z, `${name} constrain`).toBe(true);
+      if (q.x !== p.x || q.z !== p.z) bad.push(name + " not free for 0.29");
     }
     const q = constrain(w, SHUT, p, p, 0.35);
-    expect(q.x === p.x && q.z === p.z, `${name} 0.35 from walls`).toBe(true);
-    for (const run of w.poles)
-      for (const o of run) expect(dist(p, o) - POLE_R, `${name} pole`).toBeGreaterThanOrEqual(0.35 - 1e-9);
-    for (const t of w.trees) expect(dist(p, t) - t.r, `${name} tree`).toBeGreaterThanOrEqual(0.35 - 1e-9);
-    const seed = Number(name.split(":")[0]);
+    if (q.x !== p.x || q.z !== p.z) bad.push(name + " within 0.35 of a wall part");
+    let near = Infinity;
+    for (const run of w.poles) for (const o of run) near = Math.min(near, dist(p, o) - POLE_R);
+    for (const t of w.trees) near = Math.min(near, dist(p, t) - t.r);
+    if (near < 0.35 - 1e-9) bad.push(name + " " + near + " from a pole or tree");
     const here = cellAt(w, p);
     if (a.kind === "phone") {
-      expect(Math.abs(dist(p, w.tower) - 1.5)).toBeLessThan(1e-6);
-      expect(here).toBeNull();
+      if (!inChurch(w, p) || Math.abs(dist(p, w.tower) - 1.5) > 1e-6) bad.push(name + " phone off its stand");
       continue;
     }
     const area = w.areas[a.area];
     const L = area.layout;
-    if (a.kind === "gate" && here === null) continue;
-    expect(here, name).not.toBeNull();
-    expect(here.area, name).toBe(a.area);
-    if (a.kind === "record") expect(here.cell).toBe(L.record);
-    if (a.kind === "tool") expect(here.cell).toBe(L.tool);
-    if (a.kind === "splice") expect(here.cell).toBe(L.main[L.main.length - 1]);
-    if (a.kind === "work") expect(L.main).toContain(here.cell);
-    if (a.kind === "gate") {
-      const c = cellCentre(area, here.cell);
-      expect(dist(c, p)).toBeGreaterThan(0.5);
+    if (a.kind === "gate" && a.part === 0) {
+      // the one stand outside its cell: before the way in, on its outward normal
+      const lock = L.locked[0];
+      const c = cellCentre(area, lock.cell);
+      const d = [area.ahead, area.right, { x: -area.ahead.x, z: -area.ahead.z }, { x: -area.right.x, z: -area.right.z }][lock.side];
+      const mid = { x: c.x + (d.x * area.cell) / 2, z: c.z + (d.z * area.cell) / 2 };
+      const off = (p.x - mid.x) * d.x + (p.z - mid.z) * d.z;
+      const side = Math.abs((p.x - mid.x) * -d.z + (p.z - mid.z) * d.x);
+      if (here !== null) bad.push(name + " gate 0 stand is on the grid");
+      if (inChurch(w, p)) bad.push(name + " gate 0 stand inside the church wall");
+      if (Math.abs(off - 1.2) > 0.01 || side > 0.01) bad.push(name + ` gate 0 stand off its normal (${off}, ${side})`);
+      continue;
     }
-    void seed;
+    if (here === null || here.area !== a.area) {
+      bad.push(name + " outside its area");
+      continue;
+    }
+    if (a.kind === "gate") {
+      const lock = L.locked[1];
+      const dv = [[0, 1], [1, 0], [0, -1], [-1, 0]][lock.side];
+      const cell = L.cells[lock.cell];
+      const nb = L.cells.findIndex((o) => o.u === cell.u + dv[0] && o.v === cell.v + dv[1]);
+      const want = nb >= 0 && L.main.indexOf(nb) < L.main.indexOf(lock.cell) ? nb : lock.cell;
+      if (here.cell !== want) bad.push(name + " gate 1 stand not on the entrance side");
+    }
+    if (a.kind === "record" && here.cell !== L.record) bad.push(name + " record cell");
+    if (a.kind === "tool" && here.cell !== L.tool) bad.push(name + " tool cell");
+    if (a.kind === "splice" && here.cell !== L.main[L.main.length - 1]) bad.push(name + " splice cell");
+    if (a.kind === "work" && !L.main.includes(here.cell)) bad.push(name + " work cell");
   }
+  expect(bad.slice(0, 10)).toEqual([]);
 }, 120000);
+
+it("every stand comes from the slot table", () => {
+  let worst = 0,
+    missed = 0,
+    wide = 0;
+  for (const seed of seedList(500)) {
+    const st = spotStats(worldOf(seed));
+    worst = Math.max(worst, st.worst);
+    missed += st.missed;
+    wide += st.wide;
+  }
+  if (process.env.SLOT_REPORT) writeFileSync(process.env.SLOT_REPORT, `worst slot index ${worst} missed ${missed} wide ${wide}`);
+  expect(missed).toBe(0);
+  expect(wide).toBe(0);
+});
 
 it("the solver walks, it does not teleport", () => {
   for (const seed of seedList(49)) {

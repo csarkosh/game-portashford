@@ -106,8 +106,32 @@ function slotsOf(area: Area, cell: number): Point[] {
   return out;
 }
 
+// A scan of the whole cell, away from the centre, for a cell the slot table leaves no room in.
+function wideSlots(area: Area, cell: number): Point[] {
+  const c = cellCentre(area, cell);
+  const out: Point[] = [];
+  for (let i = -4; i <= 4; i++)
+    for (let j = -4; j <= 4; j++) {
+      const fa = i * 0.6,
+        fr = j * 0.6;
+      if (fa * fa + fr * fr < 0.8) continue;
+      out.push({
+        x: c.x + area.ahead.x * fa + area.right.x * fr,
+        z: c.z + area.ahead.z * fa + area.right.z * fr,
+      });
+    }
+  return out;
+}
+
 type Spots = Map<string, Point>;
 const spotCache = new WeakMap<World, Spots>();
+const statCache = new WeakMap<World, { worst: number; missed: number; wide: number }>();
+
+// How the stands were found: the most slots any one needed, those that fell past the slot table, and those that found nothing.
+export function spotStats(world: World): { worst: number; missed: number; wide: number } {
+  spotsOf(world);
+  return statCache.get(world) as { worst: number; missed: number; wide: number };
+}
 const key = (area: number, kind: string, part: number): string =>
   area + ":" + kind + ":" + part;
 
@@ -116,17 +140,30 @@ function spotsOf(world: World): Spots {
   if (hit) return hit;
   const spots: Spots = new Map();
   const taken: Point[] = [];
-  const claim = (id: string, options: Point[]) => {
-    let pick: Point | null = null;
-    for (const p of options) {
-      if (!isFree(world, p)) continue;
-      let clash = false;
-      for (const q of taken) if (dist(p, q) < APART) clash = true;
-      if (clash) continue;
-      pick = p;
-      break;
-    }
-    // A cell with no room is a world the tests catch; the first option keeps the action in the cell.
+  const stat = { worst: 0, missed: 0, wide: 0 };
+  statCache.set(world, stat);
+  // Takes the first free option, then (past the slot table) a free point of the wide scan of the cell.
+  const claim = (id: string, options: Point[], wide: Point[] = []) => {
+    const fits = (p: Point): boolean => {
+      if (!isFree(world, p)) return false;
+      for (const q of taken) if (dist(p, q) < APART) return false;
+      return true;
+    };
+    let at = -1,
+      pick: Point | null = null;
+    for (let i = 0; i < options.length && !pick; i++)
+      if (fits(options[i] as Point)) {
+        pick = options[i] as Point;
+        at = i;
+      }
+    if (pick) stat.worst = Math.max(stat.worst, at + 1);
+    for (let i = 0; i < wide.length && !pick; i++)
+      if (fits(wide[i] as Point)) {
+        pick = wide[i] as Point;
+        stat.wide++;
+      }
+    // No free point at all: the tests fail on `missed`; the first option keeps the action in its place.
+    if (!pick) stat.missed++;
     const p = pick ?? (options[0] as Point);
     taken.push(p);
     spots.set(id, p);
@@ -171,16 +208,21 @@ function spotsOf(world: World): Spots {
       claim(key(area.index, "gate", k), options);
     });
     const cellOpts = (cell: number): Point[] => slotsOf(area, cell);
+    const wideOf = (cell: number): Point[] => wideSlots(area, cell);
     const main = L.main;
-    claim(key(area.index, "splice", 0), cellOpts(main[main.length - 1] as number));
-    claim(key(area.index, "record", 0), cellOpts(L.record));
+    claim(key(area.index, "splice", 0), cellOpts(main[main.length - 1] as number), wideOf(main[main.length - 1] as number));
+    claim(key(area.index, "record", 0), cellOpts(L.record), wideOf(L.record));
     if (area.tool >= 0 && L.tool >= 0)
-      claim(key(area.index, "tool", area.tool), cellOpts(L.tool));
+      claim(key(area.index, "tool", area.tool), cellOpts(L.tool), wideOf(L.tool));
     // Work parts are spread along the main path, past the entrance first.
     const workCells = main.length > 1 ? main.slice(1).concat([main[0] as number]) : main;
     const parts = partsOf(area.puzzle);
     for (let j = 0; j < parts; j++)
-      claim(key(area.index, "work", j), cellOpts(workCells[j % workCells.length] as number));
+      claim(
+        key(area.index, "work", j),
+        cellOpts(workCells[j % workCells.length] as number),
+        wideOf(workCells[j % workCells.length] as number),
+      );
   }
   spotCache.set(world, spots);
   return spots;
@@ -241,7 +283,10 @@ export function actionsFor(world: World, pr: Progress): Action[] {
   for (const area of world.areas) {
     const i = area.index;
     const done = ((m >> i) & 1) === 1;
-    if (!done) {
+    const st = pr.stages[i] as number;
+    // A stage that is not a whole number from 0 to end is nothing this area can do from.
+    const sound = Number.isInteger(st) && st >= 0 && st <= end(world, i);
+    if (!done && sound) {
       if (((pr.records >> i) & 1) === 0)
         out.push({
           area: i,
@@ -319,6 +364,7 @@ const copy = (pr: Progress): Progress => ({
 });
 
 export function apply(world: World, pr: Progress, action: Action): Change {
+  // Matches on area, kind and part, not on `at`: standing within reach is the caller's check (`actionAt`).
   const listed = actionsFor(world, pr).find(
     (a) => a.area === action.area && a.kind === action.kind && a.part === action.part,
   );

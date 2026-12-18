@@ -26,29 +26,31 @@ export const GOAL_ANSWER = "Answer the phone";
 export const goalMend = (mended: number): string =>
   "Mend the line · " + mended + " / 3";
 
-// The records: each one names the fault.
+// The records: each one names the fault, and why the step reaches the cable.
 export const sluiceFault = (n: number): string =>
-  "The gauge shows the race is flooded. The " +
+  "The cable runs under the flooded race. The " +
   nth(n) +
-  " sluice is jammed open. Free it first, then set the rest in turn.";
+  " sluice is jammed open. Close it first, then the rest from upstream down.";
 export const pawlFault = (n: number): string =>
-  "A note is nailed to the well. The " +
+  "The cable ran down the well shaft. The " +
   nth(n) +
-  " pawl is stuck. The drum will not turn until it is freed.";
+  " pawl is stuck. Free it, then wind the drum to bring the cable up.";
 export const traceLine = (n: number): string =>
-  "The keeper's ledger marks the " + nth(n) + " run as the phone line.";
+  "Several runs leave the junction. The ledger marks the " +
+  nth(n) +
+  " as the phone line.";
 const RECORD_LABELS = ["Read the gauge", "Read the note", "Read the ledger"];
 export const recordLabel = (area: number): string =>
   RECORD_LABELS[area] ?? "Read the record";
 
 // Work.
 export const sluiceSet = (n: number, left: number): string =>
-  "You set the " +
+  "You close the " +
   nth(n) +
   " sluice." +
-  (left > 0 ? " " + count(left) + " to go." : " The water drops.");
-export const SLUICE_WAIT = "That sluice has to wait. Take them in turn.";
-export const sluiceLabel = (n: number): string => "Set the " + nth(n) + " sluice";
+  (left > 0 ? " " + count(left) + " to go." : " The water drops. The cable is bare.");
+export const SLUICE_WAIT = "Not that one yet. The jammed sluice first, then upstream down.";
+export const sluiceLabel = (n: number): string => "Close the " + nth(n) + " sluice";
 export const PAWL_FREED = "You free the pawl. The drum can turn.";
 export const pawlWrong = (n: number): string =>
   "The " + nth(n) + " pawl is not the stuck one.";
@@ -83,6 +85,3 @@ export const gateOpened = (k: number): string =>
     : "The iron key turns. The gate swings open.";
 export const gateLabel = (k: number): string =>
   "Open the gate with " + toolName(k);
-
-// An action that is not allowed now.
-export const NOT_NOW = "Nothing happens.";

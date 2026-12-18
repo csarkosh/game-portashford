@@ -316,6 +316,25 @@ it("a player can only do what is in reach", () => {
   expect(nearer).toBeGreaterThan(0);
 }, 120000);
 
+it("a stage that is not a whole number from 0 to end lists nothing", () => {
+  for (const seed of seedList(20)) {
+    const w = worldOf(seed);
+    const base = apply(w, lifted(w), find(w, lifted(w), 0, "record")).progress;
+    for (const bad of [NaN, -1, 0.5, Infinity, end(w, 0) + 1]) {
+      const pr = { ...base, stages: [bad, 0, 0] };
+      const left = actionsFor(w, pr).filter((a) => a.area === 0 && a.kind !== "tool");
+      expect(left.length, `seed ${seed} stage ${bad}`).toBe(0);
+      for (const kind of ["work", "splice"]) {
+        const c = apply(w, pr, { area: 0, kind, part: 0, at: { x: 0, z: 0 }, label: "" });
+        expect(c.cue).toBe("none");
+        expect(c.progress).toEqual(pr);
+      }
+    }
+    // a good stage still lists its work
+    expect(actionsFor(w, base).some((a) => a.area === 0 && a.kind === "work")).toBe(true);
+  }
+});
+
 it("no word mentions power", () => {
   const strings = [];
   for (const v of Object.values(WORDS)) {
