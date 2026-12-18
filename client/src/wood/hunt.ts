@@ -7,12 +7,17 @@ import {
   radius,
   smooth,
   start,
+  previewStart,
+  pursuitStart,
   stations,
   tower,
   phoneRingSeconds,
+  onChurchGround,
+  churchGround,
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
+import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, scriptFloor, thirdOf, type Beat, type Third } from "./director.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -48,9 +53,16 @@ export const pickupDuration = 8.35;
 export const finishTime = 28;
 export const bearing = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
 const offset = (p: Point, angle: number, r: number) => ({ x: p.x + Math.sin(angle) * r, z: p.z + Math.cos(angle) * r });
+// Nothing hostile stands on church ground: a point inside it is held on the line, along the ray from the tower, so a pursuer pressing toward the player slides along the edge.
+function heldOff(p: Point): Point {
+  if (!onChurchGround(p)) return p;
+  const d = distance(p, tower);
+  if (d < 1e-6) return { x: tower.x, z: tower.z - churchGround - 1e-6 };
+  const k = (churchGround + 1e-6) / d;
+  return { x: tower.x + (p.x - tower.x) * k, z: tower.z + (p.z - tower.z) * k };
+}
 export const sextonLimit = 3;
 const flankReturnDistance = 12;
-const nightTimes = [36, 29, 42, 32];
 const ranks = 3,
   abreast = 12;
 // 240 in the crossing ranks, at most 390 across four rings and the tower,
@@ -63,12 +75,11 @@ function clearOfGate(p: Point, r: number) {
   }
   return true;
 }
-const huntSeconds = [14, 17, 20, 34];
-export const huntDuration = (repairs: number, seed: number, cycle: number) => huntSeconds[repairs]! + ((seed + cycle - 1) % 2);
 export const gripDelay = 0.48,
   gripDeath = 3.15;
 
-const clearings = [...stations, tower];
+const clearings = stations;
+type Carry = { step: number; lastThird: Third | -1; lastFalse: boolean; lastEcho: boolean; lastLength: number; groaned: boolean };
 type Shadow = Point & { kind: "shadow"; origin: Point; pace: number; yard: number; born: number };
 export class Hunt extends Lines {
   player: Point;
@@ -105,6 +116,25 @@ export class Hunt extends Lines {
   active = false;
   cycle = 0;
   remaining = 36;
+  kind: "roam" | "script" = "roam"; // which sort of hunt is running or pending
+  step = 0; // beats recorded so far: committed warnings, tolls and clearings (a settled false groan is a clearing)
+  paired = false; // a partner's wire is open; set by WoodPair
+  partner: Point | null = null; // the partner's place if heard from in the last 2 s
+  // The director's bookkeeping, kept together so a shared session can save and restore it.
+  private armed = false; // idle until the receiver is first lifted
+  private everywhere = false; // a forced change counts down on church ground too
+  private pendingReal: boolean | null = null; // set by tollIn: whether the next groan is followed by a toll
+  private lastThird: Third | -1 = -1;
+  private lastFalse = false;
+  private lastEcho = false;
+  private lastLength = Infinity;
+  private committed = false; // a toll is already committed for this countdown, so its groan records nothing
+  private resumeHunt = false; // a restored hunt that is on starts its pursuers at the first tick
+  private heading = 0;
+  private moving = false;
+  private outbox: Beat | null = null;
+  private groaned = false; // the first groan has happened
+  private realGroan = true; // the groan now sounding ends in a toll (or a clearing)
   sinceRing = 99;
   warned = false;
   monsters: Demon[] = [];
@@ -138,16 +168,47 @@ export class Hunt extends Lines {
   private firstApproach: number | undefined;
   private pursuitPreview = false;
   previewPursuit() {
+    if (distance(this.player, start) < 0.01) this.player = { ...pursuitStart };
     this.previewBell(true);
     this.pursuitPreview = true;
     this.say("I lost it back there. What’s ahead of me?");
   }
   private until = 0;
+  // The repair whose splice started the scripted hunt now pending or running (-1 when none). A lone player caught in it wakes with that repair's last step undone.
+  private spliced = -1;
+  // Where the checkpoint and `last` stood right after that splice, so a death wakes the player at the undone repair's site.
+  private splicedAt: { checkpoint: Point | undefined; last: number } | null = null;
   private pressedAgainst = false;
-  constructor(save: Save = initial) {
+  // `carry` is a lone player's director history from the attempt before, so the next attempt does not redraw the same timeline.
+  constructor(save: Save = initial, carry?: Carry) {
     super(save);
     this.player = save.checkpoint ? { ...save.checkpoint } : { ...start };
-    this.remaining = nightTimes[(this.seed - 1) % 4]!;
+    const d = save.director;
+    if (carry && !d) {
+      this.step = carry.step;
+      this.lastThird = carry.lastThird;
+      this.lastFalse = carry.lastFalse;
+      this.lastEcho = carry.lastEcho;
+      this.lastLength = carry.lastLength;
+      this.groaned = carry.groaned;
+    }
+    if (d) {
+      this.paired = true;
+      this.step = d.step;
+      this.active = d.active;
+      this.kind = d.kind;
+      this.remaining = d.remaining;
+      this.realGroan = d.real;
+      this.lastThird = d.lastThird as Third | -1;
+      this.lastFalse = d.lastFalse;
+      this.lastEcho = d.lastEcho;
+      this.armed = true;
+      this.groaned = d.step > 0;
+      this.everywhere = d.active;
+      this.lastLength = d.lastLength ?? Infinity;
+      this.resumeHunt = d.active;
+      if (d.active) this.sinceRing = 0; // a restored hunt is as old as the respawn
+    } else if (this.read) this.arm();
     this.chooseNearest();
     if (!this.read || this.lit === 7) this.nextRing = 0.65;
     this.returnThought = this.lit === 7;
@@ -163,20 +224,56 @@ export class Hunt extends Lines {
     this.say(this.clue(i));
   }
   previewBell(behind = false) {
-    this.remaining = 3.8;
     this.read = true;
+    if (distance(this.player, start) < 0.01) this.player = { ...previewStart };
+    this.tollIn(3.8);
     this.nextRing = this.lit === 7 ? this.remaining + 2.1 : Infinity;
     this.chooseNearest();
     this.say("The church bell. Run when it sounds.");
     this.firstApproach = bearing(this.player, tower) + (behind ? Math.PI : 0);
   }
   restart() {
-    return new Hunt(this.save);
+    if (this.paired) return new Hunt(this.save);
+    const save = this.save;
+    const i = this.spliced;
+    if (this.phase === "caught" && i >= 0 && this.complete(i)) {
+      save.lit &= ~(1 << i);
+      save.stages![i] = this.end(i) - 1;
+      if (this.splicedAt) {
+        save.checkpoint = this.splicedAt.checkpoint && { ...this.splicedAt.checkpoint };
+        save.last = this.splicedAt.last;
+      }
+    }
+    return new Hunt(save, {
+      step: this.step,
+      lastThird: this.lastThird,
+      lastFalse: this.lastFalse,
+      lastEcho: this.lastEcho,
+      lastLength: this.lastLength,
+      groaned: this.groaned,
+    });
+  }
+  override get save(): Save {
+    const s = super.save;
+    if (this.paired)
+      s.director = {
+        step: this.step,
+        active: this.active,
+        kind: this.kind,
+        remaining: this.remaining,
+        real: this.realGroan,
+        lastThird: this.lastThird,
+        lastFalse: this.lastFalse,
+        lastEcho: this.lastEcho,
+        lastLength: Number.isFinite(this.lastLength) ? this.lastLength : null,
+      };
+    return s;
   }
   get count() {
     return (this.lit & 1) + ((this.lit >> 1) & 1) + ((this.lit >> 2) & 1);
   }
   get target() {
+    if (this.kind === "script") return tower; // from the ring on: a hunt that follows a repair ends at the church
     return this.guide(this.selected, this.player);
   }
   get goal() {
@@ -229,12 +326,19 @@ export class Hunt extends Lines {
   }
   get warning() {
     if (this.escaping) return "Run away from the shadows!";
+    if (this.kind === "script") {
+      if (!this.active) return "Run for the church.";
+      if (onChurchGround(this.player)) return "Stay at the church.";
+    }
     if (this.warned) return this.active ? "The chain is lifting. Keep moving." : "The bell is about to turn the wood.";
-    if (this.sinceRing < 2.8) return this.active ? "Run. The next toll clears the wood." : "They’re gone. For now.";
+    if (this.sinceRing < 2.8) {
+      if (!this.active) return "They’re gone. For now.";
+      return this.kind === "script" ? "Run for the church." : "Run. The next toll clears the wood.";
+    }
     if (this.active) {
       if (this.pressedAgainst) return "Go around the shadows.";
       if (this.close < 6) return "It’s close. Keep running.";
-      return "Keep moving until the bell sounds again.";
+      return this.kind === "script" ? "Run for the church." : "Keep moving until the bell sounds again.";
     }
     if (Math.hypot(this.player.x, this.player.z) > radius - 1) return "Steep ground. Turn back into the wood.";
     if (this.read && this.lit !== 7 && distance(this.player, tower) < 3) return "Follow the arrow to a repair site.";
@@ -313,6 +417,7 @@ export class Hunt extends Lines {
     if (
       this.crowd.length >= crowdLimit ||
       at.x * at.x + at.z * at.z > (radius - 1) ** 2 ||
+      onChurchGround(at) ||
       distance(at, this.player) < clearance
     )
       return false;
@@ -348,7 +453,7 @@ export class Hunt extends Lines {
         pack(offset(tower, angle, 14 + 12 * ring + 0.9 * Math.sin(k * 1.72)), angle + 0.38 * Math.sin(k));
       }
     }
-    pack(offset(tower, bearing(this.player, tower), 5.25), turn);
+    pack(offset(tower, bearing(this.player, tower), churchGround + 1.3), turn);
 
     // Put a procession at the back of every yard, even before a gate opens.
     // Lead with the side farthest from the player. Leave both gates passable.
@@ -403,6 +508,7 @@ export class Hunt extends Lines {
   private clearForHunter(at: Point) {
     return (
       Math.hypot(at.x, at.z) <= radius - 1 &&
+      !onChurchGround(at) &&
       this.outsideYards(at) &&
       clearOfGate(at, 3.2) &&
       !obstacles.some((o) => (o.x - at.x) ** 2 + (o.z - at.z) ** 2 < (o.r + 0.55) ** 2) &&
@@ -465,34 +571,225 @@ export class Hunt extends Lines {
     }
     this.pursuitPreview = false;
     if (Math.hypot(pos.x, pos.z) > radius + 1) pos = offset(p, bearing(p, tower) + Math.sin(angle) * 0.83, 12);
+    pos = heldOff(pos);
     this.monsters.push({ ...pos, kind: "sexton", age: 0, stride: 0, facing: bearing(pos, p) });
     this.firstApproach = undefined;
     this.cues.push("sexton", "shadows");
   }
+  private arm() {
+    this.armed = true;
+    this.remaining = Math.max(firstGapFloor, this.nextGap(false));
+  }
+  private nextGap(echo: boolean) {
+    const gap = drawGap(this.seed, this.step, this.count, this.lastThird, echo);
+    this.lastThird = gap.third;
+    this.lastEcho = echo;
+    this.everywhere = false;
+    return gap.seconds;
+  }
+  // Force the next change after `seconds`, counting everywhere. `real` false makes it a groan that settles.
+  tollIn(seconds: number, real = true) {
+    this.armed = true;
+    if (!this.active && !this.committed) {
+      this.committed = true;
+      this.step++;
+      this.put("warn", seconds, real);
+    }
+    this.remaining = seconds;
+    this.everywhere = true;
+    // A forced value belongs to the groan this call decides: one already sounding takes it now,
+    // otherwise it waits for the next groan. It never outlives that groan.
+    if (this.warned) {
+      this.realGroan = real;
+      this.pendingReal = null;
+    } else this.pendingReal = real;
+  }
+  // The local player's own repair rings the phone, groans and tolls. Never called for a partner's.
+  private splice(site: number) {
+    this.spliced = site;
+    this.splicedAt = { checkpoint: this.checkpoint && { ...this.checkpoint }, last: this.last };
+    this.armed = true;
+    this.kind = "script";
+    this.everywhere = true;
+    if (this.active) {
+      // Already hunting: the same hunt becomes the scripted one, with no second toll.
+      this.warned = false;
+      this.remaining = this.lastLength = scriptCap;
+      this.step++;
+      this.put("hunt", scriptCap, true);
+    } else if (this.warned) {
+      // A groan already sounding, real or false, becomes real and keeps its own toll.
+      this.realGroan = true;
+      this.pendingReal = null;
+      this.lastFalse = false;
+      this.step++;
+      this.put("warn", this.remaining, true);
+    } else {
+      this.phoneRingStarted = this.time;
+      this.cues.push("phone");
+      this.remaining = ringLead + groan;
+      this.pendingReal = true;
+      this.committed = true;
+      this.step++;
+      this.put("warn", this.remaining, true);
+    }
+  }
+  private put(phase: Beat["phase"], seconds: number, real: boolean) {
+    this.outbox = { step: this.step, phase, script: this.kind === "script", real, seconds };
+  }
+  // The newest beat not yet sent, then null until the next change.
+  takeBeat(): Beat | null {
+    const beat = this.outbox;
+    this.outbox = null;
+    return beat;
+  }
+  private clearHunt() {
+    // A restored hunt that never started clears without a sound or a flash.
+    const unseen = this.resumeHunt;
+    this.resumeHunt = false;
+    this.active = false;
+    this.sinceRing = unseen ? 99 : 0;
+    if (!unseen) this.cues.push("return");
+    this.kind = "roam";
+    this.spliced = -1;
+    this.splicedAt = null;
+    this.exposure = 0;
+    this.pulling = null;
+    this.crowd = [];
+    this.monsters = [];
+  }
+  private toll(seconds: number) {
+    this.active = true;
+    this.warned = false;
+    this.committed = false;
+    this.sinceRing = 0;
+    if (this.lineKind === "filler") this.until = 0;
+    this.remaining = this.lastLength = seconds;
+    this.everywhere = true;
+    this.cues.push("toll");
+    this.startHunt(this.heading, this.moving);
+    this.cycle++;
+  }
+  // Take a partner's beat. Never sent back, and never taken twice.
+  // At an equal step a scripted beat wins over a roaming state: a repair is never lost to a groan that landed in the same latency.
+  adopt(beat: Beat) {
+    const tie = beat.step === this.step && beat.script && this.kind !== "script";
+    if ((beat.step <= this.step && !tie) || !this.read) return;
+    this.step = beat.step;
+    this.armed = true;
+    this.groaned = true;
+    // Leave every director field as the game that recorded this beat holds it.
+    if (beat.phase === "warn") {
+      if (this.active) this.clearHunt();
+      this.kind = beat.script ? "script" : "roam";
+      this.everywhere = true;
+      this.committed = true;
+      this.lastFalse = !beat.real;
+      this.realGroan = beat.real;
+      this.pendingReal = null;
+      this.remaining = beat.seconds;
+      if (beat.script && beat.seconds > groan) {
+        this.phoneRingStarted = this.time;
+        this.cues.push("phone");
+      }
+    } else if (beat.phase === "hunt") {
+      this.kind = beat.script ? "script" : "roam";
+      this.lastFalse = false;
+      this.realGroan = true;
+      this.pendingReal = null;
+      this.everywhere = true;
+      this.committed = false;
+      if (this.active) {
+        this.warned = false;
+        this.remaining = this.lastLength = beat.seconds;
+      } else this.toll(beat.seconds);
+    } else {
+      if (this.active) this.clearHunt();
+      this.kind = "roam";
+      this.warned = false;
+      this.committed = false;
+      this.pendingReal = null;
+      this.everywhere = false;
+      this.lastFalse = !beat.real; // a settled false groan sends real = false
+      this.realGroan = beat.real;
+      this.lastThird = thirdOf(beat.seconds);
+      this.lastEcho = thirdOf(beat.seconds) === -1;
+      this.remaining = beat.seconds;
+    }
+  }
+  // Starts the pursuers of a hunt restored from a paired save, if it is still on.
+  startRestored() {
+    if (!this.resumeHunt) return;
+    this.resumeHunt = false;
+    if (!this.active) return;
+    this.sinceRing = 0;
+    this.startHunt(this.heading, this.moving);
+  }
+  // The director's present state as a beat, for a partner who has just paired. Records nothing: the step stays as it is.
+  snapshot(): Beat {
+    const script = this.kind === "script";
+    if (this.active) return { step: this.step, phase: "hunt", script, real: true, seconds: Math.max(0, this.remaining) };
+    if (this.warned || this.committed)
+      return { step: this.step, phase: "warn", script, real: this.warned ? this.realGroan : (this.pendingReal ?? this.realGroan), seconds: Math.max(0, this.remaining) };
+    return { step: this.step, phase: "quiet", script: false, real: !this.lastFalse, seconds: Math.max(0, this.remaining) };
+  }
   private bell(dt: number, yaw: number, moving: boolean) {
-    this.remaining -= dt;
     this.sinceRing += dt;
-    if (!this.warned && this.remaining <= 2.65) {
+    this.heading = yaw;
+    this.moving = moving;
+    if (!this.armed) {
+      if (!this.read) return;
+      this.arm();
+    }
+    // On a paired game WoodPair starts a restored hunt once it has applied any beat held for it.
+    if (this.resumeHunt && !this.paired) this.startRestored();
+    const near = !onChurchGround(this.player) || (this.partner !== null && !onChurchGround(this.partner));
+    if (this.active || this.warned || this.everywhere || near) this.remaining -= dt;
+    if (!this.warned && this.remaining <= groan) {
       this.warned = true;
+      if (this.active) this.realGroan = true;
+      else if (this.committed) {
+        this.realGroan = this.pendingReal ?? this.realGroan;
+        this.lastFalse = !this.realGroan;
+      } else {
+        this.realGroan = !drawFalse(this.seed, this.step + 1, this.lastFalse, !this.groaned);
+        this.lastFalse = !this.realGroan;
+        this.committed = true;
+        this.step++;
+        this.put("warn", groan, this.realGroan);
+      }
+      this.pendingReal = null;
+      this.groaned = true;
       this.cues.push("chain");
     }
+    if (
+      this.active &&
+      this.kind === "script" &&
+      this.sinceRing >= scriptFloor &&
+      onChurchGround(this.player) &&
+      (this.partner === null || onChurchGround(this.partner))
+    )
+      this.remaining = 0;
     if (this.remaining > 0) return;
-    this.active = !this.active;
     this.warned = false;
-    this.sinceRing = 0;
-    if (this.active) {
-      if (this.lineKind === "filler") this.until = 0;
-      this.remaining = huntDuration(this.count, this.seed, this.cycle);
-      this.cues.push("toll");
-      this.startHunt(yaw, moving);
-      this.cycle++;
+    this.committed = false;
+    if (!this.active && !this.realGroan) {
+      // A false groan settles without a toll.
+      this.step++;
+      this.remaining = this.nextGap(false);
+      this.put("quiet", this.remaining, false);
+      return;
+    }
+    if (!this.active) {
+      this.step++;
+      const seconds = this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, this.count);
+      this.put("hunt", seconds, true);
+      this.toll(seconds);
     } else {
-      this.remaining = nightTimes[(this.cycle + this.seed - 1) % 4]!;
-      this.cues.push("return");
-      this.exposure = 0;
-      this.pulling = null;
-      this.crowd = [];
-      this.monsters = [];
+      this.step++;
+      this.remaining = this.nextGap(drawEcho(this.seed, this.step, this.count, this.lastLength, this.lastEcho));
+      this.put("quiet", this.remaining, true);
+      this.clearHunt();
     }
   }
   private outsideYards(p: Point) {
@@ -500,7 +797,7 @@ export class Hunt extends Lines {
       const a = stations[i]!;
       if (Math.abs(a.x - p.x) < 7 && Math.abs(a.z - p.z) < 7 && this.inside(i, p)) return false;
     }
-    return p.x * p.x + p.z * p.z >= 2.52 ** 2;
+    return !onChurchGround(p);
   }
   private drift(dt: number) {
     // Tension back toward each starting spot keeps the ranks from
@@ -512,7 +809,7 @@ export class Hunt extends Lines {
       const pull = (s.pace * smooth(0.35, 1.15, this.sinceRing - s.born) * smooth(1.1, 2.25, d)) / d;
       const dx = (this.player.x - s.x) * pull + 0.14 * (s.origin.x - s.x);
       const dz = (this.player.z - s.z) * pull + 0.14 * (s.origin.z - s.z);
-      const next = { x: s.x + dt * dx, z: s.z + dt * dz };
+      const next = heldOff({ x: s.x + dt * dx, z: s.z + dt * dz });
       if (next.x * next.x + next.z * next.z > (radius - 1) ** 2) continue;
       if (s.yard >= 0) {
         if (!this.inside(s.yard, next)) continue;
@@ -533,7 +830,8 @@ export class Hunt extends Lines {
   private grasp(dt: number) {
     let nearest: Shadow | null = null,
       range = this.escaping ? 2.38 : 1.94;
-    if (this.sinceRing > 0.72)
+    // Church ground is safe: nothing pulls, grips or counts down on it, and a hold in progress lets go.
+    if (this.sinceRing > 0.72 && !onChurchGround(this.player))
       for (const s of this.crowd) {
         if (this.sinceRing - s.born < 0.72 || Math.abs(s.x - this.player.x) > range || Math.abs(s.z - this.player.z) > range)
           continue;
@@ -551,7 +849,8 @@ export class Hunt extends Lines {
       }
     if (this.escaping && !nearest) this.slippedFree = true;
     this.pulling = nearest;
-    this.exposure = nearest ? Math.min(gripDeath, this.exposure + dt) : Math.max(0, this.exposure - dt * 3.4);
+    if (onChurchGround(this.player)) this.exposure = 0;
+    else this.exposure = nearest ? Math.min(gripDeath, this.exposure + dt) : Math.max(0, this.exposure - dt * 3.4);
   }
   private catchBy(killer: Demon | Shadow) {
     this.killer = killer;
@@ -650,8 +949,9 @@ export class Hunt extends Lines {
     const step = 2.06 * dt;
     m.x += step * Math.sin(m.facing);
     m.z += step * Math.cos(m.facing);
+    Object.assign(m, heldOff(m));
     m.stride += step;
-    if (distance(m, this.player) < 1.29) this.catchBy(m);
+    if (!onChurchGround(this.player) && distance(m, this.player) < 1.29) this.catchBy(m);
   }
   tick(dt: number, input: Input) {
     this.elapsed += dt;
@@ -750,8 +1050,6 @@ export class Hunt extends Lines {
     }
   }
   private connected() {
-    // Honour an axle warning already in progress.
-    if (this.active && !this.warned) this.remaining += huntSeconds[this.count]! - huntSeconds[this.count - 1]!;
     this.acquiredUntil = this.time + 4.6;
     if (this.lit === 7) {
       this.nextRing = this.time + 4.35;
@@ -774,6 +1072,8 @@ export class Hunt extends Lines {
     if (action.site < 3 && result.cue !== "wrong") this.guideFromPhone = false;
     if (result.cue === "answer") {
       this.phase = "won";
+      this.spliced = -1;
+      this.splicedAt = null;
       this.elapsed = 0;
       this.speed = 0;
       this.active = false;
@@ -788,6 +1088,7 @@ export class Hunt extends Lines {
     }
     if (result.cue === "connect") {
       this.connected();
+      this.splice(action.site);
     }
     if (result.cue !== "wrong") {
       if (action.site < 3 && !this.complete(action.site)) this.selected = action.site;

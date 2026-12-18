@@ -10,6 +10,17 @@ export type Save = {
   gates?: number;
   checkpoint?: Point;
   seen?: number;
+  director?: {
+    step: number;
+    active: boolean;
+    kind: "roam" | "script";
+    remaining: number;
+    real: boolean;
+    lastThird: number;
+    lastFalse: boolean;
+    lastEcho: boolean;
+    lastLength?: number | null; // the hunt's length for the next echo draw; null when none has run
+  };
 };
 export const tools = ["block and tackle", "bolt cutters", "valve handle"];
 export const entrances = [
