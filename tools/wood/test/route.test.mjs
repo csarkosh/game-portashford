@@ -10,7 +10,7 @@ import {
   pickupDuration,
 } from "../../../client/src/wood/hunt.ts";
 import { lengthTop, scriptFloor, groan } from "../../../client/src/wood/director.ts";
-import { distance, stations, tower, radius, start, sitePoint, localPoint } from "../../../client/src/wood/region.ts";
+import { distance, stations, tower, radius, start, sitePoint, localPoint, onChurchGround, churchGround } from "../../../client/src/wood/region.ts";
 
 import { script } from "../../../client/src/wood/story.ts";
 import { entrances, gateCenters, markers } from "../../../client/src/wood/lines.ts";
@@ -24,12 +24,12 @@ function travel(h, p, limit = 1.9) {
   expect(h.phase, JSON.stringify({ player: h.player, p, time: h.time, k: h.killer?.kind })).toBe("walk");
   expect(distance(h.player, p), JSON.stringify({ player: h.player, p, time: h.time })).toBeLessThanOrEqual(limit);
 }
-// An idle player is killed in about five seconds; clearing the pursuers keeps one alive so a longer clock can be read.
+// An idle player outside church ground is killed in about five seconds; clearing the pursuers keeps one alive so a longer clock can be read.
 const quiet = (h) => { h.crowd.length = 0; h.monsters.length = 0; };
-// Stands at the church through the scripted hunt a splice began (the six-second floor), the pursuers thinned so a still player lives.
+// Stands on church ground through the scripted hunt a splice began (the six-second floor) against real pursuit: nothing can reach a still player there.
 function waitOutHunt(h) {
-  expect(h.kind).toBe("script");
-  for (let n = 0; n < 200 && h.kind === "script"; n++) { run(h, 0.1); quiet(h); }
+  expect(h.kind).toBe("script"); expect(onChurchGround(h.player)).toBe(true);
+  for (let n = 0; n < 200 && h.kind === "script"; n++) run(h, 0.1);
   expect(h.phase).toBe("walk"); expect(h.kind).toBe("roam"); expect(h.active).toBe(false);
 }
 const use = (h) => run(h, holdTime + 0.04, { held: true });
@@ -471,12 +471,10 @@ it("a continuous run crosses both worlds and answers Mum, the splices hunting it
   go(-2, 27);
   enter(1, 0);
   repair(h, 1, 0);
-  // The last repair is further from home than the toll is, so the hunt meets the runner. Thin the pursuers on the way
-  // (a straight sprint meets the first hunter by design) and wait out the six-second floor at the church.
-  for (let n = 0; n < 1000 && distance(h.player, tower) > 1.9 && h.phase === "walk"; n++) {
+  // The last repair is further from home than the toll is, so the hunt meets the runner: sprint home through real pursuit
+  // and wait out the six-second floor at the church.
+  for (let n = 0; n < 1000 && distance(h.player, tower) > 1.9 && h.phase === "walk"; n++)
     run(h, 1 / 60, { forward: 1, yaw: bearing(h.player, tower), sprint: true });
-    quiet(h);
-  }
   expect(h.phase).toBe("walk"); expect(distance(h.player, tower)).toBeLessThanOrEqual(1.9);
   waitOutHunt(h);
   expect(h.cues.filter((c) => c === "toll").length).toBeGreaterThanOrEqual(3);
@@ -824,9 +822,8 @@ it("a scripted hunt runs at least six seconds before the church can end it", () 
   const h = fresh(); splice(h); h.player = { x: 0, z: -5 };
   untilCue(h, "toll", 8); expect(h.active).toBe(true);
   run(h, 0.5); expect(h.monsters.length).toBeGreaterThan(0); expect(h.crowd.length).toBeGreaterThan(0);
-  // An idle player is killed at about 5 s, which is not what this measures: thin the pursuers until the last second.
-  for (let i = 0; i < 45; i++) { run(h, 0.1); quiet(h); }
-  run(h, scriptFloor - 0.1 - 5);
+  // Church ground is safe, so the idle player lives through the floor against real pursuit.
+  run(h, scriptFloor - 0.5 - 0.1);
   expect(h.phase).toBe("walk"); expect(h.active).toBe(true); expect(h.sinceRing).toBeLessThan(scriptFloor);
   expect(h.warning).toBe("Stay at the church.");
   run(h, 0.2);
@@ -866,4 +863,77 @@ it("false groans reach the bell, push a chain and never toll or come twice runni
     falses += (text.match(/chain,chain/g) ?? []).length;
   }
   expect(falses).toBeGreaterThan(0);
+});
+
+// Church ground is safe: nothing hostile stands on it and nobody on it can be caught.
+const pursuers = (h) => [...h.monsters, ...h.crowd];
+const onGround = (h) => pursuers(h).filter((m) => onChurchGround(m));
+it("a player standing still on church ground through a whole roaming hunt is never caught, and nothing hostile stands there", () => {
+  for (const seed of [3, 19]) {
+    const h = new Hunt({ seed, read: true, lit: 3, last: -1 }); h.player = { x: 0, z: -3 };
+    h.tollIn(1); let seen = 0, ticks = 0;
+    while (ticks++ < 60 * 80 && !(seen && !h.active)) {
+      h.tick(1 / 60, { forward: 0, right: 0, yaw: 0, sprint: false, held: false });
+      if (h.active) seen++;
+      expect(h.phase).toBe("walk");
+      expect(onGround(h).length, "seed " + seed + " tick " + ticks).toBe(0);
+    }
+    expect(seen).toBeGreaterThan(60 * 5); expect(h.active).toBe(false); expect(h.phase).toBe("walk");
+  }
+});
+it("a player standing still on church ground at a scripted toll survives the six-second floor with pursuers present, and the hunt then clears", () => {
+  const h = fresh(); splice(h); h.player = { x: 0, z: -3 };
+  untilCue(h, "toll", 8); expect(h.active).toBe(true);
+  run(h, 0.5); expect(h.monsters.length).toBeGreaterThan(0); expect(h.crowd.length).toBeGreaterThan(0);
+  for (let i = 0; i < Math.round((scriptFloor - 0.7) * 10); i++) {
+    run(h, 0.1);
+    expect(h.phase).toBe("walk"); expect(onGround(h)).toHaveLength(0);
+  }
+  expect(h.active).toBe(true); expect(h.monsters.length).toBeGreaterThan(0); expect(h.crowd.length).toBeGreaterThan(0);
+  expect(h.warning).toBe("Stay at the church.");
+  run(h, 0.3);
+  expect(h.phase).toBe("walk"); expect(h.active).toBe(false); expect(h.cues).toContain("return");
+});
+it("a player 1 m outside the line is still caught, as before; safety ends at the line", () => {
+  for (const seed of [3, 19]) {
+    const h = new Hunt({ seed, read: true, lit: 3, last: -1 }); h.player = { x: 0, z: -(churchGround + 1) };
+    h.tollIn(1);
+    for (let i = 0; i < 60 * 30 && h.phase === "walk"; i++) { run(h, 1 / 60); expect(onGround(h)).toHaveLength(0); }
+    expect(h.phase).toBe("caught"); expect(onChurchGround(h.player)).toBe(false);
+  }
+});
+it("a pursuer held at the line keeps sliding toward the player instead of freezing", () => {
+  const h = fresh(); h.player = { x: 0, z: -11 }; h.tollIn(1); run(h, 1.2); expect(h.active).toBe(true);
+  h.crowd.length = 0;
+  h.monsters = [{ x: 12.5, z: 0, kind: "sexton", age: 1, stride: 0, facing: 0 }];
+  const before = Math.atan2(h.monsters[0].z, h.monsters[0].x);
+  run(h, 4);
+  const m = h.monsters[0];
+  expect(onChurchGround(m)).toBe(false); expect(distance(m, tower)).toBeLessThan(churchGround + 0.5);
+  expect(Math.atan2(m.z, m.x)).toBeLessThan(before - 0.3);   // swung round toward the player at the south
+});
+it("a capture in progress lets go when the player steps onto church ground", () => {
+  const h = fresh(); h.player = { x: 0, z: -13.6 }; h.tollIn(1); run(h, 1.2); expect(h.active).toBe(true);
+  h.monsters.length = 0; h.crowd.length = 0;
+  h.crowd.push({ x: 0, z: -12.3, kind: "shadow", origin: { x: 0, z: -12.3 }, pace: 0, yard: -1, born: -5 });
+  let n = 0; while (!h.escaping && n++ < 120) run(h, 1 / 60);
+  expect(h.escaping).toBe(true); expect(h.exposure).toBeGreaterThan(0.4); expect(h.phase).toBe("walk");
+  h.player = { x: 0, z: -11.4 }; run(h, 1 / 60);
+  expect(h.escaping).toBe(false); expect(h.exposure).toBe(0); expect(h.grip).toBe(0);
+  run(h, 5); expect(h.phase).toBe("walk");
+});
+it("no pursuer is spawned on church ground, from seeds 1 to 24 at every repair count", () => {
+  for (const seed of Array.from({ length: 24 }, (_, i) => i + 1))
+    for (const lit of [0, 1, 3, 7])
+      for (const z of [-3, -(churchGround + 1)]) {
+        const h = new Hunt({ seed, read: true, lit, last: -1 }); h.player = { x: 0, z };
+        h.tollIn(0.02);
+        for (let i = 0; i < 90 && (i < 20 || h.active); i++) {
+          h.tick(1 / 30, { forward: 0, right: 0, yaw: 0, sprint: false, held: false });
+          if (h.phase !== "walk") break;
+          const bad = onGround(h);
+          expect(bad.length, JSON.stringify({ seed, lit, z, i, p: bad[0] })).toBe(0);
+        }
+        expect(h.active, JSON.stringify({ seed, lit, z })).toBe(true);
+      }
 });

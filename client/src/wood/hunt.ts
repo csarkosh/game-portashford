@@ -11,6 +11,7 @@ import {
   tower,
   phoneRingSeconds,
   onChurchGround,
+  churchGround,
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
@@ -50,6 +51,14 @@ export const pickupDuration = 8.35;
 export const finishTime = 28;
 export const bearing = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
 const offset = (p: Point, angle: number, r: number) => ({ x: p.x + Math.sin(angle) * r, z: p.z + Math.cos(angle) * r });
+// Nothing hostile stands on church ground: a point inside it is held on the line, along the ray from the tower, so a pursuer pressing toward the player slides along the edge.
+function heldOff(p: Point): Point {
+  if (!onChurchGround(p)) return p;
+  const d = distance(p, tower);
+  if (d < 1e-6) return { x: tower.x, z: tower.z - churchGround - 1e-6 };
+  const k = (churchGround + 1e-6) / d;
+  return { x: tower.x + (p.x - tower.x) * k, z: tower.z + (p.z - tower.z) * k };
+}
 export const sextonLimit = 3;
 const flankReturnDistance = 12;
 const ranks = 3,
@@ -67,7 +76,7 @@ function clearOfGate(p: Point, r: number) {
 export const gripDelay = 0.48,
   gripDeath = 3.15;
 
-const clearings = [...stations, tower];
+const clearings = stations;
 type Carry = { step: number; lastThird: Third | -1; lastFalse: boolean; lastEcho: boolean; lastLength: number; groaned: boolean };
 type Shadow = Point & { kind: "shadow"; origin: Point; pace: number; yard: number; born: number };
 export class Hunt extends Lines {
@@ -390,6 +399,7 @@ export class Hunt extends Lines {
     if (
       this.crowd.length >= crowdLimit ||
       at.x * at.x + at.z * at.z > (radius - 1) ** 2 ||
+      onChurchGround(at) ||
       distance(at, this.player) < clearance
     )
       return false;
@@ -425,7 +435,7 @@ export class Hunt extends Lines {
         pack(offset(tower, angle, 14 + 12 * ring + 0.9 * Math.sin(k * 1.72)), angle + 0.38 * Math.sin(k));
       }
     }
-    pack(offset(tower, bearing(this.player, tower), 5.25), turn);
+    pack(offset(tower, bearing(this.player, tower), churchGround + 1.3), turn);
 
     // Put a procession at the back of every yard, even before a gate opens.
     // Lead with the side farthest from the player. Leave both gates passable.
@@ -480,6 +490,7 @@ export class Hunt extends Lines {
   private clearForHunter(at: Point) {
     return (
       Math.hypot(at.x, at.z) <= radius - 1 &&
+      !onChurchGround(at) &&
       this.outsideYards(at) &&
       clearOfGate(at, 3.2) &&
       !obstacles.some((o) => (o.x - at.x) ** 2 + (o.z - at.z) ** 2 < (o.r + 0.55) ** 2) &&
@@ -542,6 +553,7 @@ export class Hunt extends Lines {
     }
     this.pursuitPreview = false;
     if (Math.hypot(pos.x, pos.z) > radius + 1) pos = offset(p, bearing(p, tower) + Math.sin(angle) * 0.83, 12);
+    pos = heldOff(pos);
     this.monsters.push({ ...pos, kind: "sexton", age: 0, stride: 0, facing: bearing(pos, p) });
     this.firstApproach = undefined;
     this.cues.push("sexton", "shadows");
@@ -763,7 +775,7 @@ export class Hunt extends Lines {
       const a = stations[i]!;
       if (Math.abs(a.x - p.x) < 7 && Math.abs(a.z - p.z) < 7 && this.inside(i, p)) return false;
     }
-    return p.x * p.x + p.z * p.z >= 2.52 ** 2;
+    return !onChurchGround(p);
   }
   private drift(dt: number) {
     // Tension back toward each starting spot keeps the ranks from
@@ -775,7 +787,7 @@ export class Hunt extends Lines {
       const pull = (s.pace * smooth(0.35, 1.15, this.sinceRing - s.born) * smooth(1.1, 2.25, d)) / d;
       const dx = (this.player.x - s.x) * pull + 0.14 * (s.origin.x - s.x);
       const dz = (this.player.z - s.z) * pull + 0.14 * (s.origin.z - s.z);
-      const next = { x: s.x + dt * dx, z: s.z + dt * dz };
+      const next = heldOff({ x: s.x + dt * dx, z: s.z + dt * dz });
       if (next.x * next.x + next.z * next.z > (radius - 1) ** 2) continue;
       if (s.yard >= 0) {
         if (!this.inside(s.yard, next)) continue;
@@ -796,7 +808,8 @@ export class Hunt extends Lines {
   private grasp(dt: number) {
     let nearest: Shadow | null = null,
       range = this.escaping ? 2.38 : 1.94;
-    if (this.sinceRing > 0.72)
+    // Church ground is safe: nothing pulls, grips or counts down on it, and a hold in progress lets go.
+    if (this.sinceRing > 0.72 && !onChurchGround(this.player))
       for (const s of this.crowd) {
         if (this.sinceRing - s.born < 0.72 || Math.abs(s.x - this.player.x) > range || Math.abs(s.z - this.player.z) > range)
           continue;
@@ -814,7 +827,8 @@ export class Hunt extends Lines {
       }
     if (this.escaping && !nearest) this.slippedFree = true;
     this.pulling = nearest;
-    this.exposure = nearest ? Math.min(gripDeath, this.exposure + dt) : Math.max(0, this.exposure - dt * 3.4);
+    if (onChurchGround(this.player)) this.exposure = 0;
+    else this.exposure = nearest ? Math.min(gripDeath, this.exposure + dt) : Math.max(0, this.exposure - dt * 3.4);
   }
   private catchBy(killer: Demon | Shadow) {
     this.killer = killer;
@@ -913,8 +927,9 @@ export class Hunt extends Lines {
     const step = 2.06 * dt;
     m.x += step * Math.sin(m.facing);
     m.z += step * Math.cos(m.facing);
+    Object.assign(m, heldOff(m));
     m.stride += step;
-    if (distance(m, this.player) < 1.29) this.catchBy(m);
+    if (!onChurchGround(this.player) && distance(m, this.player) < 1.29) this.catchBy(m);
   }
   tick(dt: number, input: Input) {
     this.elapsed += dt;

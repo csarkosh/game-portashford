@@ -61,7 +61,7 @@ it("keeps newer motion, rejects malformed progress and shares the first phone pi
 });
 
 const outside = { x: 0, z: -19 };
-// An idle player is killed in about five seconds; thinning the pursuers lets a test wait out the six-second floor.
+// An idle player outside church ground is killed in about five seconds; thinning the pursuers lets a test wait out the six-second floor.
 const quiet = (...games) => { for (const x of games) { x.crowd.length = 0; x.monsters.length = 0; } };
 const idle = { forward: 0, right: 0, yaw: 0, sprint: false, held: false };
 function two(lit = 0) {
@@ -123,7 +123,7 @@ it("a scripted hunt waits for both players, and the timer runs while either is o
   expect(h.remaining).toBeCloseTo(left - 2, 1);        // g is still outside
   h.tollIn(0.05); pump(0.1); h.kind = "script"; g.kind = "script";
   pump(1); expect(h.active).toBe(true);                // h is home, g is not
-  for (let i = 0; i < 52; i++) { pump(0.1); quiet(h, g); }
+  for (let i = 0; i < 52; i++) { pump(0.1); quiet(g); }   // g idles outside church ground; h is safe at the church
   g.player = { x: 3, z: -5 }; pump(0.2);
   expect(h.active).toBe(false); expect(g.active).toBe(false);
 });
@@ -135,7 +135,7 @@ it("a silent partner cannot hold a scripted hunt open", () => {
   alone(0.1); expect(h.partner).toBeNull();              // nothing heard for over 2 s
   h.tollIn(0.02); alone(0.05); h.kind = "script"; expect(h.active).toBe(true);
   h.player = { x: 0, z: -5 }; alone(0.05);
-  for (let i = 0; i < 56; i++) { alone(0.1); quiet(h); }
+  for (let i = 0; i < 56; i++) alone(0.1);
   expect(h.active).toBe(true);                           // the six-second floor still holds it
   alone(0.5);
   expect(h.active).toBe(false);
@@ -182,7 +182,7 @@ it("a splice during a hunt leaves both games drawing the same next numbers", () 
   h.splice(); pump(0.1);
   expect(g.kind).toBe("script"); expect(g.lastLength).toBe(h.lastLength);
   h.player = { x: 0, z: -5 }; g.player = { x: 3, z: -5 };
-  for (let i = 0; i < 50; i++) { pump(0.1); quiet(h, g); }
+  for (let i = 0; i < 50; i++) pump(0.1);
   expect(h.active).toBe(true); expect(g.active).toBe(true);   // the floor
   pump(1);
   expect(h.active).toBe(false); expect(g.active).toBe(false);
@@ -197,7 +197,7 @@ it("a game that sat out a scripted hunt comes back to a roaming one", () => {
   const { h, g, pump } = two();
   g.phase = "caught"; h.player = { x: 0, z: -5 };
   h.splice();
-  for (let i = 0; i < 110; i++) { pump(0.1); quiet(h); }
+  for (let i = 0; i < 110; i++) pump(0.1);
   expect(h.active).toBe(false); expect(h.step).toBeGreaterThan(2);
   g.phase = "walk"; pump(0.1);
   expect(g.step).toBe(h.step); expect(g.kind).toBe("roam");
