@@ -8,6 +8,8 @@ export const stations = [
   { x: -3, z: 40, name: "Churchyard" },
   { x: -36, z: -8, name: "Stone well" },
 ];
+export const churchGround = 12;
+export const onChurchGround = (p: Point) => distance(p, tower) < churchGround;
 export const radius = 55;
 export const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 export function smooth(a: number, b: number, x: number) {

@@ -10,9 +10,11 @@ import {
   stations,
   tower,
   phoneRingSeconds,
+  onChurchGround,
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
+import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, type Third } from "./director.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -50,7 +52,6 @@ export const bearing = (a: Point, b: Point) => Math.atan2(b.x - a.x, b.z - a.z);
 const offset = (p: Point, angle: number, r: number) => ({ x: p.x + Math.sin(angle) * r, z: p.z + Math.cos(angle) * r });
 export const sextonLimit = 3;
 const flankReturnDistance = 12;
-const nightTimes = [36, 29, 42, 32];
 const ranks = 3,
   abreast = 12;
 // 240 in the crossing ranks, at most 390 across four rings and the tower,
@@ -63,8 +64,6 @@ function clearOfGate(p: Point, r: number) {
   }
   return true;
 }
-const huntSeconds = [14, 17, 20, 34];
-export const huntDuration = (repairs: number, seed: number, cycle: number) => huntSeconds[repairs]! + ((seed + cycle - 1) % 2);
 export const gripDelay = 0.48,
   gripDeath = 3.15;
 
@@ -105,6 +104,18 @@ export class Hunt extends Lines {
   active = false;
   cycle = 0;
   remaining = 36;
+  kind: "roam" | "script" = "roam"; // which sort of hunt is running or pending
+  step = 0; // groans + tolls + clearings so far
+  // The director's bookkeeping, kept together so a shared session can save and restore it.
+  private armed = false; // idle until the receiver is first lifted
+  private everywhere = false; // a forced change counts down on church ground too
+  private pendingReal: boolean | null = null; // set by tollIn: whether the next groan is followed by a toll
+  private lastThird: Third | -1 = -1;
+  private lastFalse = false;
+  private lastEcho = false;
+  private lastLength = Infinity;
+  private groaned = false; // the first groan has happened
+  private realGroan = true; // the groan now sounding ends in a toll (or a clearing)
   sinceRing = 99;
   warned = false;
   monsters: Demon[] = [];
@@ -147,7 +158,7 @@ export class Hunt extends Lines {
   constructor(save: Save = initial) {
     super(save);
     this.player = save.checkpoint ? { ...save.checkpoint } : { ...start };
-    this.remaining = nightTimes[(this.seed - 1) % 4]!;
+    if (this.read) this.arm();
     this.chooseNearest();
     if (!this.read || this.lit === 7) this.nextRing = 0.65;
     this.returnThought = this.lit === 7;
@@ -163,8 +174,8 @@ export class Hunt extends Lines {
     this.say(this.clue(i));
   }
   previewBell(behind = false) {
-    this.remaining = 3.8;
     this.read = true;
+    this.tollIn(3.8);
     this.nextRing = this.lit === 7 ? this.remaining + 2.1 : Infinity;
     this.chooseNearest();
     this.say("The church bell. Run when it sounds.");
@@ -469,25 +480,63 @@ export class Hunt extends Lines {
     this.firstApproach = undefined;
     this.cues.push("sexton", "shadows");
   }
+  private arm() {
+    this.armed = true;
+    this.remaining = Math.max(firstGapFloor, this.nextGap(false));
+  }
+  private nextGap(echo: boolean) {
+    const gap = drawGap(this.seed, this.step, this.count, this.lastThird, echo);
+    this.lastThird = gap.third;
+    this.lastEcho = echo;
+    this.everywhere = false;
+    return gap.seconds;
+  }
+  // Force the next change after `seconds`, counting everywhere. `real` false makes it a groan that settles.
+  tollIn(seconds: number, real = true) {
+    this.armed = true;
+    this.remaining = seconds;
+    this.pendingReal = real;
+    this.everywhere = true;
+  }
   private bell(dt: number, yaw: number, moving: boolean) {
-    this.remaining -= dt;
     this.sinceRing += dt;
-    if (!this.warned && this.remaining <= 2.65) {
+    if (!this.armed) {
+      if (!this.read) return;
+      this.arm();
+    }
+    if (this.active || this.warned || this.everywhere || !onChurchGround(this.player)) this.remaining -= dt;
+    if (!this.warned && this.remaining <= groan) {
       this.warned = true;
+      if (this.active) this.realGroan = true;
+      else {
+        this.realGroan = this.pendingReal ?? !drawFalse(this.seed, this.step, this.lastFalse, !this.groaned);
+        this.lastFalse = !this.realGroan;
+      }
+      this.pendingReal = null;
+      this.groaned = true;
+      this.step++;
       this.cues.push("chain");
     }
     if (this.remaining > 0) return;
-    this.active = !this.active;
     this.warned = false;
+    if (!this.active && !this.realGroan) {
+      // A false groan settles without a toll.
+      this.step++;
+      this.remaining = this.nextGap(false);
+      return;
+    }
+    this.active = !this.active;
     this.sinceRing = 0;
+    this.step++;
     if (this.active) {
       if (this.lineKind === "filler") this.until = 0;
-      this.remaining = huntDuration(this.count, this.seed, this.cycle);
+      this.remaining = this.lastLength = drawLength(this.seed, this.step, this.count);
+      this.everywhere = true;
       this.cues.push("toll");
       this.startHunt(yaw, moving);
       this.cycle++;
     } else {
-      this.remaining = nightTimes[(this.cycle + this.seed - 1) % 4]!;
+      this.remaining = this.nextGap(drawEcho(this.seed, this.step, this.count, this.lastLength, this.lastEcho));
       this.cues.push("return");
       this.exposure = 0;
       this.pulling = null;
@@ -750,8 +799,6 @@ export class Hunt extends Lines {
     }
   }
   private connected() {
-    // Honour an axle warning already in progress.
-    if (this.active && !this.warned) this.remaining += huntSeconds[this.count]! - huntSeconds[this.count - 1]!;
     this.acquiredUntil = this.time + 4.6;
     if (this.lit === 7) {
       this.nextRing = this.time + 4.35;

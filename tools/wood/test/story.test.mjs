@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { call, spoken, whispers, script } from "../../../client/src/wood/story.ts";
-import { finishTime, huntDuration, pickupPowerAt, pickupTurnAt } from "../../../client/src/wood/hunt.ts";
+import { finishTime, pickupPowerAt, pickupTurnAt } from "../../../client/src/wood/hunt.ts";
 
 it("leaves a pause between phone takes and finishes before the fade", () => {
   expect(call).toHaveLength(7);
@@ -17,12 +17,6 @@ it("has a take for each self reflection and a separate block of whispers", () =>
   }
   expect(whispers).toHaveLength(4);
   for (const take of spoken.values()) expect(take.start + take.duration).toBeLessThan(whispers[0].start);
-});
-
-it("only extends the last tier of the hunt", () => {
-  for (const cycle of [0, 1]) {
-    expect([0, 1, 2, 3].map((n) => huntDuration(n, 1, cycle))).toEqual([14, 17, 20, 34].map((s) => s + cycle));
-  }
 });
 
 it("fits the phone pickup takes before the camera moves to the next beat", () => {
