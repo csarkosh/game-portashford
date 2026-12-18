@@ -368,8 +368,58 @@ for (let seed = 1; seed <= 24; seed++) {
     });
   }
 }
-// Task 3 re-walks this route
-it.skip("a continuous run crosses both worlds and answers Mum without moving the clock or teleporting", () => {
+
+function splice(h, i = 0) { h.stages[i] = h.end(i) - 1; h.player = { ...markers[i].desk }; use(h); run(h, 0.04); expect(h.complete(i)).toBe(true); }
+const fresh = () => new Hunt({ seed: 19, read: true, last: -1, lit: 0 });
+
+it("a forced value never outlives the groan it was set for", () => {
+  const h = fresh(); h.player = { ...outside };
+  h.tollIn(5); run(h, 2.5, {}); expect(h.warned).toBe(true);
+  h.tollIn(1, false); run(h, 1.1);
+  expect(h.active).toBe(false); expect(h.pendingReal).toBeNull();
+});
+it("a splice rings the phone, groans and tolls, every time", () => {
+  for (const i of [0, 1]) {            // run 19 bars the well
+    const h = fresh(); h.cues.length = 0;
+    splice(h, i);
+    expect(h.kind).toBe("script"); expect(h.cues).toContain("phone"); expect(h.phoneRingTime).not.toBeNull();
+    run(h, 1.8); expect(h.warned).toBe(false);
+    run(h, 0.3); expect(h.warned).toBe(true); expect(h.cues).toContain("chain");
+    run(h, 2.65); expect(h.active).toBe(true);
+    expect(h.remaining).toBeGreaterThan(59); expect(h.remaining).toBeLessThanOrEqual(60);
+    expect(h.target).toMatchObject({ x: 0, z: 0 }); expect(h.warning).toBe("Run for the church.");
+  }
+});
+it("a scripted hunt lasts until the player is on church ground", () => {
+  const h = fresh(); splice(h); run(h, 4.8); expect(h.active).toBe(true);
+  h.player = { x: 0, z: -12.5 }; run(h, 1); expect(h.active).toBe(true);
+  h.player = { x: 0, z: -11.5 }; run(h, 0.05);
+  expect(h.active).toBe(false); expect(h.cues).toContain("return"); expect(h.monsters).toHaveLength(0);
+  expect(h.kind).toBe("roam"); expect(h.remaining).toBeGreaterThanOrEqual(12);
+});
+it("a splice during a roaming hunt makes that hunt the scripted one", () => {
+  const h = fresh(); h.player = { ...markers[0].desk }; h.stages[0] = h.end(0) - 1;
+  h.tollIn(0.02); run(h, 0.05); expect(h.kind).toBe("roam");
+  use(h); run(h, 0.04);
+  expect(h.complete(0)).toBe(true); expect(h.active).toBe(true); expect(h.kind).toBe("script");
+  expect(h.remaining).toBeGreaterThan(59); expect(h.cues.filter((c) => c === "toll")).toHaveLength(1);
+});
+for (const real of [true, false])
+  it("a splice during a " + (real ? "real" : "false") + " groan tolls with that groan", () => {
+    const h = fresh(); h.player = { ...markers[0].desk }; h.stages[0] = h.end(0) - 1;
+    run(h, 0.5, { held: true }); h.tollIn(1, real); run(h, 0.45, { held: true });
+    expect(h.complete(0)).toBe(true); expect(h.warned).toBe(true); expect(h.kind).toBe("script");
+    run(h, 0.7); expect(h.active).toBe(true); expect(h.cues.filter((c) => c === "chain")).toHaveLength(1);
+  });
+it("the third splice hunts the player home and the phone answers there", () => {
+  const h = new Hunt({ seed: 19, read: true, last: 1, lit: 3 });
+  h.gates = 3; splice(h, 2); expect(h.lit).toBe(7);
+  run(h, 4.8); expect(h.active).toBe(true); expect(h.goal).toBe("Answer the phone");
+  h.player = { x: 0, z: -1.2 }; run(h, 0.05); expect(h.active).toBe(false);
+  use(h); expect(h.phase).toBe("won");
+});
+
+it("a continuous run crosses both worlds and answers Mum, the splices hunting it home, without teleporting", () => {
   const h = new Hunt({ seed: 19, last: -1, lit: 0 });
   const go = (x, z) => travel(h, { x, z }, 0.22);
   const enter = (i, k) => travel(h, sitePoint(i, gateCenters[k], -6.4), 0.17);
@@ -408,6 +458,7 @@ it.skip("a continuous run crosses both worlds and answers Mum without moving the
   enter(1, 0);
   repair(h, 1, 0);
   travel(h, tower);
+  expect(h.cues.filter((c) => c === "toll").length).toBeGreaterThanOrEqual(3);
   use(h);
   expect(h.phase).toBe("won");
   expect(h.cues).toContain("return");

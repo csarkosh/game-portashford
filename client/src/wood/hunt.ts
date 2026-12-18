@@ -14,7 +14,7 @@ import {
   type Point,
 } from "./region.js";
 import { call, script } from "./story.js";
-import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, type Third } from "./director.js";
+import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, type Third } from "./director.js";
 import { Lines, markers, tools, type Action, type Save } from "./lines.js";
 export type { Save } from "./lines.js";
 
@@ -188,6 +188,7 @@ export class Hunt extends Lines {
     return (this.lit & 1) + ((this.lit >> 1) & 1) + ((this.lit >> 2) & 1);
   }
   get target() {
+    if (this.active && this.kind === "script") return tower;
     return this.guide(this.selected, this.player);
   }
   get goal() {
@@ -241,11 +242,14 @@ export class Hunt extends Lines {
   get warning() {
     if (this.escaping) return "Run away from the shadows!";
     if (this.warned) return this.active ? "The chain is lifting. Keep moving." : "The bell is about to turn the wood.";
-    if (this.sinceRing < 2.8) return this.active ? "Run. The next toll clears the wood." : "They’re gone. For now.";
+    if (this.sinceRing < 2.8) {
+      if (!this.active) return "They’re gone. For now.";
+      return this.kind === "script" ? "Run for the church." : "Run. The next toll clears the wood.";
+    }
     if (this.active) {
       if (this.pressedAgainst) return "Go around the shadows.";
       if (this.close < 6) return "It’s close. Keep running.";
-      return "Keep moving until the bell sounds again.";
+      return this.kind === "script" ? "Run for the church." : "Keep moving until the bell sounds again.";
     }
     if (Math.hypot(this.player.x, this.player.z) > radius - 1) return "Steep ground. Turn back into the wood.";
     if (this.read && this.lit !== 7 && distance(this.player, tower) < 3) return "Follow the arrow to a repair site.";
@@ -495,8 +499,33 @@ export class Hunt extends Lines {
   tollIn(seconds: number, real = true) {
     this.armed = true;
     this.remaining = seconds;
-    this.pendingReal = real;
     this.everywhere = true;
+    // A forced value belongs to the groan this call decides: one already sounding takes it now,
+    // otherwise it waits for the next groan. It never outlives that groan.
+    if (this.warned) {
+      this.realGroan = real;
+      this.pendingReal = null;
+    } else this.pendingReal = real;
+  }
+  // The local player's own repair rings the phone, groans and tolls. Never called for a partner's.
+  private splice() {
+    this.armed = true;
+    this.kind = "script";
+    this.everywhere = true;
+    if (this.active) {
+      // Already hunting: the same hunt becomes the scripted one, with no second toll.
+      this.warned = false;
+      this.remaining = scriptCap;
+    } else if (this.warned) {
+      // A groan already sounding, real or false, becomes real and keeps its own toll.
+      this.realGroan = true;
+      this.pendingReal = null;
+    } else {
+      this.phoneRingStarted = this.time;
+      this.cues.push("phone");
+      this.remaining = ringLead + groan;
+      this.pendingReal = true;
+    }
   }
   private bell(dt: number, yaw: number, moving: boolean) {
     this.sinceRing += dt;
@@ -517,6 +546,7 @@ export class Hunt extends Lines {
       this.step++;
       this.cues.push("chain");
     }
+    if (this.active && this.kind === "script" && onChurchGround(this.player)) this.remaining = 0;
     if (this.remaining > 0) return;
     this.warned = false;
     if (!this.active && !this.realGroan) {
@@ -530,7 +560,8 @@ export class Hunt extends Lines {
     this.step++;
     if (this.active) {
       if (this.lineKind === "filler") this.until = 0;
-      this.remaining = this.lastLength = drawLength(this.seed, this.step, this.count);
+      this.remaining = this.lastLength =
+        this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, this.count);
       this.everywhere = true;
       this.cues.push("toll");
       this.startHunt(yaw, moving);
@@ -538,6 +569,7 @@ export class Hunt extends Lines {
     } else {
       this.remaining = this.nextGap(drawEcho(this.seed, this.step, this.count, this.lastLength, this.lastEcho));
       this.cues.push("return");
+      this.kind = "roam";
       this.exposure = 0;
       this.pulling = null;
       this.crowd = [];
@@ -835,6 +867,7 @@ export class Hunt extends Lines {
     }
     if (result.cue === "connect") {
       this.connected();
+      this.splice();
     }
     if (result.cue !== "wrong") {
       if (action.site < 3 && !this.complete(action.site)) this.selected = action.site;
