@@ -100,8 +100,9 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |
 | Two players by invite link | `lobbyFor`, `connect`, `readyRoom` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts` |
 | Analytics | `report`, `titleEvents`, `shellEvents`, `membership` | `client/src/mini/events.ts` |
+| Audio output setting, and sound mixed for the device chosen | `enableOutput`, `renderAudioSettings`; `createMix`, or `createStage` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `deviceMix.ts` |
 
-The full table (objective pointer, flashing choice, checkpoints, credits, audio output, the voiced ending, deploy) is in
+The full table (objective pointer, flashing choice, checkpoints, credits, the voiced ending, deploy) is in
 [the shell's wiring](references/shell-wiring.md).
 
 ## How the owner works

@@ -53,13 +53,35 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 | Reduced flashing | `flashChoice` | `client/src/game/flashing.ts` | `game/coldOpen/coldGame.ts` |
 | Capture scare over the live picture | `createScare` and a score; read the `scare-scene` skill first | `client/src/game/scare/` | `game/coldOpen/coldScare.ts` (`makeColdScare`), `game/forest/mineScare/` |
 | Death returns to the last checkpoint with no screen | The scene resets its own state and keeps earned progress | scene code | `game/coldOpen/walkHome.ts` (`checkpoint`), `game/forest/mineInside/race.ts` |
-| Two players by invite link: lobby, names, ready room, party kept across episodes | `lobbyFor<Pair>({ key, prefix }, () => import("./party.js"), words, layout)`; `connect(Pair, "<slug>/<n>", signalingUrl, ...)` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts`, `partyTab.ts` | `client/src/ascent/lobby.ts`, `party.ts`; the episode writes only its `pair.ts` and `partner.ts` |
+| Two players by invite link: lobby, names, ready room, party kept across episodes | `lobbyFor<Pair>({ key, prefix }, () => import("./party.js"), words, layout)`; `connect(Pair, "<slug>/<n>", signalingUrl, ...)` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts`, `partyTab.ts` | `client/src/ascent/lobby.ts`, `party.ts`; the episode writes only its `pair.ts` and `partner.ts`. The party box is one element with one look on the title and through loading (`db-framed`, `titleLayout.ts`); an episode's colour tokens must reach it on the body, so set them on `html.<slug>` |
 | Analytics | `report(name, fields)`, `titleEvents(landing)`, `shellEvents(page.telemetry)`, `membership(pair)`; a progress trace for checkpoints, deaths and the win | `client/src/mini/events.ts` | `client/src/ascent/journey.ts`, `client/src/downbelow/trace.ts` |
 | Credits: the owner first, then only the works this episode ships | export `creditsEntries()` from the episode's `credits.ts`; it is rendered by `renderEpisodeCredits` | `client/src/mini/credits.ts`, `client/src/game/credits.ts` | `client/src/ascent/credits.ts` |
 | Sound on phones, and mute across the whole mix | wrap the game's bus in `gameAudio(...)`; `claimTouch` on the canvas | `client/src/mini/mobile.ts` | both sessions |
-| Audio output setting (speakers, headphones, surround, auto) | `enableOutput()`, `renderAudioSettings(panel, back)` | `client/src/downbelow/output.ts`, `audioSettings.ts`, `mix.ts` | `downbelow/main.ts`. Moved to `client/src/mini/` by the change that first reuses it, as the guide is |
+| Audio output setting (headphones, computer speakers, surround) and the mix for each | `enableOutput()` and `renderAudioSettings(panel, back)` in `main.ts`; then the scene's sound through `createMix`, or `createStage` with `follow` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `audition.ts`, `deviceMix.ts` | `ascent/main.ts`; see [the mix by output device](#the-mix-by-output-device) |
 | Ending: voiced exchange, score, "Thanks for playing", back to the title | `finale(done)` from `screens(...)` for the card; Down Below's `Victory` for a voiced, scored ending | `client/src/mini/screens.ts`, `client/src/downbelow/victory.ts` | `ascent/session.ts` (`escaped`), `downbelow/session.ts` |
 | Push and deploy | the repo's `github-push` and `deploy-production` skills | `.agents/skills/` | |
+
+## The mix by output device
+
+Every episode has it, from the first preview that makes a sound. The player picks the device in Settings (Headphones,
+Computer speakers, Surround / soundbar); the choice is one for every episode on the site and Headphones is the default.
+
+- **There is no "Auto", and none is to be added.** A page cannot learn what is plugged in: browsers give no output names
+  or ids without microphone permission, and an episode never asks for the microphone. The first version tried, and every
+  player silently got one neutral mix.
+- **The page** calls `enableOutput()` once and `renderAudioSettings(panel, back)` inside `setSettingsExtra`, before
+  `layoutPauseSettings`. The control, its Test audio button and its styles are shared; an episode adds no markup for it.
+- **A new scene sorts its sounds onto the mix's buses**, as Down Below does (`createMix(ctx, bus, true)` in
+  `game/forest/mineScare/mineScare.ts`): `voice` for speech, `score` for music, `hit` for impacts, `room` for the late
+  field, and `spatial(source, x, z, ...)` for anything with a place in the world. The mix then does the rest by device:
+  tone and dynamics, binaural placement on headphones, and on a 5.1 device the centre for speech, the rear pair and the LFE.
+- **A scene that already has a graph of its own** (Ascent's cold open, The Red Hunt) plays its master through
+  `createStage(ctx, master)`, holds its room return and its impact level to the profile with `stage.follow(gain, "room" |
+  "impact")`, and gives each sound it places a binaural path with `ears(ctx, monoFeed, to)`, aimed whenever its pan is set.
+  Dispose the stage with the scene.
+- A scene shared with the detective game makes none of this unless `standaloneAudio` is set (`game/coldOpen/coldSound.ts`).
+- The profiles' numbers (`profiles`) are shared. Do not retune them for one episode: a change is for every episode, and
+  is the owner's to hear.
 
 ## The episode folder
 
@@ -67,7 +89,7 @@ Start from Ascent's glue, which is the smallest complete set:
 
 | File | Keep or rewrite |
 | --- | --- |
-| `main.ts` | Keep. Change the class added to `<html>` (it keeps `downbelow`, which the shared CSS is keyed on, and adds the episode's own) and the dev-only ending preview. |
+| `main.ts` | Keep, with its `enableOutput()` and `renderAudioSettings(...)`. Change the class added to `<html>` (it keeps `downbelow`, which the shared CSS is keyed on, and adds the episode's own) and the dev-only ending preview. |
 | `screens.ts` | Rewrite `identity`, `logo()`, `media()`, the two lines of words and the donations path. |
 | `screens.css` | Rewrite the tokens and the title lettering. Nothing else. |
 | `session.ts` | Keep the `startShell` call and its `side`. Replace the scene's game. |
@@ -119,3 +141,6 @@ something that move removes. Until it lands, nothing new is built on these files
 | HUD | `hud.css` (423 lines), copied from the walk HUD | Two copies to keep alike |
 | Languages | none | English only |
 | Tests | `tools/wood/test/` | Outside the client suite |
+
+Its sound (`client/src/wood/sound.ts`) does play through the shared device stage and has the shared Audio output setting,
+at the owner's request by name (2026-12-18): that is the one piece of the shared sound it uses, and it moves with the rest.

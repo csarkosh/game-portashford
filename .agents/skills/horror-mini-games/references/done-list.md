@@ -19,7 +19,9 @@ more.
       No unstyled page flashes when arriving from the carousel.
 - [ ] Carousel chevrons (and swipe on a phone) move between episodes with the slide transition; the party stays
       connected across the move.
-- [ ] Settings: graphics, language, sound, reduced flashing. The language changes live and keeps progress.
+- [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
+- [ ] Audio output offers Headphones, Computer speakers and Surround / soundbar, with no "Auto", and Test audio plays.
+      The episode's sound is mixed for the choice: its whole mix by the profile, placed sounds binaural on headphones.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
 - [ ] "Buy me tokens" at the top right, leading to the episode's own donations page.
@@ -39,7 +41,8 @@ more.
 - [ ] The layout varies by seed, so a replay feels like a different world, and every layout has a fair route.
 - [ ] Ambient music for the calm state and for the threat, blending into each other as the state changes.
 - [ ] Footsteps for every surface the player can walk on.
-- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play.
+- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play. On the loading
+      screen the party box looks as it does on the title and is in the same place.
 
 ## Ending
 
@@ -57,6 +60,12 @@ more.
 # The owner's rulings
 
 His words, so they are not argued again.
+
+- 2026-12-18, on sound: "I like that There's Something Down Below optimizes for the player's audio output device. I want
+  the other 2 mini games (The Red Hunt, The Ascent From Darkness) to also have these audio optimizations." "Remove the
+  'Auto' option from the audio devices."
+- 2026-12-18, on the party box while loading: "It should look the same as the title screen and be placed in the same
+  location."
 
 - 2026-12-16, on the first forest preview: "They are not atmospheric like my 2 previous game that I listed and don't
   follow their graphics / visual style." "The sound effects are cartoonish and do not represent AAA quality." "The jump
