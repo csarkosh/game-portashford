@@ -16,11 +16,17 @@ it("a world draws as one well-formed SVG", () => {
   const svg = worldSvg(world);
   expect(svg.startsWith("<svg")).toBe(true);
   expect(svg.endsWith("</svg>")).toBe(true);
-  expect(count(svg, "<polygon") + count(svg, "<rect") + count(svg, "<path")).toBeGreaterThanOrEqual(
-    world.areas.reduce((a, b) => a + b.layout.cells.length, 0),
-  );
+  for (let seed = 1; seed <= 12; seed++) {
+    const w = makeWorld(seed);
+    const m = worldSvg(w);
+    const cells = w.areas.reduce((t, a) => t + a.layout.cells.length, 0);
+    expect(count(m, 'class="cell"'), `seed ${seed} cells`).toBe(cells);
+    expect(count(m, 'class="hatch"'), `seed ${seed} hatches`).toBe(w.areas[w.barred].layout.cells.length);
+  }
   expect(svg).toContain(">seed 7<");
   expect(svg).not.toContain("NaN");
+  expect(svg).not.toContain("Infinity");
+  expect(svg).not.toContain("undefined");
   expect(svg).not.toContain("<script");
   for (const area of world.areas) expect(svg).toContain(area.theme.toUpperCase());
   expect(worldSvg(world, { labels: false }).length).toBeLessThan(svg.length);
@@ -55,13 +61,14 @@ it("writes the sheet when asked", () => {
 
 it("area labels sit clear of every cell, the church, the trailhead and each other, inside the view", () => {
   const inside = (b, q, m) => b.x0 - m < q.x && q.x < b.x1 + m && b.z0 - m < q.z && q.z < b.z1 + m;
-  for (let seed = 1; seed <= 40; seed++) {
+  for (let seed = 1; seed <= 300; seed++) {
     const world = makeWorld(seed);
     const view = mapView(world);
     const placed = [];
     for (const area of world.areas) {
       const label = areaLabel(world, area, 420, placed);
       const say = `seed ${seed} ${area.theme}`;
+      expect(label.clear, `${say} no clear spot`).toBe(true);
       const b = label.box;
       expect(Math.min(b.x0, b.z0), say).toBeGreaterThanOrEqual(-view);
       expect(Math.max(b.x1, b.z1), say).toBeLessThanOrEqual(view);

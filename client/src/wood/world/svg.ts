@@ -146,11 +146,11 @@ const NEIGHBOUR: [number, number][] = [
 
 // Half the width of the map in metres: the forest's radius and a margin for the labels, the same for every world.
 export function mapView(world: World): number {
-  return world.radius + 28;
+  return world.radius + 4;
 }
 
 export type Box = { x0: number; x1: number; z0: number; z1: number };
-export type AreaLabel = { x: number; z: number; anchor: "start" | "middle" | "end"; box: Box; lines: [string, string] };
+export type AreaLabel = { x: number; z: number; anchor: "start" | "middle" | "end"; box: Box; lines: [string, string]; clear: boolean };
 
 // The font size, in pixels, of a map of this size.
 const fontFor = (size: number): number => Math.max(8.5, size * 0.024);
@@ -221,35 +221,45 @@ export function areaLabel(world: World, area: Area, size = 420, placed: readonly
     `${AREA_NAME[area.theme]}${barred ? " (barred)" : ""}`,
     `${PUZZLE_NAME[area.puzzle.kind]}, ${area.tool < 0 ? "no tool" : "tool " + (area.tool + 1)}`,
   ];
-  const w = Math.max(lines[0].length * 0.72, lines[1].length * 0.56) * f;
   const tall = 2.5 * f;
-  const lim = mapView(world) - 1;
+  const lim = mapView(world) - 0.5;
   const trail = trailheadBox(world, size);
   const R = 0.7071067811865476;
   // The usual direction first; only if no spot along it is clear, the eight compass points.
   const tries: [number, number][] = [[dx, dz], [0, -1], [1, 0], [0, 1], [-1, 0], [R, -R], [R, R], [-R, R], [-R, -R]];
+  // If nothing is clear, the subtitle shrinks (puzzle name dropped, then tool dropped) and the search runs again.
+  const tool = area.tool < 0 ? "no tool" : "tool " + (area.tool + 1);
+  const subtitles = [lines[1], tool, ""];
   let fallback: AreaLabel | null = null;
-  for (const [ux, uz] of tries) {
-    const anchor = ux > 0.4 ? "start" : ux < -0.4 ? "end" : "middle";
-    for (let out = 0; out <= 30; out += 2) {
-      let x = cx + ux * (far + 1.5 + out),
-        z = cz + uz * (far + 1.5 + out);
-      const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
-      const z0 = uz > 0.4 ? z : uz < -0.4 ? z - tall : z - tall / 2;
-      let box: Box = { x0, x1: x0 + w, z0, z1: z0 + tall };
-      // keep the box inside the view
-      const sx = box.x0 < -lim ? -lim - box.x0 : box.x1 > lim ? lim - box.x1 : 0;
-      const sz = box.z0 < -lim ? -lim - box.z0 : box.z1 > lim ? lim - box.z1 : 0;
-      box = { x0: box.x0 + sx, x1: box.x1 + sx, z0: box.z0 + sz, z1: box.z1 + sz };
-      x += sx;
-      z += sz;
-      const label: AreaLabel = { x, z, anchor, box, lines };
-      if (fallback === null) fallback = label;
-      let clash = hit(box, trail);
-      for (const o of placed) if (hit(box, o)) clash = true;
-      for (const other of world.areas)
-        for (let i = 0; i < other.layout.cells.length; i++) if (touchesCell(box, other, i)) clash = true;
-      if (!clash) return label;
+  for (const sub of subtitles) {
+    const ls: [string, string] = [lines[0], sub];
+    const w = Math.max(ls[0].length * 0.72, ls[1].length * 0.56) * f;
+    const h2 = sub === "" ? 1.3 * f : tall;
+    for (const [ux, uz] of tries) {
+      const anchor = ux > 0.4 ? "start" : ux < -0.4 ? "end" : "middle";
+      for (let out = 0; out <= 30; out += 2) {
+        let x = cx + ux * (far + 1.5 + out),
+          z = cz + uz * (far + 1.5 + out);
+        const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+        const z0 = uz > 0.4 ? z : uz < -0.4 ? z - h2 : z - h2 / 2;
+        let box: Box = { x0, x1: x0 + w, z0, z1: z0 + h2 };
+        // keep the box inside the view
+        const sx = box.x0 < -lim ? -lim - box.x0 : box.x1 > lim ? lim - box.x1 : 0;
+        const sz = box.z0 < -lim ? -lim - box.z0 : box.z1 > lim ? lim - box.z1 : 0;
+        box = { x0: box.x0 + sx, x1: box.x1 + sx, z0: box.z0 + sz, z1: box.z1 + sz };
+        x += sx;
+        z += sz;
+        let clash = hit(box, trail) || box.x0 < -lim - 1e-9 || box.x1 > lim + 1e-9 || box.z0 < -lim - 1e-9 || box.z1 > lim + 1e-9;
+        const nx = Math.min(Math.max(0, box.x0), box.x1),
+          nz = Math.min(Math.max(0, box.z0), box.z1);
+        if (Math.sqrt(nx * nx + nz * nz) <= world.wall + 1) clash = true;
+        for (const o of placed) if (hit(box, o)) clash = true;
+        for (const other of world.areas)
+          for (let i = 0; i < other.layout.cells.length; i++) if (touchesCell(box, other, i)) clash = true;
+        const label: AreaLabel = { x, z, anchor, box, lines: ls, clear: !clash };
+        if (fallback === null) fallback = label;
+        if (!clash) return label;
+      }
     }
   }
   return fallback as AreaLabel;
@@ -301,8 +311,8 @@ function worldBody(world: World, size: number, uid: string): string {
     };
     for (let i = 0; i < cells.length; i++) {
       const cell = cells[i] as (typeof cells)[number];
-      out += `<polygon points="${tint(i)}" fill="${ROLE_FILL[cell.role]}"/>`;
-      if (barred) out += `<polygon points="${tint(i)}" fill="url(#${hatch})"/>`;
+      out += `<polygon class="cell" points="${tint(i)}" fill="${ROLE_FILL[cell.role]}"/>`;
+      if (barred) out += `<polygon class="hatch" points="${tint(i)}" fill="url(#${hatch})"/>`;
     }
     // edges, each once (a shared edge is drawn by the lower-numbered cell)
     for (let i = 0; i < cells.length; i++) {
@@ -384,7 +394,7 @@ function worldBody(world: World, size: number, uid: string): string {
       top = pz(l.box.z0);
     const a = `text-anchor="${l.anchor}"`;
     out += text(lx, top + font * 1.0, font, l.lines[0], a + ' font-weight="bold"');
-    out += text(lx, top + font * 2.2, font * 0.8, l.lines[1], a);
+    if (l.lines[1] !== "") out += text(lx, top + font * 2.2, font * 0.8, l.lines[1], a);
   });
 
   out += text(8, font * 1.5, font * 1.5, `seed ${world.seed}`, 'font-weight="bold"');
