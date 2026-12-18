@@ -434,8 +434,8 @@ it("poles and trees are solid", () => {
 // ---- a body can walk every route ----
 
 const ROUTE_CLEAR = 0.35;
-const isFree = (w, p) => {
-  const q = constrain(w, OPEN, p, p, R);
+const isFree = (w, p, doors = OPEN) => {
+  const q = constrain(w, doors, p, p, R);
   return q.x === p.x && q.z === p.z;
 };
 const lengthOf = (from, r) => {
@@ -711,4 +711,125 @@ it("route is fast on a warm world", () => {
 
 it("a route keeps a clearance of ROUTE_R", () => {
   expect(ROUTE_R).toBe(0.35);
+});
+
+// ---- every free point has a way ----
+
+// A free point that hugs a wall, a trunk or a pole: pushed into it by `constrain`, so at exactly R.
+function hugger(w, k, next) {
+  const kind = k % 3;
+  if (kind === 0 || kind === 1) {
+    const list = kind === 0 ? w.trees : w.poles.flat();
+    const o = list[Math.floor(next() * list.length)];
+    const a = next() * 6.2831853;
+    const r = o.r ?? POLE_R;
+    const d = { x: Math.cos(a), z: Math.sin(a) };
+    const prev = { x: o.x + d.x * (r + 1.2), z: o.z + d.z * (r + 1.2) };
+    return constrain(
+      w,
+      OPEN,
+      { x: o.x + d.x * (r + 0.1), z: o.z + d.z * (r + 0.1) },
+      prev,
+      R,
+    );
+  }
+  const area = w.areas[Math.floor(next() * 3)];
+  const cells = area.layout.cells;
+  const ci = Math.floor(next() * cells.length);
+  const s = Math.floor(next() * 4);
+  if (cells[ci].edges[s] !== "wall") return { x: 1e9, z: 1e9 };
+  const c = cellCentre(area, ci),
+    d = dirOf(area, s),
+    t = s % 2 === 0 ? area.right : area.ahead;
+  const off = (next() - 0.5) * 4;
+  const side = next() < 0.5 && nbOf(area, ci, s) < 0 ? 1 : -1;
+  const at = (f) => ({
+    x: c.x + d.x * f + t.x * off,
+    z: c.z + d.z * f + t.z * off,
+  });
+  return constrain(w, OPEN, at(3 - 0.1 * side), at(3 + side * 1.2), R);
+}
+
+function freePointsOf(w, seed, count) {
+  const next = stream(seed ^ 0x51ed270b);
+  const out = [];
+  for (let k = 0; k < count; k++) {
+    let p;
+    if (k % 4 === 0) p = hugger(w, k >> 2, next);
+    else
+      p = {
+        x: (next() - 0.5) * 2 * w.radius,
+        z: (next() - 0.5) * 2 * w.radius,
+      };
+    if (dist(p, w.tower) > w.radius - 3 || !isFree(w, p)) continue;
+    out.push(p);
+  }
+  return out;
+}
+
+it("every free point has a way", () => {
+  const fails = [];
+  let routes = 0;
+  for (const seed of seeds(31)) {
+    const w = worldOf(seed);
+    for (const p of freePointsOf(w, seed, 2000)) {
+      const tag = `seed ${seed} ${p.x.toFixed(2)},${p.z.toFixed(2)}`;
+      const check = (doors, to, what) => {
+        const r = route(w, doors, p, to);
+        routes++;
+        if (r.length === 0) return fails.push(`${tag}: no route ${what}`);
+        const bad = follow(w, doors, p, r);
+        if (bad) fails.push(`${tag}: ${what} ${bad}`);
+      };
+      check(OPEN, w.tower, "open to tower");
+      const at = cellAt(w, p);
+      if (!isFree(w, p, SHUT)) continue;
+      if (!at && !inChurch(w, p)) check(SHUT, w.tower, "shut to tower");
+      else if (at && at.area !== w.barred) {
+        const area = w.areas[at.area];
+        const c = cellCentre(area, 0);
+        const to = isFree(w, c, SHUT)
+          ? c
+          : {
+              x: area.origin.x - area.ahead.x,
+              z: area.origin.z - area.ahead.z,
+            };
+        check(SHUT, to, "shut to entrance");
+      }
+    }
+  }
+  expect(
+    fails.length,
+    `${fails.length} of ${routes} routes failed\n` +
+      fails.slice(0, 8).join("\n"),
+  ).toBe(0);
+  expect(routes).toBeGreaterThan(80000);
+}, 900000);
+
+it("the points that once found no way find one", () => {
+  const cases = [
+    [18, { x: -31.97, z: -0.23 }],
+    [19, { x: -31.56, z: 31.28 }],
+    [23, { x: 35.03, z: -34.59 }],
+  ];
+  for (const [seed, p0] of cases) {
+    const w = worldOf(seed);
+    let p = p0;
+    for (const [dx, dz] of [
+      [0, 0],
+      [0.01, 0],
+      [-0.01, 0],
+      [0, 0.01],
+      [0, -0.01],
+      [0.02, 0.02],
+      [-0.02, -0.02],
+    ]) {
+      p = { x: p0.x + dx, z: p0.z + dz };
+      if (isFree(w, p)) break;
+    }
+    expect(isFree(w, p), `seed ${seed} start`).toBe(true);
+    const r = route(w, OPEN, p, w.tower);
+    expect(r.length, `seed ${seed}`).toBeGreaterThan(0);
+    expect(follow(w, OPEN, p, r), `seed ${seed}`).toBe("");
+  }
 });

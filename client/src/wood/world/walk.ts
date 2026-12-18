@@ -15,6 +15,8 @@ export const ROUTE_R = 0.35;
 const EPS = 1e-9;
 const GRID = 8;
 const JOIN = 16;
+// The clearance a point boxed in by trunks still keeps on its way out: the body's radius and a hair.
+const BODY = 0.290001;
 const DU = [0, 1, 0, -1];
 const DV = [1, 0, -1, 0];
 
@@ -62,6 +64,19 @@ type Cache = {
   solids: Solid[];
   graph: Graph;
 };
+
+// Eight fixed unit directions, from literals.
+const SIDE = 0.7071067811865476;
+const DIRS8: [number, number][] = [
+  [1, 0],
+  [SIDE, SIDE],
+  [0, 1],
+  [-SIDE, SIDE],
+  [-1, 0],
+  [-SIDE, -SIDE],
+  [0, -1],
+  [SIDE, -SIDE],
+];
 
 const ALL_OPEN: Doors = { gates: 7, done: 7 };
 const SHUT: Doors = { gates: 0, done: 0 };
@@ -539,17 +554,6 @@ function build(world: World): Cache {
   }
 
   // The graph. Every leg of it keeps ROUTE_R from every solid wall part, the church wall, tree and pole.
-  const SIDE = 0.7071067811865476;
-  const DIRS8: [number, number][] = [
-    [1, 0],
-    [SIDE, SIDE],
-    [0, 1],
-    [-SIDE, SIDE],
-    [-1, 0],
-    [-SIDE, -SIDE],
-    [0, -1],
-    [SIDE, -SIDE],
-  ];
   const zoneOf = (x: number, z: number): number => {
     if (dist({ x, z }, world.tower) < world.wall) return -2;
     const at = cellAt(world, { x, z });
@@ -724,7 +728,8 @@ function build(world: World): Cache {
     for (let j = i + 1; j < hubs.length; j++) link(a, hubs[j] as number);
     for (const n of trailNodes) link(a, n);
   }
-  // Open ground: a lattice, so that a point anywhere has something near to join.
+  // Open ground: a lattice about the tower, so that a point anywhere has something near to join. It stops
+  // at the world's edge, so it holds at most about pi * (radius / 5)^2 nodes (about 550 at radius 66).
   const STEP = 5;
   const half = Math.floor(world.radius / STEP);
   const side = 2 * half + 1;
@@ -732,11 +737,12 @@ function build(world: World): Cache {
   const latAt: number[] = [];
   for (let iz = -half; iz <= half; iz++)
     for (let ix = -half; ix <= half; ix++) {
-      const x = ix * STEP,
-        z = iz * STEP;
+      const x = world.tower.x + ix * STEP,
+        z = world.tower.z + iz * STEP;
       let id = -1;
       if (
-        x * x + z * z < sq(world.radius - 1.5) &&
+        sq(x - world.tower.x) + sq(z - world.tower.z) <
+          sq(world.radius - 1.5) &&
         zoneOf(x, z) === -1 &&
         freeAt0(x, z)
       ) {
@@ -1059,13 +1065,72 @@ export function constrain(
   };
 }
 
+// The direction a point is pressed away from by the walls, trunks and poles near it (unit), or null.
+function awayFrom(
+  world: World,
+  c: Cache,
+  doors: Doors,
+  x: number,
+  z: number,
+): [number, number] | null {
+  let vx = 0,
+    vz = 0;
+  const near = ROUTE_R + 0.7;
+  const add = (qx: number, qz: number, gap: number) => {
+    const d = Math.sqrt(sq(x - qx) + sq(z - qz));
+    if (d < 1e-9 || gap >= near) return;
+    vx += ((x - qx) / d) * (near - gap);
+    vz += ((z - qz) / d) * (near - gap);
+  };
+  for (const s of c.segs) {
+    if (s.kind !== 0 && !active(s, doors)) continue;
+    const dx = s.bx - s.ax,
+      dz = s.bz - s.az;
+    let t = ((x - s.ax) * dx + (z - s.az) * dz) / s.len2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const qx = s.ax + dx * t,
+      qz = s.az + dz * t;
+    add(qx, qz, Math.sqrt(sq(x - qx) + sq(z - qz)));
+  }
+  const W = world.wall;
+  const tx = x - world.tower.x,
+    tz = z - world.tower.z;
+  const td = Math.sqrt(tx * tx + tz * tz);
+  if (td > 1e-9) {
+    const qx = world.tower.x + (tx / td) * W,
+      qz = world.tower.z + (tz / td) * W;
+    if (!inGap(c, qx, qz)) add(qx, qz, Math.abs(td - W));
+  }
+  const gr = c.grid;
+  const x0 = gridAt(gr, x - 3),
+    x1 = gridAt(gr, x + 3),
+    z0 = gridAt(gr, z - 3),
+    z1 = gridAt(gr, z + 3);
+  for (let gz = z0; gz <= z1; gz++)
+    for (let gx = x0; gx <= x1; gx++)
+      for (const i of gr.cells[gz * gr.n + gx] as number[]) {
+        const o = c.solids[i] as Solid;
+        add(o.x, o.z, Math.sqrt(sq(x - o.x) + sq(z - o.z)) - o.r);
+      }
+  const m = Math.sqrt(vx * vx + vz * vz);
+  return m < 1e-9 ? null : [vx / m, vz / m];
+}
+
 // A route is something a body can walk. Every leg of the waypoints it returns keeps ROUTE_R from every solid
 // wall part (the shut gateway spans included), the church wall's solid part, every tree and every pole (their
 // radii added), measured from the leg as a segment, so a walker of radius 0.29 that heads for each waypoint in
 // turn in straight steps reaches the end. The first and last legs only ask the smaller of ROUTE_R and the
 // clearance their end point itself has (less 1e-6), so a point pressed against a wall may leave it.
+// An end point closer than that to a wall or a trunk, or that sees no node at that clearance, first steps off:
+// straight away from what presses on it, by the least that gives ROUTE_R (at most 1 m), and that point is the
+// route's first waypoint (or the last before `to`), from where it joins the graph at full clearance.
+// Between any two free points (those `constrain` returns unchanged) that walls and shut gateways do not
+// separate, a route exists and a 0.29 m body can walk it; [] means only that the doors as they are leave no way.
+// A point boxed in by trunks with no room for ROUTE_R is led out with BODY (0.291 m) clear on that stretch.
+// An end point inside a solid (a pole on a cell centre) is not a free point: the route still ends at `to`, but
+// its last leg is not walkable, and that is the caller's business.
 // `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and
-// poles ignored. A route is [] when no such way exists; its waypoints leave out `from` and end at `to`.
+// poles ignored. A route's waypoints leave out `from` and end at `to`.
 export function route(
   world: World,
   doors: Doors,
@@ -1080,7 +1145,7 @@ export function route(
     return g < 0 || passable(c.gateways[g] as Gateway, doors);
   };
   const own = (p: Point) =>
-    Math.min(ROUTE_R, pointClear(world, c, ALL_OPEN, false, p.x, p.z) - 1e-6);
+    Math.min(ROUTE_R, pointClear(world, c, doors, true, p.x, p.z) - 1e-6);
   const cf = own(from),
     ct = own(to);
   const leg = (a: Point, b: Point, clr: number) =>
@@ -1088,103 +1153,255 @@ export function route(
     wallsOk(world, c, doors, true, a.x, a.z, b.x, b.z, clr) &&
     solidsOk(c, a.x, a.z, b.x, b.z, clr, null);
   if (leg(from, to, Math.min(cf, ct))) return [{ x: to.x, z: to.z }];
-  // Virtual nodes n (from) and n + 1 (to) join the graph by every node within reach that they can walk to,
-  // so that opening a door can only ever shorten a route.
-  const joins: number[][] = [[], []];
-  const ends = [from, to];
-  const clrs = [cf, ct];
-  for (let k = 0; k < 2; k++) {
-    const e = ends[k] as Point;
+  // Every node within reach that a point can walk to, so that opening a door can only ever shorten a route.
+  const joinsOf = (e: Point, clr: number): number[] => {
+    const out: number[] = [];
     for (let i = 0; i < n; i++) {
       const p = nodes[i] as Point;
       if (Math.abs(p.x - e.x) > JOIN || Math.abs(p.z - e.z) > JOIN || !on(i))
         continue;
-      if (dist(p, e) <= JOIN && leg(e, p, clrs[k] as number))
-        (joins[k] as number[]).push(i);
+      if (dist(p, e) <= JOIN && leg(e, p, clr)) out.push(i);
     }
-  }
-  const total = n + 2;
-  const best: number[] = [];
-  const prev: number[] = [];
-  const done: number[] = [];
-  for (let i = 0; i < total; i++) {
-    best.push(Infinity);
-    prev.push(-1);
-    done.push(0);
-  }
-  const at = (i: number): Point =>
-    i === n ? from : i === n + 1 ? to : (nodes[i] as Point);
-  // A binary heap of (distance, node) pairs, with stale entries skipped.
-  const hd: number[] = [0];
-  const hn: number[] = [n];
-  best[n] = 0;
-  const push = (d: number, v: number) => {
-    let i = hd.length;
-    hd.push(d);
-    hn.push(v);
-    while (i > 0) {
-      const p = (i - 1) >> 1;
-      if ((hd[p] as number) <= d) break;
-      hd[i] = hd[p] as number;
-      hn[i] = hn[p] as number;
-      i = p;
-    }
-    hd[i] = d;
-    hn[i] = v;
+    return out;
   };
-  const pop = () => {
-    const d0 = hd[0] as number,
-      v0 = hn[0] as number;
-    const d = hd.pop() as number,
-      v = hn.pop() as number;
-    const len = hd.length;
-    if (len > 0) {
-      let i = 0;
-      for (;;) {
-        let ch = 2 * i + 1;
-        if (ch >= len) break;
-        if (ch + 1 < len && (hd[ch + 1] as number) < (hd[ch] as number)) ch++;
-        if ((hd[ch] as number) >= d) break;
-        hd[i] = hd[ch] as number;
-        hn[i] = hn[ch] as number;
-        i = ch;
+  // A point that sees no node, and presses on a wall or a trunk or sits in a pocket, steps off: away from
+  // what presses on it (then in eight fixed directions), by the least that gives ROUTE_R, up to 1 m.
+  const stepOff = (e: Point, clr: number) => {
+    const away = awayFrom(world, c, doors, e.x, e.z);
+    const dirs: [number, number][] = away ? [away] : [];
+    for (const d of DIRS8) dirs.push(d);
+    for (const d of dirs)
+      for (let k = 1; k <= 8; k++) {
+        const q = { x: e.x + d[0] * k * 0.125, z: e.z + d[1] * k * 0.125 };
+        if (pointClear(world, c, doors, true, q.x, q.z) < ROUTE_R) continue;
+        if (!leg(e, q, clr)) continue;
+        const js = joinsOf(q, ROUTE_R);
+        if (js.length > 0) return { chain: [q], js };
+      }
+    return null;
+  };
+  // A point boxed in by trunks, with no room for ROUTE_R, finds its own way out: a search over a 0.1 m grid
+  // of the ground a body of 0.29 m can stand on (up to 6 m round: both ends of a step have BODY clear of
+  // every wall, so no step crosses one), until a spot joins the graph at ROUTE_R.
+  // The way out keeps BODY from everything (a little less than ROUTE_R) and is pulled straight where it can be.
+  const escape = (e: Point) => {
+    const H = 0.1,
+      M = 60,
+      side = 2 * M + 1;
+    const parent: number[] = [],
+      clear: number[] = [];
+    for (let i = 0; i < side * side; i++) {
+      parent.push(-2);
+      clear.push(NaN);
+    }
+    const at = (i: number): Point => ({
+      x: e.x + ((i % side) - M) * H,
+      z: e.z + (Math.floor(i / side) - M) * H,
+    });
+    const room = (i: number) => {
+      if (Number.isNaN(clear[i] as number)) {
+        const p = at(i);
+        clear[i] = pointClear(world, c, doors, true, p.x, p.z);
+      }
+      return clear[i] as number;
+    };
+    const start = M * side + M;
+    parent[start] = -1;
+    const queue = [start];
+    let tests = 0;
+    for (let qi = 0; qi < queue.length; qi++) {
+      const i = queue[qi] as number;
+      const pi = at(i);
+      if (
+        i !== start &&
+        (i % side) % 5 === 0 &&
+        Math.floor(i / side) % 5 === 0 &&
+        room(i) >= ROUTE_R &&
+        tests < 150
+      ) {
+        tests++;
+        const js = joinsOf(pi, ROUTE_R);
+        if (js.length > 0) {
+          const pts: Point[] = [];
+          for (let v = i; v >= 0; v = parent[v] as number) pts.push(at(v));
+          pts.reverse();
+          const chain: Point[] = [];
+          let a = 0;
+          while (a < pts.length - 1) {
+            let b = pts.length - 1;
+            while (b > a + 1 && !leg(pts[a] as Point, pts[b] as Point, BODY))
+              b--;
+            chain.push(pts[b] as Point);
+            a = b;
+          }
+          return { chain, js };
+        }
+      }
+      const ix = i % side,
+        iz = Math.floor(i / side);
+      for (const d of DIRS8) {
+        const jx = ix + Math.round(d[0] * 1.4142135623730951),
+          jz = iz + Math.round(d[1] * 1.4142135623730951);
+        if (jx < 0 || jz < 0 || jx >= side || jz >= side) continue;
+        const j = jz * side + jx;
+        if ((parent[j] as number) !== -2 || room(j) < BODY) continue;
+        parent[j] = i;
+        queue.push(j);
+      }
+    }
+    return null;
+  };
+  const ends = [from, to];
+  const clrs = [cf, ct];
+  // One try at the route from the start (n) to the end (n + 1) with the given end points, the stretches
+  // walked first to reach them, and the nodes each joins; null when the graph does not connect them.
+  const solve = (
+    pts: Point[],
+    chains: Point[][],
+    joins: number[][],
+  ): Point[] | null => {
+    // Virtual nodes n (the start) and n + 1 (the end) join the graph by those nodes.
+    const mid = (k: number) =>
+      (chains[k] as Point[]).length > 0 ? ROUTE_R : (clrs[k] as number);
+    const waypoints = (inner: Point[]): Point[] => {
+      const out: Point[] = [];
+      for (const p of chains[0] as Point[]) out.push({ x: p.x, z: p.z });
+      for (const p of inner) out.push({ x: p.x, z: p.z });
+      const tail = chains[1] as Point[];
+      for (let i = tail.length - 1; i >= 0; i--)
+        out.push({ x: (tail[i] as Point).x, z: (tail[i] as Point).z });
+      out.push({ x: to.x, z: to.z });
+      return out;
+    };
+    if (
+      ((chains[0] as Point[]).length > 0 ||
+        (chains[1] as Point[]).length > 0) &&
+      leg(pts[0] as Point, pts[1] as Point, Math.min(mid(0), mid(1)))
+    )
+      return waypoints([]);
+    const total = n + 2;
+    const best: number[] = [];
+    const prev: number[] = [];
+    const done: number[] = [];
+    for (let i = 0; i < total; i++) {
+      best.push(Infinity);
+      prev.push(-1);
+      done.push(0);
+    }
+    const at = (i: number): Point =>
+      i === n
+        ? (pts[0] as Point)
+        : i === n + 1
+          ? (pts[1] as Point)
+          : (nodes[i] as Point);
+    // A binary heap of (distance, node) pairs, with stale entries skipped.
+    const hd: number[] = [0];
+    const hn: number[] = [n];
+    best[n] = 0;
+    const push = (d: number, v: number) => {
+      let i = hd.length;
+      hd.push(d);
+      hn.push(v);
+      while (i > 0) {
+        const p = (i - 1) >> 1;
+        if ((hd[p] as number) <= d) break;
+        hd[i] = hd[p] as number;
+        hn[i] = hn[p] as number;
+        i = p;
       }
       hd[i] = d;
       hn[i] = v;
-    }
-    return [d0, v0] as [number, number];
-  };
-  const toJoins = joins[1] as number[];
-  while (hd.length > 0) {
-    const [d, u] = pop();
-    if (done[u]) continue;
-    done[u] = 1;
-    if (u === n + 1) break;
-    const relax = (v: number) => {
-      if (done[v]) return;
-      const nd = d + dist(at(u), at(v));
-      if (nd < (best[v] as number)) {
-        best[v] = nd;
-        prev[v] = u;
-        push(nd, v);
-      }
     };
-    if (u === n) for (const v of joins[0] as number[]) relax(v);
-    else {
-      for (const v of adj[u] as number[]) if (on(v)) relax(v);
-      if (toJoins.indexOf(u) >= 0) relax(n + 1);
+    const pop = () => {
+      const d0 = hd[0] as number,
+        v0 = hn[0] as number;
+      const d = hd.pop() as number,
+        v = hn.pop() as number;
+      const len = hd.length;
+      if (len > 0) {
+        let i = 0;
+        for (;;) {
+          let ch = 2 * i + 1;
+          if (ch >= len) break;
+          if (ch + 1 < len && (hd[ch + 1] as number) < (hd[ch] as number)) ch++;
+          if ((hd[ch] as number) >= d) break;
+          hd[i] = hd[ch] as number;
+          hn[i] = hn[ch] as number;
+          i = ch;
+        }
+        hd[i] = d;
+        hn[i] = v;
+      }
+      return [d0, v0] as [number, number];
+    };
+    const toJoins = joins[1] as number[];
+    while (hd.length > 0) {
+      const [d, u] = pop();
+      if (done[u]) continue;
+      done[u] = 1;
+      if (u === n + 1) break;
+      const relax = (v: number) => {
+        if (done[v]) return;
+        const nd = d + dist(at(u), at(v));
+        if (nd < (best[v] as number)) {
+          best[v] = nd;
+          prev[v] = u;
+          push(nd, v);
+        }
+      };
+      if (u === n) for (const v of joins[0] as number[]) relax(v);
+      else {
+        for (const v of adj[u] as number[]) if (on(v)) relax(v);
+        if (toJoins.indexOf(u) >= 0) relax(n + 1);
+      }
+    }
+    if (!Number.isFinite(best[n + 1] as number)) return null;
+    const inner: Point[] = [];
+    for (
+      let v = prev[n + 1] as number;
+      v >= 0 && v !== n;
+      v = prev[v] as number
+    )
+      inner.push(nodes[v] as Point);
+    inner.reverse();
+    return waypoints(inner);
+  };
+  const plain = solve(
+    [from, to],
+    [[], []],
+    [joinsOf(from, cf), joinsOf(to, ct)],
+  );
+  if (plain) return plain;
+  // No way from the end points as they stand: one that presses on a wall or a trunk, or sits in a pocket, steps
+  // or is led off, and joins from there at full clearance.
+  for (const level of [0, 1]) {
+    const fix = ends.map((e, k) =>
+      pointClear(world, c, doors, true, e.x, e.z) > 0
+        ? level === 0
+          ? stepOff(e, clrs[k] as number)
+          : escape(e)
+        : null,
+    );
+    for (const [a, b] of [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ] as [number, number][]) {
+      const use = [a ? fix[0] : null, b ? fix[1] : null];
+      if ((a && !fix[0]) || (b && !fix[1])) continue;
+      const got = solve(
+        [
+          use[0] ? (use[0].chain[use[0].chain.length - 1] as Point) : from,
+          use[1] ? (use[1].chain[use[1].chain.length - 1] as Point) : to,
+        ],
+        [use[0] ? use[0].chain : [], use[1] ? use[1].chain : []],
+        [
+          use[0] ? use[0].js : joinsOf(from, cf),
+          use[1] ? use[1].js : joinsOf(to, ct),
+        ],
+      );
+      if (got) return got;
     }
   }
-  if (!Number.isFinite(best[n + 1] as number)) return [];
-  const out: Point[] = [{ x: to.x, z: to.z }];
-  for (
-    let v = prev[n + 1] as number;
-    v >= 0 && v !== n;
-    v = prev[v] as number
-  ) {
-    const p = nodes[v] as Point;
-    out.push({ x: p.x, z: p.z });
-  }
-  out.reverse();
-  return out;
+  return [];
 }
