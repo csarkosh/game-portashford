@@ -56,10 +56,6 @@ const at = (o: Point, dir: Point, f: number): Point => ({
 });
 const tower: Point = { x: 0, z: 0 };
 
-type Draw = {
-  bearings: [number, number, number];
-  distances: [number, number, number];
-};
 type Frame = { origin: Point; ahead: Point; right: Point };
 
 export function cellCentre(area: Area, cell: number): Point {
@@ -76,26 +72,30 @@ function frameOf(bearing: number, distance: number): Frame {
   const ahead = D(bearing);
   return {
     origin: at(tower, ahead, distance),
-    ahead,
+    ahead: { x: ahead.x, z: ahead.z },
     right: { x: -ahead.z, z: ahead.x },
   };
 }
 
 function centres(frames: Frame[], layouts: AreaLayout[]): Point[][] {
-  return frames.map((f, i) =>
-    (layouts[i] as AreaLayout).cells.map((c) => ({
-      x: f.origin.x + f.right.x * c.u * CELL + f.ahead.x * (c.v + 0.5) * CELL,
-      z: f.origin.z + f.right.z * c.u * CELL + f.ahead.z * (c.v + 0.5) * CELL,
-    })),
-  );
+  return frames.map((f, i) => {
+    const area = {
+      origin: f.origin,
+      ahead: f.ahead,
+      right: f.right,
+      cell: CELL,
+      layout: layouts[i],
+    } as Area;
+    return (layouts[i] as AreaLayout).cells.map((_, k) => cellCentre(area, k));
+  });
 }
 
 // Every area is clear of the church and of the other areas, and inside the radius.
-function areasFit(cs: Point[][]): boolean {
+function areasFit(cs: Point[][], radius: number): boolean {
   for (let i = 0; i < 3; i++) {
     for (const p of cs[i] as Point[]) {
       const r = dist(p, tower);
-      if (r <= churchGround + CELL * 2 || r >= RADIUS - SPARE - CELL)
+      if (r <= churchGround + CELL * 2 || r >= radius - SPARE - CELL)
         return false;
       for (let j = i + 1; j < 3; j++)
         for (const q of cs[j] as Point[])
@@ -175,7 +175,7 @@ function trailsFor(
     );
     const fa = frames[a] as Frame,
       fb = frames[b] as Frame;
-    const out = [fa.origin, ...line(fa.origin, path[0] as Point).slice(1)];
+    const out = line(fa.origin, path[0] as Point);
     for (let k = 1; k < path.length; k++)
       out.push(...line(path[k - 1] as Point, path[k] as Point).slice(1));
     out.push(...line(path[path.length - 1] as Point, fb.origin).slice(1));
@@ -185,15 +185,20 @@ function trailsFor(
 }
 
 // Trails and the trailhead keep clear of every area but their own.
-function trailsFit(start: Point, cs: Point[][], trails: Point[][]): boolean {
+function trailsFit(
+  start: Point,
+  cs: Point[][],
+  trails: Point[][],
+  radius: number,
+): boolean {
   const r = dist(start, tower);
-  if (r < churchGround + 6 || r > RADIUS - SPARE) return false;
+  if (r < churchGround + 6 || r > radius - SPARE) return false;
   for (const a of cs)
     for (const p of a) if (dist(start, p) < CELL * 2.5) return false;
   for (let t = 0; t < trails.length; t++) {
     const own = t >= 1 && t <= 3 ? [t - 1] : [];
     for (const p of trails[t] as Point[]) {
-      if (dist(p, tower) > RADIUS - SPARE) return false;
+      if (dist(p, tower) > radius - SPARE) return false;
       for (let i = 0; i < 3; i++) {
         if (own.includes(i)) continue;
         // a neighbour trail ends at its two areas' entrances
@@ -255,6 +260,7 @@ function polesFor(
 
 function treesFor(
   next: () => number,
+  radius: number,
   cs: Point[][],
   trails: Point[][],
   poles: Point[],
@@ -263,12 +269,12 @@ function treesFor(
   const out: Solid[] = [];
   const all = cs.flat();
   for (let n = 0; n < 900; n++) {
-    const x = (next() * 2 - 1) * RADIUS,
-      z = (next() * 2 - 1) * RADIUS,
+    const x = (next() * 2 - 1) * radius,
+      z = (next() * 2 - 1) * radius,
       r = 0.18 + 0.32 * next();
     const p = { x, z };
     const d = dist(p, tower);
-    if (d + r > RADIUS - SPARE || d < churchGround + r + 2) continue;
+    if (d + r > radius - SPARE || d < churchGround + r + 2) continue;
     if (all.some((c) => dist(p, c) < CELL * 1.6)) continue;
     if (nearTrail(p, trails) < r + 3 || dist(p, start) < r + 3) continue;
     if (poles.some((q) => dist(p, q) < r + 2)) continue;
@@ -287,7 +293,7 @@ function puzzleFor(next: () => number, theme: Theme): Puzzle {
   return { kind: "trace", runs: n, line: which };
 }
 
-export function makeWorldWith(seed: number, tries: number): World {
+export function makeWorldWith(seed: number, tries: number, steps = 8): World {
   const s = seed >>> 0;
   const barred = between(stream(s, KIND.barred), 0, 2) as 0 | 1 | 2;
   const layouts = THEMES.map((t, i) =>
@@ -296,13 +302,13 @@ export function makeWorldWith(seed: number, tries: number): World {
   const place = stream(s, KIND.place),
     walk = stream(s, KIND.trails);
 
-  let draw: Draw | null = null;
+  let radius = RADIUS;
   let frames: Frame[] = [],
     cs: Point[][] = [],
     start: Point = { x: 0, z: 0 },
     made: { gates: Gate[]; trails: Point[][] } | null = null;
   // Past the redraws, the areas a third of a turn apart at the middle distance, stepped outward until they fit.
-  for (let t = 0; t < tries + 8 && !made; t++) {
+  for (let t = 0; t < tries + steps && !made; t++) {
     const fallback = t >= tries;
     let bearings: [number, number, number], distances: [number, number, number];
     if (fallback) {
@@ -329,25 +335,37 @@ export function makeWorldWith(seed: number, tries: number): World {
     }
     const fr = bearings.map((b, i) => frameOf(b, distances[i] as number));
     const c = centres(fr, layouts);
-    if (!areasFit(c)) continue;
+    if (!areasFit(c, radius)) continue;
     // the trailhead: drawn a few times, or at the middle of the widest gap in the fallback
     for (let k = 0; k < (fallback ? 1 : 12) && !made; k++) {
       const st = fallback
         ? at(tower, D(8), 39)
         : at(tower, D(between(walk, 0, 15)), between(walk, 30, 54));
       const m = trailsFor(st, fr, bearings);
-      if (trailsFit(st, c, m.trails)) {
+      if (trailsFit(st, c, m.trails, radius)) {
         made = m;
         start = st;
       }
     }
     if (made) {
-      draw = { bearings, distances };
       frames = fr;
       cs = c;
     }
   }
-  if (!made || !draw) throw new Error("no placement");
+  if (!made) {
+    // Last resort, valid for every layout. A layout has at most 9 cells joined from the entrance, so a cell centre
+    // lies within 8.5 cells (51 m) of the origin. At 80 m the cells clear the wall (80 - 51 > 24), the areas, a
+    // third of a turn or more apart, clear each other (chord of 133 m > 2 * 51 + 18), and the ring (18 m) and the
+    // trailhead (40 m out, midway between two areas) keep more than 15 m from every cell. The radius follows.
+    const bearingsMade = [0, 5, 11];
+    frames = bearingsMade.map((b) => frameOf(b, 80));
+    cs = centres(frames, layouts);
+    let far = 0;
+    for (const a of cs) for (const q of a) far = Math.max(far, dist(q, tower));
+    radius = Math.max(RADIUS, Math.floor(far) + SPARE + CELL + 1);
+    start = at(tower, D(8), 40);
+    made = trailsFor(start, frames, bearingsMade);
+  }
 
   const pz = stream(s, KIND.puzzle);
   const areas = frames.map((f, i) => {
@@ -367,12 +385,19 @@ export function makeWorldWith(seed: number, tries: number): World {
     };
   }) as [Area, Area, Area];
   const poles = polesFor(frames, layouts, made.gates, cs);
-  const trees = treesFor(stream(s, KIND.trees), cs, made.trails, poles, start);
+  const trees = treesFor(
+    stream(s, KIND.trees),
+    radius,
+    cs,
+    made.trails,
+    poles,
+    start,
+  );
   return {
     gen: WORLD_GEN,
     seed: s,
-    radius: RADIUS,
-    tower,
+    radius,
+    tower: { x: 0, z: 0 },
     wall: churchGround,
     gates: made.gates as [Gate, Gate, Gate],
     start,

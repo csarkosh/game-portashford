@@ -31,6 +31,30 @@ function inside(area, p) {
   );
 }
 
+// Points every 0.25 m along a trail's segments.
+function sample(tr) {
+  const out = [];
+  for (let i = 1; i < tr.length; i++) {
+    const n = Math.max(1, Math.ceil(d(tr[i - 1], tr[i]) / 0.25));
+    for (let k = 0; k <= n; k++)
+      out.push({
+        x: tr[i - 1].x + ((tr[i].x - tr[i - 1].x) * k) / n,
+        z: tr[i - 1].z + ((tr[i].z - tr[i - 1].z) * k) / n,
+      });
+  }
+  return out;
+}
+function segDist(p, a, b) {
+  const dx = b.x - a.x,
+    dz = b.z - a.z,
+    l = dx * dx + dz * dz;
+  const f =
+    l === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / l));
+  return d(p, { x: a.x + dx * f, z: a.z + dz * f });
+}
+
 function check(w, label) {
   const say = (m) => `${label}: ${m}`;
   const cells = [];
@@ -57,16 +81,36 @@ function check(w, label) {
     for (const o of cells) if (o.a !== c.a) near = Math.min(near, d(c.p, o.p));
   }
   expect(near, say("areas touch")).toBeGreaterThanOrEqual(2 * w.areas[0].cell);
-  w.areas.forEach((a, i) => {
+  w.areas.forEach((a) => {
     expect(cellCentre(a, a.layout.main[0]), say("entrance frame")).toEqual({
       x: a.origin.x + a.ahead.x * a.cell * 0.5,
       z: a.origin.z + a.ahead.z * a.cell * 0.5,
     });
-    w.areas.forEach((b, j) => {
-      if (i === j) return;
-      for (const p of w.trails[1 + j])
-        expect(inside(a, p), say("trail through an area")).toBe(false);
-    });
+  });
+  // every sampled point of every trail stays out of the areas it does not serve
+  const serves = [[], [0], [1], [2], [0, 1], [1, 2], [0, 2]];
+  let trailBad = "";
+  w.trails.forEach((tr, t) => {
+    for (const p of sample(tr)) {
+      for (const a of w.areas)
+        if (!serves[t].includes(a.index) && inside(a, p))
+          trailBad = `trail ${t} through area ${a.index}`;
+      if (t >= 4 && d(p, w.tower) <= w.wall)
+        trailBad = `trail ${t} inside the wall`;
+    }
+  });
+  expect(trailBad, say("trails")).toBe("");
+  w.gates.forEach((g, i) => {
+    expect(
+      Math.abs(d(g.at, w.tower) - w.wall),
+      say("gate on the wall"),
+    ).toBeLessThan(1e-9);
+    const o = w.areas[i].origin,
+      ro = d(o, w.tower);
+    expect(
+      (g.at.x * o.x + g.at.z * o.z) / (w.wall * ro),
+      say("gate faces its area"),
+    ).toBeGreaterThanOrEqual(1 - 1e-9);
   });
   expect(w.areas.filter((a) => a.barred).length, say("one barred")).toBe(1);
   expect(w.areas[w.barred].barred).toBe(true);
@@ -113,13 +157,14 @@ function check(w, label) {
       2 * w.areas[0].cell,
     );
   expect(w.trees.length, say("trees")).toBeGreaterThan(20);
-  const flat = w.trails.flat();
   let bad = "";
   for (const t of w.trees) {
     if (d(t, w.tower) <= w.wall + t.r) bad = "tree in churchyard";
     if (d(t, w.tower) + t.r >= w.radius - 6 + 1e-9) bad = "tree outside radius";
     if (cells.some((c) => d(t, c.p) <= w.areas[0].cell)) bad = "tree in cell";
-    if (flat.some((p) => d(t, p) <= t.r + 1.5)) bad = "tree on trail";
+    for (const tr of w.trails)
+      for (let k = 1; k < tr.length; k++)
+        if (segDist(t, tr[k - 1], tr[k]) < t.r + 0.3) bad = "tree on trail";
   }
   expect(bad, say("trees")).toBe("");
 }
@@ -132,16 +177,46 @@ it("same seed, same world", () => {
 
 it("every world is laid out without collisions", () => {
   for (const s of SEEDS) check(makeWorld(s), `seed ${s}`);
-});
+}, 120000);
 
 it("the fixed placement is laid out without collisions", () => {
   for (const s of SEEDS) check(makeWorldWith(s, 0), `fallback seed ${s}`);
+}, 120000);
+
+it("the last resort is laid out without collisions", () => {
+  for (const s of SEEDS) check(makeWorldWith(s, 0, 0), `last resort seed ${s}`);
+}, 120000);
+
+it("few worlds come from the fixed placement", () => {
+  let fixed = 0;
+  for (const s of SEEDS)
+    if (worldDigest(makeWorld(s)) === worldDigest(makeWorldWith(s, 0))) fixed++;
+  expect(fixed).toBeLessThanOrEqual(25);
+});
+
+it("no two fields of a world share a point", () => {
+  const seen = new Map();
+  const walk = (v, path) => {
+    if (v && typeof v === "object") {
+      expect(seen.has(v), `${path} shares ${seen.get(v)}`).toBe(false);
+      seen.set(v, path);
+      for (const k of Object.keys(v)) walk(v[k], `${path}.${k}`);
+    }
+  };
+  walk(makeWorld(5), "world");
+  const a = makeWorld(5);
+  a.tower.x = 99;
+  a.areas[0].ahead.x = 99;
+  expect(makeWorld(5)).toEqual(makeWorld(5));
+  expect(worldDigest(makeWorld(5))).toBe(worldDigest(makeWorld(5)));
 });
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
   expect(worldDigest(makeWorld(1))).toBe("6c444ecb90c24650");
   expect(worldDigest(makeWorld(7))).toBe("53c05a7f180c7d4f");
+  // Seed 161 is one of the three seeds in 0..499 and 4294967295 that take the fixed placement.
+  expect(worldDigest(makeWorld(161))).toBe("1525adf32e1e674a");
   expect(worldDigest(makeWorld(19))).toBe("54001c7ef121b9d0");
 });
 
