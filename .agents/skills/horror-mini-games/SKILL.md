@@ -11,7 +11,7 @@ and is the same in every episode. A new episode adds a place, one supernatural r
 does not add a page, a renderer, a menu, a HUD or a control scheme.
 
 The Ascent from Darkness (`client/src/ascent/`, 932 lines) and Down Below (`client/src/downbelow/`, 2,053 lines) are
-built this way: thin glue around scenes in `client/src/game/`. The Red Hunt (`client/src/wood/`, 6,936 lines) was not. It
+built this way: thin glue around scenes in `client/src/game/`. The Red Hunt (`client/src/wood/`, about 7,700 lines) was not. It
 was started as "a separate WebGL preview" on three.js, and its menus, HUD, pause and loading then had to be matched to
 the others by hand over about a dozen requests. It still has no languages, no tier probe and no in-game shell analytics.
 This skill exists so that does not happen again.
