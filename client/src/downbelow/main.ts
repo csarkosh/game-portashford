@@ -10,7 +10,7 @@ import { tr } from "../i18n/tr.js";
 import { loadingMute, type TitleFrame } from "../mini/loading.js";
 import { identity, loading, title } from "./screens.js";
 import { renderAudioSettings } from "./audioSettings.js";
-import { enableOutput } from "./output.js";
+import { enableOutput } from "../mini/output.js";
 import "./screens.css";
 
 document.documentElement.classList.add("downbelow");

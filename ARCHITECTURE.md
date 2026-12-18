@@ -2267,6 +2267,17 @@ the same town. The code is `client/src/game/coldOpen/`.
   `a3`, higher, louder and the pause shorter each time), silence in the hold (what sounds goes over `LULL_FADE`, 1.5 s), the top chord
   struck at the catch and cut by the sting, each at the scene's mix's level for it and skipped where it is not yet rendered. The scene's
   own sounds are the other (`coldSoundCues`): see "The cold open's sound", next.
+- **The mix by output device, in the standalone episodes** (`client/src/mini/output.ts`, `deviceMix.ts`, `audioSettings.ts`,
+  `audition.ts`). Each episode's settings offer Audio output: Headphones (the default), Computer speakers, or Surround /
+  soundbar, kept under one key for every episode on the site. There is no automatic choice, because a page cannot learn what
+  is plugged in: a browser gives no output names or ids without microphone permission, which an episode never asks for.
+  The choice sets a profile (`profiles`: bass, body, the room's share, speech, impacts, dynamics), places sounds binaurally
+  on headphones, and opens six channels for surround where the device has them (`layout`, checked again when the route may
+  have changed). Down Below sorts its sounds onto the mix's buses (`createMix`, made by `mineScare.ts`). The Ascent from
+  Darkness and The Red Hunt keep their own graphs and play their master through the device's stage (`createStage`), with
+  `follow` holding a level of theirs to the profile and `ears` giving a placed sound its binaural path. The detective game
+  opts out (`standaloneAudio` is set only by an episode's page). `client/test/mini/output.test.ts` holds the choice, the
+  stage's wiring and the binaural path.
 - **The cold open's sound** (`coldSound.ts`, `coldStride.ts`, `coldMix.ts`, `coldQueue.ts`, `coldPageAudio.ts`; the
   instruments, pure arithmetic from parameters and a rate to stereo samples, under `sound/`). The scene's own sounds are worn
   by the cold open's own bus (`coldBus.ts`: the game's sound with the scene's beside it, made only by `coldGame.ts`; play's

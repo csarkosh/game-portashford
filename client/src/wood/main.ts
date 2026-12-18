@@ -30,6 +30,7 @@ import { smooth, distance, grade, phonePower, tower } from "./region.js";
 import { intrusion } from "./scare.js";
 import { retryAfter } from "./score.js";
 import { forestSound, prepareSound } from "./sound.js";
+import { renderAudioSettings } from "../mini/audioSettings.js";
 import type { view } from "./view.js";
 import { installChrome } from "../game/chrome.js";
 import { loadingScreens } from "../mini/loading.js";
@@ -207,6 +208,7 @@ setSettingsExtra((target, back, place) => {
     motion,
     flashChoice.device(),
   );
+  renderAudioSettings(target, back);
   if (place === "pause") layoutPauseSettings(target, back);
 });
 const pauseUi = createPauseMenu(pauseHost, {

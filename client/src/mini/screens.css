@@ -290,3 +290,14 @@ html.downbelow body:has(.pausemenu.show-settings) > .db-lobby { display: none; }
 }
 
 html.downbelow body:has(.db-menu:not([hidden])) .mute { z-index: 10001; }
+
+/* The audio output setting (audioSettings.ts), in every episode. */
+html.downbelow mine-output {
+  display: grid; justify-items: center; gap: .45rem; margin: .8rem auto .3rem;
+  border-top: 1px solid #92b6be35; padding-top: .8rem; width: 100%; min-width: 0;
+}
+html.downbelow .pausemenu .options mine-output { justify-items: stretch; }
+html.downbelow mine-output .group { margin: 0; }
+html.downbelow mine-output select.choice { min-width: 0; max-width: 100%; width: min(100%, 19rem); font-size: 16px; }
+html.downbelow .settings mine-output button { margin-top: .25rem; }
+html.downbelow .pausemenu .options mine-output button { justify-self: start; }

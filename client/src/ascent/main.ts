@@ -5,10 +5,13 @@ import { createLobby, type Lobby } from "./lobby.js";
 import { membership, report, titleEvents } from "../mini/events.js";
 import { setSettingsExtra, setWords } from "@csarkosh/engine/game/words";
 import { startLanguage, useLanguage } from "../i18n/load.js";
+import { layoutPauseSettings } from "../game/pause.js";
 import { renderLanguageChoice } from "../i18n/settingsWords.js";
 import { tr } from "../i18n/tr.js";
 import { loadingMute, type TitleFrame } from "../mini/loading.js";
 import { identity, loading, title } from "./screens.js";
+import { renderAudioSettings } from "../mini/audioSettings.js";
+import { enableOutput } from "../mini/output.js";
 import "../mini/screens.css";
 import "./screens.css";
 
@@ -17,8 +20,11 @@ Object.assign(document.documentElement.dataset, { VITE_BUILD_SHA: import.meta.en
 document.title = identity.title;
 await useLanguage(startLanguage());
 setWords(tr);
+enableOutput();
 setSettingsExtra((panel, back, place) => {
-  renderLanguageChoice(panel, back, place, undefined, { live: true });
+  renderLanguageChoice(panel, back, place, undefined, { stylePause: false, live: true });
+  renderAudioSettings(panel, back);
+  if (place === "pause") layoutPauseSettings(panel, back);
 });
 
 // Keep the simulation, WebGPU, audio, and world workers off the title page.

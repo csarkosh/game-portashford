@@ -1,10 +1,8 @@
 export const audioWords = {
   label: "Audio output",
-  auto: "Auto (recommended)",
-  speakers: "Computer speakers",
   headphones: "Headphones",
+  speakers: "Computer speakers",
   surround: "Surround / soundbar",
-  balanced: "Balanced stereo",
   current: "Current mix: {mix}",
   test: "Test audio",
   stop: "Stop test",
