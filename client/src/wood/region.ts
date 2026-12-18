@@ -3,6 +3,10 @@ export const phoneRingSeconds = 2;
 export const phonePower = { x: 0.19, z: -0.28, height: 1.12 };
 export const tower = { x: 0, z: 0, name: "Bell tower" };
 export const start = { x: 0, z: -19 };
+// Where the encounter previews stand: on the same line from the tower, far enough out that every formation they raise falls beyond church ground.
+export const previewStart = { x: 0, z: -42 };
+// The pursuit preview sends its first Sexton 21 m behind the player, which must stay inside the forest, so it stands nearer in.
+export const pursuitStart = { x: 0, z: -35 };
 export const stations = [
   { x: 32, z: -7, name: "Old mill" },
   { x: -3, z: 40, name: "Churchyard" },

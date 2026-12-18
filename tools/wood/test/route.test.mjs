@@ -10,7 +10,7 @@ import {
   pickupDuration,
 } from "../../../client/src/wood/hunt.ts";
 import { lengthTop, scriptFloor, groan } from "../../../client/src/wood/director.ts";
-import { distance, stations, tower, radius, start, sitePoint, localPoint, onChurchGround, churchGround } from "../../../client/src/wood/region.ts";
+import { distance, stations, tower, radius, start, previewStart, pursuitStart, sitePoint, localPoint, onChurchGround, churchGround } from "../../../client/src/wood/region.ts";
 
 import { script } from "../../../client/src/wood/story.ts";
 import { entrances, gateCenters, markers } from "../../../client/src/wood/lines.ts";
@@ -229,15 +229,15 @@ it("staggered crowds close the front, flanks and rear while keeping gates clear"
   run(h, 3.86);
   expect(h.crowd.length).toBeGreaterThan(170);
   expect(h.crowd.length).toBeLessThanOrEqual(crowdLimit);
-  const areas = new Set(h.crowd.map((s) => Math.floor(((bearing(start, s) + Math.PI) * 4) / Math.PI)));
+  const areas = new Set(h.crowd.map((s) => Math.floor(((bearing(previewStart, s) + Math.PI) * 4) / Math.PI)));
   expect(areas.size).toBeGreaterThanOrEqual(6);
-  const yaw = bearing(start, h.target);
-  const depth = h.crowd.slice(0, 72).map((s) => (s.x - start.x) * Math.sin(yaw) + (s.z - start.z) * Math.cos(yaw));
+  const yaw = bearing(previewStart, h.target);
+  const depth = h.crowd.slice(0, 72).map((s) => (s.x - previewStart.x) * Math.sin(yaw) + (s.z - previewStart.z) * Math.cos(yaw));
   for (const range of [7, 8.42, 9.84, 16, 17.42, 18.84])
     expect(depth.filter((z) => Math.abs(z - range) < 0.5)).toHaveLength(12);
   run(h, 4);
   for (const s of h.crowd) {
-    const moved = distance(s.origin, start) - distance(s, start);
+    const moved = distance(s.origin, previewStart) - distance(s, previewStart);
     if (h.crowd.indexOf(s) < 72) expect(moved).toBeGreaterThan(0.9);
     expect(moved).toBeLessThan(2);
   }
@@ -259,7 +259,7 @@ it("shadows hold a line across a straight approach", () => {
   run(h, 3.86);
   const yaw = bearing(h.player, h.target);
   run(h, 1.62, { forward: 1, sprint: true, yaw });
-  expect(distance(start, h.player)).toBeLessThan(7.5);
+  expect(distance(previewStart, h.player)).toBeLessThan(7.5);
   expect(h.active).toBe(true);
 });
 it("two successive captures keep the last repair and clear every pursuer", () => {
@@ -533,7 +533,7 @@ it("the congregation drags an idle player toward the nearest hands, then kills a
   expect(h.escaping).toBe(true);
   expect(h.grip).toBeGreaterThan(0);
   expect(h.warning).toContain("Run away");
-  expect(distance(start, h.player)).toBeGreaterThan(0.4);
+  expect(distance(previewStart, h.player)).toBeGreaterThan(0.4);
   expect(Math.min(...h.crowd.map((s) => distance(s, h.player)))).toBeLessThan(initialDistance);
   run(h, 2.5);
   expect(h.killer.kind).toBe("shadow");
@@ -589,7 +589,7 @@ it("each repair adds shadows and time to the same hunt, even after restart", () 
       let largest = 0;
       for (let x = -55; x <= 55; x += 2)
         for (let z = -55; z <= 55; z += 2) {
-          if (x * x + z * z > radius * radius) continue;
+          if (x * x + z * z > radius * radius || onChurchGround({ x, z })) continue;   // no shadow may stand on church ground
           let nearest = Infinity;
           for (const s of h.crowd) nearest = Math.min(nearest, (s.x - x) ** 2 + (s.z - z) ** 2);
           largest = Math.max(largest, nearest);
@@ -937,3 +937,31 @@ it("no pursuer is spawned on church ground, from seeds 1 to 24 at every repair c
         expect(h.active, JSON.stringify({ seed, lit, z })).toBe(true);
       }
 });
+// What each encounter preview raised at the moment its toll sounded, run on the code before church ground was safe (commit 6b46e9f2,
+// seed 19, the preview standing at the game's start): one Sexton and this many shadows at repair counts 0 to 3. The previews now
+// stand farther out so that nothing they raise falls on church ground; shadows differ from the old count only by what the new
+// spot's forest edge, gates and yards change (at most 25), and the Sexton is never held at the line.
+const oldPreviews = {
+  bell: [437, 504, 569, 612],
+  crowd: [437, 504, 568, 611],
+  pursuit: [437, 504, 569, 612],
+  behind: [437, 504, 569, 612],
+};
+const raise = { bell: (h) => h.previewBell(), crowd: (h) => h.previewCrowd(), pursuit: (h) => h.previewPursuit(), behind: (h) => h.previewBell(true) };
+for (const scene of Object.keys(raise))
+  it("the " + scene + " preview raises its whole threat, with nothing on church ground", () => {
+    for (const [k, lit] of [0, 1, 3, 7].entries()) {
+      const h = new Hunt({ seed: 19, lit, last: -1, read: true }); raise[scene](h);
+      expect(onChurchGround(h.player)).toBe(false);
+      expect(h.player).toEqual(scene === "pursuit" ? pursuitStart : previewStart);
+      for (let n = 0; n < 600 && !h.active; n++) run(h, 1 / 60);
+      expect(h.active).toBe(true);
+      expect(onGround(h), scene + " lit " + lit).toHaveLength(0);
+      for (const p of pursuers(h)) expect(distance(p, tower), scene + " lit " + lit).toBeGreaterThanOrEqual(churchGround);
+      expect(h.monsters).toHaveLength(1);
+      expect(Math.abs(h.crowd.length - oldPreviews[scene][k]), scene + " lit " + lit + ": " + h.crowd.length).toBeLessThanOrEqual(25);
+      // The Sexton stands where the preview put it, not held at the line.
+      const away = distance(h.monsters[0], h.player);
+      expect(Math.abs(away - (scene === "pursuit" ? 21 : 12)), scene + " lit " + lit).toBeLessThan(1);
+    }
+  });

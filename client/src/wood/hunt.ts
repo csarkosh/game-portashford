@@ -7,6 +7,8 @@ import {
   radius,
   smooth,
   start,
+  previewStart,
+  pursuitStart,
   stations,
   tower,
   phoneRingSeconds,
@@ -166,6 +168,7 @@ export class Hunt extends Lines {
   private firstApproach: number | undefined;
   private pursuitPreview = false;
   previewPursuit() {
+    if (distance(this.player, start) < 0.01) this.player = { ...pursuitStart };
     this.previewBell(true);
     this.pursuitPreview = true;
     this.say("I lost it back there. What’s ahead of me?");
@@ -218,6 +221,7 @@ export class Hunt extends Lines {
   }
   previewBell(behind = false) {
     this.read = true;
+    if (distance(this.player, start) < 0.01) this.player = { ...previewStart };
     this.tollIn(3.8);
     this.nextRing = this.lit === 7 ? this.remaining + 2.1 : Infinity;
     this.chooseNearest();
