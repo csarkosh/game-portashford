@@ -20,7 +20,7 @@ import { partner } from "./partner.js";
 import { mobileMineSurface } from "./mobileSurface.js";
 import { mineLayers } from "./layers.js";
 
-export function underground(seed: number, count: (left: number, total: number) => void, run: MineRun): RenderGame<WalkState, Walker, NoPartsApi> {
+export function underground(seed: number, run: MineRun): RenderGame<WalkState, Walker, NoPartsApi> {
   return host => {
     const base = noParts(host);
     const controller = new AbortController();
@@ -53,7 +53,7 @@ export function underground(seed: number, count: (left: number, total: number) =
           if (!filled || controller.signal.aborted) return;
           ready.townReady[0] = 1;
           markMaterialUboDirty(cave);
-        }, { progress: count });
+        });
         const surface = townSurfacePlugin(textures, ready, low, undefined, false, undefined, true);
         const mobile = low && matchMedia("(pointer: coarse)").matches;
         cave.plugins = [baseColourPlugin(), caveDarkPlugin(), mobile ? mobileMineSurface(surface) : surface,

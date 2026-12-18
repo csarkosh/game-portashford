@@ -1,5 +1,4 @@
 import { createLobby } from "./lobby.js";
-import { watchFilmFrames } from "@csarkosh/engine/game/filmFrames";
 import { MINE_WORDS as W } from "../game/forest/mineInside/words.js";
 import { element, screens } from "../mini/screens.js";
 
@@ -11,28 +10,11 @@ export function logo() {
   return h;
 }
 
-function film(root: HTMLElement, rails: boolean) {
-  const v = element("video", "db-film");
-  v.muted = v.defaultMuted = v.loop = v.playsInline = true;
-  v.setAttribute("aria-hidden", "true");
-  v.poster = rails ? new URL("../../assets/video/below.rails.jpg", import.meta.url).href : new URL("../../assets/video/below.lift.jpg", import.meta.url).href;
-  root.append(v);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    v.src = rails ? new URL("../../assets/video/below.rails.mp4", import.meta.url).href : new URL("../../assets/video/below.lift.mp4", import.meta.url).href;
-    // Both silent loops were shot at 60 fps. Let each frame linger for
-    // two refreshes at 60 Hz, including after the media element reloads.
-    v.defaultPlaybackRate = v.playbackRate = 0.5;
-    void v.play().catch(() => undefined);
-  }
-  const watch = rails ? undefined : watchFilmFrames(v);
-  const stop = () => {
-    watch?.stop();
-    v.pause();
-    v.removeAttribute("src");
-    v.load();
-    root.remove();
+function media() {
+  return {
+    title: { still: new URL("../../assets/video/below.rails.jpg", import.meta.url).href, clip: new URL("../../assets/video/below.rails.mp4", import.meta.url).href },
+    load: { still: new URL("../../assets/video/below.lift.jpg", import.meta.url).href, clip: new URL("../../assets/video/below.lift.mp4", import.meta.url).href },
+    rate: 0.5,
   };
-  return { stop, probe: watch?.read };
 }
-
-export const { title, loading, finale } = screens(identity,createLobby,W,logo,film);
+export const { title, loading, finale } = screens(identity,createLobby,W,logo,media,"/downbelow",() => import("./credits.js"));

@@ -46,7 +46,7 @@ import { OPENING_STYLE } from "../landing.js";
 import { LOADING_CLASS } from "../chrome.js";
 import { notPlaying, type Footage } from "./footage.js";
 import { openingAwaitsStart, openingNextTick, openingStart, openingStep, type Fade, type OpeningEvent, type OpeningLayer, type OpeningState } from "./openingModel.js";
-import { createReadoutView, type ShownLine } from "./readoutView.js";
+import { createReadoutView, type PhaseProgress, type ShownLine } from "./readoutView.js";
 
 /** While the screen holds past the engine's ready, the bar stands short of its end: the load is not done. */
 export const HOLD_BAR = 0.94;
@@ -216,6 +216,14 @@ export type OpeningDeps = {
    * played through.
    */
   finger?: boolean;
+  /** Show the stage percentages below the shared captions, in addition to the overall bar. */
+  stageBars?: boolean;
+  /** A fixed compile workload when the renderer knows it before loading. */
+  graphicsTotal?: number;
+  /** The game draws its title and loading backdrop on the same canvas. */
+  liveBackdrop?: boolean;
+  /** Preview games can explain a failure while keeping Back available. */
+  failure?: string;
 };
 
 /** The handle the shell launches the session with, as the opening holds it. */
@@ -247,6 +255,8 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   // ---- the overlay: the footage's layers, the readout over them, over the live game
   const root = doc.createElement("div");
   root.className = "opening";
+  if (deps.stageBars) root.classList.add("opening-stages");
+  if (deps.liveBackdrop) root.classList.add("opening-live");
   const style = doc.createElement("style");
   style.textContent = OPENING_STYLE;
   const layer = (name: string): HTMLElement => {
@@ -258,7 +268,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
   if (footage?.move) layers.move.append(footage.move);
   if (footage?.still) layers.still.append(footage.still);
   if (footage?.drift) layers.drift.append(...footage.drift);
-  const painter = createReadoutView(deps.words, doc);
+  const painter = createReadoutView(deps.words, doc, deps.stageBars);
   root.append(style, layers.title, layers.move, layers.still, layers.drift, painter.root);
   const backButton = doc.createElement("button");
   backButton.type = "button";
@@ -450,20 +460,37 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     downloadLabel: deps.words.downloadLabel,
     checking: checkEnd === null,
     checkMs: (checkEnd ?? deps.now()) - checkStart,
-    download: meter?.view() ?? null,
-    graphics: { made, total: remembered?.count ?? null, done: settled, estimate: tier === null ? null : PIPELINE_ESTIMATE[tier], skip },
+    download: (() => {
+      const value = meter?.view();
+      if (!value) return null;
+      // The standalone inventory includes optional or later downloads.
+      // Once the first scene is ready, the bytes that arrived are the load.
+      return deps.stageBars && loaded ? { loaded: value.loaded, total: value.loaded } : value;
+    })(),
+    graphics: { made, total: deps.graphicsTotal ?? remembered?.count ?? null, done: settled, estimate: tier === null ? null : PIPELINE_ESTIMATE[tier], skip },
     build: built,
   });
 
+  const phaseProgress = (r: ReadoutInput): PhaseProgress | undefined => {
+    if (!deps.stageBars) return undefined;
+    const percent = (done: number, total: number) => total > 0 ? Math.min(100, Math.floor(100 * done / total)) : 100;
+    return {
+      download: r.download,
+      graphics: r.graphics.done ? 100 : percent(r.graphics.made, Math.max(r.graphics.total ?? r.graphics.estimate ?? 1, r.graphics.made + 1)),
+      build: r.build ? percent(r.build.done, r.build.total) : undefined,
+    };
+  };
   const paintReadout = (): void => {
     if (ended) return;
     if (holding !== "none") {
-      painter.paint(withHold(readout === null ? null : readout(input())));
+      const next = input();
+      painter.paint(withHold(readout === null ? null : readout(next)), phaseProgress(next));
       return;
     }
     if (readout !== null) {
-      const r = readout(input());
-      painter.paint(capBar ? { ...r, bar: Math.min(r.bar, HOLD_BAR) } : r);
+      const next = input();
+      const r = readout(next);
+      painter.paint(capBar ? { ...r, bar: Math.min(r.bar, HOLD_BAR) } : r, phaseProgress(next));
       return;
     }
     // Before the totals are known only the check can be shown, and only once it has run long enough to be worth a
@@ -568,10 +595,10 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     readout(f) {
       if (feed !== null || ended) return;
       feed = f;
-      memory = deps.storage === null ? null : compileMemory(deps.storage, compileKey(f.engineVersion, f.adapter));
+      memory = deps.storage === null ? null : compileMemory(deps.storage, compileKey(deps.stageBars ? `${f.engineVersion}.${deps.words.name}` : f.engineVersion, f.adapter));
       remembered = memory?.read() ?? null;
       // A compile remembered as quick came from the browser's own shader cache: there is nothing to wait for.
-      skip = remembered !== null && remembered.ms < QUICK_COMPILE_MS;
+      skip = deps.graphicsTotal === undefined && remembered !== null && remembered.ms < QUICK_COMPILE_MS;
       unsubs.push(
         f.compiled((n) => {
           made = Math.max(made, n);
@@ -592,7 +619,19 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
     told: (): ReadoutTold => ({ dlBytes: meter?.view().loaded ?? 0, heldBytes, compiles: made, compileSkipped: skip }),
     beforeEngine: () => Promise.resolve(),
     beforeBuild: () => Promise.resolve(),
-    failed: finish,
+    failed() {
+      if (!deps.failure) return finish();
+      if (ended || root.classList.contains("failed")) return;
+      if (checkTimer !== null) clearInterval(checkTimer);
+      root.classList.add("failed");
+      const message = doc.createElement("p");
+      message.className = "opening-failure";
+      message.setAttribute("role", "alert");
+      message.textContent = deps.failure;
+      root.append(message);
+      releaseCover();
+      backButton.focus();
+    },
     connectPanel: finish,
     launched(h) {
       if (ended) return;
@@ -612,6 +651,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
       const arrive = (): void => {
         loaded = true;
         prune();
+        paintReadout();
         send("ready");
       };
       h.ready.then(
@@ -639,7 +679,7 @@ export function createOpening(container: HTMLElement, deps: OpeningDeps): PortAs
             arrive();
           });
         },
-        () => undefined,
+        () => { if (deps.failure) opening.failed(); },
       );
     },
     play(from) {

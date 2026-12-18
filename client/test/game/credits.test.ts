@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { creditsModel, creditsRows, requiresAttribution, type CreditEntry } from "@csarkosh/engine/game/credits";
 import { ENGINE_CREDITS } from "@csarkosh/engine/game/engineCredits";
+import { creditsEntries as ascentCredits } from "../../src/ascent/credits.js";
+import { creditsEntries as mineCredits } from "../../src/downbelow/credits.js";
 import { creditsEntries, mergeCredits } from "../../src/game/credits.js";
 
 const OWN_FILE = readFileSync(fileURLToPath(new URL("../../../CREDITS.md", import.meta.url)), "utf8");
@@ -26,15 +28,15 @@ describe("the game's own CREDITS.md", () => {
     expect(OWN_FILE.startsWith("# Credits\n")).toBe(true);
     expect(OWN_FILE).toMatch(/engine/);
     expect(OWN_FILE).toMatch(/Credits screen/);
-    // 52 works: the 23 layers of the town's textures, less the shingles the build script makes (22), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch, and the 2 motion captures the people's walk, run and standing idles are made from. (as counted before), and the three recordings that are the air of a mine
-    expect(own.length).toBe(52);
-    // The mine's air: three recordings under CC0, each saying it is a compressed copy played as a loop.
+    // 53 works: the 23 layers of the town's textures, less the shingles the build script makes (22), the 7 only the rooms use, the 12 vehicle models, the 3 photo textures the cup and the phone in the people's hands are cut from, and the 3 models of the player's arms, torch and watch, and the 2 motion captures the people's walk, run and standing idles are made from. (as counted before), and the four recordings for the mine’s ambience and wading
+    expect(own.length).toBe(53);
+    // The mine’s four third-party sound recordings are all CC0.
     const mine = own.filter((e) => e.id.startsWith("mine."));
-    expect(mine.map((e) => e.id)).toEqual(["mine.hum", "mine.drips", "mine.air"]);
+    expect(mine.map((e) => e.id)).toEqual(["mine.hum", "mine.drips", "mine.air", "mine.wading"]);
     for (const e of mine) {
       expect(e.license, e.id).toBe("CC0-1.0");
       expect(e.author.length, e.id).toBeGreaterThan(0);
-      expect(e.url, e.id).toMatch(/^https:\/\/[a-z.]+\/s\/\d+\/$/);
+      expect(e.url, e.id).toMatch(/^https:\/\/freesound\.org\/(?:s\/|people\/[^/]+\/sounds\/)\d+\/$/);
     }
     const textures = own.filter((e) => e.id.startsWith("town."));
     expect(textures.length).toBe(22);
@@ -137,4 +139,17 @@ describe("the credits the screen shows", () => {
     expect(mergeCredits("", "")).toEqual([]);
     expect(mergeCredits(section("only.mine", "MIT"), "").map((e) => e.id)).toEqual(["only.mine"]);
   });
+});
+
+
+it("keeps only the asset credits used by each standalone episode", () => {
+  const ascent = ascentCredits().map(e => e.id);
+  const mine = mineCredits().map(e => e.id);
+  expect(ascent).toContain("tree.giant_fir");
+  expect(ascent).toContain("town.WoodSiding009");
+  expect(ascent.some(id => /^(mine|vehicle|interior|wildlife)\./.test(id))).toBe(false);
+  expect(mine).toContain("mine.wading");
+  expect(mine).toContain("town.dark_planks");
+  expect(mine.some(id => /^(tree|ground|clutter|interior|vehicle)\./.test(id))).toBe(false);
+  expect(mine).not.toContain("mine.air");
 });

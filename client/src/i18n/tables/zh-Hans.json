@@ -1,5 +1,10 @@
 {
  "words": {
+  "Created by": "制作人",
+  "Asset credits": "素材鸣谢",
+  "Modified for the game": "为游戏改编",
+  "Adaptation notes": "改编说明",
+  "Library notices": "库许可声明",
   "I did it.": "我做到了。",
   "I always knew you would.": "我一直都知道你会做到的。",
   "You believed in me?": "你相信我？",
@@ -773,6 +778,7 @@
   "Tap a line to order": "点按一行即可点餐",
   "Warning": "警告",
   "This game contains flashing images and sudden sounds.": "本游戏含有闪烁画面和突然的声音。",
+  "This game contains flashing images, sudden sounds, and horror imagery.": "本游戏含有闪烁画面、突然的声响和恐怖画面。",
   "Play without flashing": "无闪烁游玩",
   "Reduced motion is on, so it plays without flashing.": "已开启减少动态效果，因此将以无闪烁方式播放。",
   "Click to begin": "点击开始",

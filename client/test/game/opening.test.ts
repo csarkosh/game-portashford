@@ -957,13 +957,21 @@ it("localizes engine loading labels and lets the language reorder counters", () 
     "{done} of {total}": "{total} 件中 {done} 件",
   } });
   const view = createReadoutView({ waiting: "待機中" }, doc as unknown as Document);
-  view.paint({ bar: 0.25, lines: [
+  const readout = { bar: 0.25, lines: [
     { step: "check", label: "Checking what's new", detail: "", state: "done" },
     { step: "download", label: "ダウンロード中", detail: "1.5 of 12 MB", state: "now" },
     { step: "graphics", label: "Preparing the graphics", detail: "3 prepared", state: "now" },
     { step: "build", label: "Building Port Ashford", detail: "5 of 12", state: "now" },
-  ] });
+  ] } as const;
+  view.paint(readout);
   const root = view.root as unknown as StandInElement;
   expect(root.querySelectorAll("span.label").map((el) => el.textContent)).toEqual(["更新を確認中", "ダウンロード中", "準備中", "Port Ashford を構築中"]);
   expect(root.querySelectorAll("span.detail").map((el) => el.textContent)).toEqual(["", "12 MB 中 1.5 MB", "3 件準備完了", "12 件中 5 件"]);
+
+  const standalone = createReadoutView({ waiting: "待機中" }, doc as unknown as Document, true);
+  standalone.paint(readout, { download: { loaded: 1_500_000, total: 12_000_000 }, graphics: 30, build: 42 });
+  const standaloneRoot = standalone.root as unknown as StandInElement;
+  expect(standaloneRoot.querySelector("div.opening-bar")).toBeNull();
+  expect(standaloneRoot.querySelectorAll("progress")).toHaveLength(3);
+  expect(standaloneRoot.querySelectorAll("span.detail").map((el) => el.textContent)).toEqual(["", "12 MB 中 1.5 MB", "30%", "42%"]);
 });

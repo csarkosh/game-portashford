@@ -62,4 +62,55 @@ describe("Down Below title lobby", () => {
     expect(hostLaunch).toHaveBeenCalledExactlyOnceWith("Pine","R".repeat(24));
     expect(guestLaunch).toHaveBeenCalledExactlyOnceWith("R".repeat(24),"Pine");
   });
+  it.each([true, false])("coordinates one game change (initiated by host: %s)", fromHost => {
+    const a = transport(), b = transport();
+    a.wire.sendEvent = b.deliver;
+    b.wire.sendEvent = a.deliver;
+    const play = vi.fn(), hostMoved = vi.fn(), guestMoved = vi.fn();
+    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), play, hostMoved);
+    const guest = readyRoom(b.wire, false, "River", vi.fn(), play, guestMoved);
+    // The guest cannot issue a command on behalf of the host.
+    b.wire.sendEvent(new TextEncoder().encode("move:1").buffer);
+    expect(hostMoved).not.toHaveBeenCalled();
+    (fromHost ? host : guest).move(-1);
+    guest.move(1);
+    host.start();
+    expect(hostMoved).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(guestMoved).toHaveBeenCalledExactlyOnceWith(-1);
+    expect(play).not.toHaveBeenCalled();
+  });
+  it("keeps both channels across slides, delayed arrival and a second game", () => {
+    const a = transport(), b = transport(), hostMove = vi.fn(), guestMove = vi.fn();
+    const hostPlay = vi.fn(), guestPlay = vi.fn(), order: string[] = [];
+    a.wire.sendEvent = data => {
+      const msg = new TextDecoder().decode(data);
+      if (msg === "start") order.push("start");
+      b.deliver(data);
+    };
+    b.wire.sendEvent = a.deliver;
+    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), hostPlay, hostMove, () => order.push("layout"));
+    const guest = readyRoom(b.wire, false, "River", vi.fn(), guestPlay, guestMove);
+    guest.move(1);
+    guest.mounted();
+    host.mounted();
+    host.move(-1);
+    host.mounted();
+    host.start();
+    expect(hostPlay).not.toHaveBeenCalled();
+    guest.mounted();
+    expect(hostPlay).toHaveBeenCalledExactlyOnceWith("Hazel", "River");
+    expect(guestPlay).toHaveBeenCalledExactlyOnceWith("River", "Hazel");
+    guest.mounted();
+    host.mounted();
+    guest.rename("Brook");
+    guest.move(1);
+    host.mounted();
+    guest.mounted();
+    host.start();
+    expect(hostPlay).toHaveBeenLastCalledWith("Hazel", "Brook");
+    expect(guestPlay).toHaveBeenCalledTimes(2);
+    expect(order).toEqual(["layout", "start", "layout", "start"]);
+    expect(hostMove.mock.calls).toEqual([[1], [-1], [1]]);
+    expect(guestMove.mock.calls).toEqual(hostMove.mock.calls);
+  });
 });

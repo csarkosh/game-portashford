@@ -343,6 +343,20 @@ export const OPENING_STYLE = `
   }
   .opening-line .light { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
   .opening-line.now .light { background: ${TITLE_RED}; box-shadow: 0 0 6px rgba(188, 7, 8, 0.85); }
+  .opening-stages .opening-readout { color: var(--menu-paper, ${TITLE_CREAM}); }
+  .opening-stages .opening-line.now .light {
+    background: var(--menu-accent, ${TITLE_RED});
+    box-shadow: 0 0 6px var(--menu-accent, #bc0708d9);
+  }
+  .opening-stages .opening-start {
+    color: var(--menu-paper, ${TITLE_CREAM});
+    background: var(--menu-night, #0a0808db);
+    border-color: var(--menu-accent, ${TITLE_RED});
+  }
+  .opening-stages .opening-start:is(:hover,:focus-visible) {
+    background: color-mix(in srgb, var(--menu-accent, ${TITLE_RED}) 25%, var(--menu-night, #0a0808));
+    box-shadow: 0 0 24px color-mix(in srgb, var(--menu-accent, ${TITLE_RED}) 45%, transparent);
+  }
   .opening-line.done { opacity: 0.7; }
   /* The hold past the engine's ready: its light breathes where motion is allowed, so a still under a finished load never reads as
      a frozen screen; under reduced motion it stands lit, the step plainly not done. */
@@ -358,6 +372,20 @@ export const OPENING_STYLE = `
     height: 100%; background: ${TITLE_CREAM};
     transform-origin: left center; transform: scaleX(0); transition: transform 0.3s linear;
   }
+  .opening-stages .opening-readout { min-width: min(26rem, calc(100vw - 32px)); }
+  .opening-line .opening-phase {
+    grid-column: 2 / -1; width: 100%; height: 2px; margin: 0.05rem 0 0.45rem;
+    border: 0; appearance: none; color: ${TITLE_CREAM}; background: #ede4cc33;
+  }
+  .opening-phase::-webkit-progress-bar { background: transparent; }
+  .opening-phase::-webkit-progress-value { background: var(--menu-paper, ${TITLE_CREAM}); }
+  .opening-phase::-moz-progress-bar { background: var(--menu-paper, ${TITLE_CREAM}); }
+  .opening-live { background: rgba(0, 0, 0, .35); }
+  .opening-failure {
+    position: absolute; top: 43%; left: 50%; translate: -50% 0; max-width: 84vw; width: max-content;
+    margin: 0; padding: 1rem 1.4rem; color: ${TITLE_CREAM}; background: #101014e8; text-align: center;
+  }
+  .opening.failed .opening-readout { visibility: hidden; }
   @media (max-width: 480px) {
     .opening-readout { font-size: 0.8rem; right: 16px; }
     .opening-line { grid-template-columns: 1rem minmax(0, 1fr) auto; column-gap: 0.5rem; }

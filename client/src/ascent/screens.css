@@ -1,3 +1,20 @@
+html.ascent {
+  --menu-paper: #e0ebfb;
+  --menu-accent: #e23853;
+  --menu-night: #080f22;
+  --episode-ink: #ee5269;
+  --episode-action: #a81c38;
+  --episode-action-hover: #bc2543;
+  --episode-action-press: #92172e;
+  --episode-button-text: #fff5f6;
+  --episode-secondary: #101b34;
+}
+.ascent .episode-title .landing {
+  background: radial-gradient(ellipse at 52% 35%, #141c3950, #080f22df 92%);
+}
+.ascent .episode-title h1 { font-family: "Helvetica Neue", Arial, sans-serif; }
+.ascent .episode-title .title-lead { color: var(--menu-paper); }
+.ascent .episode-title .landing .episode-series { color: var(--menu-paper); }
 html.ascent { --brass:#ffcf88; --ash:#edf0e9; }
 .ascent .db-film {
   left:0; object-position:70% center;
@@ -43,7 +60,7 @@ html.ascent { --brass:#ffcf88; --ash:#edf0e9; }
   .ascent .db-title span { font-size:min(10.4vw,9vh); }
   .ascent .db-title strong { font-size:min(7.8vw,6.75vh); }
   .ascent .db-menu .db-film { object-position:67% center; }
-  .ascent .db-screen:not(.db-win)::before { background:linear-gradient(#020710e1,#02071052 48%,#030912e6 82%); }
+  .ascent .db-screen:not(.db-win)::before, .ascent .opening-title-frame::before { background:linear-gradient(#020710e1,#02071052 48%,#030912e6 82%); }
   .ascent .db-menu .db-panel { align-self:start; margin-top:6vh; }
 }
 @media(prefers-reduced-motion:reduce) {

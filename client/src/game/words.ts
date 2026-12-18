@@ -23,6 +23,7 @@ export const WAITING_FOR_HOST = "Waiting for the host…";
 /** The warning of flashing images and sudden sounds, on the title page above Play, and the offer of its calm version. */
 export const FLASHING_HEAD = "Warning";
 export const FLASHING_LINE = "This game contains flashing images and sudden sounds.";
+export const EPISODE_FLASHING_LINE = "This game contains flashing images, sudden sounds, and horror imagery.";
 export const FLASHING_CALM = "Play without flashing";
 /** In the choice's place where the device already asks for reduced motion. */
 export const FLASHING_DEVICE = "Reduced motion is on, so it plays without flashing.";

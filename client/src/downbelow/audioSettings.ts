@@ -56,7 +56,7 @@ class AudioSettings extends HTMLElement {
       try {
         // iOS requires creation and resume during the original click. The
         // pause page reuses the running game's context and its master mute.
-        if (panel instanceof HTMLDialogElement) {
+        if (panel.closest(".episode-title")) {
           owned = new AudioContext();
           void owned.resume().catch(finish);
         }

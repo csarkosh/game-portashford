@@ -1,5 +1,10 @@
 {
  "words": {
+  "Created by": "Creado por",
+  "Asset credits": "Créditos de recursos",
+  "Modified for the game": "Adaptado para el juego",
+  "Adaptation notes": "Notas de adaptación",
+  "Library notices": "Licencias de bibliotecas",
   "I did it.": "Lo conseguí.",
   "I always knew you would.": "Siempre supe que lo lograrías.",
   "You believed in me?": "¿Creías en mí?",
@@ -773,6 +778,7 @@
   "Tap a line to order": "Toca una línea para pedir",
   "Warning": "Aviso",
   "This game contains flashing images and sudden sounds.": "Este juego contiene imágenes parpadeantes y sonidos repentinos.",
+  "This game contains flashing images, sudden sounds, and horror imagery.": "Este juego contiene imágenes parpadeantes, sonidos repentinos e imágenes de terror.",
   "Play without flashing": "Jugar sin parpadeos",
   "Reduced motion is on, so it plays without flashing.": "El movimiento reducido está activado, así que se juega sin parpadeos.",
   "Click to begin": "Haz clic para empezar",

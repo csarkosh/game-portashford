@@ -1,5 +1,10 @@
 {
  "words": {
+  "Created by": "제작",
+  "Asset credits": "에셋 출처",
+  "Modified for the game": "게임에 맞게 수정",
+  "Adaptation notes": "수정 내역",
+  "Library notices": "라이브러리 라이선스",
   "I did it.": "해냈어.",
   "I always knew you would.": "네가 해낼 줄 언제나 알고 있었어.",
   "You believed in me?": "날 믿었어?",
@@ -773,6 +778,7 @@
   "Tap a line to order": "줄을 눌러 주문",
   "Warning": "경고",
   "This game contains flashing images and sudden sounds.": "이 게임에는 깜박이는 화면과 갑작스러운 소리가 포함되어 있습니다.",
+  "This game contains flashing images, sudden sounds, and horror imagery.": "이 게임에는 깜박이는 화면, 갑작스러운 소리, 공포 이미지가 포함되어 있습니다.",
   "Play without flashing": "깜박임 없이 플레이",
   "Reduced motion is on, so it plays without flashing.": "동작 줄이기가 켜져 있어 깜박임 없이 재생됩니다.",
   "Click to begin": "클릭해서 시작",

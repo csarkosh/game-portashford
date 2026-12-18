@@ -10,8 +10,7 @@ import { visit } from "./night.js";
 import { COLD_LOOK, coldOpenGame } from "../game/coldOpen/coldGame.js";
 import { makeColdScare } from "../game/coldOpen/coldScare.js";
 import { createLoadHold } from "../game/opening/loadHold.js";
-import { creditsEntries } from "../game/credits.js";
-import { installChrome } from "../game/chrome.js";
+import { creditsEntries } from "./credits.js";
 import { createStatusLine } from "../hud.js";
 import { WALK_PROTOCOL } from "../net.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
@@ -21,7 +20,6 @@ import { finale, identity, loading, title } from "./screens.js";
 import { journey } from "./journey.js";
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
-  installChrome();
   onLanguageChange(translateShell);
   const hold = createLoadHold();
   let screen: typeof first | undefined = first;
@@ -83,13 +81,13 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
         playing = false;
         screen?.end();
         screen = undefined;
-        return title(container, next => {
+        return title(container, (next, from) => {
           run = next;
           const { pair } = run;
           membership(pair);
           report("play", {party: pair ? 2 : 1});
           playing = true;
-          screen = loading(hold.after);
+          screen = loading(hold.after, from);
           Object.assign(look.weather,weather());
           navigateToGame(visit(next.layout));
         }, shell.chooseTier);

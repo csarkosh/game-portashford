@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeConfig } from "vite";
@@ -7,6 +7,8 @@ import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
 import { coastalWorld } from "./coastalWorld.mjs";
 import { ascentAssets } from "./ascentAssets.mjs";
+import { TOWN_LAYERS } from "./src/game/town/townLayers.js";
+import { mineLayers } from "./src/downbelow/layers.js";
 import { ShardSequencer } from "./test/setup/shards.js";
 
 /**
@@ -30,7 +32,12 @@ const loadSet = JSON.parse(
 const downBelow = process.env.PORTASHTON_BASE === "/downbelow/";
 const ascent = process.env.PORTASHTON_BASE === "/ascentfromdarkness/";
 const standalone = downBelow || ascent;
-const preset = enginePreset({ loadManifest: { loadSet: standalone ? { low: [], medium: [], high: [] } : loadSet } });
+// Smaller surface files are inlined by Vite and are already counted in the JS chunks.
+const episodeSurfaces = (ascent ? TOWN_LAYERS : mineLayers).flatMap(({ color, data }) =>
+  [color, data].map(file => "assets/textures/" + file))
+  .filter(file => statSync(new URL(file, import.meta.url)).size >= 4096);
+const episodeLoad = { low: episodeSurfaces, medium: episodeSurfaces, high: episodeSurfaces };
+const preset = enginePreset({ loadManifest: { loadSet: standalone ? episodeLoad : loadSet } });
 // Preloading the complete code catalogue defeats the mine's on-demand imports.
 if (standalone && preset.plugins) {
   preset.plugins = preset.plugins.filter(plugin =>

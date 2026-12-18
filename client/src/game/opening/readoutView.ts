@@ -4,7 +4,7 @@
  * whole load. The styles are `OPENING_STYLE` (`../landing.ts`). Built with DOM calls and `textContent`, as the title
  * page is.
  */
-import type { Readout, ReadoutLine } from "@csarkosh/engine/game/loadReadout";
+import type { Readout, ReadoutInput, ReadoutLine } from "@csarkosh/engine/game/loadReadout";
 import { tr, trf } from "../../i18n/tr.js";
 import { LOAD_WORDS } from "./openingWords.js";
 
@@ -14,11 +14,17 @@ export type ShownLine = Omit<ReadoutLine, "step"> & { step: ReadoutLine["step"] 
 /** What is painted: the engine's readout, with the game's own lines among its own. */
 export type ShownReadout = { lines: readonly ShownLine[]; bar: number } | Readout;
 
+export type PhaseProgress = {
+  download?: ReadoutInput["download"];
+  graphics?: number;
+  build?: number;
+};
+
 export type ReadoutView = {
   /** The readout's box, for the opening to place and fade. */
   readonly root: HTMLElement;
   /** Shows `readout`: its lines in order, and the bar's fill. */
-  paint(readout: ShownReadout): void;
+  paint(readout: ShownReadout, phases?: PhaseProgress): void;
 };
 
 // Keep unknown engine formats intact. A translation can put the total first.
@@ -30,7 +36,7 @@ function progressText(detail: string): string {
 }
 
 /** `waiting` is the word a step yet to start shows where the engine gives it no count of its own. */
-export function createReadoutView(words: { waiting: string }, doc: Document = document): ReadoutView {
+export function createReadoutView(words: { waiting: string }, doc: Document = document, stageBars = false): ReadoutView {
   const root = doc.createElement("div");
   root.className = "opening-readout";
   const lines = doc.createElement("div");
@@ -40,15 +46,16 @@ export function createReadoutView(words: { waiting: string }, doc: Document = do
   const fill = doc.createElement("div");
   fill.className = "opening-fill";
   bar.append(fill);
-  root.append(lines, bar);
+  root.append(lines);
+  if (!stageBars) root.append(bar);
   let shown = "";
   return {
     root,
-    paint(readout) {
+    paint(readout, phases) {
       // The bar on the compositor: a scale, never a width, so a paint costs no layout.
-      fill.style.transform = `scaleX(${Math.min(1, Math.max(0, readout.bar)).toFixed(4)})`;
+      if (!stageBars) fill.style.transform = `scaleX(${Math.min(1, Math.max(0, readout.bar)).toFixed(4)})`;
       // The lines are rebuilt only when what they say changed.
-      const said = JSON.stringify(readout.lines);
+      const said = JSON.stringify([readout.lines, phases]);
       if (said === shown) return;
       shown = said;
       lines.replaceChildren(
@@ -67,6 +74,28 @@ export function createReadoutView(words: { waiting: string }, doc: Document = do
           detail.className = "detail";
           detail.textContent = line.detail !== "" ? progressText(line.detail) : line.state === "waiting" ? words.waiting : "";
           row.append(light, label, detail);
+          if (phases && line.step !== "settle" && line.step !== "check") {
+            const progress = doc.createElement("progress");
+            progress.className = "opening-phase";
+            progress.max = 100;
+            progress.setAttribute("aria-label", label.textContent ?? "");
+            if (line.step === "download") {
+              const download = phases.download;
+              if (download && download.total > 0) {
+                progress.max = download.total;
+                progress.value = download.loaded;
+                progress.setAttribute("aria-valuetext", detail.textContent ?? "");
+              }
+            } else {
+              const percent = phases[line.step];
+              if (percent !== undefined) {
+                progress.value = percent;
+                detail.textContent = `${percent}%`;
+                detail.title = progressText(line.detail);
+              }
+            }
+            row.append(progress);
+          }
           return row;
         }),
       );

@@ -14,8 +14,7 @@ import { gameAudio, claimTouch } from "./mobile.js";
 import { paceLowLoop } from "../game/lowPace.js";
 import { SNEAK } from "../game/forest/mineInside/stealth.js";
 import { createCapeSide } from "../game/car/side.js";
-import { creditsEntries } from "../game/credits.js";
-import { installChrome } from "../game/chrome.js";
+import { creditsEntries } from "./credits.js";
 import { createStatusLine } from "../hud.js";
 import { WALK_PROTOCOL } from "../net.js";
 import { WORLD_WORKERS } from "../worldWorkers.js";
@@ -27,7 +26,6 @@ import { Victory } from "./victory.js";
 import { identity, loading, title } from "./screens.js";
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
-  installChrome();
   onLanguageChange(translateShell);
   let screen: typeof first | undefined = first;
   let playing = true;
@@ -72,7 +70,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
       const paced = options.paced === true && options.tier === "low";
       const view = createLiteRenderer<WalkState, Walker, NoPartsApi>(
         canvas, level, null, { ...options, wildlife: false, ...(paced ? { paced: false } : {}) },
-        underground(forest?.seed ?? 0, (left, total) => screen?.count(left, total), run ??= createLobby()));
+        underground(forest?.seed ?? 0, run ??= createLobby()));
       if (!paced) return view;
       return paceLowLoop(view, () => {
         const now = canvas.ownerDocument.timeline?.currentTime;
@@ -94,13 +92,13 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
         playing = false;
         screen?.end();
         screen = undefined;
-        return title(container, next => {
+        return title(container, (next, from) => {
           run = next;
           const { pair } = run;
           membership(pair);
           report("play", {party: pair ? 2 : 1});
           playing = true;
-          screen = loading();
+          screen = loading(undefined, from);
           navigateToGame("qabtrmqem");
         }, shell.chooseTier);
       },

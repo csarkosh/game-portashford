@@ -4,15 +4,11 @@ html.downbelow mine-output {
   display: grid; justify-items: center; gap: .45rem; margin: .8rem auto .3rem;
   border-top: 1px solid #92b6be35; padding-top: .8rem; width: 100%; min-width: 0;
 }
-html.downbelow mine-output .group { color: var(--brass); font: 1.1rem Georgia, serif; }
+html.downbelow .pausemenu .options mine-output { justify-items: stretch; }
+html.downbelow mine-output .group { margin: 0; }
 html.downbelow mine-output select.choice { min-width: 0; max-width: 100%; width: min(100%, 19rem); font-size: 16px; }
-html.downbelow mine-output button {
-  font: 1rem Georgia, serif; color: var(--ash); background: #172329; margin: 0;
-  border: 1px solid #92b6be60; padding: .5rem 1.2rem; min-height: 44px; cursor: pointer;
-}
-html.downbelow mine-output button:is(:hover,:focus-visible) { border-color: var(--brass); color: var(--brass); }
-html.downbelow .pausemenu.show-settings .page.settings { justify-content: flex-start; }
-html.downbelow .pausemenu .page.settings > * { flex-shrink: 0; }
+html.downbelow .settings mine-output button { margin-top: .25rem; }
+html.downbelow .pausemenu .options mine-output button { justify-self: start; }
 
 /* Stay in the light of the shaft until the answer has landed. */
 .db-light {
@@ -42,3 +38,24 @@ html.downbelow .pausemenu .page.settings > * { flex-shrink: 0; }
 }
 .db-light:has(.db-action)::before { display: none; }
 .db-light.settled .db-card { animation: db-thanks 1.4s ease-out both, db-thanks .75s 4.6s reverse forwards; }
+
+
+html.downbelow {
+  --menu-paper: #f1f5fc;
+  --menu-accent: #dce9f9;
+  --menu-night: #0c1421;
+  --episode-ink: #f1f5fc;
+  --episode-button-text: #eff6ff;
+  --episode-action: #314966;
+  --episode-action-hover: #415b79;
+  --episode-action-press: #263c55;
+  --episode-secondary: #1c293a;
+}
+.downbelow .episode-title .landing {
+  background: radial-gradient(ellipse at 50% 44%, #24344533, #0c1421d6 90%);
+}
+.downbelow:not(.ascent):not(.wood) .episode-title h1 {
+  font-family: Impact, "Arial Narrow", "Arial Black", sans-serif;
+  font-style: normal;
+}
+.downbelow:not(.ascent):not(.wood) .episode-title .title-lead { color: #c8d3e3; }

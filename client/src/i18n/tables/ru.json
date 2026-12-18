@@ -1,5 +1,10 @@
 {
  "words": {
+  "Created by": "Автор игры",
+  "Asset credits": "Источники ресурсов",
+  "Modified for the game": "Адаптировано для игры",
+  "Adaptation notes": "Примечания к адаптации",
+  "Library notices": "Лицензии библиотек",
   "I did it.": "Я справилась.",
   "I always knew you would.": "Я всегда знал, что ты справишься.",
   "You believed in me?": "Ты верил в меня?",
@@ -773,6 +778,7 @@
   "Tap a line to order": "Коснитесь строки, чтобы заказать",
   "Warning": "Предупреждение",
   "This game contains flashing images and sudden sounds.": "В этой игре есть мигающие кадры и внезапные звуки.",
+  "This game contains flashing images, sudden sounds, and horror imagery.": "В этой игре есть мигающие изображения, внезапные звуки и пугающие сцены.",
   "Play without flashing": "Играть без мерцания",
   "Reduced motion is on, so it plays without flashing.": "Включено уменьшение движения, поэтому игра идёт без мерцания.",
   "Click to begin": "Нажмите, чтобы начать",

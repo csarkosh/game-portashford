@@ -1,3 +1,4 @@
+import { CREDIT_WORDS } from "../mini/creditsWords.js";
 import { audioWords } from "../downbelow/audioWords.js";
 /**
  * Every English string the game translates, with what a translator needs to know of it: the one list each language's table is
@@ -379,6 +380,7 @@ function peopleEntries(): Entry[] {
 export function catalog(): Entry[] {
   const all = [
     ...wordEntries(),
+    ...Object.values(CREDIT_WORDS).map((text): Entry => ({ text, kind: "ui", context: "Heading or label on the episode credits page." })),
     ...ENGINE_WORDS.map(([text, context]): Entry => ({ text, kind: "ui", context: `The engine's screens: ${context}` })),
     ...GAME_WORDS_ON_ENGINE_SCREENS.map(([text, context]): Entry => ({ text, kind: "ui", context })),
     ...TEMPLATES.map(([text, context]): Entry => ({ text, kind: "ui", context })),

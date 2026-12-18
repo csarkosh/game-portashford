@@ -1,3 +1,5 @@
+import { partyTab } from "./partyTab.js";
+import { arrival, carousel } from "./carousel.js";
 import { createRoster } from "@csarkosh/engine/game/roster";
 import { attemptPending, type RosterAttempt, type RosterView } from "@csarkosh/engine/game/rosterModel";
 import { loadName, saveName } from "@csarkosh/engine/game/playerName";
@@ -70,6 +72,8 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
   return function createLobby(title?: {
     root: HTMLElement; start: HTMLButtonElement; invitation: string; play(run: Lobby<P>): void;
   }): Lobby<P> {
+    const incoming = title && !title.invitation ? arrival() : undefined;
+    const live = title && !title.invitation ? partyTab().connection : undefined;
     const fixed = player.key === "downbelow.playerName" && (import.meta.env.DEV || import.meta.env.VITE_MINE_CASE === "1") && new URLSearchParams(location.search).get("mineLayout");
     let launched = !title, playing = !title;
     const run: Lobby<P> = {
@@ -82,6 +86,9 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
           reset();
           paint();
         }
+        // The engine can engage touch controls while the Start overlay
+        // is still visible. Keep party actions available until dismissal.
+        if (next && document.body.classList.contains("opening-up")) next = false;
         if (playing === next) return;
         playing = next;
         paint();
@@ -90,9 +97,12 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         if (disposed) return;
         disposed = true;
         unwatch();
-        if (run.pair && !run.pair.closed) {
-          report("lobby_end", { reason: "exit", members: 2 });
-          run.pair.close();
+        switcher?.dispose();
+        size?.disconnect();
+        if (launched && link) {
+          run.pair?.close();
+          link.detach();
+          link = undefined;
         }
         reset();
         roster.dispose();
@@ -112,10 +122,16 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     }
     const detail = document.createElement("div");
     detail.className = "db-detail";
-    let self = loadName(player), other = "", target = "", share = "";
+    let self = live?.self || incoming?.name || loadName(player), other = "", target = "", share = "";
     let active = false, generation = 0, disposed = false;
     let link: Connection | undefined, timer: number | undefined;
     let attempt: RosterAttempt | null = null;
+    const size = title && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() =>
+      title?.root.style.setProperty("--roster-height", box.getBoundingClientRect().height + "px")) : undefined;
+    const switcher = title && carousel(title.root, incoming?.direction, dir => {
+      if (other) link?.move(dir);
+      else if (!active || (share && link)) switcher?.slide(dir,self);
+    });
     const roster = board({
       onInvite: () => begin(""),
       onRetry: () => begin(target),
@@ -128,15 +144,21 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     });
     box.append(roster.root,detail,error,status);
     (title?.root ?? document.body).append(box);
+    size?.observe(box);
     if (title) title.start.onclick = () => {
-      if (launched || (active && target)) return;
+      if (launched || switcher?.moving || (active && (target || !link))) return;
       link?.start();
-      if (!launched) launch();
+      // A slower partner may still be mounting the new game. Wait for the
+      // ordered Start exchange instead of starting the host in solo mode.
+      if (!launched && !other) launch();
     };
 
     function launch() {
       if (!title || launched) return;
-      launched = playing = true;
+      launched = true;
+      playing = false;
+      switcher?.dispose();
+      size?.disconnect();
       document.body.append(box);
       paint();
       title.play(run);
@@ -145,7 +167,7 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
 
     function paint() {
       const hud = launched && playing;
-      box.hidden = hud && (!run.pair || touch());
+      box.hidden = hud && !run.pair;
       box.classList.toggle("db-hud",hud);
       box.classList.toggle("paired",!!run.pair);
       const pending = attempt && attemptPending(attempt);
@@ -175,21 +197,30 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       showError("");
     }
     function cancel() {
+      if (run.pair) {
+        run.pair.close();
+        delete run.pair;
+        membership();
+      }
       reset();
       paint();
       title?.start.focus();
     }
-    function begin(key: string) {
+    function begin(key: string, existing?: Connection) {
       reset();
       const epoch = generation;
-      target = key;
+      target = existing && !existing.host ? existing.invitation : key;
+      if (existing) {
+        other = existing.other;
+        share = existing.share;
+      }
       active = true;
       const since = performance.now();
-      attempt = { kind: key ? "join" : "invite", elapsedMs: 0, connectedAtMs: null };
+      attempt = existing ? null : { kind: key ? "join" : "invite", elapsedMs: 0, connectedAtMs: null };
       const leave = action(W.leaveParty,cancel);
       detail.append(leave);
       paint();
-      timer = window.setInterval(() => {
+      if (!existing) timer = window.setInterval(() => {
         if (!attempt) return;
         const before = attemptPending(attempt);
         attempt.elapsedMs = performance.now()-since;
@@ -198,15 +229,24 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         else if (after) roster.setPendingProgress(after.progress);
       },100);
       const failed = () => {
-        if (epoch !== generation) return;
+        if (epoch !== generation || switcher?.moving) return;
+        if (run.pair) {
+          run.pair.close();
+          delete run.pair;
+          membership();
+        }
         reset();
         paint();
         showError(W.failedJoin);
-        detail.append(action("Retry", () => begin(key)));
+        detail.append(action("Retry", () => begin(target)));
       };
       void load().then(({ connect }) => {
         if (epoch !== generation) return;
+        if (existing && partyTab().connection !== existing) return failed();
         link = connect(key,self,{
+          navigate(dir, destination) {
+            if (epoch === generation && !launched) switcher?.slide(dir, self, destination, destination ? key : undefined);
+          },
           opened() { if (attempt && epoch === generation) attempt.connectedAtMs = performance.now()-since; },
           prepared(text) {
             if (epoch !== generation) return;
@@ -233,13 +273,14 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
             if (epoch !== generation) { pair.close(); return; }
             run.pair = pair;
             run.layout = pair.layout;
-            detail.replaceChildren();
+            detail.replaceChildren(leave);
             if (launched) {
               membership(pair);
               paint();
             } else launch();
           },
         },run.layout);
+        paint();
         if (launched && !key) link.start();
       }).catch(failed);
     }
@@ -253,7 +294,8 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       });
     });
     paint();
-    if (title?.invitation) {
+    if (live) begin("", live);
+    else if (title?.invitation) {
       const key = invitationOf(title.invitation);
       if (key) begin(key);
       else showError(W.invalid);

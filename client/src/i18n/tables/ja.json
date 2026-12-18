@@ -1,5 +1,10 @@
 {
  "words": {
+  "Created by": "制作者",
+  "Asset credits": "素材クレジット",
+  "Modified for the game": "ゲーム用に改変",
+  "Adaptation notes": "改変について",
+  "Library notices": "ライブラリのライセンス",
   "I did it.": "できた。",
   "I always knew you would.": "きっとやり遂げるって、ずっと信じてたよ。",
   "You believed in me?": "私を信じてくれてたの？",
@@ -773,6 +778,7 @@
   "Tap a line to order": "行をタップして注文",
   "Warning": "警告",
   "This game contains flashing images and sudden sounds.": "このゲームには点滅する映像と突然の音が含まれます。",
+  "This game contains flashing images, sudden sounds, and horror imagery.": "このゲームには、点滅する映像、突然の音、恐怖を与える描写が含まれます。",
   "Play without flashing": "点滅なしでプレイ",
   "Reduced motion is on, so it plays without flashing.": "視差効果を減らす設定がオンのため、点滅なしで再生されます。",
   "Click to begin": "クリックして開始",
