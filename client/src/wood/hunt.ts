@@ -559,7 +559,7 @@ export class Hunt extends Lines {
     if (this.active) {
       // Already hunting: the same hunt becomes the scripted one, with no second toll.
       this.warned = false;
-      this.remaining = scriptCap;
+      this.remaining = this.lastLength = scriptCap;
       this.step++;
       this.put("hunt", scriptCap, true);
     } else if (this.warned) {
@@ -615,33 +615,41 @@ export class Hunt extends Lines {
     if (beat.step <= this.step || !this.read) return;
     this.step = beat.step;
     this.armed = true;
-    this.kind = beat.script ? "script" : "roam";
+    this.groaned = true;
+    // Leave every director field as the game that recorded this beat holds it.
     if (beat.phase === "warn") {
       if (this.active) this.clearHunt();
+      this.kind = beat.script ? "script" : "roam";
       this.everywhere = true;
       this.committed = true;
-      this.groaned = true;
       this.lastFalse = !beat.real;
+      this.realGroan = beat.real;
+      this.pendingReal = null;
       this.remaining = beat.seconds;
-      if (this.warned) {
-        this.realGroan = beat.real;
-        this.pendingReal = null;
-      } else this.pendingReal = beat.real;
       if (beat.script && beat.seconds > groan) {
         this.phoneRingStarted = this.time;
         this.cues.push("phone");
       }
     } else if (beat.phase === "hunt") {
+      this.kind = beat.script ? "script" : "roam";
+      this.lastFalse = false;
+      this.realGroan = true;
+      this.pendingReal = null;
+      this.everywhere = true;
+      this.committed = false;
       if (this.active) {
         this.warned = false;
         this.remaining = this.lastLength = beat.seconds;
       } else this.toll(beat.seconds);
     } else {
       if (this.active) this.clearHunt();
+      this.kind = "roam";
       this.warned = false;
       this.committed = false;
       this.pendingReal = null;
       this.everywhere = false;
+      this.lastFalse = !beat.real; // a settled false groan sends real = false
+      this.realGroan = beat.real;
       this.lastThird = thirdOf(beat.seconds);
       this.lastEcho = thirdOf(beat.seconds) === -1;
       this.remaining = beat.seconds;
@@ -688,7 +696,7 @@ export class Hunt extends Lines {
       // A false groan settles without a toll.
       this.step++;
       this.remaining = this.nextGap(false);
-      this.put("quiet", this.remaining, true);
+      this.put("quiet", this.remaining, false);
       return;
     }
     if (!this.active) {

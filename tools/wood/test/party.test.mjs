@@ -61,9 +61,9 @@ it("keeps newer motion, rejects malformed progress and shares the first phone pi
 
 const outside = { x: 0, z: -19 };
 const idle = { forward: 0, right: 0, yaw: 0, sprint: false, held: false };
-function two() {
+function two(lit = 0) {
   const a = link(), b = link();
-  const h = new Hunt({ seed: 19, read: true, lit: 0, last: -1 }), g = new Hunt({ seed: 19, read: true, lit: 0, last: -1 });
+  const h = new Hunt({ seed: 19, read: true, lit, last: -1 }), g = new Hunt({ seed: 19, read: true, lit, last: -1 });
   h.player = { ...outside }; g.player = { x: 5, z: -19 };
   let now = 0;
   const pump = (seconds) => {
@@ -161,4 +161,47 @@ it("step moves only when a beat is recorded, and only a paired save carries the 
   h.paired = true;
   expect(h.save.director).toMatchObject({ step: 1, active: false, kind: "roam" });
   expect(new Hunt(h.save).paired).toBe(true);
+});
+
+// The one place that reads the director's private fields.
+const director = (x) => ({
+  step: x.step, kind: x.kind, lastThird: x.lastThird, lastFalse: x.lastFalse, lastEcho: x.lastEcho, lastLength: Math.round(x.lastLength * 1000) / 1000,
+  groaned: x.groaned, realGroan: x.realGroan, pendingReal: x.pendingReal, armed: x.armed, everywhere: x.everywhere, committed: x.committed,
+});
+
+it("a splice during a hunt leaves both games drawing the same next numbers", () => {
+  const { h, g, pump } = two(1);
+  h.tollIn(0.05); pump(0.3); expect(h.active && g.active).toBe(true);
+  h.splice(); pump(0.1);
+  expect(g.kind).toBe("script"); expect(g.lastLength).toBe(h.lastLength);
+  h.player = { x: 0, z: -5 }; g.player = { x: 3, z: -5 }; pump(0.5);
+  expect(h.active).toBe(false); expect(g.active).toBe(false);
+  expect(g.step).toBe(h.step); expect(g.kind).toBe(h.kind);
+  expect(Math.abs(g.remaining - h.remaining)).toBeLessThan(0.1);
+  h.player = { ...outside }; g.player = { x: 5, z: -19 };
+  for (let i = 0; i < 120 && !(h.warned && g.warned); i++) pump(1);
+  expect(h.warned && g.warned).toBe(true);
+  expect(g.realGroan).toBe(h.realGroan); expect(director(g)).toEqual(director(h));
+});
+it("a game that sat out a scripted hunt comes back to a roaming one", () => {
+  const { h, g, pump } = two();
+  g.phase = "caught"; h.player = { x: 0, z: -5 };
+  h.splice(); pump(6);
+  expect(h.active).toBe(false); expect(h.step).toBeGreaterThan(2);
+  g.phase = "walk"; pump(0.1);
+  expect(g.step).toBe(h.step); expect(g.kind).toBe("roam");
+});
+it("a scripted warn adopted during a hunt stays scripted", () => {
+  const g = new Hunt({ seed: 19, read: true, lit: 0, last: -1 });
+  g.player = { ...outside }; g.tollIn(0.05);
+  for (let i = 0; i < 6; i++) g.tick(1 / 60, idle);
+  expect(g.active).toBe(true);
+  g.adopt({ step: g.step + 1, phase: "warn", script: true, real: true, seconds: 4.65 });
+  expect(g.active).toBe(false); expect(g.kind).toBe("script");
+});
+it("a hunt beat adopted without its warn leaves the same director state", () => {
+  const { h, g, pump } = two(1);
+  h.tollIn(0.05); pump(0.2);
+  expect(g.active).toBe(true);
+  expect(director(g)).toEqual(director(h));
 });
