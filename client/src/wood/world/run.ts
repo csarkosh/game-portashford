@@ -6,7 +6,7 @@ import { makeWorld } from "./place.js";
 import { dist } from "./rand.js";
 import type { World } from "./types.js";
 import { WORLD_GEN } from "./version.js";
-import { constrain, inChurch, route } from "./walk.js";
+import { blocked, constrain, inChurch, onGround, route } from "./walk.js";
 
 export type RunSave = { gen: number; seed: number; progress: Progress; checkpoint: Point | null; bell?: BellRecord };
 export type RunInput = { forward: number; strafe: number; yaw: number; sprint: boolean; use: boolean };
@@ -17,6 +17,8 @@ const SPRINT_SPEED = 5.6;
 const HOLD_TIME = 0.83;
 // The body's radius against walls, trunks and poles.
 const BODY_R = 0.29;
+// The longest step of time one tick takes; a longer one counts as this.
+const MAX_DT = 0.25;
 // A waypoint this near the player is behind them.
 const PASSED = 1;
 // A player this far from the waypoint they were led to has left the route.
@@ -32,6 +34,48 @@ const copyProgress = (pr: Progress): Progress => ({
   last: pr.last,
 });
 const spans = (n: number): number => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1);
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isCount = (v: unknown, low: number, high: number): boolean =>
+  typeof v === "number" && Number.isInteger(v) && v >= low && v <= high;
+const isNumber = (v: unknown): boolean => typeof v === "number" && Number.isFinite(v);
+
+// Whether a bell record is whole.
+function bellOk(b: unknown): boolean {
+  if (!isObject(b)) return false;
+  return (
+    isCount(b.step, 0, 1e9) &&
+    typeof b.active === "boolean" &&
+    (b.kind === "roam" || b.kind === "script") &&
+    isNumber(b.remaining) &&
+    typeof b.real === "boolean" &&
+    isNumber(b.lastThird) &&
+    typeof b.lastFalse === "boolean" &&
+    typeof b.lastEcho === "boolean" &&
+    (b.lastLength === null || isNumber(b.lastLength))
+  );
+}
+
+// Whether a save is a whole one for this world: every field there, of its type, in its range, and the checkpoint on
+// the ground. Anything else is not repaired.
+function saveOk(world: World, save: unknown): boolean {
+  if (!isObject(save) || save.gen !== WORLD_GEN) return false;
+  const pr = save.progress;
+  if (!isObject(pr) || typeof pr.read !== "boolean") return false;
+  const st = pr.stages;
+  if (!Array.isArray(st) || st.length !== 3) return false;
+  for (let i = 0; i < 3; i++) if (!isCount(st[i], 0, end(world, i))) return false;
+  let locks = 0;
+  for (const a of world.areas) locks = Math.max(locks, a.layout.locked.length);
+  if (!isCount(pr.gates, 0, (1 << locks) - 1) || !isCount(pr.tools, 0, 3) || !isCount(pr.records, 0, 7) || !isCount(pr.last, -1, 2))
+    return false;
+  const c = save.checkpoint;
+  if (c !== null) {
+    if (!isObject(c) || !isNumber(c.x) || !isNumber(c.z)) return false;
+    if (!onGround(world, { x: c.x as number, z: c.z as number }, BODY_R)) return false;
+  }
+  return save.bell === undefined || bellOk(save.bell);
+}
 
 // The route to the current objective, kept while it still leads the player on.
 type Way = { key: string; points: Point[]; at: number };
@@ -56,9 +100,8 @@ export class Run {
   private way: Way | null = null;
 
   constructor(save: { seed: number } | RunSave, carry?: BellCarry, world?: World) {
-    const whole = "gen" in save && save.gen === WORLD_GEN;
     this.world = world ?? makeWorld(save.seed);
-    const kept = whole ? (save as RunSave) : null;
+    const kept = saveOk(this.world, save) ? (save as RunSave) : null;
     this.progress = kept ? copyProgress(kept.progress) : newProgress();
     this.checkpoint = kept?.checkpoint ? copyPoint(kept.checkpoint) : null;
     this.player = copyPoint(this.checkpoint ?? this.world.start);
@@ -83,6 +126,10 @@ export class Run {
     if (!w || w.key !== key || w.points.length === 0) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
     else if (dist(this.player, w.points[w.at] as Point) > ASTRAY) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
     while (w.at < w.points.length - 1 && dist(this.player, w.points[w.at] as Point) < PASSED) w.at++;
+    // A leg that has become blocked is a plan the player has left.
+    if (w.points.length > 0 && blocked(this.world, doors, this.player, w.points[w.at] as Point)) {
+      w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
+    }
     if (w.points.length === 0) return copyPoint(this.player);
     return copyPoint(w.points[w.at] as Point);
   }
@@ -130,7 +177,8 @@ export class Run {
   }
 
   tick(input: RunInput, dt: number): void {
-    if (this.phase !== "walk") return;
+    if (this.phase !== "walk" || !(dt > 0) || !Number.isFinite(dt)) return;
+    if (dt > MAX_DT) dt = MAX_DT;
     this.move(input, dt);
     this.act(input, dt);
     if (this.phase !== "walk") return;

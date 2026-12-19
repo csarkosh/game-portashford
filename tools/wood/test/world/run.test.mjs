@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
+import { makeWorld } from "../../../../client/src/wood/world/place.ts";
 import { actionsFor, doorsOf, end, mended, newProgress } from "../../../../client/src/wood/world/progress.ts";
 import { Run } from "../../../../client/src/wood/world/run.ts";
 import { solve } from "../../../../client/src/wood/world/solve.ts";
-import { blocked, inChurch, route } from "../../../../client/src/wood/world/walk.ts";
+import { blocked, inChurch, onGround, route } from "../../../../client/src/wood/world/walk.ts";
 import { WORLD_GEN } from "../../../../client/src/wood/world/version.ts";
 
 const DT = 1 / 30;
@@ -143,19 +144,17 @@ it("a splice starts a hunt that ends inside the wall", { timeout: 120000 }, () =
 });
 
 it("the compass never points through a wall", { timeout: 300000 }, () => {
-  let n = 0,
-    sampled = 0,
+  let sampled = 0,
     idle = 0;
   const bad = [];
   const sample = (run) => {
-    if (++n % 25 !== 0 || sampled >= 200) return;
     sampled++;
     const t = run.target;
     if (blocked(run.world, doorsOf(run.world, run.progress), run.player, t)) bad.push({ at: run.player, to: t });
     if (t.x === run.player.x && t.z === run.player.z) idle++;
   };
   for (const seed of [7, 250]) play(seed, [0, 1, 2], undefined, sample);
-  expect(sampled).toBe(200);
+  expect(sampled).toBeGreaterThanOrEqual(200);
   expect(bad).toEqual([]);
   expect(idle).toBeLessThan(sampled);
 });
@@ -306,4 +305,94 @@ it("shares progress and beats with a partner", { timeout: 60000 }, () => {
   b.adopt(beat);
   expect(b.snapshot().step).toBe(beat.step);
   expect(a.takeBeat()).toBeNull();
+});
+
+it("the compass is never through a wall after a stray off the route", { timeout: 300000 }, () => {
+  const bad = [];
+  let strays = 0;
+  const check = (run) => {
+    const t = run.target;
+    if (blocked(run.world, doorsOf(run.world, run.progress), run.player, t)) bad.push({ at: run.player, to: t });
+  };
+  for (const seed of [7, 250]) {
+    play(seed, [0, 1, 2], (run) => {
+      // at the start of each step, wander in eight directions by real ticks, asking for the compass all the while
+      for (let d = 0; d < 8; d++) {
+        const yaw = (d * Math.PI) / 4;
+        for (let n = 0; n < 24; n++) {
+          tick(run, { forward: 1, strafe: 0, yaw, sprint: false, use: false });
+          check(run);
+          strays++;
+        }
+      }
+      return false;
+    }, check);
+  }
+  expect(strays).toBeGreaterThan(100);
+  expect(bad).toEqual([]);
+});
+
+const MALFORMED = (world) => {
+  const ok = { gen: WORLD_GEN, seed: 7, progress: newProgress(), checkpoint: null };
+  const pr = (o) => ({ ...ok, progress: { ...newProgress(), ...o } });
+  return [
+    { ...ok, progress: undefined },
+    { ...ok, progress: null },
+    { ...ok, progress: { read: true } },
+    { ...ok, progress: { read: true, stages: [0, 0] } },
+    pr({ read: "yes" }),
+    pr({ stages: [end(world, 0) + 1, 0, 0] }),
+    pr({ stages: [-1, 0, 0] }),
+    pr({ stages: [0.5, 0, 0] }),
+    pr({ stages: [NaN, 0, 0] }),
+    pr({ gates: 8 }),
+    pr({ tools: 4 }),
+    pr({ records: 8 }),
+    pr({ last: 3 }),
+    pr({ gates: Infinity }),
+    { ...ok, checkpoint: { x: 1e5, z: 1e5 } },
+    { ...ok, checkpoint: { x: NaN } },
+    { ...ok, checkpoint: { x: 0, z: Infinity } },
+    { ...ok, checkpoint: "here" },
+    { ...ok, checkpoint: { x: 0, z: 0, extra: 1 }, bell: {} },
+    { ...ok, bell: { step: 1 } },
+    { ...ok, bell: { step: NaN, active: false, kind: "roam", remaining: 1, real: true, lastThird: 0, lastFalse: false, lastEcho: false, lastLength: null } },
+    { ...ok, bell: null },
+    { seed: 7, progress: newProgress() },
+    { seed: 7 },
+  ];
+};
+
+it("a malformed save starts fresh and never throws", { timeout: 120000 }, () => {
+  const world = makeWorld(7);
+  const list = MALFORMED(world);
+  expect(list.length).toBeGreaterThanOrEqual(10);
+  list.forEach((save, i) => {
+    let run;
+    expect(() => (run = new Run(save)), "save " + i).not.toThrow();
+    expect(run.progress, "save " + i).toEqual(newProgress());
+    expect(run.player, "save " + i).toEqual(run.world.start);
+    expect(onGround(run.world, run.player, 0.29), "save " + i).toBe(true);
+    expect(run.bell.paired, "save " + i).toBe(false);
+    expect(run.save.checkpoint).toBeNull();
+  });
+});
+
+it("a time step that is not a positive number does nothing, and a long one counts as a quarter second", { timeout: 60000 }, () => {
+  for (const dt of [NaN, Infinity, 0, -1, -Infinity]) {
+    const run = new Run({ seed: 7 });
+    run.player = phoneAt(run);
+    const at = { ...run.player };
+    for (let n = 0; n < 5; n++) run.tick({ forward: 1, strafe: 0, yaw: 0, sprint: true, use: true }, dt);
+    expect(run.progress.read, "dt " + dt).toBe(false);
+    expect(run.player, "dt " + dt).toEqual(at);
+    expect(run.bell.sinceRing, "dt " + dt).toBe(99);
+  }
+  const run = new Run({ seed: 7 });
+  run.player = phoneAt(run);
+  const at = { ...run.player };
+  run.tick({ forward: 1, strafe: 0, yaw: 0, sprint: true, use: true }, 1e9);
+  expect(run.progress.read).toBe(false);
+  expect(dist(run.player, at)).toBeLessThanOrEqual(5.6 * 0.25 + 1e-9);
+  expect(Number.isFinite(run.bell.sinceRing)).toBe(true);
 });
