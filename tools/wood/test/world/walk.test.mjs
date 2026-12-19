@@ -1229,6 +1229,12 @@ function endpointsOf(w) {
     { p: w.tower, place: -1, cell: -1 },
     { p: w.start, place: -2, cell: -1 },
   ];
+  // ten junctions by a fixed rule: the first two of each kind, then forks, in the world's order
+  const picked = [];
+  for (const kind of ["fork", "clearing", "cross", "end", "glade"])
+    for (const j of w.junctions.filter((q) => q.kind === kind).slice(0, 2)) picked.push(j);
+  for (const j of w.junctions) if (picked.length < 10 && j.kind === "fork" && !picked.includes(j)) picked.push(j);
+  picked.forEach((j, k) => out.push({ p: j.at, place: -10 - k, cell: -1 }));
   w.areas.forEach((area, ai) => {
     const cells = [0, area.layout.main[area.layout.main.length - 1]];
     for (const l of area.layout.locked) {
@@ -1246,7 +1252,9 @@ const pairsOf = (pts) => {
   const out = [];
   pts.forEach((a, i) =>
     pts.forEach((b, j) => {
-      if (a.place !== b.place && (i * 7 + j) % 3 === 0) out.push([a, b]);
+      // two woods points (the tower, the trailhead, junctions) make a pair on every second index sum, the rest on a third
+      const woods = a.place < 0 && b.place < 0;
+      if (a.place !== b.place && (woods ? (i + j) % 2 === 0 : (i * 7 + j) % 3 === 0)) out.push([a, b]);
     }),
   );
   return out;
@@ -1303,7 +1311,7 @@ it("no route crosses a shut gateway", () => {
         }
       }
   };
-  for (const seed of seeds(59)) bySeed(seed);
+  for (const seed of seeds(60)) bySeed(seed);
   expect(routes).toBeGreaterThan(30000);
   expect(fails.length, `${fails.length} of ${routes} routes\n${fails.slice(0, 5).join("\n")}`).toBe(0);
   // the call that showed it
@@ -1315,26 +1323,34 @@ it("no route crosses a shut gateway", () => {
 
 it("a sealed way is no route", () => {
   const fails = [];
-  let sealed = 0;
-  for (const seed of seeds(59)) {
+  let sealed = 0,
+    woodsPairs = 0,
+    pairsTested = 0;
+  for (const seed of seeds(60)) {
     const w = worldOf(seed);
     const pairs = pairsOf(endpointsOf(w));
     for (let gates = 0; gates <= 3; gates++)
       for (let done = 0; done <= 7; done++) {
         const doors = { gates, done };
         for (const [a, b] of pairs) {
-          if (route(w, doors, a.p, b.p).length > 0) continue;
-          sealed++;
-          if (route(w, OPEN_ALL, a.p, b.p).length === 0) {
-            fails.push(`seed ${seed} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: no route even with every door open`);
+          pairsTested++;
+          if (a.place < 0 && b.place < 0) woodsPairs++;
+          const empty = route(w, doors, a.p, b.p).length === 0;
+          // an end in a site that the doors seal in (or out) is the only reason for no way
+          const stuck = (a.place >= 0 && !canLeave(w.areas[a.place], doors, a.cell)) || (b.place >= 0 && !canLeave(w.areas[b.place], doors, b.cell));
+          if (empty !== stuck) {
+            fails.push(`seed ${seed} doors ${gates}/${done} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: ${empty ? "[] but both ends can leave their site" : "a way to an end that is sealed in"}`);
             continue;
           }
-          const stuck =
-            (a.place >= 0 && !canLeave(w.areas[a.place], doors, a.cell)) || (b.place >= 0 && !canLeave(w.areas[b.place], doors, b.cell));
-          if (!stuck) fails.push(`seed ${seed} doors ${gates}/${done} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: [] but both can leave their site`);
+          if (!empty) continue;
+          sealed++;
+          // the points are joined when everything is open
+          if (route(w, OPEN_ALL, a.p, b.p).length === 0) fails.push(`seed ${seed} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: no route even with every door open`);
         }
       }
   }
+  expect(woodsPairs, "pairs of two woods points").toBeGreaterThan(20000);
+  if (process.env.WALK_REPORT) writeFileSync(process.env.WALK_REPORT, `routes ${pairsTested} woods pairs ${woodsPairs} sealed ${sealed}`);
   expect(sealed).toBeGreaterThan(1000);
   expect(fails.length, `${fails.length} of ${sealed}\n${fails.slice(0, 5).join("\n")}`).toBe(0);
 }, 1800000);
