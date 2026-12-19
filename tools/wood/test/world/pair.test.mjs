@@ -18,6 +18,7 @@ class Duo {
     this.b = b;
     this.clock = 0;
     this.mortal = false;
+    this.deaf = false; // the second run is not handed the first's beats
     this.seen = new Map();
     this.log = { a: [], b: [] };
     for (const r of [a, b]) {
@@ -31,7 +32,7 @@ class Duo {
     const beatA = a.takeBeat();
     const beatB = b.takeBeat();
     if (beatB) a.adopt(beatB);
-    if (beatA) b.adopt(beatA);
+    if (beatA && !this.deaf) b.adopt(beatA);
     a.shareProgress(b.progress);
     b.shareProgress(a.progress);
     a.partner = { x: b.player.x, z: b.player.z };
@@ -148,8 +149,9 @@ it("two runs from one seed stand in the same world", { timeout: 120000 }, () => 
 // Plays the first run by the compass as the played-run tests do (flees to the church whenever a hunt is on, otherwise does
 // what the compass leads to) with the second standing at the church wall, until the first has won or `limit` seconds pass or
 // `stop(duo)` says so.
-function playPair(seed, limit, stop) {
+function playPair(seed, limit, stop, deaf = false) {
   const duo = new Duo(new Run({ seed }), new Run({ seed }));
+  duo.deaf = deaf;
   walkDuo(duo, "b", duo.b.world.tower);
   duo.mortal = true;
   let nav = null;
@@ -233,11 +235,18 @@ it("every groan, toll and clearing reaches the other run", { timeout: 1800000 },
     const theirs = { ...duo.b.progress, last: 0 };
     expect(theirs, "the second run's progress follows, seed " + seed).toEqual(mine);
     // What happened before the win: the first run's answer silences its own bell and nothing is sent for it.
-    const a = duo.log.a.filter((e) => e.at <= duo.clock);
-    const b = duo.log.b.filter((e) => e.at <= duo.clock);
+    const a = duo.log.a;
+    const b = duo.log.b;
     for (const cue of ["chain", "toll", "clear", "phone"]) expect(a.filter((e) => e.cue === cue).length, cue + " on seed " + seed).toBeGreaterThanOrEqual(3);
     expect(b.map((e) => e.cue), "kind and order, seed " + seed).toEqual(a.map((e) => e.cue));
     a.forEach((e, i) => expect(Math.abs((b[i]?.at ?? Infinity) - e.at), "event " + i + " " + e.cue + " seed " + seed).toBeLessThanOrEqual(0.1));
+    // The control: the same play with the beats not handed to the second run. Its own bell still runs, and the lists
+    // are no longer the same, so the agreement above is delivery and not two bells drawing alike.
+    const deaf = playPair(seed, 40 * 60, undefined, true).duo;
+    const c = deaf.log.b;
+    const same = c.length === a.length && c.every((e, i) => e.cue === a[i].cue && Math.abs(e.at - a[i].at) <= 0.1);
+    expect(same, "without delivery the second run's events differ, seed " + seed).toBe(false);
+    expect(c.filter((e) => e.cue === "phone").length, "no phone rings undelivered, seed " + seed).toBe(0);
   }
 });
 
@@ -270,10 +279,10 @@ it("a splice by one starts the hunt for both, each with their own pursuers", { t
 });
 
 it("the hunt after a repair waits for both to be inside the wall", { timeout: 300000 }, () => {
-  const run = (seed, second) => {
+  const run = (seed, second, first = (world) => byGate(world, 0, -1.5)) => {
     const duo = readyDuo(seed);
     const world = duo.a.world;
-    duo.a.player = byGate(world, 0, -1.5);
+    duo.a.player = first(world);
     duo.b.player = second(world);
     duo.link();
     duo.a.bell.tollIn(0.5);
@@ -304,6 +313,29 @@ it("the hunt after a repair waits for both to be inside the wall", { timeout: 30
     expect(duo.a.crowd.length).toBe(0);
     expect(duo.b.crowd.length).toBe(0);
     expect(duo.a.bell.step).toBe(duo.b.bell.step);
+
+    // the other order: the partner is inside first and the player whose repair began the hunt stays outside
+    const rev = run(seed, (world) => byGate(world, 1, -1.5), (world) => byGate(world, 0, 6));
+    let revActive = 0;
+    for (let n = 0; n < 24 / DT; n++) {
+      rev.step(IDLE);
+      quiet(rev.a);
+      if (rev.b.bell.active) revActive += DT;
+    }
+    expect(revActive, "seed " + seed).toBeGreaterThan(20);
+    expect(rev.a.bell.active, "first out, partner inside, seed " + seed).toBe(true);
+    expect(rev.b.bell.active, "seed " + seed).toBe(true);
+    expect(rev.a.safe).toBe(false);
+    expect(rev.b.safe).toBe(true);
+    rev.a.player = byGate(rev.a.world, 0, -1.5);
+    expect(rev.a.safe).toBe(true);
+    for (let n = 0; n < 3 / DT && (rev.a.bell.active || rev.b.bell.active); n++) rev.step(IDLE);
+    expect(rev.a.bell.active, "seed " + seed).toBe(false);
+    expect(rev.b.bell.active, "seed " + seed).toBe(false);
+    expect(rev.a.bell.warned || rev.b.bell.warned).toBe(false);
+    expect(rev.a.bell.kind).toBe("roam");
+    expect(rev.b.bell.kind).toBe("roam");
+    expect(rev.a.bell.step).toBe(rev.b.bell.step);
 
     // both inside from the start: the hunt still lasts its six-second floor, then ends
     const home = run(seed, (world) => byGate(world, 1, -1.5));
