@@ -1354,3 +1354,155 @@ it("a sealed way is no route", () => {
   expect(sealed).toBeGreaterThan(1000);
   expect(fails.length, `${fails.length} of ${sealed}\n${fails.slice(0, 5).join("\n")}`).toBe(0);
 }, 1800000);
+
+// A body of radius R walks the waypoints in turn in steps of at most 0.19 m, each put through `constrain`; it has
+// reached a waypoint within 0.5 m. Returns { at, moved, bad } where bad says where it stuck, or "".
+function walkAlong(w, doors, from, wps, limit = 200) {
+  let pos = from;
+  let steps = 0;
+  for (const [k, wp] of wps.entries()) {
+    let idle = 0;
+    const tol = k === wps.length - 1 ? 0.5 : 0.12;
+    while (dist(pos, wp) > tol) {
+      const d = dist(pos, wp);
+      const s = Math.min(0.19, d);
+      const next = constrain(
+        w,
+        doors,
+        { x: pos.x + ((wp.x - pos.x) / d) * s, z: pos.z + ((wp.z - pos.z) / d) * s },
+        pos,
+        R,
+      );
+      idle = dist(next, pos) < 1e-4 ? idle + 1 : 0;
+      pos = next;
+      if (idle > 30 || ++steps > 20000 + limit * 0)
+        return {
+          at: pos,
+          bad: `stuck near ${pos.x.toFixed(2)},${pos.z.toFixed(2)} before ${wp.x.toFixed(2)},${wp.z.toFixed(2)}`,
+        };
+    }
+  }
+  return { at: pos, bad: "" };
+}
+
+// A walker that does what a played run does: every step it asks for the route again, heads for the first waypoint
+// that is not within a metre of it (the last one at least), and steps 0.095 m toward it. Returns where it ends.
+function replanWalk(w, doors, from, end, steps) {
+  let pos = from;
+  for (let i = 0; i < steps; i++) {
+    if (dist(pos, end) <= 0.5) break;
+    const r = route(w, doors, pos, end);
+    if (r.length === 0) return { at: pos, bad: "no route" };
+    let k = 0;
+    while (k < r.length - 1 && dist(pos, r[k]) < 1) k++;
+    const d = dist(pos, r[k]);
+    if (d < 1e-9) break;
+    const s = Math.min(0.095, d);
+    pos = constrain(
+      w,
+      doors,
+      { x: pos.x + ((r[k].x - pos.x) / d) * s, z: pos.z + ((r[k].z - pos.z) / d) * s },
+      pos,
+      R,
+    );
+  }
+  return { at: pos, bad: "" };
+}
+
+it("a walker leaves a church gate post", { timeout: 60000 }, () => {
+  // Seed 19: a body 0.2 m inside the wall by church gate 0, with the doors as a played run had them, is asked for a
+  // way to the far site's gate. Whichever way it is asked, it ends up on its way: 200 steps carry it past 5 m.
+  const w = worldOf(19);
+  const doors = { gates: 0, done: 1 };
+  const from = { x: -11.001, z: 4.783 };
+  const end = { x: 38.957, z: 94.051 };
+  const walked = replanWalk(w, doors, from, end, 200);
+  expect(walked.bad).toBe("");
+  expect(dist(walked.at, from)).toBeGreaterThan(5);
+  // and the way it is given by route is one a body can walk
+  const r = route(w, doors, from, end);
+  expect(r.length).toBeGreaterThan(0);
+  expect(walkAlong(w, doors, from, r).bad).toBe("");
+});
+
+// Where a body may begin a walk beside a wall, a post or a corridor's edge, by a fixed rule.
+function wallStarts(w) {
+  const out = [];
+  const t = w.tower;
+  for (const g of w.gates) {
+    const dx = g.at.x - t.x,
+      dz = g.at.z - t.z,
+      d = Math.sqrt(dx * dx + dz * dz),
+      ux = dx / d,
+      uz = dz / d;
+    for (const off of [0.3, -0.3])
+      for (const side of [1.3, -1.3])
+        out.push({
+          x: t.x + ux * (d + off) - uz * side,
+          z: t.z + uz * (d + off) + ux * side,
+        });
+  }
+  for (const area of w.areas) {
+    const edge = area.layout.cells[0].edges.findIndex((e) => e === "entrance" || e === "locked");
+    const s = edge < 0 ? 2 : edge;
+    const m = mid(area, 0, s),
+      d = dirOf(area, s),
+      p = { x: -d.z, z: d.x };
+    for (const side of [GATE_HALF, -GATE_HALF])
+      out.push({ x: m.x + d.x * 0.3 + p.x * side, z: m.z + d.z * 0.3 + p.z * side });
+  }
+  const mains = w.paths.filter((p) => p.kind === "main");
+  const longest = mains.reduce((a, b) => (b.line.length > a.line.length ? b : a), mains[0]);
+  for (let k = 0; k < 10; k++) {
+    const i = Math.min(k * 5, longest.line.length - 1),
+      a = longest.line[Math.max(0, i - 1)],
+      b = longest.line[Math.min(longest.line.length - 1, i + 1)],
+      l = dist(a, b) || 1,
+      nx = -(b.z - a.z) / l,
+      nz = (b.x - a.x) / l,
+      e = (w.half - 0.3) * (k % 2 === 0 ? 1 : -1);
+    out.push({ x: longest.line[i].x + nx * e, z: longest.line[i].z + nz * e });
+  }
+  return out;
+}
+
+it("a walker can start beside any wall", { timeout: 1800000 }, () => {
+  const fails = [];
+  let starts = 0,
+    routes = 0;
+  const worldsOf = [...seeds(20).slice(0, 20), 4294967295].map((s) => [s, worldOf(s)]);
+  for (const [seed, w] of worldsOf) {
+    const ends = [w.tower, w.start, ...w.areas.map((a) => cellCentre(a, 0))];
+    for (const doors of [SHUT, OPEN]) {
+      // the barred site's entrance is a locked gateway: with the doors shut its first room is sealed, and no route is right
+      const sealed = (to) => doors.gates === 0 && w.areas.some((a) => a.barred && to === ends[2 + a.index]);
+      for (const raw of wallStarts(w)) {
+        const from = constrain(w, doors, raw, raw, R);
+        if (!isFree(w, from, doors)) continue;
+        starts++;
+        for (const to of ends) {
+          routes++;
+          const r = route(w, doors, from, to);
+          const tag = `seed ${seed} doors ${doors.gates}/${doors.done} from ${from.x.toFixed(3)},${from.z.toFixed(3)} to ${to.x.toFixed(2)},${to.z.toFixed(2)}`;
+          if (r.length === 0) {
+            if (!sealed(to)) fails.push(`${tag}: no route`);
+            continue;
+          }
+          const walked = walkAlong(w, doors, from, r);
+          if (walked.bad) fails.push(`${tag}: ${walked.bad}`);
+          // beside a church gate, a walker that asks again at every step still gets away (an out-and-back route
+          // leaves it going to and fro on the wall)
+          if (w.gates.some((g) => dist(g.at, from) < 3) && dist(from, to) > 8) {
+            const go = replanWalk(w, doors, from, to, 90);
+            if (go.bad) fails.push(`${tag}: ${go.bad} while asking again`);
+            else if (dist(go.at, from) < 4) fails.push(`${tag}: to and fro near ${go.at.x.toFixed(2)},${go.at.z.toFixed(2)} while asking again`);
+          }
+        }
+      }
+    }
+  }
+  if (process.env.WALK_REPORT)
+    writeFileSync(process.env.WALK_REPORT, `starts ${starts} routes ${routes} fails ${fails.length}\n${fails.join("\n")}\n`);
+  expect(starts).toBeGreaterThan(500);
+  expect(fails.slice(0, 5)).toEqual([]);
+});

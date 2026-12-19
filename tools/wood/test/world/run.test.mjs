@@ -479,8 +479,6 @@ function playHunted(seed, limit, from, taken = 0) {
   let pursued = 0;
   let nav = null;
   let flee = null;
-  let detour = null;
-  let jam = { at: null, n: 0 };
   const step = (goal, input) => {
     const doors = doorsOf(run.world, run.progress);
     const key = JSON.stringify(goal) + JSON.stringify(doors);
@@ -546,14 +544,7 @@ function playHunted(seed, limit, from, taken = 0) {
       live(run, IDLE);
       continue;
     }
-    // Seed 19, doors shut, stages [3,0,0]: from (-11.106, 5.155), 0.24 m outside the wall by gate 0, to the leg's end
-    // (9.192, 9.192) outside gate 1, the route is that one leg and `blocked` says it is open, but a walking step
-    // stops at (-10.827, 5.210), on the wall, and stays. Go by way of the tower, then on.
-    if (jam.at && dist(jam.at, run.player) < 0.2) jam.n++;
-    else jam = { at: { ...run.player }, n: 0 };
-    if (jam.n > 45) detour = run.world.tower;
-    if (detour && dist(run.player, detour) < 3) detour = null;
-    step(detour ?? t);
+    step(t);
   }
   return { run, caught, pursued };
 }

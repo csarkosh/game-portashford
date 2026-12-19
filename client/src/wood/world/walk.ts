@@ -1209,7 +1209,8 @@ function awayFrom(
 // A point boxed in by trunks with no room for ROUTE_R is led out with BODY (0.291 m) clear on that stretch.
 // An end point inside a solid (a pole on a cell centre) is not a free point: the route still ends at `to`, but
 // its last leg is not walkable, and that is the caller's business. An end point in the thicket has no way: [].
-// `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and
+// The route is pulled taut at both ends (a leading waypoint a body can walk past is dropped), so a body at a church gate
+// is never sent out through it only to come back in. `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and
 // poles ignored. A route's waypoints leave out `from` and end at `to`.
 export function route(
   world: World,
@@ -1367,6 +1368,32 @@ export function route(
   };
   const ends = [from, to];
   const clrs = [cf, ct];
+  // A route drawn over the graph joins it only by nodes within JOIN of an end point, so one that has to go by a
+  // gate hub can leave a church and come straight back in, or walk out to a node and double back on it. Pull it
+  // taut: a leading waypoint is dropped when `from` sees a later one directly (walkably, by the same test as any
+  // leg), and a trailing one likewise from `to`. Only waypoints within PULL are looked at, which spans the church
+  // from gate to gate.
+  const PULL = 28;
+  const taut = (way: Point[]): Point[] => {
+    let r = way;
+    for (let k = r.length - 1; k >= 1; k--) {
+      const p = r[k] as Point;
+      if (dist(from, p) > PULL) continue;
+      if (leg2(from, p, cf, k === r.length - 1 ? ct : ROUTE_R)) {
+        r = r.slice(k);
+        break;
+      }
+    }
+    for (let k = 0; k < r.length - 1; k++) {
+      const p = r[k] as Point;
+      if (dist(p, to) > PULL) continue;
+      if (leg2(p, to, ROUTE_R, ct)) {
+        r = r.slice(0, k + 1).concat([{ x: to.x, z: to.z }]);
+        break;
+      }
+    }
+    return r;
+  };
   // One try at the route from the start (n) to the end (n + 1) with the given end points, the stretches
   // walked first to reach them, and the nodes each joins; null when the graph does not connect them.
   const solve = (
@@ -1485,7 +1512,7 @@ export function route(
     [[], []],
     [joinsOf(from, cf), joinsOf(to, ct)],
   );
-  if (plain) return plain;
+  if (plain) return taut(plain);
   // No way from the end points as they stand: one that presses on a wall or a trunk, or sits in a pocket, steps
   // or is led off, and joins from there at full clearance.
   for (const level of [0, 1]) {
@@ -1514,7 +1541,7 @@ export function route(
           use[1] ? use[1].js : joinsOf(to, ct),
         ],
       );
-      if (got) return got;
+      if (got) return taut(got);
     }
   }
   return [];
