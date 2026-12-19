@@ -46,7 +46,8 @@ const outsideWall = (world) => {
 };
 
 // Starts a hunt and ticks it for `seconds`; `each(pursuit, result, before)` runs after every tick, with each pursuer's position from before it, in a Map.
-function hunt(world, seed, repairs, player, doors, seconds, each) {
+// With `untilCaught` the hunt ends at the capture.
+function hunt(world, seed, repairs, player, doors, seconds, each, untilCaught = false) {
   const pu = new Pursuit(world, seed);
   pu.start(player, 0, repairs, doors);
   const results = [];
@@ -55,6 +56,7 @@ function hunt(world, seed, repairs, player, doors, seconds, each) {
     const r = pu.tick(player, doors, DT);
     results.push(r);
     each?.(pu, r, before);
+    if (untilCaught && r === "caught") break;
   }
   return { pu, results };
 }
@@ -86,7 +88,7 @@ it("a player just outside is caught", { timeout: 600000 }, () => {
   everyHunt((world, seed, repairs) => {
     const player = outsideWall(world);
     expect(player, "a place outside the wall, seed " + seed).not.toBeNull();
-    const { pu, results } = hunt(world, seed, repairs, player, SHUT, HUNT);
+    const { pu, results } = hunt(world, seed, repairs, player, SHUT, HUNT, undefined, true);
     expect(results, "seed " + seed + " repairs " + repairs).toContain("caught");
     expect(pu.monsters.length).toBeGreaterThan(0);
   });

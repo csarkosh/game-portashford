@@ -18,6 +18,35 @@ export type Shadow = Point & { pace: number; area: number };
 // A Sexton walks after the player. `waiting`: no way leads to the player, or the church wall holds it.
 export type Sexton = Point & { age: number; waiting: boolean };
 
+// Where this departs from the live hunt (`hunt.ts`). The values here are tuned by play later.
+//
+// The three calibrations that are chosen on purpose:
+//  - The pull (PULL, GRIP_DEATH): the live pull also drags the player toward the shadow. Here `tick` is given the player
+//    to read, not to move, so the drag is missing behaviour, not a constant: a pull only counts toward the grip and
+//    moves no one. From first reach to death is now TAKES_HOLD + GRIP_DEATH = 0.5 + 3.15 = 3.65 s.
+//  - The hold (TAKES_HOLD, LET_GO_HAND): the live hand pulls the moment a shadow has a clear line. Here it takes hold
+//    only of a player it has had within reach 0.5 s (corridors are narrow and a runner meets a shadow every few
+//    metres), and lets go at twice the rate.
+//  - The way home (HOME_STRETCH, HOME_CLEAR): the live hunt put the first hunter on the runner's line. Here no Sexton
+//    appears within 7 m of the first 80 m of the player's way home (in a corridor a runner cannot go round one).
+//
+// Departures that are not marked where they stand, live against here:
+//  - Crowd cap: `crowdLimit` 1038 against CROWD_LIMIT 240.
+//  - Shadow spacing: 0.42 against APART 0.6.
+//  - Shadow pace: ranks 0.51 +- 0.05, packs 0.41 +- 0.045, sites 0.37, against a uniform 0.4 to 0.6.
+//  - Pull reach when already gripped (`escaping`): 2.38 against 1.94 only; there is no `escaping` state.
+//  - Third Sexton: arrives with `age` -0.42 (a 0.42 s delay) against `age` 0, acting at once.
+//  - Sexton separation: 6 for slot 0 and 7 otherwise against SEXTON_APART 7.
+//  - Sexton retreat and respawn: a live Sexton over 12 m for 0.45 s leaves and respawns nearer; here none, and a stuck
+//    or waiting Sexton holds its slot for the whole hunt.
+//  - Sexton path: a straight line against a routed one, with detours and a ring round the church.
+//  - Replenishing: none while `remaining` < 1.15 and a density check of 8 within 10 m, against no gates: shadows rise
+//    right up to the end of the hunt.
+//  - Tick order: ring, flank, replenish, drift, grasp, pursuers against drift, replenish, flank, grasp, pursuers.
+// What is the same as live: SEXTON_PACE 2.06, SEXTON_REACH 1.29, SEXTON_LIMIT 3, FLANK_AFTER 0.85, FLANK_EVERY 2.05,
+// FLANK_RETRY 0.24, the shadow's CLEAR 4.7, RISEN 0.72, the replenish gap max(1.5, 2.9 - 0.24 r), DRIFT_RANGE 28, and
+// `Run`'s walk 2.85, sprint 5.6 and hold 0.83.
+
 // Radii against walls, trunks and poles (the body's, and a shadow's).
 const SEXTON_R = 0.29;
 const SHADOW_R = 0.3;
@@ -27,14 +56,10 @@ const CLEAR = 4.7;
 const APART = 0.6;
 // How long a shadow stands before it can pull.
 const RISEN = 0.72;
-// The reach of a pull, and how long a player is held before it is fatal. Departs from hunt.ts, whose pull also drags
-// the player toward the shadow: here a pull only counts toward the grip and moves no one (`tick` is given the player
-// to read, not to move). Tuned by play later.
+// The reach of a pull, and how long a player is held before it is fatal.
 const PULL = 1.94;
 const GRIP_DEATH = 3.15;
-// Departs from hunt.ts, which pulled the moment a shadow had a clear line: here a shadow's hand takes hold only of a
-// player it has had within reach this long (corridors are narrow and a runner meets a shadow every few metres), and
-// lets go at this many times the rate. Tuned by play later.
+// How long a shadow's hand has the player within reach before it takes hold, and how many times faster it lets go.
 const TAKES_HOLD = 0.5;
 const LET_GO_HAND = 2;
 const LET_GO = 3.4;
@@ -65,8 +90,7 @@ const FLANK_RETRY = 0.24;
 const SEXTON_APART = 7;
 // A Sexton goes round the church on a ring this far outside the wall.
 const RING = 1;
-// Departs from hunt.ts, which put the first hunter on the runner's line: no Sexton appears within HOME_CLEAR of the
-// first HOME_STRETCH metres of the player's way home (in a corridor a runner cannot go round one). Tuned by play later.
+// No Sexton appears within HOME_CLEAR of the first HOME_STRETCH metres of the player's way home.
 const HOME_STRETCH = 80;
 const HOME_CLEAR = 7;
 // Directions tried in this order either side of the heading.
@@ -331,7 +355,7 @@ export class Pursuit {
     if (this.crowd.length >= CROWD_LIMIT) return false;
     if (dist(at, player) < CLEAR || dist(at, world.tower) < world.wall + 0.6)
       return false;
-    if (!this.free(at, SHADOW_R, doors)) return false;
+    // the crowd check is cheap and `free` is not: the same candidates are accepted, in the same order
     for (const s of this.crowd) {
       const dx = at.x - s.x,
         dz = at.z - s.z;
@@ -342,6 +366,7 @@ export class Pursuit {
       )
         return false;
     }
+    if (!this.free(at, SHADOW_R, doors)) return false;
     if (this.sealed && !this.reaches(doors, at, world.tower)) return false;
     const shadow: Shadow = {
       x: at.x,
@@ -533,19 +558,22 @@ export class Pursuit {
     const ranges = first
       ? [12, 9.5, 8, 14, 17, 21, 27, 34, 45]
       : [9.5, 8, 12, 15, 19, 25, 34, 45];
-    // The way home is not where a Sexton appears, unless nowhere else will do.
+    // The way home is not where a Sexton appears, unless nowhere else will do. The cheap tests come before `free`, and a
+    // candidate's `free` is asked once for both passes.
+    const freed: (boolean | undefined)[] = [];
     for (const pass of [0, 1])
-      for (const range of ranges)
-        for (const j of FAN) {
-          const f = D(this.dir + j * side);
+      for (let ri = 0; ri < ranges.length; ri++)
+        for (let fi = 0; fi < FAN.length; fi++) {
+          const range = ranges[ri] as number;
+          const f = D(this.dir + (FAN[fi] as number) * side);
           const at = { x: player.x + f.x * range, z: player.z + f.z * range };
-          if (
-            dist(at, world.tower) < world.wall + 1.5 ||
-            !this.free(at, 0.6, doors)
-          )
-            continue;
+          if (dist(at, world.tower) < world.wall + 1.5) continue;
           if (this.monsters.some((m) => dist(m, at) < SEXTON_APART)) continue;
           if (pass === 0 && this.onHomeWay(at)) continue;
+          const key = ri * FAN.length + fi;
+          let ok = freed[key];
+          if (ok === undefined) ok = freed[key] = this.free(at, 0.6, doors);
+          if (!ok) continue;
           if (!this.reaches(doors, at, world.tower)) continue;
           const m: Sexton = { x: at.x, z: at.z, age: 0, waiting: false };
           this.navs.set(m, {

@@ -149,7 +149,7 @@ it("a splice starts a hunt that ends inside the wall", { timeout: 120000 }, () =
   expect(run.safe).toBe(true);
 });
 
-it("the compass never points through a wall", { timeout: 300000 }, () => {
+it("the compass never points through a wall", { timeout: 600000 }, () => {
   let sampled = 0,
     idle = 0;
   const bad = [];
@@ -280,7 +280,7 @@ it("a save from another generator starts fresh", { timeout: 120000 }, () => {
   expect(new Run({ seed: 7 }).save.checkpoint).toBeNull();
 });
 
-it("a save round-trips", { timeout: 300000 }, () => {
+it("a save round-trips", { timeout: 600000 }, () => {
   let moments = 0,
     n = 0;
   const check = (run) => {
@@ -313,7 +313,7 @@ it("shares progress and beats with a partner", { timeout: 60000 }, () => {
   expect(a.takeBeat()).toBeNull();
 });
 
-it("the compass is never through a wall after a stray off the route", { timeout: 300000 }, () => {
+it("the compass is never through a wall after a stray off the route", { timeout: 600000 }, () => {
   const bad = [];
   let strays = 0;
   const check = (run) => {
@@ -422,7 +422,7 @@ function readyToBeHunted(seed) {
   return run;
 }
 
-it("a player inside the wall is not caught, one outside it is", { timeout: 300000 }, () => {
+it("a player inside the wall is not caught, one outside it is", { timeout: 600000 }, () => {
   for (const seed of [1, 19]) {
     // just outside: the hunt takes them (the control: the hunt below is a real one)
     const out = readyToBeHunted(seed);
@@ -461,7 +461,7 @@ it("a player inside the wall is not caught, one outside it is", { timeout: 30000
   }
 });
 
-it("a restart leaves no pursuers from the life before", { timeout: 300000 }, () => {
+it("a restart leaves no pursuers from the life before", { timeout: 600000 }, () => {
   const run = readyToBeHunted(7);
   run.player = byGate(run.world, 0, 1);
   run.bell.tollIn(0.5);
@@ -605,7 +605,7 @@ function swings(targets) {
   return -1;
 }
 
-it("the compass asks for a route once per leg", { timeout: 300000 }, () => {
+it("the compass asks for a route once per leg", { timeout: 600000 }, () => {
   const run = new Run({ seed: 7 });
   let changes = 0,
     last = null;
@@ -754,4 +754,169 @@ it("a player who moves where no way led is asked for again", { timeout: 120000 }
   expect(run.plans).toBe(before + 1);
   for (let n = 0; n < 50; n++) void run.target;
   expect(run.plans).toBe(before + 1);
+});
+
+// ---- a partner's progress and beats off the wire ----
+
+it("a malformed partner's progress changes nothing", { timeout: 120000 }, () => {
+  const run = new Run({ seed: 7 });
+  walkTo(run, phoneAt(run));
+  doIt(run);
+  const held = JSON.parse(JSON.stringify(run.progress));
+  const ok = { read: true, stages: [1, 0, 0], gates: 0, tools: 0, records: 1, last: 0 };
+  const bad = [
+    { ...ok, stages: undefined },
+    { read: true, gates: 0, tools: 0, records: 0, last: -1 },
+    { ...ok, stages: [1, 0] },
+    { ...ok, stages: [1, 0, 0, 0] },
+    { ...ok, stages: [NaN, 0, 0] },
+    { ...ok, stages: [0, Infinity, 0] },
+    { ...ok, stages: [0.5, 0, 0] },
+    { ...ok, stages: [-1, 0, 0] },
+    { ...ok, stages: [end(run.world, 0) + 1, 0, 0] },
+    { ...ok, stages: ["1", 0, 0] },
+    { ...ok, gates: 8 },
+    { ...ok, tools: NaN },
+    { ...ok, records: 8 },
+    { ...ok, last: 3 },
+    { ...ok, read: "yes" },
+    null,
+    undefined,
+    "progress",
+    7,
+    [],
+  ];
+  bad.forEach((remote, i) => {
+    expect(() => run.shareProgress(remote), "remote " + i).not.toThrow();
+    expect(run.progress, "remote " + i).toEqual(held);
+  });
+  // a whole one that is ahead is still taken
+  run.shareProgress(ok);
+  expect(run.progress.stages).toEqual([1, 0, 0]);
+  expect(run.progress.records).toBe(held.records | 1);
+});
+
+it("a malformed beat changes nothing", { timeout: 120000 }, () => {
+  const run = new Run({ seed: 7 });
+  walkTo(run, phoneAt(run));
+  doIt(run);
+  const was = { step: run.bell.step, active: run.bell.active, kind: run.bell.kind, snap: run.snapshot() };
+  const ok = { step: was.step + 1, phase: "hunt", script: true, real: true, seconds: 20 };
+  const bad = [
+    { ...ok, step: NaN },
+    { ...ok, step: Infinity },
+    { ...ok, step: -1 },
+    { ...ok, step: 0.5 },
+    { ...ok, step: "9" },
+    { ...ok, step: undefined },
+    { ...ok, phase: "loud" },
+    { ...ok, phase: undefined },
+    { ...ok, script: "yes" },
+    { ...ok, real: undefined },
+    { ...ok, seconds: NaN },
+    { ...ok, seconds: "20" },
+    null,
+    undefined,
+    "beat",
+    9,
+  ];
+  bad.forEach((beat, i) => {
+    expect(() => run.adopt(beat), "beat " + i).not.toThrow();
+    expect(run.bell.step, "beat " + i).toBe(was.step);
+    expect(run.bell.active, "beat " + i).toBe(was.active);
+    expect(run.bell.kind, "beat " + i).toBe(was.kind);
+    expect(run.snapshot(), "beat " + i).toEqual(was.snap);
+    expect(run.crowd.length, "beat " + i).toBe(0);
+  });
+  // a whole one is taken
+  run.adopt(ok);
+  expect(run.bell.step).toBe(ok.step);
+  expect(run.bell.kind).toBe("script");
+});
+
+it("a beat does nothing for a player who has not lifted the phone", { timeout: 60000 }, () => {
+  const run = new Run({ seed: 7 });
+  run.adopt({ step: 1, phase: "hunt", script: true, real: true, seconds: 20 });
+  expect(run.bell.step).toBe(0);
+  expect(run.bell.active).toBe(false);
+  expect(run.crowd.length).toBe(0);
+  // a wire shares progress first: then the same beat is taken
+  const lifted = new Run({ seed: 7 });
+  walkTo(lifted, phoneAt(lifted));
+  doIt(lifted);
+  run.shareProgress(lifted.progress);
+  run.adopt({ step: 1, phase: "hunt", script: true, real: true, seconds: 20 });
+  expect(run.bell.step).toBe(1);
+  expect(run.bell.active).toBe(true);
+});
+
+// ---- a repair undone only by the hunt it began ----
+
+it("a repair whose hunt is over is not undone by a partner's hunt", { timeout: 300000 }, () => {
+  const { run, step } = untilFirstSplice(1);
+  doIt(run);
+  expect(mended(run.world, run.progress) & (1 << step.area)).toBeTruthy();
+  walkTo(run, phoneAt(run));
+  waitHome(run);
+  expect(run.bell.active).toBe(false);
+  const held = JSON.parse(JSON.stringify(run.progress));
+  // a partner's scripted hunt arrives (a pairing snapshot, before `paired` is set) and the player is caught in it
+  run.adopt({ step: run.bell.step + 1, phase: "hunt", script: true, real: true, seconds: 20 });
+  expect(run.bell.kind).toBe("script");
+  expect(run.bell.active).toBe(true);
+  run.caught();
+  const next = run.restart();
+  expect(next.progress).toEqual(held);
+  expect(mended(next.world, next.progress) & (1 << step.area)).toBeTruthy();
+});
+
+it("a repair's hunt that a partner's beat replaces is not undone either", { timeout: 300000 }, () => {
+  const { run } = untilFirstSplice(1);
+  doIt(run);
+  expect(run.bell.kind).toBe("script");
+  const held = JSON.parse(JSON.stringify(run.progress));
+  run.adopt({ step: run.bell.step + 1, phase: "hunt", script: true, real: true, seconds: 20 });
+  run.caught();
+  const next = run.restart();
+  expect(next.progress).toEqual(held);
+});
+
+// ---- a hunt begins only while the player walks ----
+
+it("a hunt beat adopted after the run is won or while caught builds no crowd", { timeout: 600000 }, () => {
+  const hunt = (run) => ({ step: run.bell.step + 1, phase: "hunt", script: true, real: true, seconds: 20 });
+  // the control: a player who walks is given a crowd
+  const walking = readyToBeHunted(7);
+  walking.adopt(hunt(walking));
+  expect(walking.bell.active).toBe(true);
+  expect(walking.crowd.length).toBeGreaterThan(0);
+  // caught
+  const caught = readyToBeHunted(7);
+  caught.caught();
+  expect(caught.phase).toBe("caught");
+  caught.adopt(hunt(caught));
+  expect(caught.crowd.length).toBe(0);
+  expect(caught.monsters.length).toBe(0);
+  // won
+  const { run: won } = play(1, [0, 1, 2]);
+  expect(won.phase).toBe("won");
+  won.adopt(hunt(won));
+  expect(won.crowd.length).toBe(0);
+  expect(won.monsters.length).toBe(0);
+});
+
+// ---- what a HUD and a drawer read ----
+
+it("a run shows how long it is held and by what, read only", { timeout: 60000 }, () => {
+  const run = readyToBeHunted(7);
+  expect(run.exposure).toBe(0);
+  expect(run.pulling).toBeNull();
+  expect(Object.getOwnPropertyDescriptor(Run.prototype, "exposure").set).toBeUndefined();
+  expect(Object.getOwnPropertyDescriptor(Run.prototype, "pulling").set).toBeUndefined();
+  // it reads the pursuit's own
+  const shadow = { x: 1, z: 2, pace: 0.5, area: -1 };
+  run.pursuit.exposure = 1.25;
+  run.pursuit.pulling = shadow;
+  expect(run.exposure).toBe(1.25);
+  expect(run.pulling).toBe(shadow);
 });

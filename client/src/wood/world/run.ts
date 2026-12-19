@@ -60,19 +60,35 @@ function bellOk(b: unknown): boolean {
   );
 }
 
-// Whether a save is a whole one for this world: every field there, of its type, in its range, and the checkpoint on
-// the ground. Anything else is not repaired.
-function saveOk(world: World, save: unknown): boolean {
-  if (!isObject(save) || save.gen !== WORLD_GEN) return false;
-  const pr = save.progress;
+// Whether a progress is a whole one for this world: every field there, of its type and in its range (a stage no
+// further than the end of its area's work). Used for a save, and for a partner's progress off the wire.
+function progressOk(world: World, pr: unknown): pr is Progress {
   if (!isObject(pr) || typeof pr.read !== "boolean") return false;
   const st = pr.stages;
   if (!Array.isArray(st) || st.length !== 3) return false;
   for (let i = 0; i < 3; i++) if (!isCount(st[i], 0, end(world, i))) return false;
   let locks = 0;
   for (const a of world.areas) locks = Math.max(locks, a.layout.locked.length);
-  if (!isCount(pr.gates, 0, (1 << locks) - 1) || !isCount(pr.tools, 0, 3) || !isCount(pr.records, 0, 7) || !isCount(pr.last, -1, 2))
-    return false;
+  return isCount(pr.gates, 0, (1 << locks) - 1) && isCount(pr.tools, 0, 3) && isCount(pr.records, 0, 7) && isCount(pr.last, -1, 2);
+}
+
+// Whether a beat off the wire is whole: a step that is a whole number from 0, and the other fields of their types.
+function beatOk(b: unknown): b is Beat {
+  if (!isObject(b)) return false;
+  return (
+    isCount(b.step, 0, Number.MAX_SAFE_INTEGER) &&
+    (b.phase === "quiet" || b.phase === "warn" || b.phase === "hunt") &&
+    typeof b.script === "boolean" &&
+    typeof b.real === "boolean" &&
+    isNumber(b.seconds)
+  );
+}
+
+// Whether a save is a whole one for this world: every field there, of its type, in its range, and the checkpoint on
+// the ground. Anything else is not repaired.
+function saveOk(world: World, save: unknown): boolean {
+  if (!isObject(save) || save.gen !== WORLD_GEN) return false;
+  if (!progressOk(world, save.progress)) return false;
   const c = save.checkpoint;
   if (c !== null) {
     if (!isObject(c) || !isNumber(c.x) || !isNumber(c.z)) return false;
@@ -94,7 +110,8 @@ export class Run {
   partner: Point | null = null;
   line = ""; // the words of the last thing done
   private checkpoint: Point | null;
-  // The area whose splice started the hunt now running, and the area mended before it.
+  // The area whose splice started the hunt now running (-1 when no hunt of this player's own splice is running: it is
+  // reset when that hunt clears and when a partner's beat is adopted), and the area mended before it.
   private repair = -1;
   private before = -1;
   private focus = -1;
@@ -123,6 +140,15 @@ export class Run {
 
   get monsters(): readonly Sexton[] {
     return this.pursuit.monsters;
+  }
+
+  // How long the nearest shadow's hand has held the player, in seconds (0 when none does), and the shadow that holds.
+  get exposure(): number {
+    return this.pursuit.exposure;
+  }
+
+  get pulling(): Readonly<Shadow> | null {
+    return this.pursuit.pulling;
   }
 
   // A hunt restored from a paired save that is still on starts its pursuers.
@@ -306,8 +332,13 @@ export class Run {
   private sound(events: BellEvent[]): void {
     for (const e of events) {
       this.cues.push(e);
-      if (e === "toll") this.begin();
-      else if (e === "clear") this.pursuit.clear();
+      if (e === "toll") {
+        // a hunt begins only for a player still walking: a partner's late beat after a capture or the win builds none
+        if (this.phase === "walk") this.begin();
+      } else if (e === "clear") {
+        this.pursuit.clear();
+        this.repair = -1;
+      }
     }
   }
 
@@ -346,8 +377,9 @@ export class Run {
     return save;
   }
 
-  // A partner's progress joins this player's: what either has done is done.
+  // A partner's progress joins this player's: what either has done is done. A remote that is not whole changes nothing.
   shareProgress(remote: Progress): void {
+    if (!progressOk(this.world, remote)) return;
     const mine = this.progress;
     const stages: [number, number, number] = [
       Math.max(mine.stages[0], remote.stages[0]),
@@ -368,8 +400,16 @@ export class Run {
     return this.bell.takeBeat();
   }
 
+  // Takes a partner's beat. A wire shares progress first (`shareProgress`), then hands over beats: a beat does nothing
+  // for a player who has not lifted the phone, as on the live hunt, and one that is not whole changes nothing.
   adopt(beat: Beat): void {
-    this.sound(this.bell.adopt(beat));
+    if (!this.progress.read || !beatOk(beat)) return;
+    const step = this.bell.step,
+      kind = this.bell.kind;
+    const events = this.bell.adopt(beat);
+    // a hunt that came from the partner is not one of this player's own repairs
+    if (this.bell.step !== step || this.bell.kind !== kind) this.repair = -1;
+    this.sound(events);
   }
 
   snapshot(): Beat {

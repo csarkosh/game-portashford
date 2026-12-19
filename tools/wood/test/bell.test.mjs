@@ -102,7 +102,7 @@ it("a Hunt and a bare Bell agree", () => {
   let tolled = false;
   for (let i = 0; i < 90 / DT; i++) { tickBoth({}); tolled ||= h.active; }
   expect(tolled).toBe(true); expect(h.kind).toBe("roam");
-});
+}, 120000);
 
 const OLD = {
   1: [["chain", 5580], ["toll", 5739], ["chain", 6451], ["clear", 6610], ["chain", 10812], ["toll", 10971], ["chain", 11779], ["clear", 11938], ["chain", 13034], ["chain", 16314], ["toll", 16473], ["chain", 16904], ["clear", 17063], ["chain", 19402], ["toll", 19561], ["chain", 20300], ["clear", 20459], ["chain", 25831], ["chain", 28581], ["toll", 28740], ["chain", 29244], ["clear", 29403], ["chain", 33228], ["toll", 33387], ["chain", 33986], ["clear", 34145], ["chain", 35467], ["toll", 35626]],

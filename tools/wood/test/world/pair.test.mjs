@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { makeWorld, worldDigest } from "../../../../client/src/wood/world/place.ts";
-import { actionAt, actionsFor, apply, doorsOf, mended, newProgress } from "../../../../client/src/wood/world/progress.ts";
+import { actionAt, actionsFor, apply, doorsOf, end, mended, newProgress } from "../../../../client/src/wood/world/progress.ts";
 import { Run } from "../../../../client/src/wood/world/run.ts";
 import { solve } from "../../../../client/src/wood/world/solve.ts";
 import { blocked, route } from "../../../../client/src/wood/world/walk.ts";
@@ -31,10 +31,11 @@ class Duo {
     const { a, b } = this;
     const beatA = a.takeBeat();
     const beatB = b.takeBeat();
-    if (beatB) a.adopt(beatB);
-    if (beatA && !this.deaf) b.adopt(beatA);
+    // a wire shares progress first, then hands over beats (a beat does nothing for a player who has not lifted the phone)
     a.shareProgress(b.progress);
     b.shareProgress(a.progress);
+    if (beatB) a.adopt(beatB);
+    if (beatA && !this.deaf) b.adopt(beatA);
     a.partner = { x: b.player.x, z: b.player.z };
     b.partner = { x: a.player.x, z: a.player.z };
   }
@@ -242,10 +243,12 @@ it("every groan, toll and clearing reaches the other run", { timeout: 1800000 },
     a.forEach((e, i) => expect(Math.abs((b[i]?.at ?? Infinity) - e.at), "event " + i + " " + e.cue + " seed " + seed).toBeLessThanOrEqual(0.1));
     // The control: the same play with the beats not handed to the second run. Its own bell still runs, and the lists
     // are no longer the same, so the agreement above is delivery and not two bells drawing alike.
-    const deaf = playPair(seed, 40 * 60, undefined, true).duo;
+    // (played only until the delivered list's first six events have happened, and that prefix is compared)
+    const SIX = 6;
+    const deaf = playPair(seed, 40 * 60, (d) => d.clock > a[SIX - 1].at + 0.2, true).duo;
     const c = deaf.log.b;
-    const same = c.length === a.length && c.every((e, i) => e.cue === a[i].cue && Math.abs(e.at - a[i].at) <= 0.1);
-    expect(same, "without delivery the second run's events differ, seed " + seed).toBe(false);
+    const same = c.length >= SIX && c.slice(0, SIX).every((e, i) => e.cue === a[i].cue && Math.abs(e.at - a[i].at) <= 0.1);
+    expect(same, "without delivery the second run's first events differ, seed " + seed).toBe(false);
     expect(c.filter((e) => e.cue === "phone").length, "no phone rings undelivered, seed " + seed).toBe(0);
   }
 });
@@ -352,6 +355,8 @@ it("the hunt after a repair waits for both to be inside the wall", { timeout: 30
 
 it("shared progress only moves forward", () => {
   const world = makeWorld(7);
+  // (a remote's stage may not pass the end of its area's work, or the whole remote is ignored)
+  const ends = [0, 1, 2].map((i) => end(world, i));
   const a = new Run({ seed: 7 });
   a.progress = { read: true, stages: [3, 2, 1], gates: 5, tools: 3, records: 6, last: 1 };
   const held = JSON.parse(JSON.stringify(a.progress));
@@ -361,21 +366,21 @@ it("shared progress only moves forward", () => {
   a.shareProgress(newProgress());
   expect(a.progress).toEqual(held);
   // one stage behind in one area and ahead in another: only the ahead one moves
-  a.shareProgress({ read: true, stages: [1, 4, 1], gates: 2, tools: 0, records: 1, last: 0 });
-  expect(a.progress.stages).toEqual([3, 4, 1]);
+  a.shareProgress({ read: true, stages: [1, ends[1], 1], gates: 2, tools: 0, records: 1, last: 0 });
+  expect(a.progress.stages).toEqual([3, Math.max(2, ends[1]), 1]);
   expect(a.progress.gates).toBe(7);
   expect(a.progress.tools).toBe(3);
   expect(a.progress.records).toBe(7);
   expect(a.progress.last).toBe(1);
   // sharing is idempotent and the remote is not changed
-  const remote = { read: true, stages: [0, 0, 9], gates: 0, tools: 0, records: 0, last: 2 };
+  const remote = { read: true, stages: [0, 0, ends[2]], gates: 0, tools: 0, records: 0, last: 2 };
   const copy = JSON.parse(JSON.stringify(remote));
   a.shareProgress(remote);
   const once = JSON.parse(JSON.stringify(a.progress));
   a.shareProgress(remote);
   expect(a.progress).toEqual(once);
   expect(remote).toEqual(copy);
-  expect(a.progress.stages[2]).toBe(9);
+  expect(a.progress.stages[2]).toBe(Math.max(1, ends[2]));
   // a run that has done nothing yet takes the other's last
   const fresh = new Run({ seed: 7 });
   fresh.shareProgress({ read: true, stages: [1, 0, 0], gates: 0, tools: 0, records: 0, last: 2 });
@@ -430,8 +435,8 @@ it("a partner who pairs mid-run is brought to the present", { timeout: 300000 },
   const beat = lone.snapshot();
   expect(lone.bell.step).toBe(stepBefore);
   expect(lone.takeBeat()).toBeNull();
-  late.adopt(beat);
   late.shareProgress(lone.progress);
+  late.adopt(beat);
   expect(late.bell.step).toBe(stepBefore);
   expect(late.bell.kind).toBe("script");
   expect(late.bell.active).toBe(true);
@@ -445,6 +450,7 @@ it("a partner who pairs mid-run is brought to the present", { timeout: 300000 },
   quietRun.bell.tollIn(0.1);
   for (let n = 0; n < 5 / DT; n++) quietRun.tick({ ...IDLE }, DT);
   const other = new Run({ seed: 1 });
+  other.shareProgress(lone.progress);
   other.adopt(quietRun.snapshot());
   expect(other.bell.step).toBe(quietRun.bell.step);
   expect(other.bell.active).toBe(quietRun.bell.active);
@@ -452,4 +458,38 @@ it("a partner who pairs mid-run is brought to the present", { timeout: 300000 },
   late.adopt(new Run({ seed: 1 }).snapshot());
   expect(late.bell.step).toBe(stepBefore);
   expect(late.bell.active).toBe(true);
+});
+
+it("a paired player caught mid-hunt wakes into the same hunt", { timeout: 300000 }, () => {
+  const { duo } = atFirstSplice(1);
+  // the second player is outside the wall too, elsewhere
+  duo.b.player = byGate(duo.b.world, 1, 8);
+  useUntilChanged(duo);
+  let both = false;
+  for (let n = 0; n < 12 / DT && !both; n++) {
+    duo.step(IDLE);
+    both = duo.a.bell.active && duo.b.bell.active;
+  }
+  expect(both).toBe(true);
+  const before = [duo.a, duo.b].map((r) => JSON.parse(JSON.stringify(r.progress)));
+  // the first player is caught and wakes the way a paired player does, the hunt still on
+  duo.a.caught();
+  expect(duo.a.phase).toBe("caught");
+  expect(() => duo.wake("a")).not.toThrow();
+  expect(duo.a.phase).toBe("walk");
+  expect(duo.a.bell.active, "the woken player's bell is still active").toBe(true);
+  // a crowd of their own rises within 3 s
+  let rose = duo.a.crowd.length > 0;
+  for (let n = 0; n < 3 / DT && !rose; n++) {
+    expect(() => duo.step(IDLE)).not.toThrow();
+    rose = duo.a.crowd.length > 0;
+  }
+  expect(rose, "a crowd rose for the woken player").toBe(true);
+  expect(duo.a.crowd).not.toBe(duo.b.crowd);
+  // neither run's progress moved backward
+  [duo.a, duo.b].forEach((run, k) => {
+    run.progress.stages.forEach((s, i) => expect(s, `run ${k} area ${i}`).toBeGreaterThanOrEqual(before[k].stages[i]));
+    for (const f of ["gates", "tools", "records"]) expect(run.progress[f] & before[k][f], `run ${k} ${f}`).toBe(before[k][f]);
+    expect(run.progress.read).toBe(true);
+  });
 });
