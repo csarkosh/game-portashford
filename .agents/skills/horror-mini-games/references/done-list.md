@@ -45,6 +45,9 @@ more.
       use, and the key again after a key or the mouse is pressed.
 - [ ] With the pause menu open, nothing of play is in front of it and none of play's words can be read through it:
       pause while a caption, a thought, a prompt and a scare are on screen.
+- [ ] Every caption (speech, self-talk, a creature, a sound) wears Down Below's framed caption look with a tone, named
+      in the episode's `captions.ts` and registered with `useCaptionTone` ([shell wiring](shell-wiring.md#one-caption-look-in-every-episode)).
+      None shows in the town's plain box.
 - [ ] Self-talk is voiced and captioned. Filler lines (wrong way, get back on track) pause while the threat is active;
       lines that mark progress still play.
 - [ ] A capture drags the camera to face what caught the player, then plays the overlay scare (`scare-scene`), with a
