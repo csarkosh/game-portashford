@@ -8,7 +8,7 @@
 import { flashChoice } from "./game/flashing.js";
 import { RACE } from "./game/forest/mineInside/race.js";
 import { mineThought } from "./game/forest/mineInside/thoughts.js";
-import { mineTone } from "./game/forest/mineInside/captions.js";
+import { captionTone } from "./game/captionTone.js";
 import { MINE_SOUNDS, MINE_WORDS, mineTouchPrompt } from "./game/forest/mineInside/words.js";
 import { onLanguageChange, tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
@@ -617,9 +617,10 @@ function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLEl
   return { el, drive, sport };
 }
 
-// Classify the lookup key before translation so every language gets the same treatment.
+// Classify the lookup key before translation so every language gets the same treatment. Down Below's lines, and any
+// episode's that named its own (`game/captionTone.ts`), take the framed caption look; the town's keep the plain box.
 function styleMineLine(el: HTMLElement, key: string | null): boolean {
-  const tone = key === null ? null : mineTone(key);
+  const tone = key === null ? null : captionTone(key);
   el.classList.toggle("mine-line", tone !== null);
   el.classList.toggle("dread", tone === "dread");
   el.classList.toggle("danger", tone === "danger");
@@ -1064,6 +1065,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         they.style.opacity = "0";
         return;
       }
+      styleMineLine(they, line);
       const text = tr(line);
       if (they.textContent !== text) they.textContent = text;
       they.style.display = "";

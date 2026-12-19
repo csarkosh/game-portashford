@@ -38,7 +38,7 @@ import { renderAudioSettings } from "../mini/audioSettings.js";
 import type { view } from "./view.js";
 import { installChrome } from "../game/chrome.js";
 import { loadingScreens } from "../mini/loading.js";
-import { fadeTitle, installTitleLayout, titlePanels } from "../mini/titleLayout.js";
+import { donationLink, fadeTitle, installTitleLayout, titlePanels } from "../mini/titleLayout.js";
 import { report, titleEvents } from "../mini/events.js";
 import { fadeTitleIn, ghostParty } from "../mini/handBack.js";
 import "../mini/screens.css";
@@ -56,6 +56,8 @@ installTitleLayout();
 const titleSettings = el("title-settings"),
   titleCredits = el("title-credits");
 const titleLayout = el("title-layout");
+// "Buy me tokens" at the top right, as on every episode's title, to the game's own door.
+titleLayout.append(donationLink("/redhunt"));
 Object.assign(document.documentElement.dataset, { VITE_BUILD_SHA: import.meta.env.VITE_BUILD_SHA ?? "dev" });
 titleEvents(true);
 const showTitlePanel = titlePanels(titleLayout, el("title-home"), titleSettings, titleCredits);

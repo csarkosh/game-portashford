@@ -29,7 +29,10 @@ more.
       walks it), Credits, the carousel, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
-- [ ] "Buy me tokens" at the top right, leading to the episode's own donations page.
+- [ ] "Buy me tokens" at the top right, leading to the episode's own donations page: a door at
+      `donate.csarko.sh/<slug>`, added in the csarko.sh repository (`admin/api/src/donate/doors.mjs`, then its
+      admin service's donate step makes the payment links and `donate/deploy.sh` ships the page). The address answers
+      200 before the episode is released; a link to a door that does not exist is a 404.
 - [ ] Analytics under the episode's own identity: start, checkpoint or encounter, death, retry, victory, party events.
 
 ## Play
@@ -42,6 +45,9 @@ more.
       use, and the key again after a key or the mouse is pressed.
 - [ ] With the pause menu open, nothing of play is in front of it and none of play's words can be read through it:
       pause while a caption, a thought, a prompt and a scare are on screen.
+- [ ] Every caption (speech, self-talk, a creature, a sound) wears Down Below's framed caption look with a tone, named
+      in the episode's `captions.ts` and registered with `useCaptionTone` ([shell wiring](shell-wiring.md#one-caption-look-in-every-episode)).
+      None shows in the town's plain box.
 - [ ] Self-talk is voiced and captioned. Filler lines (wrong way, get back on track) pause while the threat is active;
       lines that mark progress still play.
 - [ ] A capture drags the camera to face what caught the player, then plays the overlay scare (`scare-scene`), with a
@@ -81,6 +87,8 @@ His words, so they are not argued again.
   when the gamepad is detected." "In the settings page, for the dropdown inputs, I should be able to click on the
   setting for the dropdown to appear and then navigate between them using the D-pad."
 - 2026-12-18, on the pause menu: "Nothing in-game should ever appear in front of the pause menu."
+- 2026-12-18, on the donation pages: "Make sure all the donation pages are working for the 3 mini games." "The Red
+  Hunt is missing a donation page."
 - 2026-12-18, on the party box and the layout: "fix the multiplayer widget in the loading screen so it stays fixed to
   the bottom right corner." "All my mini horror games should have common layouts, buttons, etc so it's familiar to the
   player."

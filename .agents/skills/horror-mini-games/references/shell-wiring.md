@@ -48,7 +48,7 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 | Language choice, live | `await useLanguage(startLanguage())`, `setWords(tr)`, `renderLanguageChoice(panel, back, place, undefined, { live: true })`, `onLanguageChange(translateShell)`; every string shown goes through `tr()` | `client/src/i18n/` (read its `README.md`), `client/src/mini/translateShell.ts` | both `main.ts` and `session.ts` |
 | Walking, looking, sprint, crouch and prone on keys, mouse and touch | Comes with the walk game: `EMPTY_GAME`, `walkSide(host)`. Posture is `WalkControls` | `client/src/game.ts`, `client/src/game/coldOpen/walkControls.ts`, `client/src/hudIcons.ts` | Down Below's `SNEAK` in `game/forest/mineInside/stealth.ts` |
 | HUD: status line, pause button, posture and sprint buttons, touch stick | `createWalkHud`, `createStatusLine` | `client/src/hud.ts` | passed as `statusLine` in both sessions |
-| Captions for speech and self-talk | `host.hud.setHeard(...)` | `client/src/hud.ts` | `game/coldOpen/coldSide.ts`; `game/forest/mineInside/captions.ts`, `thoughts.ts` |
+| Captions for speech, self-talk and sounds, in the one caption look | `host.hud.setHeard(...)`, `setHeardThey(...)` for a second voice; the episode's lines named once with `useCaptionTone(tone)` in `session.ts` | `client/src/hud.ts`, `client/src/game/captionTone.ts` | `ascent/captions.ts` and `session.ts`; `game/forest/mineInside/captions.ts` (`mineTone`). See [one caption look](#one-caption-look-in-every-episode) |
 | Objective pointer, HUD objective, first-minute teaching | `createGuide(touch)` then `step(...)` and `project(...)` each frame | `client/src/downbelow/guide.ts`, `guideSettings.ts`, `guide.css` | `downbelow/session.ts`. A second episode that needs it moves it to `client/src/mini/` in the same change (rule 3), keeping `client/test/forest/mineGuide.test.ts` passing |
 | Reduced flashing | `flashChoice` | `client/src/game/flashing.ts` | `game/coldOpen/coldGame.ts` |
 | Capture scare over the live picture | `createScare` and a score; read the `scare-scene` skill first | `client/src/game/scare/` | `game/coldOpen/coldScare.ts` (`makeColdScare`), `game/forest/mineScare/` |
@@ -160,6 +160,30 @@ familiar to the player").
   (`client/src/mini/handBack.ts`; the episode passes `title(..., back)` the function that ends what was under it).
 - Check it by measuring: a piece's rectangle on the title, the loading screen and "Click to start" is the same in each
   episode, and the same across episodes, on a desktop and on a phone in portrait.
+
+## One caption look in every episode
+
+Every caption of play (speech, self-talk, a creature's voice, a sound) wears Down Below's framed, gamified look, in every
+episode (the owner's ruling, 2026-12-18: the closed captions of The Red Hunt and The Ascent were made to match There's
+Something Down Below's, and every new episode shares it).
+
+- The look is `.mine-line` on the shared walk HUD's caption lines (`client/src/hud.ts`): a dark band fading out at both
+  ends, a pair of short ink bars each side, italic, at the foot of the view (`.walk-hud.mine-sound .heards`). A tone
+  changes its ink: `plain` (grey-blue), `dread` (copper, a breath of colour on entry) and `danger` (red, heavier, a
+  short tear on entry; neither moves under reduced flashing or reduced motion). Do not restyle it in an episode's stylesheet: change it in
+  `hud.ts` for every episode.
+- The HUD gives a line the look when its tone is known, read from the English key before translation, so every
+  language matches. Down Below's lines are known in `game/captionTone.ts`. A new episode writes a `captions.ts` that
+  names each of its spoken and sounded lines with a tone (Ascent's: her lines and thoughts `plain`, her fear and the
+  creature's taunts `dread`, screams and the creature's last word `danger`), and calls
+  `useCaptionTone(<slug>CaptionTone)` in `session.ts` before `startShell`. A line not named keeps the town's plain box,
+  so a caption that is missing from the table shows at once in a preview.
+- Name only captions there. Objectives, prompts and hints keep their own look, unless the episode means them as Down
+  Below's case notes and prompts are.
+- A second voice at once (a creature over her) goes on `setHeardThey`, which takes its own tone, over the first.
+- The Red Hunt, still on three.js until it is moved to the shell, carries a copy of these rules in `wood/hud.css`
+  (`#thought` is `heard mine-line`). Once it runs on the shell, the copy goes and its lines go in a `captions.ts`.
+- `client/test/game/hud.test.ts` checks an episode's lines and both voices take the look and its prompts do not.
 
 ## The pause menu is in front
 

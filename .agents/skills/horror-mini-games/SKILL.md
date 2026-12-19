@@ -40,6 +40,8 @@ Violating the letter of these is violating their spirit.
    colours and pictures (the `--episode-*` variables, its films), never where a shared piece stands or how big it is.
    The places are listed in [the shell's wiring](references/shell-wiring.md#one-layout-in-every-episode); one that is
    wrong is fixed in the shared code, for every episode at once.
+   **One caption look in every episode** (2026-12-18): every caption of play wears Down Below's framed look, with a
+   tone; see [the shell's wiring](references/shell-wiring.md#one-caption-look-in-every-episode).
 4. **`client/src/wood/` is not a model, and it is on its way out.** Read The Red Hunt for its ideas (the bell's two
    worlds, the crowds, the dialogue file). Never copy its `main.ts`, `index.html`, `hud.css`, `controls.ts` or
    `vite.wood.config.ts`. Work on The Red Hunt itself follows from what the work touches:
@@ -104,7 +106,8 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | A controller on the title, settings and pause | `startPadMenu()` in `main.ts`, before the title is shown | `@csarkosh/engine/game/padMenu` |
 | Key hints that follow the device in use | `bindKey(el, key)` for a key cap, `shown(english)` for a line that names a key | `@csarkosh/engine/game/inputDevice`, `client/src/mini/padWords.ts` |
 | The pause menu in front of everything of play | list a new layer in `PLAY_LAYERS`, a new line of words in `PLAY_WORDS` | `client/src/game/pause.ts` |
-| The walk, its HUD, captions, sprint and posture | `EMPTY_GAME`, `walkSide(host)`; `createWalkHud`; `host.hud.setHeard` | `client/src/game.ts`, `client/src/hud.ts` |
+| The walk, its HUD, sprint and posture | `EMPTY_GAME`, `walkSide(host)`; `createWalkHud` | `client/src/game.ts`, `client/src/hud.ts` |
+| Captions, in the one framed caption look every episode shares | `host.hud.setHeard`, `setHeardThey`; every line named with a tone in the episode's `captions.ts`, registered by `useCaptionTone` | `client/src/hud.ts`, `client/src/game/captionTone.ts`; Ascent's `captions.ts` |
 | Languages | `useLanguage`, `setWords(tr)`, `renderLanguageChoice`, `tr()` on every string | `client/src/i18n/` |
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |
 | Two players by invite link | `lobbyFor`, `connect`, `readyRoom` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts` |
