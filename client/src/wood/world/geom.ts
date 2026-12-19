@@ -24,6 +24,8 @@ const DIRS: Point[] = [
   { x: -H, z: H },
   { x: -S, z: C },
 ];
+// Half the width of the gateway in an entrance, locked or shortcut edge of a cell (the walk and the sheet both use it).
+export const GATE_HALF = 1.2;
 export const D = (i: number): Point => DIRS[((i % 16) + 16) % 16] as Point;
 export const apart = (a: number, b: number): number => {
   const k = Math.abs((((a - b) % 16) + 16) % 16);
@@ -73,6 +75,13 @@ export function shortcutAt(area: Area): Point {
     { x: -area.right.x, z: -area.right.z },
   ][sc.side] as Point;
   return at(cellCentre(area, sc.cell), dir, area.cell / 2 + 1.5);
+}
+
+// The distance along a line at each of its points (0 at the first).
+export function cumOf(l: Point[]): number[] {
+  const out = [0];
+  for (let i = 1; i < l.length; i++) out.push((out[i - 1] as number) + dist(l[i - 1] as Point, l[i] as Point));
+  return out;
 }
 
 export function lengthOf(line: Point[]): number {

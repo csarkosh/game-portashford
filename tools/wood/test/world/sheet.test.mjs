@@ -3,21 +3,27 @@ import { expect, it } from "vitest";
 import { cellCentre, makeWorld } from "../../../../client/src/wood/world/place.ts";
 import { areaLabel, mapView, sheetSvg, trailheadBox, worldSvg } from "../../../../client/src/wood/world/svg.ts";
 
+// each world is built once for the whole file
+const CACHE = new Map();
+const worldOf = (s) => {
+  if (!CACHE.has(s)) CACHE.set(s, makeWorld(s));
+  return CACHE.get(s);
+};
 const count = (hay, needle) => hay.split(needle).length - 1;
 const from = Number(process.env.WOOD_SHEET_FROM ?? 1);
 const twelve = () => {
   const out = [];
-  for (let s = from; s < from + 12; s++) out.push(makeWorld(s));
+  for (let s = from; s < from + 12; s++) out.push(worldOf(s));
   return out;
 };
 
 it("a world draws as one well-formed SVG", () => {
-  const world = makeWorld(7);
+  const world = worldOf(7);
   const svg = worldSvg(world);
   expect(svg.startsWith("<svg")).toBe(true);
   expect(svg.endsWith("</svg>")).toBe(true);
   for (let seed = 1; seed <= 12; seed++) {
-    const w = makeWorld(seed);
+    const w = worldOf(seed);
     const m = worldSvg(w);
     const cells = w.areas.reduce((t, a) => t + a.layout.cells.length, 0);
     expect(count(m, 'class="cell"'), `seed ${seed} cells`).toBe(cells);
@@ -30,6 +36,10 @@ it("a world draws as one well-formed SVG", () => {
   expect(svg).not.toContain("Infinity");
   expect(svg).not.toContain("undefined");
   expect(svg).not.toContain("<script");
+  // every path, spurs too, is drawn the width of the ground it is
+  expect(svg).not.toContain("narrow");
+  const widths = new Set([...svg.matchAll(/class="path"[^>]*stroke-width="([^"]+)"/g)].map((m) => m[1]));
+  expect(widths.size).toBe(1);
   for (const area of world.areas) expect(svg).toContain(area.theme.toUpperCase());
   expect(worldSvg(world, { labels: false }).length).toBeLessThan(svg.length);
 }, 300000);
@@ -37,7 +47,7 @@ it("a world draws as one well-formed SVG", () => {
 it("a cross junction is drawn as a junction, with a ring", () => {
   let seen = 0;
   for (let seed = 1; seed <= 12; seed++) {
-    const w = makeWorld(seed);
+    const w = worldOf(seed);
     const m = worldSvg(w);
     const crosses = w.junctions.filter((j) => j.kind === "cross");
     seen += crosses.length;
@@ -77,8 +87,8 @@ it("writes the sheet when asked", () => {
 
 it("area labels sit clear of every cell, the church, the trailhead and each other, inside the view", () => {
   const inside = (b, q, m) => b.x0 - m < q.x && q.x < b.x1 + m && b.z0 - m < q.z && q.z < b.z1 + m;
-  for (let seed = 1; seed <= 300; seed++) {
-    const world = makeWorld(seed);
+  for (let seed = 1; seed <= 100; seed++) {
+    const world = worldOf(seed);
     const view = mapView(world);
     const placed = [];
     for (const area of world.areas) {

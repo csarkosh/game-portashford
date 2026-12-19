@@ -1,3 +1,5 @@
+import type { Point, Solid } from "../region.js";
+
 export type Theme = "mill" | "well" | "lodge";
 export type Role = "entrance" | "passage" | "small" | "large" | "record" | "tool" | "break" | "dead";
 // 0 = away from the church (+v), 1 = +u, 2 = toward the church (-v), 3 = -u
@@ -13,7 +15,6 @@ export type AreaLayout = {
   shortcut: { cell: number; side: Side }; // on or beside the break cell, side 2 unless the cell has none free
 };
 
-import type { Point, Solid } from "../region.js";
 
 export type Puzzle =
   | { kind: "sluices"; gates: 2 | 3 | 4; fault: number } // mill: which sluice is the faulty one

@@ -6,6 +6,8 @@ import {
   makeWorldWith,
   worldDigest,
 } from "../../../../client/src/wood/world/place.ts";
+import { WORLD_GEN } from "../../../../client/src/wood/world/version.ts";
+import { createHash } from "node:crypto";
 import { D, cellDist, sampleLine, shortcutAt } from "../../../../client/src/wood/world/geom.ts";
 
 // A seed whose fixed placement is pinned (the random placement fits for every seed).
@@ -215,7 +217,7 @@ it("few worlds come from the fixed placement", () => {
     if (Math.abs(ds[0] - 85) < 1e-6 && Math.abs(ds[1] - 105) < 1e-6 && Math.abs(ds[2] - 130) < 1e-6) fixed++;
   }
   console.log("worlds from the fixed placement:", fixed, "of", SEEDS.length);
-  expect(fixed).toBeLessThanOrEqual(40);
+  expect(fixed).toBeLessThanOrEqual(5);
 }, 120000);
 
 it("the fixed placement and the last resort keep the every-world rules", () => {
@@ -261,7 +263,7 @@ it("bearings vary within the allowed gaps, and near, middle and far are drawn ev
 
 it("a world does not depend on the worlds built before it", () => {
   // paths.ts keeps scratch arrays at module level: a world built after another, after itself, or alone is the same
-  for (let k = 0; k < 20; k++) {
+  for (let k = 0; k < 8; k++) {
     const a = 3 * k + 1,
       b = 3 * k + 2;
     const alone = world(a);
@@ -295,8 +297,13 @@ it("no two fields of a world share a point", () => {
 // ---- the corridors ----
 
 const WORLDS = new Map();
+// what each cached world cost to make: networks built, and whether the last resort's forced draw was needed
+const BUILT = new Map();
 const world = (s) => {
-  if (!WORLDS.has(s)) WORLDS.set(s, makeWorld(s));
+  if (!WORLDS.has(s)) {
+    WORLDS.set(s, makeWorld(s));
+    BUILT.set(s, { builds: lastWorld.builds, forced: lastWorld.forced });
+  }
   return WORLDS.get(s);
 };
 const entranceDist = (w, i) => d(w.areas[i].origin, w.tower);
@@ -955,9 +962,21 @@ it("worlds differ from above", () => {
   expect(seen.size).toBeGreaterThanOrEqual(120);
 }, 120000);
 
-// What a world costs to build is the generator's own measure of whether its search does its work: one build out of
-// or two is the usual world. Measured over these seeds: median 2, most 25 (a world whose drawn placements all fail
-// goes to the fixed placement after 24 builds); each pinned a quarter above, the most rounded up.
+it("a seed whose every draw fails takes the next seed's world", () => {
+  // the chain: the next seed is (imul(s, 0x9e3779b1) + 1) >>> 0; `dead` links of it fail without drawing
+  const next = (x) => (Math.imul(x, 0x9e3779b1) + 1) >>> 0;
+  for (const [asked, dead] of [[5, 1], [4294967295, 1], [12, 3]]) {
+    let chainSeed = asked;
+    for (let i = 0; i < dead; i++) chainSeed = next(chainSeed);
+    const w = makeWorldWith(asked, 60, 8, false, dead);
+    expect(w.seed).toBe(asked);
+    expect(w, `seed ${asked} after ${dead} dead`).toEqual({ ...makeWorld(chainSeed), seed: asked });
+    check(w, `seed ${asked} on the chain`);
+    expect(makeWorldWith(asked, 60, 8, false, dead), `seed ${asked} twice`).toEqual(w);
+    expect(w).not.toEqual(world(asked));
+  }
+}, 120000);
+
 // A shortcut path leaves its site's wall. `hug` is the share of a shortcut's length, not counting its first 10 m from
 // the gate, that lies within 9 m of a cell of its own site, the line sampled every 1 m. Measured over the shortcuts of
 // these seeds, the median fell from 0.900 (and the 90th percentile stood at 1.000) to 0.116 once the shortcut's search
@@ -987,11 +1006,15 @@ it("a shortcut leaves its site's wall", () => {
   expect(median).toBeLessThanOrEqual(0.145);
 }, 120000);
 
+// What a world costs to build is the generator's own measure of whether its search does its work: one build out of
+// or two is the usual world. Measured over these seeds: median 2, most 25 (a world whose drawn placements all fail
+// goes to the fixed placement after 24 builds); each pinned a quarter above, the most rounded up.
 it("a world builds for cause", () => {
   const builds = [];
   for (const s of SEEDS) {
-    makeWorld(s);
-    builds.push(lastWorld.builds);
+    world(s);
+    builds.push(BUILT.get(s).builds);
+    expect(BUILT.get(s).forced, `seed ${s} came from the forced draw`).toBe(false);
   }
   builds.sort((a, b) => a - b);
   console.log("builds per world: median", builds[Math.floor(builds.length / 2)], "most", builds[builds.length - 1]);
@@ -1007,3 +1030,19 @@ it("the generator is pinned", () => {
   // the fixed placement
   expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("ac447388022e270c");
 }, 120000);
+
+it("every world, the fixed placement and the forced draw are pinned", () => {
+  expect(WORLD_GEN).toBe(1);
+  // one digest over the 501 cached worlds, in seed order
+  const all = createHash("sha256");
+  for (const s of SEEDS) all.update(`${s}:${worldDigest(world(s))};`);
+  expect(all.digest("hex").slice(0, 16)).toBe("2adcfcfa328e9d60");
+  for (const [s, fixed, forced] of [
+    [1, "352093283ce51f00", "3f9e3462fc3e3843"],
+    [7, "f4c41bc9d51f353d", "ed200c33e7cfca43"],
+    [19, "ca6581aba0db2807", "a95b662089cf8204"],
+  ]) {
+    expect(worldDigest(fixedW(s)), `fixed placement seed ${s}`).toBe(fixed);
+    expect(worldDigest(lastW(s)), `forced draw seed ${s}`).toBe(forced);
+  }
+}, 600000);

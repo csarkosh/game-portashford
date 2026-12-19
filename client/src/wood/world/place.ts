@@ -1,6 +1,6 @@
 import { churchGround } from "../region.js";
 import type { Point, Solid } from "../region.js";
-import { at, cellCentre, copy, D, segDist } from "./geom.js";
+import { at, cellCentre, copy, cumOf, D, segDist } from "./geom.js";
 import { layoutArea } from "./layout.js";
 import { HALF, buildNetwork, built } from "./paths.js";
 import { searches } from "./route.js";
@@ -31,7 +31,6 @@ const BUILD_BUDGET = 24;
 // The three bands of a site's entrance distance from the tower: near, middle, far.
 const BAND_LO = [75, 95, 120],
   BAND_HI = [90, 115, 140];
-// Which site gets which band, six ways.
 // The gap triples allowed between the three bearings (a quarter turn or more each, at least two of them 5 or less).
 const GAP_TRIPLES: [number, number, number][] = [
   [4, 4, 8],
@@ -47,6 +46,7 @@ const GAP_TRIPLES: [number, number, number][] = [
   [5, 6, 5],
   [6, 5, 5],
 ];
+// Which site gets which band, six ways.
 const PERMS: [number, number, number][] = [
   [0, 1, 2],
   [0, 2, 1],
@@ -102,13 +102,6 @@ function chainOf(paths: Path[], site: number): Point[] {
       p.line.forEach((q, k) => {
         if (out.length === 0 || k > 0) out.push(copy(q));
       });
-  return out;
-}
-
-function cumOf(l: Point[]): number[] {
-  const out = [0];
-  for (let i = 1; i < l.length; i++)
-    out.push((out[i - 1] as number) + dist(l[i - 1] as Point, l[i] as Point));
   return out;
 }
 
@@ -320,11 +313,8 @@ function puzzleFor(next: () => number, theme: Theme): Puzzle {
 // What the last world cost to make: networks built, and searches run in them.
 export const lastWorld = { builds: 0, searches: 0, forced: false };
 
-// `forcedOnly` goes straight to the last resort's forced draw, which the other draws seldom or never reach (for tests).
-export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly = false): World {
-  const s = seed >>> 0;
-  built.count = 0;
-  searches.count = 0;
+// One seed's whole ladder of draws, or null when every draw of it fails. `dead` makes it fail without drawing (for tests).
+function drawWorld(s: number, tries: number, steps: number, forcedOnly: boolean, dead: boolean): World | null {
   lastWorld.forced = false;
   const barred = between(stream(s, KIND.barred), 0, 2) as 0 | 1 | 2;
   const layouts = THEMES.map((t, i) =>
@@ -335,9 +325,9 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
 
   let frames: Frame[] = [],
     net: Network | null = null;
-  const tryNetwork = (fr: Frame[], bearings: number[], salt: number, count: number, forced: boolean): void => {
+  const tryNetwork = (fr: Frame[], bearings: number[], salt: number, count: number, forced: boolean, relaxed = false): void => {
     const geo = fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
-    if (!areasFit(geo, glade)) return;
+    if (dead || !areasFit(geo, glade)) return;
     for (let q = 0; q < count && !net; q++) {
       const made = buildNetwork(
         geo,
@@ -347,6 +337,7 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
         forced,
         stream(s, KIND.dense, salt * 64 + q),
         salt >= 100,
+        relaxed,
       );
       if (made) {
         net = made;
@@ -383,18 +374,20 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
     // Last resort, valid for every layout. No cell lies toward the church past the entrance row (v >= 0), and a
     // layout has at most 9 cells joined from the entrance, so a cell centre lies within 8.5 cells (51 m) of the
     // origin. At 85, 105 and 130 m, a third of a turn or more apart, the areas clear each other (the nearest
-    // chord is 158 m, more than 2 * 51 + 15) and every cell clears the glade. The corridors are drawn on
+    // chord is 135 m, more than 2 * 51 + 15) and every cell clears the glade. The corridors are drawn on
     // streams of their own until one fits; the forced draw then keeps whatever corridors it found.
     const bearings = [0, 4, 8];
     const fr = bearings.map((b, i) => frameOf(b, FIXED_DISTANCES[i] as number));
     if (!forcedOnly) tryNetwork(fr, bearings, 200, 30, false);
     lastWorld.forced = !net;
     if (!net) tryNetwork(fr, bearings, 400, 60, true);
+    // and when even that finds nothing, a forced draw that needs neither four loops nor the required links
+    if (!net) tryNetwork(fr, bearings, 500, 60, true, true);
   }
   lastWorld.builds = built.count;
   lastWorld.searches = searches.count;
   const made = net as Network | null;
-  if (!made) throw new Error("no corridors fit");
+  if (!made) return null;
 
   const pz = stream(s, KIND.puzzle);
   const worldAreas = frames.map((f, i) => {
@@ -414,7 +407,7 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
     };
   }) as [Area, Area, Area];
   const gates: Gate[] = made.gates.map((p) => ({ at: p, half: GATE_HALF }));
-  const poles = polesFor(stream(s, KIND.trails), made, made.paths, worldAreas);
+  const poles = polesFor(stream(s, KIND.poles), made, made.paths, worldAreas);
   const trees = treesFor(stream(s, KIND.trees), made, poles);
   const marks = marksFor(stream(s, KIND.marks), made.paths);
 
@@ -460,8 +453,72 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
   };
 }
 
+// How many more seeds of the chain a world may be taken from when every draw of the asked seed fails.
+const CHAIN = 8;
+const nextSeed = (s: number): number => (Math.imul(s, 0x9e3779b1) + 1) >>> 0;
+
+// `forcedOnly` goes straight to the last resort's forced draw, which the other draws seldom or never reach (for tests).
+// `dead` is the number of leading seeds of the chain whose every draw is made to fail (for tests).
+export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly = false, dead = 0): World {
+  const asked = seed >>> 0;
+  built.count = 0;
+  searches.count = 0;
+  let s = asked;
+  for (let link = 0; link <= CHAIN; link++) {
+    const w = drawWorld(s, tries, steps, forcedOnly, link < dead);
+    if (w) {
+      // the world of the chain's seed, handed out under the seed that was asked for
+      w.seed = asked;
+      return w;
+    }
+    s = nextSeed(s);
+  }
+  // Unreachable in practice: the forced draw no longer needs a loop or a link, and fails only when a main path, the
+  // road or a shortcut-free layout cannot be drawn in 24 tries, which no one of the 501 tested seeds has come near;
+  // for all nine seeds of a chain to do so at once is not believed to happen.
+  throw new Error("no corridors fit");
+}
+
 export function makeWorld(seed: number): World {
   return makeWorldWith(seed, TRIES);
+}
+
+// The fields of each kind of object in a world, in the order the digest reads them (a table, so that no object's keys
+// are enumerated).
+const FIELDS: Record<string, string[]> = {
+  point: ["x", "z"],
+  solid: ["x", "z", "r"],
+  world: ["gen", "seed", "radius", "glade", "half", "tower", "wall", "gates", "start", "areas", "barred", "paths", "junctions", "marks", "poles", "trees"],
+  gate: ["at", "half"],
+  area: ["index", "theme", "origin", "ahead", "right", "cell", "layout", "barred", "tool", "puzzle"],
+  layout: ["cells", "main", "record", "tool", "locked", "shortcut"],
+  cell: ["u", "v", "role", "edges"],
+  sided: ["cell", "side"],
+  sluices: ["kind", "gates", "fault"],
+  winch: ["kind", "pawls", "fault", "turns"],
+  trace: ["kind", "runs", "line"],
+  path: ["id", "kind", "theme", "site", "line", "from", "to", "length"],
+  junction: ["id", "kind", "at", "r"],
+  mark: ["at", "path", "theme", "kind", "side"],
+};
+function keysOf(v: object): string[] {
+  const has = (k: string): boolean => k in v;
+  const kind = (v as { kind?: string }).kind;
+  let which: string | null = null;
+  if (has("gen")) which = "world";
+  else if (has("index")) which = "area";
+  else if (has("cells")) which = "layout";
+  else if (has("role")) which = "cell";
+  else if (kind === "sluices" || kind === "winch" || kind === "trace") which = kind;
+  else if (has("length")) which = "path";
+  else if (has("half")) which = "gate";
+  else if (has("path")) which = "mark";
+  else if (has("id")) which = "junction";
+  else if (has("side")) which = "sided";
+  else if (has("r")) which = "solid";
+  else if (has("x")) which = "point";
+  if (which === null) throw new Error("worldDigest: an object of no known kind");
+  return FIELDS[which] as string[];
 }
 
 // A short hash of every number in the world, rounded to 1e-6.
@@ -486,7 +543,7 @@ export function worldDigest(world: World): string {
       mix(v.length);
       for (const x of v) feed(x);
     } else if (v && typeof v === "object") {
-      for (const k of Object.keys(v)) {
+      for (const k of keysOf(v)) {
         feed(k);
         feed((v as Record<string, unknown>)[k]);
       }

@@ -1,12 +1,15 @@
 // The corridors of a world: winding, themed paths through the thicket, from the glade round the church to three far
-// sites, with braids, links, spurs, a shortcut at every site and the road in from the trailhead.
-// Everything is plain arithmetic on literal direction tables; one draw stream, bounded retries.
+// sites, with braids, links, spurs, a shortcut at every site (the forced draws may drop one) and the road in from the
+// trailhead.
+// Everything is plain arithmetic on literal direction tables; two draw streams (the paths, and the thicket's density),
+// bounded retries.
 import { churchGround } from "../region.js";
 import type { Point } from "../region.js";
 import {
   at,
   cellDist,
   copy,
+  cumOf,
   cutCorners,
   D,
   apart,
@@ -88,13 +91,6 @@ type St = {
   field: Field | null;
   wc: Float32Array | null;
 };
-
-function cumOf(line: Point[]): number[] {
-  const out = [0];
-  for (let i = 1; i < line.length; i++)
-    out.push((out[i - 1] as number) + dist(line[i - 1] as Point, line[i] as Point));
-  return out;
-}
 
 function join(parts: Point[][]): Point[] {
   const out: Point[] = [];
@@ -228,27 +224,27 @@ function fits(st: St, line: Point[], ends: { at: Point }[], self: number, mode: 
   for (let k = 0; k < dense.length; k++) {
     const p = dense[k] as Point;
     if (k > 0) run += dist(dense[k - 1] as Point, p);
-    if (!cellsOk(st, p, CLEAR + 0.06)) { return false; }
+    if (!cellsOk(st, p, CLEAR + 0.06)) return false;
     const dt = dist(p, st.tower);
     if (mode === "road") {
       if (dt < st.g + 0.3 && !st.glades.some((q) => dist(p, q) <= 1.5)) return false;
     } else if (mode === "main") {
       if (run > MAIN_LEAD + 0.5 ? dt < st.g + 10.3 : dt < st.g + 0.3 && !st.glades.some((q) => dist(p, q) <= 1.5)) return false;
-    } else if (dt < st.g + 8.3) { return false; }
+    } else if (dt < st.g + 8.3) return false;
     for (const sg of near(st, p)) {
       if (sg.acc === self) continue;
-      if (clash(p, sg, ends, st.recs[sg.acc] as Rec)) { return false; }
+      if (clash(p, sg, ends, st.recs[sg.acc] as Rec)) return false;
     }
     for (const d of st.discs) {
       if (d.accs.indexOf(self) >= 0) continue;
-      if (dist(p, d.at) < d.r + CLEAR + 0.1) { return false; }
+      if (dist(p, d.at) < d.r + CLEAR + 0.1) return false;
     }
   }
   for (const p of sampleLine(line, 0.1))
     if (!cellsOk(st, p, CLEAR + 0.06)) return false;
   const own = sampleLine(line, 1);
   for (let i = 0; i < own.length; i++)
-    for (let j = i + 26; j < own.length; j++) if (dist(own[i] as Point, own[j] as Point) < GAP + MARGIN) { return false; }
+    for (let j = i + 26; j < own.length; j++) if (dist(own[i] as Point, own[j] as Point) < GAP + MARGIN) return false;
   return true;
 }
 
@@ -454,9 +450,9 @@ function shortcutPrep(st: St, ai: number, clr: number, step: number, smooth: boo
     umax = 0,
     vmax = 0;
   for (const c of cells) {
-    umin = Math.min(umin, c.u * 6 - 3);
-    umax = Math.max(umax, c.u * 6 + 3);
-    vmax = Math.max(vmax, c.v * 6 + 6);
+    umin = Math.min(umin, c.u * area.cell - area.cell / 2);
+    umax = Math.max(umax, c.u * area.cell + area.cell / 2);
+    vmax = Math.max(vmax, c.v * area.cell + area.cell);
   }
   umin -= 42;
   umax += 42;
@@ -576,6 +572,7 @@ export function buildNetwork(
   forced = false,
   dense: () => number = () => 0.5,
   fine = false, // on a fixed placement, the shortcut's last grid (0.75 m) is tried too
+  relaxed = false, // the very last resort (implies `forced`): a world may have fewer than 4 loops and fewer links
 ): Network | null {
   built.count++;
   const tower: Point = { x: 0, z: 0 };
@@ -666,7 +663,7 @@ export function buildNetwork(
       const { free, anch } = braidSpots(st, m);
       // a few offset copies, then the search for the way, only between ports that are open
       const F0 = syncField(st);
-      const mask0 = openMask(st, F0, BRAID_M, -1, -1);
+      const mask0 = openMask(F0, BRAID_M, -1, -1);
       for (let t = 0; t < 40; t++) {
         const useA = anch.length > 0 && (free.length === 0 || next() < 0.8);
         const pool = useA ? anch : free;
@@ -702,8 +699,8 @@ export function buildNetwork(
   };
 
   // links between the sites: one search for each, the two close pairs first, then up to three more at other depths
-  const links = linkStage(st, mains, next, () => layBraids(2));
-  if (!links) return null;
+  const links = linkStage(st, mains, next, () => layBraids(2), relaxed);
+  if (links === null) return null;
 
   layBraids(wantBraids);
 
@@ -753,7 +750,6 @@ export function buildNetwork(
   }
 
   // a shortcut at every site, last, so that the search only runs on a network that has otherwise come out
-  const shorts: Rec[] = [];
   for (let i = 0; i < 3; i++) {
     const m = mains[i] as Rec;
     const J = st.scJ[i] as Point;
@@ -773,7 +769,7 @@ export function buildNetwork(
         const fk = addFork(st, m, via.vi);
         const ends = [{ at: via.line[0] as Point }, { at: via.line[via.line.length - 1] as Point }];
         if (fits(st, via.line, ends, -1) && chainOk(m)) {
-          shorts.push(accept(st, "shortcut", m.theme, i, via.line, sj[i] as number, fk.j));
+          accept(st, "shortcut", m.theme, i, via.line, sj[i] as number, fk.j);
           fk.sides.push(branchSide(m, via.vi, via.line.slice().reverse()));
           done = true;
         } else {
@@ -798,7 +794,7 @@ export function buildNetwork(
         if (line) {
           const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
           if (fits(st, line, ends, -1) && chainOk(m)) {
-            shorts.push(accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j));
+            accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j);
             fk.sides.push(branchSide(m, vi, line.slice().reverse()));
             done = true;
             continue;
@@ -814,8 +810,8 @@ export function buildNetwork(
     }
   }
 
-  const net = assemble(st, mains, gj, rj, glade, mouths, roadMouth);
-  if (loopsOf(net) < 4) return null;
+  const net = assemble(st, mains, glade, mouths, roadMouth);
+  if (!relaxed && loopsOf(net) < 4) return null;
   return net;
 }
 
@@ -888,6 +884,7 @@ const BIAS = 30; // the extra cost of a port that would not make a cross, when a
 let STILL_AREAS: Area[] | null = null,
   STILL_G = 0,
   STILL: Uint8Array | null = null;
+// How far each square lies from the tower.
 let TDIST: Float32Array | null = null;
 function towerDist(): Float32Array {
   if (TDIST) return TDIST;
@@ -986,21 +983,14 @@ function syncField(st: St): Field {
 // How dense the thicket is: values on a 15 m lattice, read bilinearly; a step costs its length times 1 + 3 * dense.
 const LATT = 15,
   LN = Math.floor((2 * GR) / LATT) + 2;
-// How far each square lies from the tower.
-const TOWERD = new Float32Array(NSQ);
-for (let i = 0; i < GCOUNT; i++)
-  for (let j = 0; j < GCOUNT; j++) {
-    const x = -GR + i * GSTEP,
-      z = -GR + j * GSTEP;
-    TOWERD[i * GCOUNT + j] = Math.sqrt(x * x + z * z);
-  }
 const LEAN = new Float32Array(NSQ);
 // The cost field for a link that is to lie deep (role 1) or shallow (role -1): ground nearer the tower than the glade
 // and DEEP_SPAN metres more costs more for a deep link, ground farther out for a shallow one, so that its route
 // bends outward or keeps in.
 function leaning(wc: Float32Array, glade: number, role: number): Float32Array {
+  const td = towerDist();
   for (let k = 0; k < NSQ; k++) {
-    const d = (TOWERD[k] as number) - glade;
+    const d = (td[k] as number) - glade;
     const pull = role > 0 ? (LEAN_DEEP - d) / LEAN_SPAN : (d - LEAN_SHALLOW) / LEAN_SPAN;
     LEAN[k] = (wc[k] as number) * (1 + LEAN_COST * Math.max(0, Math.min(1, pull)));
   }
@@ -1037,7 +1027,7 @@ function costField(dense: () => number): Float32Array {
 const MASK = new Uint8Array(NSQ);
 // The squares a branch may use: not ruled out, `GAP + m` from every path and a little more from every disc, and (when
 // a window is given) between its two distances from the tower.
-function openMask(st: St, F: Field, m: number, lo: number, hi: number): Uint8Array {
+function openMask(F: Field, m: number, lo: number, hi: number): Uint8Array {
   const td = towerDist();
   const tl = (GAP + m) * (GAP + m),
     tdisc = CLEAR + 0.1 + m * 0.5;
@@ -1046,13 +1036,10 @@ function openMask(st: St, F: Field, m: number, lo: number, hi: number): Uint8Arr
     if (ok && hi > 0) ok = (td[k] as number) >= lo && (td[k] as number) <= hi;
     MASK[k] = ok ? 1 : 0;
   }
-  void st;
   return MASK;
 }
 
-// The squares a branch leaving a path at vertex vi on side `side` may start from: the open ones 9.5 to 14 m from the
-// vertex, within 37 degrees of straight out from it (the stub there lies inside the junction's 12 m exemption, and the
-// square is far enough from every path), each with the extra cost of being further out.
+// A square a branch may start from, with the extra cost of being further out.
 type Spot = { k: number; off: number };
 // Does the straight way from a vertex of a main path to a square near it keep clear of the rest of that main path (all
 // but the stretch within the junction's exemption)? Where the main bends round the square it does not.
@@ -1072,6 +1059,9 @@ function reachable(m: Rec, sv: number, p: Point, ex: number, ez: number): boolea
   return true;
 }
 
+// The squares a branch leaving a path at vertex vi on side `side` may start from: the open ones 9.5 to 14 m from the
+// vertex, within 37 degrees of straight out from it (the stub there lies inside the junction's 12 m exemption, and the
+// square is far enough from every path).
 function portSquares(mask: Uint8Array, m: Rec, vi: number, side: number, outer = 14): Spot[] {
   const sv = m.cum[vi] as number;
   const p = m.line[vi] as Point,
@@ -1107,7 +1097,8 @@ const isBanned = (bans: Ban[], site: number, vi: number): boolean => bans.some((
 
 type LinkRec = { a: number; b: number; sa: number; sb: number; t: number; c: number }; // c: the clearing's distance from the tower
 
-function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void): number | null {
+// On the relaxed draw the two required links and the count of three are not required: a world may have fewer.
+function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void, relaxed: boolean): number | null {
   const done: LinkRec[] = [];
   // the two pairs of sites at most 5 sixteenths apart (the cosine between their directions above -0.55) must be linked;
   // the third pair is linked when a route is found
@@ -1190,8 +1181,7 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void):
   };
 
   // One link of the pair (a, b): searches from every usable port of a at once to the first usable port of b.
-  const one = (a: number, b: number, pref: boolean, optional: boolean): boolean => {
-    void optional;
+  const one = (a: number, b: number, pref: boolean): boolean => {
     const ma = mains[a] as Rec,
       mb = mains[b] as Rec;
     const role = roleNow();
@@ -1206,7 +1196,7 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void):
       let mask: Uint8Array = MASK;
       for (let attempt = 0; attempt < 5; attempt++) {
         if (maskMargin !== margin) {
-          mask = openMask(st, syncField(st), margin, band ? band[0] - 15 : -1, band ? band[1] + 30 : -1);
+          mask = openMask(syncField(st), margin, band ? band[0] - 15 : -1, band ? band[1] + 30 : -1);
           maskMargin = margin;
         }
         const crosses = crossCount(st);
@@ -1303,10 +1293,10 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void):
 
   // the pair whose mains reach deepest first, for the deep link
   required.sort((p, q) => highOf(q[0], q[1]) * cosHalf(q[0], q[1]) - highOf(p[0], p[1]) * cosHalf(p[0], p[1]) || p[0] - q[0] || p[1] - q[1]);
-  for (const [a, b] of required) if (!one(a, b, next() < 0.75, false)) return null;
+  for (const [a, b] of required) if (!one(a, b, next() < 0.75) && !relaxed) return null;
   const [fa0, fb0] = pairs[2] as [number, number];
   // the far pair, when it is not across the tower from itself (a link round the glade could not keep to 180 m)
-  const third = cosOf([fa0, fb0]) > -0.8 && one(fa0, fb0, next() < 0.75, true);
+  const third = cosOf([fa0, fb0]) > -0.8 && one(fa0, fb0, next() < 0.75);
   // the first two braids are laid when the extras have come within `braidAt` of the wanted count, or when they end, so
   // that the extras do not take every place a braid could leave from
   let braided = false;
@@ -1321,16 +1311,14 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void):
     if (done.length >= want - braidAt) braidOnce();
     const k = (start + r) % rota.length;
     const [a, b] = rota[k] as [number, number];
-    if (!one(a, b, next() < 0.7, true)) {
+    if (!one(a, b, next() < 0.7)) {
       rota.splice(k, 1);
     }
   }
   braidOnce();
-  return done.length >= 3 ? done.length : null;
+  return relaxed || done.length >= 3 ? done.length : null;
 }
 
-// The way from a site's shortcut gateway to a main path of its own: from the open squares round the gateway to the
-// first usable port on that main, or null.
 // A shortcut costs more to run near its own site's cells, so that it leaves the wall rather than keeping to it: the cost
 // of a metre of ground is raised by WALL_COST at the wall, falling off evenly to nothing at WALL_REACH m from the cells.
 const WALL_REACH = 14;
@@ -1352,9 +1340,11 @@ function awayFromWall(wc: Float32Array, area: Area): Float32Array {
   return WALLED;
 }
 
+// The way from a site's shortcut gateway to a main path of its own: from the open squares round the gateway to the
+// first usable port on that main, or null.
 function shortcutVia(st: St, i: number, m: Rec, margin: number, bans: Ban[]): { line: Point[]; vi: number } | null {
   const F = syncField(st);
-  const mask = openMask(st, F, margin, -1, -1);
+  const mask = openMask(F, margin, -1, -1);
   const J = st.scJ[i] as Point;
   const starts: { k: number; off: number; id: number }[] = [];
   const ci = cellOf(J.x),
@@ -1427,7 +1417,7 @@ function braidSpots(st: St, m: Rec): { free: BraidSpot[]; anch: BraidSpot[] } {
 // A braid by search: from the port at vertex i1 on one side of a main to the port at i2 on the same side.
 function braidVia(st: St, m: Rec, i1: number, i2: number, side: number): Point[] | null {
   const F = syncField(st);
-  const mask = openMask(st, F, BRAID_M, -1, -1);
+  const mask = openMask(F, BRAID_M, -1, -1);
   const s1 = portSquares(mask, m, i1, side, BRAID_OUT),
     s2 = portSquares(mask, m, i2, side, BRAID_OUT);
   if (s1.length === 0 || s2.length === 0) return null;
@@ -1446,8 +1436,6 @@ export function loopsOf(net: { paths: Path[]; junctions: Junction[] }): number {
 function assemble(
   st: St,
   mains: Rec[],
-  _gj: number[],
-  _rj: number,
   glade: number,
   mouths: number[],
   roadMouth: number,

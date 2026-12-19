@@ -1,7 +1,7 @@
 // Top-down maps of generated worlds, as plain SVG text (string building only).
 // Orientation: world x to the right, world z down the page, the church tower at the centre.
 // Everything is drawn in pixels of the map's own square; `px` converts metres.
-import { cellCentre } from "./place.js";
+import { cellCentre, GATE_HALF } from "./geom.js";
 import type { Area, Edge, PathKind, PathTheme, Role, World } from "./types.js";
 
 const THICKET = "#0d1812";
@@ -113,7 +113,7 @@ function legendRows(): { swatch: (x: number, y: number, s: number) => string; la
   rows.push({ label: "main path (dark line)", swatch: (x, y, s) => strip("#9a9a9a", centre(x, y, s, "#0b0f0d", "", 0.12))(x, y, s) });
   rows.push({ label: "braid (dashed)", swatch: (x, y, s) => strip("#9a9a9a", centre(x, y, s, "#fff", `stroke-dasharray="${n(s * 0.3)} ${n(s * 0.2)}"`, 0.12))(x, y, s) });
   rows.push({ label: "link (dotted)", swatch: (x, y, s) => strip("#9a9a9a", centre(x, y, s, "#fff", `stroke-dasharray="${n(s * 0.08)} ${n(s * 0.16)}" stroke-linecap="round"`, 0.14))(x, y, s) });
-  rows.push({ label: "spur (narrow, dead end)", swatch: (x, y, s) => strip("#9a9a9a", "", 0.28)(x, y, s) });
+  rows.push({ label: "spur (dead end)", swatch: (x, y, s) => strip("#9a9a9a", "")(x, y, s) });
   rows.push({ label: "shortcut (cyan dashes)", swatch: (x, y, s) => strip("#9a9a9a", centre(x, y, s, SHORTCUT, `stroke-dasharray="${n(s * 0.22)} ${n(s * 0.14)}"`, 0.14))(x, y, s) });
   rows.push({ label: "glade", swatch: (x, y, s) => `<rect x="${n(x)}" y="${n(y - s * 0.8)}" width="${n(s)}" height="${n(s * 0.8)}" fill="${GLADE}"/>` });
   rows.push({ label: "thicket (no way through)", swatch: (x, y, s) => `<rect x="${n(x)}" y="${n(y - s * 0.8)}" width="${n(s)}" height="${n(s * 0.8)}" fill="${THICKET}" stroke="#2c4a37" stroke-width="${n(s * 0.06)}"/>` });
@@ -342,8 +342,7 @@ function worldBody(world: World, size: number, uid: string, view = mapView(world
   const wide = Math.max(2.2, 2 * world.half * scale);
   const line = (p: { line: { x: number; z: number }[] }): string => p.line.map(pt).join(" ");
   for (const p of world.paths) {
-    const w = p.kind === "spur" ? wide * 0.72 : wide;
-    out += `<polyline class="path" points="${line(p)}" fill="none" stroke="${THEME_COLOUR[p.theme]}" stroke-width="${n(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    out += `<polyline class="path" points="${line(p)}" fill="none" stroke="${THEME_COLOUR[p.theme]}" stroke-width="${n(wide)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
   const centre: Record<PathKind, string> = {
     main: `stroke="#0b0f0d" stroke-width="${n(Math.max(0.8, wide * 0.2))}"`,
@@ -414,12 +413,14 @@ function worldBody(world: World, size: number, uid: string, view = mapView(world
         else if (kind === "open")
           out += `<line ${full} stroke="${WALL}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="1 3"/>`;
         else {
-          // a gap with a coloured bar across its middle part
+          // a gap with a coloured bar across the gateway the walk has: GATE_HALF either side of the edge's middle
           const colour = kind === "locked" ? LOCKED : kind === "shortcut" ? SHORTCUT : ENTRANCE;
-          const bx1 = x1 + (x2 - x1) * 0.2,
-            by1 = y1 + (y2 - y1) * 0.2,
-            bx2 = x1 + (x2 - x1) * 0.8,
-            by2 = y1 + (y2 - y1) * 0.8;
+          const f0 = 0.5 - GATE_HALF / area.cell,
+            f1 = 0.5 + GATE_HALF / area.cell;
+          const bx1 = x1 + (x2 - x1) * f0,
+            by1 = y1 + (y2 - y1) * f0,
+            bx2 = x1 + (x2 - x1) * f1,
+            by2 = y1 + (y2 - y1) * f1;
           out += `<line ${full} stroke="${WALL}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="1 3"/>`;
           out += `<line x1="${n(bx1)}" y1="${n(by1)}" x2="${n(bx2)}" y2="${n(by2)}" stroke="${colour}" stroke-width="${n(w * 2.4)}" stroke-linecap="butt"/>`;
         }

@@ -1,5 +1,6 @@
 import type { Point, Solid } from "../region.js";
 import { cellCentre } from "./place.js";
+import { GATE_HALF } from "./geom.js";
 import { dist } from "./rand.js";
 import { groundAt, groundDepth, groundPull, groundReach, makeGround } from "./ground.js";
 import type { Ground } from "./ground.js";
@@ -7,8 +8,7 @@ import type { Area, World } from "./types.js";
 
 export type Doors = { gates: number; done: number };
 
-// Half the width of the gateway in an entrance, locked or shortcut edge.
-export const GATE_HALF = 1.2;
+export { GATE_HALF };
 // Radius of a telephone pole as a solid.
 export const POLE_R = 0.15;
 // How far every leg of a route keeps from every wall, tree and pole.
