@@ -40,6 +40,7 @@ import { installChrome } from "../game/chrome.js";
 import { loadingScreens } from "../mini/loading.js";
 import { fadeTitle, installTitleLayout, titlePanels } from "../mini/titleLayout.js";
 import { report, titleEvents } from "../mini/events.js";
+import { fadeTitleIn, ghostParty } from "../mini/handBack.js";
 import "../mini/screens.css";
 import "./wood.css";
 import "./hud.css";
@@ -234,7 +235,7 @@ setSettingsExtra((target, back, place) => {
 });
 const pauseUi = createPauseMenu(pauseHost, {
   onResume: () => engage(yaw, pitch),
-  onExit: () => { report("quit"); title(); },
+  onExit: () => { report("quit"); title(() => undefined); },
   settings: {
     saved: () => graphics.choice,
     view: (choice, applying) => graphicsView("pause", choice, applying),
@@ -300,7 +301,10 @@ function detach() {
   sound?.dispose();
   sound = undefined;
 }
-function title() {
+/** The title. `back`, when it is come back to (from the loading screen or the pause menu's Exit): it fades up over
+ * the picture, and `back` is called once it is up, to end what was under it (`mini/handBack.ts`). */
+function title(back?: () => void) {
+  const unghost = back ? ghostParty() : () => undefined;
   lobby.dispose();
   lobby = mountLobby();
   paused = false;
@@ -313,6 +317,7 @@ function title() {
   cancelTitleFade = undefined;
   showTitlePanel("home");
   menu.hidden = false;
+  if (back) fadeTitleIn(menu, () => { back(); unghost(); });
   thanks.hidden = true;
   hud.hidden = true;
   veil.style.opacity = "0";
@@ -703,9 +708,8 @@ function loadWood() {
   const opening = loader.open({
     graphicsTotal: graphicsJobs,
     back: () => {
-      opening.end();
       active = undefined;
-      title();
+      title(() => opening.end());
       start.focus();
     },
   });
