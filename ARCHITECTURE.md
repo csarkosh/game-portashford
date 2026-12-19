@@ -1756,6 +1756,8 @@ In a car there is no arm (the hands are on the wheel), and the switch shows the 
 
 The engine owns the pause state, input and focus. Its Settings extension adds Language and calls `game/pause.ts` on the pause page. The options scroll in their own pane while Apply and Back stay in a separate row. Settings takes the whole view and hides the map and roster until the player goes back.
 
+Nothing of play is in front of the pause menu, in any game. The engine stacks the menu at 18, and some layers of play stack at or over that to do their work (a scare's picture, the mine's thought line and dawn, the cold open's title card and its words). `PLAY_LAYERS` in `game/pause.ts` lists them, and the pause style puts them at 17 for as long as the menu is open. The menu's ground lets the world show through, so words under it would still be read across its buttons: `PLAY_WORDS` lists every line of play's words (thoughts, captions, the prompt, the flash, an episode's own), and they are not shown while the menu is open. A new layer of play stacks under 18 or joins the first list; a new line of words joins the second.
+
 `phoneShape.ts` places the map beside the actions in landscape and below them on narrow upright screens. `minimap.ts` updates the layout and canvas on viewport changes without reopening the map. `phoneScreen.ts` shows the game clock, route, zoom and centring controls, and the nearest place. Tap the Places handle or drag it up to see destinations. Long lists scroll within the map. The map and menu honour reduced motion.
 
 ### The party

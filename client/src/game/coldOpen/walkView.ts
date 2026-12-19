@@ -153,6 +153,8 @@ export class WalkView {
     this.music = new HomeMusic(score);
     if (typeof document === "undefined") return;
     const root = this.root = document.createElement("div");
+    // Stacked at the pause menu's level: `play-layer` puts it under the menu while that is open (`game/pause.ts`).
+    root.className = "play-layer";
     root.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:18;color:#fff7de;text-shadow:0 1px 4px black,0 0 9px #000;font:500 clamp(13px,1.5vw,16px)/1.4 system-ui;text-align:center";
     const halo = this.halo = document.createElement("div");
     halo.style.cssText = "position:absolute;inset:0;transition:opacity .32s;opacity:0";
