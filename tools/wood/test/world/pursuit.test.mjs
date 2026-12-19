@@ -7,6 +7,7 @@ const SEEDS = [1, 7, 19, 250];
 const DT = 1 / 60;
 const HUNT = 40;
 const SHUT = { gates: 0, done: 0 };
+// every door open: gates bit k is the k-th lock of the barred site (two of them), done bit i is site i mended (three)
 const OPEN = { gates: 3, done: 7 };
 const R = 0.29;
 const dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);

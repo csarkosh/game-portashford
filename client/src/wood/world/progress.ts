@@ -2,15 +2,15 @@ import type { Point } from "../region.js";
 import { cellCentre } from "./place.js";
 import { dist } from "./rand.js";
 import type { Area, Puzzle, World } from "./types.js";
-import { constrain, type Doors } from "./walk.js";
+import { constrain, onGround, type Doors } from "./walk.js";
 import * as W from "./words.js";
 
 export type Progress = {
   read: boolean; // the dead phone has been lifted
   stages: [number, number, number]; // per area: work steps done, then the splice
-  gates: number; // a bit per locked edge
-  tools: number; // a bit per ToolId
-  records: number; // a bit per area
+  gates: number; // bit k: the k-th entry of the barred site's `layout.locked` is open (the same bits as `Doors.gates`)
+  tools: number; // bit k: tool k (ToolId k, the tool of the k-th open site) is held; tool k opens lock k
+  records: number; // bit i: the record of site i (`area.index`) has been read
   last: number; // the area mended most recently, -1 before any
 };
 export type Action = {
@@ -82,7 +82,9 @@ function sideDir(area: Area, side: number): Point {
   return { x: -r.x, z: -r.z };
 }
 
+// (`constrain` leaves a point off the ground where it is, so the ground is asked for as well.)
 const isFree = (world: World, p: Point): boolean => {
+  if (!onGround(world, p, CLEAR)) return false;
   const q = constrain(world, SHUT, p, p, CLEAR);
   return q.x === p.x && q.z === p.z;
 };

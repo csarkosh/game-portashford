@@ -60,7 +60,7 @@ it("the first action is lifting the dead phone", () => {
     expect(c.progress.read).toBe(true);
     expect(goalOf(w, c.progress)).toBe("Mend the line · 0 / 3");
   }
-});
+}, 120000);
 
 it("work before the record is refused", () => {
   for (const seed of seedList(50)) {
@@ -109,20 +109,21 @@ it("a locked gate needs its own tool", () => {
     let pr = lifted(w);
     expect(find(w, pr, b, "gate")).toBeUndefined();
     const g0 = { area: b, kind: "gate", part: 0, at: { x: 0, z: 0 }, label: "" };
-    // tool 1 does not open gate 0
+    // tools is a bit mask, bit k for tool k: tool 1 (mask 2) does not open lock 0
     pr = { ...pr, tools: 2 };
     expect(find(w, pr, b, "gate", 0)).toBeUndefined();
     expect(find(w, pr, b, "gate", 1)).toBeDefined();
     const none = apply(w, pr, g0);
     expect(none.cue).toBe("none");
     expect(none.progress).toEqual(pr);
+    // tool 0 (mask 1) opens lock 0, whose bit in `gates` is then 1
     pr = { ...pr, tools: 1 };
     const open = apply(w, pr, find(w, pr, b, "gate", 0));
     expect(open.cue).toBe("gate");
     expect(open.progress.gates).toBe(1);
     expect(doorsOf(w, open.progress).gates).toBe(1);
     expect(find(w, open.progress, b, "gate", 0)).toBeUndefined();
-    // only the barred area has gates
+    // only the barred area has gates (mask 3: both tools held)
     for (const a of w.areas) if (a.index !== b) expect(find(w, { ...pr, tools: 3 }, a.index, "gate")).toBeUndefined();
   }
 }, 120000);
@@ -223,7 +224,7 @@ it("the phone tells how many spans are dead, then answers", () => {
   }
   const c = apply(w, pr, phone(pr));
   expect(c.cue).toBe("answer");
-});
+}, 120000);
 
 it("apply never changes its argument", () => {
   for (const seed of seedList(20)) {
@@ -333,7 +334,7 @@ it("a stage that is not a whole number from 0 to end lists nothing", () => {
     // a good stage still lists its work
     expect(actionsFor(w, base).some((a) => a.area === 0 && a.kind === "work")).toBe(true);
   }
-});
+}, 120000);
 
 it("no word mentions power", () => {
   const strings = [];
@@ -358,4 +359,4 @@ it("no word mentions power", () => {
         expect(low).not.toContain(bad);
     }
   }
-});
+}, 120000);

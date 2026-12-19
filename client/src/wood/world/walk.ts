@@ -6,6 +6,9 @@ import { groundAt, groundDepth, groundPull, groundReach, makeGround } from "./gr
 import type { Ground } from "./ground.js";
 import type { Area, World } from "./types.js";
 
+// Which doors stand open, as two bit sets.
+//  - gates: bit k is the k-th entry of the barred site's `layout.locked` (0 or 2 entries); set when that lock is open.
+//  - done: bit i is the site `area.index` i; set when that site is mended, which opens its shortcut gateway.
 export type Doors = { gates: number; done: number };
 
 export { GATE_HALF };
@@ -1195,23 +1198,32 @@ function awayFrom(
 
 // A route is the shortest way over a graph of the paths (every vertex of every centre line, joined along it and
 // across each junction), the church gates, the glade (a lattice, and straight legs between its hubs) and each area's
-// cells and gateways, and it is something a body can walk. Every leg of it stays on the ground shrunk by ROUTE_R (the
-// first and last only as far in as their end point itself stands) and keeps ROUTE_R from every solid
-// wall part (the shut gateway spans included), the church wall's solid part, every tree and every pole (their
-// radii added), measured from the leg as a segment, so a walker of radius 0.29 that heads for each waypoint in
-// turn in straight steps reaches the end. The first and last legs only ask the smaller of ROUTE_R and the
-// clearance their end point itself has (less 1e-6), so a point pressed against a wall may leave it.
-// An end point closer than that to a wall or a trunk, or that sees no node at that clearance, first steps off:
-// straight away from what presses on it, by the least that gives ROUTE_R (at most 1 m), and that point is the
-// route's first waypoint (or the last before `to`), from where it joins the graph at full clearance.
-// Between any two free points (on the ground, and those `constrain` returns unchanged) that walls, shut gateways
-// and the thicket do not separate, a route exists and a 0.29 m body can walk it; [] means only that the doors as they are leave no way.
-// A point boxed in by trunks with no room for ROUTE_R is led out with BODY (0.291 m) clear on that stretch.
-// An end point inside a solid (a pole on a cell centre) is not a free point: the route still ends at `to`, but
-// its last leg is not walkable, and that is the caller's business. An end point in the thicket has no way: [].
-// The route is pulled taut at both ends (a leading waypoint a body can walk past is dropped), so a body at a church gate
-// is never sent out through it only to come back in. `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and
-// poles ignored. A route's waypoints leave out `from` and end at `to`.
+// cells and gateways, and it is something a body can walk.
+//
+// What it returns: the waypoints leave out `from` and end at `to`, or are [].
+//  - []: a sealed site under the given doors (no way through the shut gateways), or an end point off the ground at
+//    radius 0 (so also from == to in the thicket).
+//  - [to]: a direct leg, including from == to on the ground and any `to` within 0.01 m of `from`.
+//  - Never begins where the body stands.
+// What every leg keeps: shut gateway spans are walls for every leg, and a leg crosses an open gateway only through the
+// gateway's own node. Every leg keeps ROUTE_R from walls, shut spans, the church wall's solid part, and every tree, post
+// and pole (their radii added), measured from the leg as a segment, and stays on the ground shrunk by the shallower of
+// its two ends' depth, at most ROUTE_R. So a walker of radius 0.29 that heads for each waypoint in turn in straight
+// steps reaches the end.
+// A pressing end point (one whose clearance is below ROUTE_R, less 1e-6) relaxes its leg: the whole leg keeps the
+// smaller of the two ends' own clearances, and everything farther than TAIL (1.5 m) from a pressing end keeps ROUTE_R.
+// An end point closer than that to a wall or a trunk, or that sees no node at that clearance, first steps off: straight
+// away from what presses on it, by the least that gives ROUTE_R (at most 1 m), and that point is the route's first
+// waypoint (or the last before `to`), from where it joins the graph at full clearance.
+// A stretch led out of a trunk pocket by `escape` keeps BODY (0.290001 m) from everything and ignores the ground.
+// Between any two free points (on the ground, and those `constrain` returns unchanged) that walls, shut gateways and
+// the thicket do not separate, a route exists.
+// An end point inside a solid (a pole on a cell centre) is not a free point: the route still ends at `to`, and the
+// last leg is the caller's problem.
+// The route is pulled taut at both ends (a leading waypoint a body can walk past is dropped), so a body at a church
+// gate is never sent out through it only to come back in. Opening a door is not guaranteed to shorten a route.
+// `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and poles
+// ignored.
 export function route(
   world: World,
   doors: Doors,
@@ -1229,7 +1241,8 @@ export function route(
     Math.min(ROUTE_R, pointClear(world, c, doors, true, p.x, p.z) - 1e-6);
   const cf = own(from),
     ct = own(to);
-  // How far in from the edge of the ground a point stands, up to ROUTE_R (less 1e-6): what a leg that ends there asks.
+  // How far in from the edge of the ground a point stands, up to ROUTE_R (less 1e-6). A leg stays on the ground shrunk
+  // by the shallower of its two ends' depth.
   const deep = (p: Point) =>
     Math.min(ROUTE_R, groundDepth(c.ground, world, p.x, p.z) - 1e-6);
   const leg = (
@@ -1242,8 +1255,9 @@ export function route(
     wallsOk(world, c, doors, true, a.x, a.z, b.x, b.z, clr) &&
     solidsOk(c, a.x, a.z, b.x, b.z, clr, null) &&
     groundReach(c.ground, world, a.x, a.z, b.x, b.z, gr, null) >= 1;
-  // A leg between two points whose own clearances are ca and cb. Where an end point presses on a wall or sits in a
-  // solid, only the last TAIL metres at that end are relaxed to its clearance; the rest keeps ROUTE_R.
+  // A leg between two points whose own clearances are ca and cb. The whole leg is first tested at the smaller of the two;
+  // then, where an end point presses on a wall or sits in a solid, everything farther than TAIL metres from that end is
+  // tested again at ROUTE_R.
   const TAIL = 1.5;
   const leg2 = (a: Point, b: Point, ca: number, cb: number): boolean => {
     if (!leg(a, b, Math.min(ca, cb))) return false;
@@ -1258,7 +1272,7 @@ export function route(
     return leg(m1, m2, ROUTE_R);
   };
   if (leg2(from, to, cf, ct)) return [{ x: to.x, z: to.z }];
-  // Every node within reach that a point can walk to, so that opening a door can only ever shorten a route.
+  // Every node within reach that a point can walk to, so that a door that opens adds ways (a route is not guaranteed shorter once pulled taut).
   const joinsOf = (e: Point, clr: number): number[] => {
     const out: number[] = [];
     for (let i = 0; i < n; i++) {

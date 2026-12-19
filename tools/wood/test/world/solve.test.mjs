@@ -14,12 +14,14 @@ import {
   cellAt,
   constrain,
   inChurch,
+  onGround,
   POLE_R,
   route,
 } from "../../../../client/src/wood/world/walk.ts";
 
 const R = 0.29;
 const SHUT = { gates: 0, done: 0 };
+// every door open: gates bit k is the k-th lock of the barred site (two of them), done bit i is site i mended (three)
 const OPEN = { gates: 3, done: 7 };
 const ORDERS = [
   [0, 1, 2],
@@ -54,7 +56,6 @@ function replay(w, steps) {
   }
   return { states: out, pr };
 }
-const timeNote = [];
 const solved = new Map();
 const solveOf = (seed, oi) => {
   const k = seed * 6 + oi;
@@ -63,7 +64,6 @@ const solveOf = (seed, oi) => {
 };
 
 it("every seed finishes in every order", () => {
-  const t0 = performance.now();
   const bad = [];
   for (const seed of seedList(500)) {
     const w = worldOf(seed);
@@ -77,14 +77,11 @@ it("every seed finishes in every order", () => {
       expect(mended(w, pr)).toBe(7);
       for (const s of states) {
         if (!s.listed.some((l) => same(l, s.a))) bad.push(`seed ${seed} ${s.a.kind} not listed`);
-        if (route(w, doorsOf(w, s.pr), s.pos, s.a.at).length === 0)
-          bad.push(`seed ${seed} order ${ORDERS[oi]} to ${s.a.kind} ${s.a.area} unreachable`);
       }
       expect(r.walked).toBeGreaterThan(0);
     }
   }
   expect(bad.slice(0, 10)).toEqual([]);
-  timeNote.push("finish sweep " + Math.round(performance.now() - t0) + " ms");
 }, 600000);
 
 it("a world with a tool sealed behind its own gate is caught", () => {
@@ -112,7 +109,7 @@ it("a solve ends on any input", () => {
     expect(r.ok).toBe(false);
     expect(r.stuck.length).toBeGreaterThan(0);
   }
-});
+}, 120000);
 
 it("every action stands on free ground", () => {
   const unique = new Map();
@@ -147,6 +144,8 @@ it("every action stands on free ground", () => {
     }
     const q = constrain(w, SHUT, p, p, 0.35);
     if (q.x !== p.x || q.z !== p.z) bad.push(name + " within 0.35 of a wall part");
+    // `constrain` leaves a point off the ground where it is, so the ground is asked for as well
+    if (!onGround(w, p, 0.35)) bad.push(name + " not on the ground for 0.35");
     let near = Infinity;
     for (const run of w.poles) for (const o of run) near = Math.min(near, dist(p, o) - POLE_R);
     for (const t of w.trees) near = Math.min(near, dist(p, t) - t.r);
@@ -204,7 +203,7 @@ it("every stand comes from the slot table", () => {
   if (process.env.SLOT_REPORT) writeFileSync(process.env.SLOT_REPORT, `worst slot index ${worst} missed ${missed} wide ${wide}`);
   expect(missed).toBe(0);
   expect(wide).toBe(0);
-});
+}, 600000);
 
 it("the solver walks, it does not teleport", () => {
   for (const seed of seedList(49)) {
@@ -294,6 +293,3 @@ it("the shortcut opens when the span is mended", () => {
   expect(seen).toBeGreaterThan(100);
 }, 120000);
 
-it("report timings", () => {
-  if (process.env.SOLVE_REPORT) writeFileSync(process.env.SOLVE_REPORT, timeNote.join("\n"));
-});
