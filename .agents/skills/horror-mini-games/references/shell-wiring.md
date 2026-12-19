@@ -128,6 +128,31 @@ television with a PS5 controller and nothing else in reach.
 - **Check it with the diagnostics panel**: `?paddebug=1` on any episode shows the controller the page sees, whether
   play has the controls, whether the browser took the press as leave to start sound, and the device's channel count.
 
+## One layout in every episode
+
+Every episode puts the same pieces in the same places, so a player who has played one knows where everything is in the
+next (the owner's ruling, 2026-12-18: "All my mini horror games should have common layouts, buttons, etc so it's
+familiar to the player").
+
+| Piece | Where, in every episode |
+| --- | --- |
+| The party box (invite, names) | The bottom right corner, on the title, the loading screen and its "Click to start": one size (16rem wide at most, a third of the height at most) and one look on all three. In play it becomes the shell's roster. |
+| "Buy me tokens" | The top right of the title. |
+| Back, on the loading screen | The top left. |
+| The mute button | The top left, under Back while the loading screen is up. |
+| The loading screen's progress lines | The bottom left. On a screen narrower than 720px they stand above the party box, by its height (`--party-height`, written by `lobby.ts`). |
+| "Click to start" | The middle of the screen. |
+| Sprint and posture | The bottom left on a desktop; on touch, the posture control just above the movement stick. |
+
+- Where a piece stands is set once, in the shared code (`client/src/mini/titleLayout.ts`, `screens.css`,
+  `carousel.css`, `client/src/game/landing.ts`, the engine). An episode's stylesheet (`ascent/screens.css`,
+  `wood/wood.css`) sets colours and pictures only.
+- A rule keyed on a state of the screen (`body.opening-up` while loading, `.db-hud` in play) changes a piece's look,
+  never its place. The party box sat at the top right through every episode's loading because one such rule moved it;
+  `client/test/mini/partyCorner.test.ts` now fails on any rule that does.
+- Check it by measuring: a piece's rectangle on the title, the loading screen and "Click to start" is the same in each
+  episode, and the same across episodes, on a desktop and on a phone in portrait.
+
 ## The pause menu is in front
 
 Nothing of play is ever in front of the pause menu, in any game (the owner's ruling, 2026-12-18).

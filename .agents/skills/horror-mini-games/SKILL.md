@@ -35,6 +35,11 @@ Violating the letter of these is violating their spirit.
 3. **Call it, do not copy it.** Every piece in the wiring table is called from where it lives. Do not write markup or CSS
    that imitates a shared screen. If a shared piece lacks something the episode needs, change the shared piece for every
    episode and say so.
+   **One layout in every episode** (the owner's ruling, 2026-12-18), so the player is at home in each one: the same
+   buttons, in the same places, at the same sizes, on every screen of every episode. An episode's own styles change its
+   colours and pictures (the `--episode-*` variables, its films), never where a shared piece stands or how big it is.
+   The places are listed in [the shell's wiring](references/shell-wiring.md#one-layout-in-every-episode); one that is
+   wrong is fixed in the shared code, for every episode at once.
 4. **`client/src/wood/` is not a model, and it is on its way out.** Read The Red Hunt for its ideas (the bell's two
    worlds, the crowds, the dialogue file). Never copy its `main.ts`, `index.html`, `hud.css`, `controls.ts` or
    `vite.wood.config.ts`. Work on The Red Hunt itself follows from what the work touches:
@@ -61,7 +66,8 @@ Violating the letter of these is violating their spirit.
 
 **Stop and go back to rule 1 if you are about to:** run `npm install` for a library, create a `.html` or `vite.*.config.ts`
 file, import `three`, call `createPauseMenu`, `createInputSampler` or `createTouchModel` from episode code, write
-`document.getElementById("pause")`, or add a `hud.css` or `controls.ts` to an episode folder.
+`document.getElementById("pause")`, add a `hud.css` or `controls.ts` to an episode folder, or set where a shared piece
+stands (`top`, `right`, `bottom`, `left`, `inset`, a width) in an episode's own stylesheet.
 
 ## Start here
 
@@ -102,6 +108,7 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | Languages | `useLanguage`, `setWords(tr)`, `renderLanguageChoice`, `tr()` on every string | `client/src/i18n/` |
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |
 | Two players by invite link | `lobbyFor`, `connect`, `readyRoom` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts` |
+| The party box in the bottom right corner on the title and through loading | nothing: `lobbyFor` places it, and no episode style moves it | `client/src/mini/lobby.ts`, `titleLayout.ts` |
 | Analytics | `report`, `titleEvents`, `shellEvents`, `membership` | `client/src/mini/events.ts` |
 | Audio output setting, and sound mixed for the device chosen | `enableOutput`, `renderAudioSettings`; `createMix`, or `createStage` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `deviceMix.ts` |
 

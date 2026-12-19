@@ -17,6 +17,9 @@ more.
       units, and no other bar.
 - [ ] Title, loading, settings and pause match Port Ashford's layout and inputs, and every move between them is smooth.
       No unstyled page flashes when arriving from the carousel.
+- [ ] Every shared piece is where it is in the other episodes ([the places](shell-wiring.md#one-layout-in-every-episode)):
+      the party box bottom right, "Buy me tokens" top right, Back and mute top left, the loading lines bottom left,
+      "Click to start" in the middle, sprint and posture bottom left. The episode's own styles set no place or size.
 - [ ] Carousel chevrons (and swipe on a phone) move between episodes with the slide transition; the party stays
       connected across the move.
 - [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
@@ -48,8 +51,9 @@ more.
 - [ ] The layout varies by seed, so a replay feels like a different world, and every layout has a fair route.
 - [ ] Ambient music for the calm state and for the threat, blending into each other as the state changes.
 - [ ] Footsteps for every surface the player can walk on.
-- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play. On the loading
-      screen the party box looks as it does on the title and is in the same place.
+- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play. On the title,
+      the loading screen and its "Click to start", the party box is in the bottom right corner with one size and look;
+      on a narrow phone the loading lines stand above it, not under it.
 
 ## Ending
 
@@ -77,6 +81,9 @@ His words, so they are not argued again.
   when the gamepad is detected." "In the settings page, for the dropdown inputs, I should be able to click on the
   setting for the dropdown to appear and then navigate between them using the D-pad."
 - 2026-12-18, on the pause menu: "Nothing in-game should ever appear in front of the pause menu."
+- 2026-12-18, on the party box and the layout: "fix the multiplayer widget in the loading screen so it stays fixed to
+  the bottom right corner." "All my mini horror games should have common layouts, buttons, etc so it's familiar to the
+  player."
 
 - 2026-12-16, on the first forest preview: "They are not atmospheric like my 2 previous game that I listed and don't
   follow their graphics / visual style." "The sound effects are cartoonish and do not represent AAA quality." "The jump
