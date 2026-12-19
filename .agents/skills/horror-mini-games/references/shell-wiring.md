@@ -150,6 +150,14 @@ familiar to the player").
 - A rule keyed on a state of the screen (`body.opening-up` while loading, `.db-hud` in play) changes a piece's look,
   never its place. The party box sat at the top right through every episode's loading because one such rule moved it;
   `client/test/mini/partyCorner.test.ts` now fails on any rule that does.
+- Switching games on the title (the carousel's arrows or a swipe) slides the two titles flush side by side, with
+  the mute button, "Buy me tokens", the flashing warning, the party box and the arrows held where they are
+  (`client/src/mini/titleSlide.ts`, a cross-document view transition; the entry script is render-blocking,
+  `client/renderBlocking.mjs`). This holds only because those pieces stand in the same place on every title: a piece
+  that moved would jump at the end of the slide. A new fixed piece is added to `FIXED` there.
+- Coming back to the title (Back on the loading screen, Exit on the pause menu) is a fade, never a cut: the title
+  fades up over the loading screen, which is ended once it is up, and Exit first takes play down to black
+  (`client/src/mini/handBack.ts`; the episode passes `title(..., back)` the function that ends what was under it).
 - Check it by measuring: a piece's rectangle on the title, the loading screen and "Click to start" is the same in each
   episode, and the same across episodes, on a desktop and on a phone in portrait.
 
