@@ -473,9 +473,9 @@ it("a restart leaves no pursuers from the life before", { timeout: 300000 }, () 
 });
 
 // Plays by the compass: flees to the church whenever a hunt is on, otherwise does what the compass leads to.
-function playHunted(seed, limit) {
-  let run = new Run({ seed });
-  let caught = 0;
+function playHunted(seed, limit, from, taken = 0) {
+  let run = from ?? new Run({ seed });
+  let caught = taken;
   let pursued = 0;
   let nav = null;
   let flee = null;
@@ -546,7 +546,9 @@ function playHunted(seed, limit) {
       live(run, IDLE);
       continue;
     }
-    // jammed against a gate post on a straight leg: go by way of the tower, then on
+    // Seed 19, doors shut, stages [3,0,0]: from (-11.106, 5.155), 0.24 m outside the wall by gate 0, to the leg's end
+    // (9.192, 9.192) outside gate 1, the route is that one leg and `blocked` says it is open, but a walking step
+    // stops at (-10.827, 5.210), on the wall, and stays. Go by way of the tower, then on.
     if (jam.at && dist(jam.at, run.player) < 0.2) jam.n++;
     else jam = { at: { ...run.player }, n: 0 };
     if (jam.n > 45) detour = run.world.tower;
@@ -563,4 +565,30 @@ it("a played run survives real pursuit", { timeout: 1800000 }, () => {
     expect(run.phase, "seed " + seed + " caught " + caught + " times " + JSON.stringify({ progress: run.progress, at: run.player, clock: run.clock })).toBe("won");
     expect(run.clock, "seed " + seed).toBeLessThan(40 * 60);
   }
+});
+
+it("a capture is re-attempted and the run is still won", { timeout: 1800000 }, () => {
+  const { run, step } = untilFirstSplice(7);
+  const world = run.world;
+  const area = step.area;
+  doIt(run);
+  expect(run.bell.kind).toBe("script");
+  // the player stands still outside the wall until the hunt takes them
+  for (let n = 0; n < 120 / DT && run.phase === "walk"; n++) live(run, IDLE);
+  expect(run.phase, "caught in the hunt the splice began").toBe("caught");
+  expect(run.safe).toBe(false);
+  expect(run.bell.kind).toBe("script");
+  // it wakes at that break with its last step undone, and does it again
+  const clock = run.clock;
+  const next = run.restart();
+  next.clock = clock;
+  expect(next.phase).toBe("walk");
+  expect(next.progress.stages[area]).toBe(end(world, area) - 1);
+  expect(dist(next.player, step.at)).toBeLessThan(0.5);
+  expect(next.crowd.length).toBe(0);
+  const { run: last, caught, pursued } = playHunted(7, 40 * 60, next, 1);
+  expect(pursued).toBeGreaterThan(30 / DT);
+  expect(caught).toBeGreaterThanOrEqual(1);
+  expect(last.phase, "won after " + caught + " captures").toBe("won");
+  expect(last.clock).toBeLessThan(40 * 60);
 });

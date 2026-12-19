@@ -8,6 +8,7 @@ import {
   constrain,
   inChurch,
   onGround,
+  POLE_R,
   route,
   type Doors,
 } from "./walk.js";
@@ -26,10 +27,14 @@ const CLEAR = 4.7;
 const APART = 0.6;
 // How long a shadow stands before it can pull.
 const RISEN = 0.72;
-// The reach of a pull, and how long a player is held before it is fatal.
+// The reach of a pull, and how long a player is held before it is fatal. Departs from hunt.ts, whose pull also drags
+// the player toward the shadow: here a pull only counts toward the grip and moves no one (`tick` is given the player
+// to read, not to move). Tuned by play later.
 const PULL = 1.94;
 const GRIP_DEATH = 3.15;
-// A shadow's hand holds a player it has had within reach this long, and lets go at this many times the rate.
+// Departs from hunt.ts, which pulled the moment a shadow had a clear line: here a shadow's hand takes hold only of a
+// player it has had within reach this long (corridors are narrow and a runner meets a shadow every few metres), and
+// lets go at this many times the rate. Tuned by play later.
 const TAKES_HOLD = 0.5;
 const LET_GO_HAND = 2;
 const LET_GO = 3.4;
@@ -58,7 +63,11 @@ const FLANK_AFTER = 0.85;
 const FLANK_EVERY = 2.05;
 const FLANK_RETRY = 0.24;
 const SEXTON_APART = 7;
-// No Sexton appears this near the first stretch of the way home.
+// A Sexton goes round the church on a ring this far outside the wall, in steps of about this many metres.
+const RING = 1;
+const RING_STEP = 2.5;
+// Departs from hunt.ts, which put the first hunter on the runner's line: no Sexton appears within HOME_CLEAR of the
+// first HOME_STRETCH metres of the player's way home (in a corridor a runner cannot go round one). Tuned by play later.
 const HOME_STRETCH = 80;
 const HOME_CLEAR = 7;
 // Directions tried in this order either side of the heading.
@@ -187,11 +196,41 @@ export class Pursuit {
     return caught ? "caught" : "none";
   }
 
-  // Whether a body of radius r can stand at p: on the ground, clear of walls, trunks and poles, outside the church.
+  // Whether a body of radius r can stand at p: on the ground, outside the church, clear of every trunk and pole by its
+  // own distance, and with no wall or shut gateway within r (probed in sixteen directions). Nothing here leans on
+  // `constrain`.
   private free(p: Point, r: number, doors: Doors): boolean {
-    if (inChurch(this.world, p) || !onGround(this.world, p, r)) return false;
-    const c = constrain(this.world, doors, p, p, r);
-    return c.x === p.x && c.z === p.z;
+    const world = this.world;
+    if (inChurch(world, p) || !onGround(world, p, r)) return false;
+    for (const t of world.trees) {
+      const reach = t.r + r;
+      if (
+        Math.abs(t.x - p.x) < reach &&
+        Math.abs(t.z - p.z) < reach &&
+        dist(t, p) < reach
+      )
+        return false;
+    }
+    const pole = POLE_R + r;
+    for (const line of world.poles)
+      for (const q of line)
+        if (
+          Math.abs(q.x - p.x) < pole &&
+          Math.abs(q.z - p.z) < pole &&
+          dist(q, p) < pole
+        )
+          return false;
+    for (let i = 0; i < 16; i++) {
+      const d = D(i);
+      if (
+        blocked(world, doors, p, {
+          x: p.x + d.x * (r + 0.02),
+          z: p.z + d.z * (r + 0.02),
+        })
+      )
+        return false;
+    }
+    return true;
   }
 
   // Whether a way leads from one point to another with every leg clear of walls and shut gates.
@@ -523,7 +562,11 @@ export class Pursuit {
     const pace = SEXTON_PACE * dt;
     m.waiting = false;
     if (safe && dist(m, goal) < 0.5) m.waiting = true;
-    else if (!blocked(world, doors, m, goal) && this.since > nav.detourUntil) {
+    else if (
+      !blocked(world, doors, m, goal) &&
+      segDist(world.tower, m, goal) >= world.wall &&
+      this.since > nav.detourUntil
+    ) {
       nav.way = [];
       const d = dist(m, goal);
       if (d > 1e-6) {
@@ -546,6 +589,52 @@ export class Pursuit {
       dist(m, player) < SEXTON_REACH &&
       !blocked(world, doors, m, player)
     );
+  }
+
+  // The route with its churchyard stretch replaced by a walk round the outside of the wall. Everything up to the last
+  // leg that would cross the wall goes: from the open ground round the church, the way round starts where the Sexton
+  // stands. A route that crosses the wall from farther out has each such leg walked round the wall instead.
+  private aroundChurch(from: Point, way: Point[]): Point[] {
+    const t = this.world.tower,
+      open = this.world.glade - 1;
+    let last = -1,
+      at = from;
+    way.forEach((w, i) => {
+      if (segDist(t, at, w) < this.world.wall) last = i;
+      at = w;
+    });
+    if (last < 0) return way;
+    const end = way[last] as Point;
+    if (dist(from, t) <= open && dist(end, t) <= open) {
+      const out = this.arc(from, end);
+      if (dist(end, t) >= this.world.wall + RING) out.push(end);
+      return out.concat(way.slice(last + 1));
+    }
+    const out: Point[] = [];
+    at = from;
+    for (const w of way) {
+      if (segDist(t, at, w) < this.world.wall) out.push(...this.arc(at, w));
+      if (dist(w, t) >= this.world.wall + RING) out.push(w);
+      at = w;
+    }
+    return out;
+  }
+
+  // Points along the ring just outside the wall, the short way round, from where `a` lies to where `b` lies.
+  private arc(a: Point, b: Point): Point[] {
+    const t = this.world.tower,
+      ring = this.world.wall + RING;
+    const from = Math.atan2(a.x - t.x, a.z - t.z);
+    let turn = Math.atan2(b.x - t.x, b.z - t.z) - from;
+    if (turn > Math.PI) turn -= 2 * Math.PI;
+    else if (turn < -Math.PI) turn += 2 * Math.PI;
+    const n = Math.max(1, Math.ceil((Math.abs(turn) * ring) / RING_STEP));
+    const out: Point[] = [];
+    for (let k = 0; k <= n; k++) {
+      const h = from + (turn * k) / n;
+      out.push({ x: t.x + Math.sin(h) * ring, z: t.z + Math.cos(h) * ring });
+    }
+    return out;
   }
 
   // Walk the route to the goal, asking for a new one only when the old has stopped serving.
@@ -572,7 +661,7 @@ export class Pursuit {
     }
     if (ask) {
       this.asks++;
-      nav.way = route(world, doors, m, goal);
+      nav.way = this.aroundChurch(m, route(world, doors, m, goal));
       nav.at = 0;
       nav.end = { x: goal.x, z: goal.z };
       nav.asked = this.since;

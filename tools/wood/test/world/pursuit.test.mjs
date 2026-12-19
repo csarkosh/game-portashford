@@ -119,18 +119,71 @@ it("a Sexton comes in through the gate", { timeout: 600000 }, () => {
   for (const seed of SEEDS) {
     const world = worldOf(seed);
     const a = world.areas.findIndex((x) => !x.barred);
-    const cells = world.areas[a].layout.cells;
+    const area = world.areas[a];
+    const cells = area.layout.cells;
     let far = 0;
     cells.forEach((c, i) => {
       if (c.v > cells[far].v) far = i;
     });
-    const player = cellCentre(world.areas[a], far);
-    let inside = false;
-    hunt(world, seed, 0, player, SHUT, HUNT, (pu) => {
-      for (const m of pu.monsters) if (cellAt(world, m)?.area === a) inside = true;
-    });
-    expect(inside, "seed " + seed).toBe(true);
+    const entrance = cells.findIndex((c) => c.role === "entrance");
+    const player = cellCentre(area, far);
+    // the Sexton starts 14 m back along the way in from the church, outside the site's entrance
+    const pts = [world.gates[a].at, ...route(world, SHUT, world.gates[a].at, player)];
+    const inside = pts.findIndex((q) => cellAt(world, q)?.area === a);
+    expect(inside, "a way into the site, seed " + seed).toBeGreaterThan(0);
+    let from,
+      back = 14;
+    for (let k = inside; k > 0 && !from; k--) {
+      const len = dist(pts[k - 1], pts[k]);
+      if (len >= back) from = { x: pts[k].x + ((pts[k - 1].x - pts[k].x) * back) / len, z: pts[k].z + ((pts[k - 1].z - pts[k].z) * back) / len };
+      else back -= len;
+    }
+    expect(from, "a place on the path, seed " + seed).toBeDefined();
+    expect(cellAt(world, from), "outside the site, seed " + seed).toBeNull();
+    const pu = new Pursuit(world, seed);
+    const sexton = { x: from.x, z: from.z, age: 0, waiting: false };
+    pu.monsters.push(sexton);
+    let atEntrance = -1,
+      atPlayer = -1,
+      prev = { x: sexton.x, z: sexton.z };
+    for (let n = 0; n < HUNT / DT && atPlayer < 0; n++) {
+      pu.tick(player, SHUT, DT);
+      if (blocked(world, SHUT, prev, sexton)) throw new Error("a Sexton crossed a wall, seed " + seed);
+      prev = { x: sexton.x, z: sexton.z };
+      const at = cellAt(world, sexton);
+      if (at?.area === a && at.cell === entrance && atEntrance < 0) atEntrance = n;
+      if (at?.area === a && at.cell === far) atPlayer = n;
+    }
+    expect(atEntrance, "it stood in the entrance cell, seed " + seed).toBeGreaterThanOrEqual(0);
+    expect(atPlayer, "and later in the player's cell, seed " + seed).toBeGreaterThan(atEntrance);
   }
+});
+
+it("a Sexton goes round the church", { timeout: 600000 }, () => {
+  let pairs = 0;
+  for (const seed of [1, 19, 250]) {
+    const world = worldOf(seed);
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++) {
+        if (i === j) continue;
+        pairs++;
+        const player = atGate(world, j, 3);
+        const start = atGate(world, i, 3);
+        const pu = new Pursuit(world, seed);
+        const sexton = { x: start.x, z: start.z, age: 0, waiting: false };
+        pu.monsters.push(sexton);
+        let prev = { x: sexton.x, z: sexton.z },
+          caught = false;
+        for (let n = 0; n < 60 / DT && !caught; n++) {
+          caught = pu.tick(player, OPEN, DT) === "caught";
+          if (blocked(world, OPEN, prev, sexton)) throw new Error("a Sexton crossed a wall, seed " + seed + " gates " + i + j);
+          if (inChurch(world, sexton)) throw new Error("a Sexton is inside the wall, seed " + seed + " gates " + i + j);
+          prev = { x: sexton.x, z: sexton.z };
+        }
+        expect(caught, "seed " + seed + " from gate " + i + " to gate " + j).toBe(true);
+      }
+  }
+  expect(pairs).toBe(18);
 });
 
 it("a Sexton with no way in waits", { timeout: 600000 }, () => {
@@ -235,6 +288,8 @@ it("shadows rise on walkable ground only", { timeout: 600000 }, () => {
         expect(onGround(world, s, 0.3)).toBe(true);
         const c = constrain(world, SHUT, s, s, 0.3);
         expect(c.x === s.x && c.z === s.z, "not in a wall's thickness").toBe(true);
+        for (const t of world.trees) expect(dist(t, s), "clear of a trunk").toBeGreaterThanOrEqual(t.r + 0.3);
+        for (const line of world.poles) for (const q of line) expect(dist(q, s), "clear of a pole").toBeGreaterThanOrEqual(0.15 + 0.3);
         const at = cellAt(world, s);
         expect(s.area).toBe(at ? at.area : -1);
         expect(dist(s, player)).toBeGreaterThanOrEqual(4.7);
