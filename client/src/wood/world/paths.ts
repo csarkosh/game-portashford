@@ -386,7 +386,7 @@ function dropFork(m: Rec): void {
 // ---- the stages ----
 
 type Opts = { amp: [number, number]; roadAmp: [number, number] };
-const OPTS: Opts = { amp: [13, 21], roadAmp: [8, 13] };
+const OPTS: Opts = { amp: [11, 18], roadAmp: [8, 13] };
 
 function mainLine(next: () => number, area: Area, mouth: Point, md: Point, o: Opts): Point[] {
   const a = at(mouth, md, MAIN_LEAD);
@@ -652,6 +652,7 @@ export function buildNetwork(
   if (made < 2 && !forced) return null;
 
   // links between the sites: one for each pair first, then up to three more, at different depths in the woods
+  const workAtLinks = work;
   const snap = {
     recs: st.recs.length,
     juncs: st.juncs.map((j) => ({ kind: j.kind, r: j.r })),
@@ -661,7 +662,7 @@ export function buildNetwork(
     sides: mains.map((m) => m.forks.map((f) => f.sides.length)),
   };
   let links: number | null = null;
-  for (let attempt = 0; attempt < 5 && links === null; attempt++) {
+  for (let attempt = 0; attempt < 4 && links === null; attempt++) {
     if (attempt > 0) {
       dropSegs(st, snap.recs);
       st.recs.length = snap.recs;
@@ -677,7 +678,8 @@ export function buildNetwork(
         m.forks.forEach((f, q) => (f.sides.length = (snap.sides[i] as number[])[q] as number));
       });
     }
-    links = linkStage(st, mains, next, attempt < 2);
+    if (attempt > 0 && work - workAtLinks > STAGE_WORK) break;
+    links = linkStage(st, mains, next);
   }
   if (!links) return null;
 
@@ -774,14 +776,15 @@ export function buildNetwork(
 const MAX_CROSS = 3;
 
 // Does a three-point chord cross a path laid, more than 14 m from its two ends? (Then no route is likely.)
-function chordCrosses(st: St, poly: Point[]): boolean {
+function chordCrosses(st: St, poly: Point[], skip: number[]): boolean {
   const pa = poly[0] as Point,
     pb = poly[2] as Point;
   const side = (a: Point, b: Point, c: Point): number => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
   for (let h = 1; h < 3; h++) {
     const a = poly[h - 1] as Point,
       b = poly[h] as Point;
-    for (const r of st.recs)
+    for (const r of st.recs) {
+      if (skip.indexOf(r.id) >= 0) continue;
       for (let k = 1; k < r.line.length; k++) {
         const c = r.line[k - 1] as Point,
           d = r.line[k] as Point;
@@ -789,6 +792,7 @@ function chordCrosses(st: St, poly: Point[]): boolean {
         if (Math.max(c.z, d.z) < Math.min(a.z, b.z) || Math.min(c.z, d.z) > Math.max(a.z, b.z)) continue;
         if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0 && dist(c, pa) > 14 && dist(c, pb) > 14) return true;
       }
+    }
   }
   return false;
 }
@@ -845,6 +849,7 @@ function fill(g: Free, i: number, j: number): void {
   if ((g.base[k] as number) >= 0) return;
   const st = g.st;
   const w = { x: -GR + i * GSTEP, z: -GR + j * GSTEP };
+  work += 1 / 16;
   g.dmin[k] = 99;
   g.base[k] = 1;
   if (dist(w, st.tower) < st.g + 8.8 || !cellsOk(st, w, CLEAR + 0.8)) return;
@@ -868,6 +873,18 @@ const cellOf = (v: number): number => Math.max(0, Math.min(GCOUNT - 1, Math.floo
 // The shortest free way from a to b over the grid (squares near the `exempt` points need not keep clear of paths).
 const LEGPAR = new Int32Array(GCOUNT * GCOUNT),
   LEGSEEN = new Int32Array(GCOUNT * GCOUNT);
+// Counted work of the link stage (legs routed, cells expanded and filled): the budgets below are in these units, never in time.
+let work = 0;
+export const resetWork = (): void => {
+  work = 0;
+};
+export const workSpent = (): number => work;
+// Past this much work in all, a world stops looking for optional links (its required ones are still looked for), and
+// the placement stops drawing new layouts.
+export const WORLD_WORK = 250000;
+const STAGE_WORK = 20000;
+// The most cells one leg may expand.
+const LEG_CELLS = 6000;
 let legStamp = 0;
 const LEGQ = new Int32Array(GCOUNT * GCOUNT);
 const NBI = [1, 0, -1, 0, 1, -1, -1, 1],
@@ -883,7 +900,7 @@ function leg(st: St, g: Free, a: Point, b: Point, exempt: Exempt[]): Point[] | n
   const okRaw = (i: number, j: number): boolean => {
     if (i < lo_i || j < lo_j || i > hi_i || j > hi_j || i < 0 || j < 0 || i >= GCOUNT || j >= GCOUNT) return false;
     if (baseAt(g, i, j)) return false;
-    if (dminAt(g, i, j) >= GAP + 1.1) return true;
+    if (dminAt(g, i, j) >= GAP + 0.5) return true;
     const w = { x: -GR + i * GSTEP, z: -GR + j * GSTEP };
     for (const e of exempt) {
       if (dist(w, e.at) > EXEMPT - 1) continue;
@@ -895,10 +912,11 @@ function leg(st: St, g: Free, a: Point, b: Point, exempt: Exempt[]): Point[] | n
         if (sg.acc !== e.rec && (same(r.line[0] as Point, e.at) || same(r.line[r.line.length - 1] as Point, e.at))) continue;
         d = Math.min(d, segDist(w, { x: sg.ax, z: sg.az }, { x: sg.bx, z: sg.bz }));
       }
-      if (d >= GAP + 0.4) return true;
+      if (d >= GAP + 0.2) return true;
     }
     return false;
   };
+  work += 1;
   legStamp++;
   const ok = (i: number, j: number): boolean => {
     if (i < 0 || j < 0 || i >= GCOUNT || j >= GCOUNT) return false;
@@ -925,7 +943,7 @@ function leg(st: St, g: Free, a: Point, b: Point, exempt: Exempt[]): Point[] | n
         queue[qn++] = k;
       }
   let goal = -1;
-    for (let h = 0; h < qn; h++) {
+  for (let h = 0; h < qn && h < LEG_CELLS; h++) {
     const k = queue[h] as number;
     const i = Math.floor(k / GCOUNT),
       j = k - i * GCOUNT;
@@ -947,6 +965,7 @@ function leg(st: St, g: Free, a: Point, b: Point, exempt: Exempt[]): Point[] | n
       queue[qn++] = m;
     }
   }
+  work += qn / 32;
   if (goal < 0) return null;
   const cells: Point[] = [];
   for (let k = goal; k >= 0; k = LEGPAR[k] as number) {
@@ -1007,20 +1026,23 @@ function routeHalf(
 type LinkRec = { a: number; b: number; sa: number; sb: number };
 type End = { vi: number; f: Fork | null; s: number };
 
-function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): number | null {
+function linkStage(st: St, mains: Rec[], next: () => number): number | null {
+  const stageStart = work;
   const done: LinkRec[] = [];
-  // the pairs, the one farthest round the tower (the hardest to join) first
-  const turn = (p: [number, number]): number => {
-    const u = (mains[p[0]] as Rec).line[0] as Point,
-      v = (mains[p[1]] as Rec).line[0] as Point;
-    return u.x * v.x + u.z * v.z;
+  // the two pairs of sites at most 5 sixteenths apart (the cosine between their directions above -0.55) must be linked;
+  // the third pair is linked when a route fits
+  const cosOf = (p: [number, number]): number => {
+    const u = (st.areas[p[0]] as Area).origin,
+      v = (st.areas[p[1]] as Area).origin;
+    return (u.x * v.x + u.z * v.z) / (dist(u, st.tower) * dist(v, st.tower));
   };
   const pairs: [number, number][] = ([
     [0, 1],
     [1, 2],
     [0, 2],
-  ] as [number, number][]).sort((p, q) => turn(p) - turn(q));
-  const start = between(next, 0, 2);
+  ] as [number, number][]).sort((p, q) => cosOf(q) - cosOf(p));
+  const required = pairs.slice(0, 2);
+  const start = between(next, 0, 1);
   const want = between(next, 3, 6);
   const targets: number[] = [];
   const pickTarget = (): number => {
@@ -1066,13 +1088,17 @@ function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): n
       for (const f of anchorsOf(st, m, 18, 18)) if (spaced(f.s)) out.push({ vi: f.vi, f, s: f.s });
     return out;
   };
-  const one = (a: number, b: number, preferAnchor: boolean): boolean => {
+  let grid = freeGrid(st);
+  // optional links stop when the world's or the stage's work is spent; required ones get six times the stage's
+  const spent = (optional: boolean): boolean =>
+    optional ? work > WORLD_WORK || work - stageStart > STAGE_WORK : work - stageStart > 6 * STAGE_WORK;
+  const one = (a: number, b: number, preferAnchor: boolean, optional: boolean): boolean => {
+    if (spent(optional)) return false;
     const ma = mains[a] as Rec,
       mb = mains[b] as Rec;
     const ea = endsOf(a, b),
       eb = endsOf(b, a);
     const target = pickTarget();
-    const grid = freeGrid(st);
     type Cand = { x: End; y: End; d: number; score: number; c0: Point; sideA: number; sideB: number };
     const cand: Cand[] = [];
     for (const x of ea)
@@ -1106,13 +1132,13 @@ function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): n
     cand.sort((p, q) => p.score - q.score || p.x.vi - q.x.vi || p.y.vi - q.y.vi);
     const tried: Cand[] = [];
     let looked = 0;
-    for (let c = 0; c < cand.length && tried.length < 14; c++) {
+    for (let c = 0; c < cand.length && tried.length < 14 && !spent(optional); c++) {
       const k = cand[c] as Cand;
       if (tried.some((q) => dist(ma.line[q.x.vi] as Point, ma.line[k.x.vi] as Point) < 10 && dist(mb.line[q.y.vi] as Point, mb.line[k.y.vi] as Point) < 10)) continue;
       if (++looked > 700) break;
       const ptA = ma.line[k.x.vi] as Point,
         ptB = mb.line[k.y.vi] as Point;
-      if (chordCrosses(st, [ptA, k.c0, ptB])) { continue; }
+      if (chordCrosses(st, [ptA, k.c0, ptB], [ma.id, mb.id])) { continue; }
       if (!okFork(a, k.x.vi) || !okFork(b, k.y.vi)) { continue; }
       tried.push(k);
       const needed = (k.x.f ? 1 : 0) + (k.y.f ? 1 : 0);
@@ -1182,6 +1208,7 @@ function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): n
             if (k.x.f) makeCross(st, fa);
             if (k.y.f) makeCross(st, fb);
             done.push({ a, b, sa: fa.s, sb: fb.s });
+            grid = freeGrid(st);
             return true;
           }
         }
@@ -1194,23 +1221,15 @@ function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): n
     targets.pop();
     return false;
   };
-  for (let r = 0; r < 3; r++) {
-    const [a, b] = pairs[r] as [number, number];
-    if (!one(a, b, next() < 0.75) && strict) return null;
-  }
+  for (const [a, b] of required) if (!one(a, b, next() < 0.75, false)) return null;
+  const [fa0, fb0] = pairs[2] as [number, number];
+  one(fa0, fb0, next() < 0.75, true);
   for (let r = 0; done.length < want && r < 10; r++) {
-    const [a, b] = pairs[(start + r) % 3] as [number, number];
-    one(a, b, next() < 0.7);
+    // a link short of the third, from any pair; later ones second and third links of the close pairs
+    const [a, b] = (done.length < 3 ? pairs[(start + r) % 3] : required[(start + r) % 2]) as [number, number];
+    one(a, b, next() < 0.7, done.length >= 3);
   }
-  if (done.length < 3) return null;
-  const linked = [false, false, false];
-  for (const l of done) {
-    linked[l.a] = true;
-    linked[l.b] = true;
-  }
-  if (!linked.every((x) => x)) return null;
-  if (strict && !(done.some((l) => l.a === 0 && l.b === 1) && done.some((l) => l.a === 1 && l.b === 2) && done.some((l) => l.a === 0 && l.b === 2))) return null;
-  return done.length;
+  return done.length >= 3 ? done.length : null;
 }
 
 export function loopsOf(net: { paths: Path[]; junctions: Junction[] }): number {

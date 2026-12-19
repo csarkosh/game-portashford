@@ -2,7 +2,7 @@ import { churchGround } from "../region.js";
 import type { Point, Solid } from "../region.js";
 import { at, cellCentre, copy, D, segDist } from "./geom.js";
 import { layoutArea } from "./layout.js";
-import { HALF, buildNetwork } from "./paths.js";
+import { HALF, WORLD_WORK, buildNetwork, resetWork, workSpent } from "./paths.js";
 import type { Network } from "./paths.js";
 import { between, dist, KIND, stream } from "./rand.js";
 import type {
@@ -29,6 +29,21 @@ const PATH_TRIES = 24;
 const BAND_LO = [75, 95, 120],
   BAND_HI = [90, 115, 140];
 // Which site gets which band, six ways.
+// The gap triples allowed between the three bearings (a quarter turn or more each, at least two of them 5 or less).
+const GAP_TRIPLES: [number, number, number][] = [
+  [4, 4, 8],
+  [4, 8, 4],
+  [8, 4, 4],
+  [4, 5, 7],
+  [4, 7, 5],
+  [5, 4, 7],
+  [5, 7, 4],
+  [7, 4, 5],
+  [7, 5, 4],
+  [5, 5, 6],
+  [5, 6, 5],
+  [6, 5, 5],
+];
 const PERMS: [number, number, number][] = [
   [0, 1, 2],
   [0, 2, 1],
@@ -326,6 +341,7 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     const geo = fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
     if (!areasFit(geo, glade)) return;
     for (let q = 0; q < count && !net; q++) {
+      if (salt < 100 && workSpent() > WORLD_WORK) break;
       const made = buildNetwork(geo, bearings, glade, stream(s, KIND.paths, salt * 64 + q), forced);
       if (made) {
         net = made;
@@ -334,46 +350,23 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     }
   };
   // Past the redraws, the areas a third of a turn apart at fixed distances, turned a sixteenth at a time.
+  resetWork();
   for (let t = 0; t < tries + steps && !net; t++) {
+    // past its work budget the random placement gives up for the fixed one, which has a budget of its own
+    if (t < tries && workSpent() > WORLD_WORK) t = tries;
+    if (t === tries) resetWork();
     const fallback = t >= tries;
     let bearings: number[], distances: number[];
     if (fallback) {
       const k = t - tries;
-      bearings = [k % 16, (5 + k) % 16, (11 + k) % 16];
+      bearings = [k % 16, (4 + k) % 16, (8 + k) % 16];
       distances = FIXED_DISTANCES;
     } else {
-      // three bearings a third of a turn apart, give or take a sixteenth (gaps of 5, 5 and 6 sixteenths in some order), so
-      // that every site has a neighbour a path can reach; drawn until they do
-      bearings = [0, 5, 11];
-      for (let r = 0; r < 600; r++) {
-        const b3 = [between(place, 0, 15), between(place, 0, 15), between(place, 0, 15)];
-        const so = b3.slice().sort((x, y) => x - y);
-        const g3 = [(so[1] as number) - (so[0] as number), (so[2] as number) - (so[1] as number), 16 - (so[2] as number) + (so[0] as number)];
-        if (Math.min(...g3) >= 5 && Math.max(...g3) <= 6) {
-          bearings = b3;
-          break;
-        }
-      }
+      // the gaps round the tower, in sixteenths of a turn, drawn from one table
+      const g = GAP_TRIPLES[between(place, 0, GAP_TRIPLES.length - 1)] as [number, number, number];
+      const b0 = between(place, 0, 15);
+      bearings = [b0, (b0 + g[0]) % 16, (b0 + g[0] + g[1]) % 16];
       const perm = (PERMS[between(place, 0, 5)] as [number, number, number]).slice() as [number, number, number];
-      // the two sites either side of the widest gap are the near and the middle one, so that a path can link them
-      const order = [0, 1, 2].sort((x, y) => (bearings[x] as number) - (bearings[y] as number));
-      let wide = 0,
-        gapMax = -1;
-      for (let q = 0; q < 3; q++) {
-        const g0 = (bearings[order[(q + 1) % 3] as number] as number) - (bearings[order[q] as number] as number);
-        const g1 = g0 <= 0 ? g0 + 16 : g0;
-        if (g1 > gapMax) {
-          gapMax = g1;
-          wide = q;
-        }
-      }
-      const third = order[(wide + 2) % 3] as number;
-      const farSite = perm.indexOf(2);
-      if (farSite !== third) {
-        const tmp = perm[third] as number;
-        perm[third] = 2;
-        perm[farSite] = tmp;
-      }
       distances = perm.map((b) => between(place, BAND_LO[b] as number, BAND_HI[b] as number));
     }
     tryNetwork(
@@ -390,7 +383,8 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     // origin. At 85, 105 and 130 m, a third of a turn or more apart, the areas clear each other (the nearest
     // chord is 158 m, more than 2 * 51 + 15) and every cell clears the glade. The corridors are drawn on
     // streams of their own until one fits; the forced draw then keeps whatever corridors it found.
-    const bearings = [0, 5, 11];
+    resetWork();
+    const bearings = [0, 4, 8];
     const fr = bearings.map((b, i) => frameOf(b, FIXED_DISTANCES[i] as number));
     tryNetwork(fr, bearings, 200, 30, false);
     if (!net) tryNetwork(fr, bearings, 400, 60, true);
