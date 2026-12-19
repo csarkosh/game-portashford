@@ -1,0 +1,278 @@
+import { Bell, type BellCarry, type BellEvent, type BellRecord } from "../bell.js";
+import type { Beat } from "../director.js";
+import type { Point } from "../region.js";
+import { actionAt, actionsFor, apply, doorsOf, end, goalOf, mended, newProgress, type Action, type Progress } from "./progress.js";
+import { makeWorld } from "./place.js";
+import { dist } from "./rand.js";
+import type { World } from "./types.js";
+import { WORLD_GEN } from "./version.js";
+import { constrain, inChurch, route } from "./walk.js";
+
+export type RunSave = { gen: number; seed: number; progress: Progress; checkpoint: Point | null; bell?: BellRecord };
+export type RunInput = { forward: number; strafe: number; yaw: number; sprint: boolean; use: boolean };
+
+// The live hunt's walking and sprinting speeds (metres a second) and how long an action is held.
+const WALK_SPEED = 2.85;
+const SPRINT_SPEED = 5.6;
+const HOLD_TIME = 0.83;
+// The body's radius against walls, trunks and poles.
+const BODY_R = 0.29;
+// A waypoint this near the player is behind them.
+const PASSED = 1;
+// A player this far from the waypoint they were led to has left the route.
+const ASTRAY = 4;
+
+const copyPoint = (p: Point): Point => ({ x: p.x, z: p.z });
+const copyProgress = (pr: Progress): Progress => ({
+  read: pr.read,
+  stages: [pr.stages[0], pr.stages[1], pr.stages[2]],
+  gates: pr.gates,
+  tools: pr.tools,
+  records: pr.records,
+  last: pr.last,
+});
+const spans = (n: number): number => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1);
+
+// The route to the current objective, kept while it still leads the player on.
+type Way = { key: string; points: Point[]; at: number };
+
+export class Run {
+  readonly world: World;
+  readonly bell: Bell;
+  progress: Progress;
+  player: Point;
+  phase: "walk" | "caught" | "won" = "walk";
+  cues: string[] = []; // drained by whoever draws and sounds the run
+  partner: Point | null = null;
+  line = ""; // the words of the last thing done
+  private checkpoint: Point | null;
+  // The area whose splice started the hunt now running, and the area mended before it.
+  private repair = -1;
+  private before = -1;
+  private focus = -1;
+  private held: string | null = null; // the action being held, as a key
+  private holding = 0;
+  private spent = false; // an action was just done: `use` must be released before the next
+  private way: Way | null = null;
+
+  constructor(save: { seed: number } | RunSave, carry?: BellCarry, world?: World) {
+    const whole = "gen" in save && save.gen === WORLD_GEN;
+    this.world = world ?? makeWorld(save.seed);
+    const kept = whole ? (save as RunSave) : null;
+    this.progress = kept ? copyProgress(kept.progress) : newProgress();
+    this.checkpoint = kept?.checkpoint ? copyPoint(kept.checkpoint) : null;
+    this.player = copyPoint(this.checkpoint ?? this.world.start);
+    this.bell = new Bell(save.seed >>> 0, { record: kept?.bell, carry });
+  }
+
+  get goal(): string {
+    return goalOf(this.world, this.progress);
+  }
+
+  get safe(): boolean {
+    return inChurch(this.world, this.player);
+  }
+
+  // The next waypoint toward the chosen objective: the church gate, then the tower, during a scripted hunt. The
+  // player's own place when no way leads there.
+  get target(): Point {
+    const doors = doorsOf(this.world, this.progress);
+    const hunted = this.bell.kind === "script" && this.bell.armed;
+    const key = (hunted ? (this.safe ? "tower" : "gate") : "work") + JSON.stringify(this.progress);
+    let w = this.way;
+    if (!w || w.key !== key || w.points.length === 0) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
+    else if (dist(this.player, w.points[w.at] as Point) > ASTRAY) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
+    while (w.at < w.points.length - 1 && dist(this.player, w.points[w.at] as Point) < PASSED) w.at++;
+    if (w.points.length === 0) return copyPoint(this.player);
+    return copyPoint(w.points[w.at] as Point);
+  }
+
+  private plan(doors: ReturnType<typeof doorsOf>, hunted: boolean): Point[] {
+    const world = this.world;
+    if (hunted) {
+      if (this.safe) return route(world, doors, this.player, world.tower);
+      let best: Point[] = [];
+      for (const g of world.gates) {
+        const way = route(world, doors, this.player, g.at);
+        if (way.length > 0 && (best.length === 0 || lengthOf(this.player, way) < lengthOf(this.player, best))) best = way;
+      }
+      return best;
+    }
+    const all = actionsFor(world, this.progress);
+    let wanted: Action[];
+    if (!this.progress.read || mended(world, this.progress) === 7) wanted = all.filter((a) => a.kind === "phone");
+    else
+      wanted = all.filter((a) => {
+        if (a.kind === "phone") return false;
+        const c = apply(world, this.progress, a).cue;
+        return c !== "none" && c !== "wrong";
+      });
+    let best: Point[] = [];
+    let bestLen = Infinity;
+    let bestArea = -1;
+    // The area being worked in comes first while anything in it can be reached.
+    for (const pass of [0, 1]) {
+      for (const a of wanted) {
+        if (pass === 0 && a.area !== this.focus) continue;
+        const way = route(world, doors, this.player, a.at);
+        if (way.length === 0) continue;
+        const len = lengthOf(this.player, way);
+        if (len < bestLen) {
+          best = way;
+          bestLen = len;
+          bestArea = a.area;
+        }
+      }
+      if (best.length > 0) break;
+    }
+    if (bestArea >= 0 && bestArea < 3) this.focus = bestArea;
+    return best;
+  }
+
+  tick(input: RunInput, dt: number): void {
+    if (this.phase !== "walk") return;
+    this.move(input, dt);
+    this.act(input, dt);
+    if (this.phase !== "walk") return;
+    const events = this.bell.tick({
+      dt,
+      repairs: spans(mended(this.world, this.progress)),
+      read: this.progress.read,
+      safe: this.safe,
+      partnerSafe: this.partner ? inChurch(this.world, this.partner) : null,
+    });
+    this.sound(events);
+  }
+
+  private move(input: RunInput, dt: number): void {
+    const { forward, strafe, yaw } = input;
+    if (forward === 0 && strafe === 0) return;
+    const norm = Math.max(1, Math.sqrt(forward * forward + strafe * strafe));
+    const scale = (dt * (input.sprint ? SPRINT_SPEED : WALK_SPEED)) / norm;
+    const to = {
+      x: this.player.x + (strafe * Math.cos(yaw) + forward * Math.sin(yaw)) * scale,
+      z: this.player.z + (forward * Math.cos(yaw) - strafe * Math.sin(yaw)) * scale,
+    };
+    this.player = constrain(this.world, doorsOf(this.world, this.progress), to, this.player, BODY_R);
+  }
+
+  private act(input: RunInput, dt: number): void {
+    if (!input.use) {
+      this.held = null;
+      this.holding = 0;
+      this.spent = false;
+      return;
+    }
+    if (this.spent) return;
+    const a = actionAt(this.world, this.progress, this.player);
+    const id = a ? a.area + ":" + a.kind + ":" + a.part : null;
+    if (!a || id !== this.held) {
+      this.held = id;
+      this.holding = 0;
+      if (!a) return;
+    }
+    this.holding += dt;
+    if (this.holding < HOLD_TIME) return;
+    this.holding = 0;
+    this.held = null;
+    this.spent = true;
+    const change = apply(this.world, this.progress, a);
+    if (change.cue === "none") {
+      this.line = change.words;
+      return;
+    }
+    this.cues.push(change.cue);
+    this.line = change.words;
+    if (change.cue === "wrong") return;
+    const was = this.progress.last;
+    this.progress = copyProgress(change.progress);
+    if (change.cue === "connect") {
+      this.before = was;
+      this.repair = a.area;
+      this.checkpoint = copyPoint(a.at);
+      this.sound(this.bell.splice(spans(mended(this.world, this.progress))));
+    } else if (change.cue === "answer") {
+      this.phase = "won";
+      this.bell.silence();
+    }
+  }
+
+  private sound(events: BellEvent[]): void {
+    for (const e of events) this.cues.push(e);
+  }
+
+  // Whoever finds the player takes them: the run is over until `restart`.
+  caught(): void {
+    if (this.phase === "walk") this.phase = "caught";
+  }
+
+  // Where the player wakes: a lone player caught in the hunt a repair began wakes at that break with its last
+  // step undone; any other capture wakes them at the last repair, or the trailhead, with nothing lost. A paired
+  // player keeps the repair.
+  restart(): Run {
+    const world = this.world;
+    const progress = copyProgress(this.progress);
+    let checkpoint = this.checkpoint;
+    const mine = !this.bell.paired && this.bell.kind === "script" && this.repair >= 0;
+    if (mine) {
+      (progress.stages as number[])[this.repair] = end(world, this.repair) - 1;
+      progress.last = this.before;
+      const splice = actionsFor(world, progress).find((a) => a.kind === "splice" && a.area === this.repair);
+      if (splice) checkpoint = copyPoint(splice.at);
+    }
+    const save: RunSave = { gen: WORLD_GEN, seed: world.seed, progress, checkpoint };
+    if (this.bell.paired) save.bell = this.bell.record;
+    return new Run(save, this.bell.paired ? undefined : this.bell.carry, world);
+  }
+
+  get save(): RunSave {
+    const save: RunSave = {
+      gen: this.world.gen,
+      seed: this.world.seed,
+      progress: copyProgress(this.progress),
+      checkpoint: this.checkpoint ? copyPoint(this.checkpoint) : null,
+    };
+    if (this.bell.paired) save.bell = this.bell.record;
+    return save;
+  }
+
+  // A partner's progress joins this player's: what either has done is done.
+  shareProgress(remote: Progress): void {
+    const mine = this.progress;
+    const stages: [number, number, number] = [
+      Math.max(mine.stages[0], remote.stages[0]),
+      Math.max(mine.stages[1], remote.stages[1]),
+      Math.max(mine.stages[2], remote.stages[2]),
+    ];
+    this.progress = {
+      read: mine.read || remote.read,
+      stages,
+      gates: mine.gates | remote.gates,
+      tools: mine.tools | remote.tools,
+      records: mine.records | remote.records,
+      last: mine.last >= 0 ? mine.last : remote.last,
+    };
+  }
+
+  takeBeat(): Beat | null {
+    return this.bell.takeBeat();
+  }
+
+  adopt(beat: Beat): void {
+    this.sound(this.bell.adopt(beat));
+  }
+
+  snapshot(): Beat {
+    return this.bell.snapshot();
+  }
+}
+
+function lengthOf(from: Point, way: Point[]): number {
+  let total = 0,
+    at = from;
+  for (const p of way) {
+    total += dist(at, p);
+    at = p;
+  }
+  return total;
+}
