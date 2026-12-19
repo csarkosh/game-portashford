@@ -44,7 +44,7 @@ export type Path = {
   to: number; // junction id
   length: number; // summed length of `line`
 };
-export type JunctionKind = "glade" | "fork" | "clearing" | "entrance" | "shortcut" | "end" | "trailhead";
+export type JunctionKind = "glade" | "fork" | "cross" | "clearing" | "entrance" | "shortcut" | "end" | "trailhead";
 export type Junction = { id: number; kind: JunctionKind; at: Point; r: number }; // r: radius of open ground here
 export type Mark = { at: Point; path: number; theme: PathTheme; kind: 0 | 1 | 2 | 3; side: -1 | 1 }; // a waymark beside a path
 export type Gate = { at: Point; half: number };

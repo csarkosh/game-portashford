@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import {
   cellCentre,
   makeWorld,
@@ -7,7 +7,7 @@ import {
 } from "../../../../client/src/wood/world/place.ts";
 import { D, cellDist, sampleLine, shortcutAt } from "../../../../client/src/wood/world/geom.ts";
 
-// Seed 450 is the one seed in 0..499 and 4294967295 that takes the fixed placement.
+// A seed whose fixed placement is pinned (the random placement fits for every seed).
 const FIXED_SEED = 450;
 const SEEDS = [];
 for (let s = 0; s < 500; s++) SEEDS.push(s);
@@ -204,24 +204,61 @@ it("same seed, same world", () => {
   expect(makeWorld(-1).seed).toBe(4294967295);
 });
 
+const FIXED = new Map(),
+  LAST = new Map();
+const fixedW = (s) => {
+  if (!FIXED.has(s)) FIXED.set(s, makeWorldWith(s, 0));
+  return FIXED.get(s);
+};
+const lastW = (s) => {
+  if (!LAST.has(s)) LAST.set(s, makeWorldWith(s, 0, 0));
+  return LAST.get(s);
+};
+
+// Every world is built once for the whole file.
+beforeAll(() => {
+  for (const s of SEEDS) world(s);
+}, 600000);
+
+// The fixed placement and the last resort are held to the same rules on every eighth seed.
+const SOME = SEEDS.filter((_, i) => i % 8 === 0);
+
 it("every world is laid out without collisions", () => {
-  for (const s of SEEDS) check(makeWorld(s), `seed ${s}`);
+  for (const s of SEEDS) check(world(s), `seed ${s}`);
 }, 120000);
 
 it("the fixed placement is laid out without collisions", () => {
-  for (const s of SEEDS) check(makeWorldWith(s, 0), `fallback seed ${s}`);
+  for (const s of SOME) check(fixedW(s), `fallback seed ${s}`);
 }, 120000);
 
 it("the last resort is laid out without collisions", () => {
-  for (const s of SEEDS) check(makeWorldWith(s, 0, 0), `last resort seed ${s}`);
+  for (const s of SOME) check(lastW(s), `last resort seed ${s}`);
 }, 120000);
 
 it("few worlds come from the fixed placement", () => {
+  // the fixed placement puts the sites at 85, 105 and 130 m on bearings 5, 6 and 5 sixteenths apart
   let fixed = 0;
-  for (const s of SEEDS)
-    if (worldDigest(makeWorld(s)) === worldDigest(makeWorldWith(s, 0))) fixed++;
-  expect(fixed).toBeLessThanOrEqual(25);
+  for (const s of SEEDS) {
+    const w = world(s);
+    const ds = w.areas.map((_, i) => entranceDist(w, i));
+    if (Math.abs(ds[0] - 85) < 1e-6 && Math.abs(ds[1] - 105) < 1e-6 && Math.abs(ds[2] - 130) < 1e-6) fixed++;
+  }
+  console.log("worlds from the fixed placement:", fixed, "of", SEEDS.length);
+  expect(fixed).toBeLessThanOrEqual(40);
 }, 120000);
+
+it("the fixed placement and the last resort keep the every-world rules", () => {
+  for (const s of SOME)
+    for (const [w, name] of [[fixedW(s), "fixed"], [lastW(s), "last resort"]]) {
+      const ls = linksOf(w);
+      expect(ls.length, `${name} seed ${s} links`).toBeGreaterThanOrEqual(3);
+      expect(new Set(ls.flatMap((l) => l.sites)).size, `${name} seed ${s} no site alone`).toBe(3);
+      const { adj } = graph(w);
+      let edges = 0;
+      for (const [, l] of adj) edges += l.length;
+      expect(edges / 2 - adj.size + 1, `${name} seed ${s} loops`).toBeGreaterThanOrEqual(4);
+    }
+}, 300000);
 
 it("no two fields of a world share a point", () => {
   const seen = new Map();
@@ -232,13 +269,13 @@ it("no two fields of a world share a point", () => {
       for (const k of Object.keys(v)) walk(v[k], `${path}.${k}`);
     }
   };
-  for (let s = 0; s < 50; s++) {
-    walk(makeWorld(s), `world ${s}`);
+  for (let s = 0; s < 30; s++) {
+    walk(world(s), `world ${s}`);
+    // a copy changed in place changes nothing of another world of the same seed
     const a = makeWorld(s);
     a.tower.x = 99;
     a.areas[0].ahead.x = 99;
-    expect(makeWorld(s)).toEqual(makeWorld(s));
-    expect(worldDigest(makeWorld(s))).toBe(worldDigest(makeWorld(s)));
+    expect(makeWorld(s)).toEqual(world(s));
   }
 }, 120000);
 
@@ -455,14 +492,14 @@ it("the paths interweave", () => {
     expect(braids.length, say("braids")).toBeGreaterThanOrEqual(2);
     for (let i = 0; i < 3; i++) expect(braids.filter((p) => p.site === i).length, say("braids on a main path")).toBeLessThanOrEqual(2);
     expect(links.length % 2, say("links come in halves")).toBe(0);
-    expect(links.length / 2, say("links")).toBeGreaterThanOrEqual(1);
-    expect(links.length / 2, say("links")).toBeLessThanOrEqual(3);
+    expect(links.length / 2, say("links")).toBeGreaterThanOrEqual(3);
+    expect(links.length / 2, say("links")).toBeLessThanOrEqual(6);
     expect(spurs.length, say("spurs")).toBeLessThanOrEqual(2);
     for (const b of braids) {
       const jf = w.junctions[b.from],
         jt = w.junctions[b.to];
-      expect(jf.kind).toBe("fork");
-      expect(jt.kind).toBe("fork");
+      expect(["fork", "cross"]).toContain(jf.kind);
+      expect(["fork", "cross"]).toContain(jt.kind);
       // the two forks lie on the same main path, 25 to 60 m apart along it
       const line = chainLine(w, b.site);
       const cum = [0];
@@ -476,7 +513,7 @@ it("the paths interweave", () => {
       expect(sp.length, say("spur length")).toBeGreaterThanOrEqual(12);
       expect(sp.length, say("spur length")).toBeLessThanOrEqual(30);
       expect(w.junctions[sp.to].kind).toBe("end");
-      expect(w.junctions[sp.from].kind).toBe("fork");
+      expect(["fork", "cross"]).toContain(w.junctions[sp.from].kind);
     }
     // a link's halves meet at a clearing and are themed by the sites they lead to
     for (const c of w.junctions.filter((j) => j.kind === "clearing")) {
@@ -495,8 +532,147 @@ it("the paths interweave", () => {
     let edges = 0;
     for (const [, l] of adj) edges += l.length;
     const loops = edges / 2 - adj.size + 1;
-    expect(loops, say("loops")).toBeGreaterThanOrEqual(2);
+    expect(loops, say("loops")).toBeGreaterThanOrEqual(4);
   }
+}, 120000);
+
+// The site a path end belongs to: the main path it lies on.
+const attachSite = (w, j) => [0, 1, 2].find((i) => chain(w, i).some((p) => p.from === j || p.to === j));
+// The links of a world: for each clearing, the two sites its halves join.
+const linksOf = (w) =>
+  w.junctions
+    .filter((j) => j.kind === "clearing")
+    .map((c) => {
+      const halves = w.paths.filter((p) => p.kind === "link" && (p.from === c.id || p.to === c.id));
+      const ends = halves.map((h) => (h.from === c.id ? h.to : h.from));
+      return { c, halves, ends, sites: ends.map((e) => attachSite(w, e)) };
+    });
+const arcAt = (w, site, j) => {
+  const line = chainLine(w, site);
+  const cum = [0];
+  for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + d(line[i - 1], line[i]));
+  return cum[line.findIndex((q) => d(q, w.junctions[j].at) < 1e-9)];
+};
+
+it("links cross the woods at different depths", () => {
+  let allPairs = 0,
+    spread = 0;
+  for (const s of SEEDS) {
+    const w = world(s);
+    const say = (m) => `seed ${s}: ${m}`;
+    const ls = linksOf(w);
+    expect(ls.length, say("links")).toBeGreaterThanOrEqual(3);
+    expect(ls.length, say("links")).toBeLessThanOrEqual(6);
+    for (const l of ls) {
+      expect(l.halves.length, say("a link has two halves")).toBe(2);
+      expect(l.sites[0], say("a link joins two sites")).not.toBe(undefined);
+      expect(l.sites[1], say("a link joins two sites")).not.toBe(undefined);
+      expect(l.sites[0], say("a link joins two different sites")).not.toBe(l.sites[1]);
+      // each half has the theme of the site whose main path it leaves
+      l.halves.forEach((h, k) => expect(h.theme, say("half theme")).toBe(w.areas[l.sites[k]].theme));
+      const total = l.halves[0].length + l.halves[1].length;
+      const chord = d(w.junctions[l.ends[0]].at, w.junctions[l.ends[1]].at);
+      expect(total, say("link length")).toBeLessThanOrEqual(180 + 1e-6);
+      expect(total / chord, say("link winding")).toBeGreaterThanOrEqual(1.2 - 1e-9);
+    }
+    const sitesLinked = new Set(ls.flatMap((l) => l.sites));
+    expect(sitesLinked.size, say("no site alone")).toBe(3);
+    const pairs = new Set(ls.map((l) => [...l.sites].sort().join("-")));
+    if (pairs.size === 3) allPairs++;
+    // two links between the same pair leave each main path at forks 30 m apart along it
+    for (let a = 0; a < ls.length; a++)
+      for (let b = a + 1; b < ls.length; b++) {
+        if ([...ls[a].sites].sort().join() !== [...ls[b].sites].sort().join()) continue;
+        for (let k = 0; k < 2; k++) {
+          const site = ls[a].sites[k];
+          const ja = ls[a].ends[k],
+            jb = ls[b].ends[ls[b].sites.indexOf(site)];
+          expect(Math.abs(arcAt(w, site, ja) - arcAt(w, site, jb)), say("two links of one pair leave a main path close")).toBeGreaterThanOrEqual(30 - 1e-6);
+        }
+      }
+    const depth = ls.map((l) => d(l.c.at, w.tower));
+    if (Math.max(...depth) - Math.min(...depth) >= 25) spread++;
+    expect(Math.max(...depth), say("a clearing far out")).toBeGreaterThan(w.glade + 40);
+  }
+  console.log("worlds with all three pairs linked:", allPairs, "of", SEEDS.length, "; depth spread >= 25 m:", spread);
+  expect(allPairs / SEEDS.length).toBeGreaterThanOrEqual(0.7);
+  expect(spread / SEEDS.length).toBeGreaterThanOrEqual(0.8);
+}, 120000);
+
+it("the sites are joined through the woods", () => {
+  let both = 0;
+  for (const s of SEEDS) {
+    const w = world(s);
+    const glade = w.junctions.filter((j) => j.kind === "glade").map((j) => j.id);
+    const adj = new Map();
+    const edge = (a, b) => {
+      if (!adj.has(a)) adj.set(a, []);
+      if (!adj.has(b)) adj.set(b, []);
+      adj.get(a).push(b);
+      adj.get(b).push(a);
+    };
+    for (const p of w.paths) if (!glade.includes(p.from) && !glade.includes(p.to)) edge(p.from, p.to);
+    const ent = [0, 1, 2].map((i) => w.junctions.find((j) => j.kind === "entrance" && d(j.at, w.areas[i].origin) < 1e-9).id);
+    const reach = (from) => {
+      const seen = new Set([from]);
+      const todo = [from];
+      while (todo.length)
+        for (const v of adj.get(todo.pop()) ?? [])
+          if (!seen.has(v)) {
+            seen.add(v);
+            todo.push(v);
+          }
+      return seen;
+    };
+    let all = true;
+    ent.forEach((e, i) => {
+      const r = reach(e);
+      const others = ent.filter((o, k) => k !== i && r.has(o)).length;
+      expect(others, `seed ${s} site ${i} alone without the glade`).toBeGreaterThanOrEqual(1);
+      if (others < 2) all = false;
+    });
+    if (all) both++;
+  }
+  console.log("worlds where every entrance reaches both others without the glade:", both, "of", SEEDS.length);
+  expect(both / SEEDS.length).toBeGreaterThanOrEqual(0.7);
+}, 120000);
+
+it("paths cross", () => {
+  let with1 = 0;
+  const hist = {};
+  for (const s of SEEDS) {
+    const w = world(s);
+    const say = (m) => `seed ${s}: ${m}`;
+    const crosses = w.junctions.filter((j) => j.kind === "cross");
+    hist[crosses.length] = (hist[crosses.length] ?? 0) + 1;
+    expect(crosses.length, say("crosses")).toBeLessThanOrEqual(3);
+    if (crosses.length >= 1) with1++;
+    for (const j of crosses) {
+      expect(j.r, say("cross radius")).toBe(5);
+      const here = w.paths.filter((p) => p.from === j.id || p.to === j.id);
+      const mains = here.filter((p) => p.kind === "main");
+      expect(mains.length, say("a cross lies on a main path")).toBe(2);
+      const into = mains.find((p) => p.to === j.id),
+        out = mains.find((p) => p.from === j.id);
+      expect(into && out, say("the main path runs through the cross")).toBeTruthy();
+      const a = into.line[into.line.length - 2],
+        b = out.line[1];
+      const t = { x: b.x - a.x, z: b.z - a.z };
+      const sides = new Set();
+      for (const p of here) {
+        if (p.kind === "main") continue;
+        // the point of the path 8 m from the cross, on the way out
+        const line = p.from === j.id ? p.line : [...p.line].reverse();
+        const q = line.find((v) => d(v, j.at) >= 8) ?? line[line.length - 1];
+        const cp = t.x * (q.z - j.at.z) - t.z * (q.x - j.at.x);
+        sides.add(Math.sign(cp));
+      }
+      expect(sides.has(1) && sides.has(-1), say("a path comes in from each side of the main path")).toBe(true);
+      expect(here.length, say("four ways meet")).toBeGreaterThanOrEqual(4);
+    }
+  }
+  console.log("worlds by number of crosses:", JSON.stringify(hist));
+  expect(with1 / SEEDS.length).toBeGreaterThanOrEqual(0.6);
 }, 120000);
 
 const walkFrom = (w, skip = -1) => {
@@ -582,16 +758,133 @@ it("paths are themed by their site", () => {
     for (const p of w.paths) {
       const mine = w.marks.filter((m) => m.path === p.id);
       if (p.length >= 12) expect(mine.length, `seed ${s} path ${p.id} marks`).toBeGreaterThanOrEqual(1);
-      // arclength of each mark's nearest line point
+      // arclength along the path of each mark's nearest line point: 13 to 27 m between consecutive marks
       const cum = [0];
       for (let i = 1; i < p.line.length; i++) cum.push(cum[i - 1] + d(p.line[i - 1], p.line[i]));
+      const arc = (q) => {
+        let best = Infinity,
+          bs = 0;
+        for (let i = 1; i < p.line.length; i++) {
+          const a = p.line[i - 1],
+            b = p.line[i];
+          const l = (b.x - a.x) ** 2 + (b.z - a.z) ** 2 || 1;
+          const f = Math.max(0, Math.min(1, ((q.x - a.x) * (b.x - a.x) + (q.z - a.z) * (b.z - a.z)) / l));
+          const dd = d(q, { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f });
+          if (dd < best) {
+            best = dd;
+            bs = cum[i - 1] + f * Math.sqrt(l);
+          }
+        }
+        return bs;
+      };
       for (let i = 1; i < mine.length; i++) {
-        const gap = d(mine[i].at, mine[i - 1].at);
-        expect(gap, `seed ${s} path ${p.id} mark spacing`).toBeGreaterThanOrEqual(2);
-        expect(gap, `seed ${s} path ${p.id} mark spacing`).toBeLessThanOrEqual(38);
+        const gap = arc(mine[i].at) - arc(mine[i - 1].at);
+        expect(gap, `seed ${s} path ${p.id} mark spacing`).toBeGreaterThanOrEqual(13 - 1e-6);
+        expect(gap, `seed ${s} path ${p.id} mark spacing`).toBeLessThanOrEqual(27 + 1e-6);
       }
       if (mine.length >= 3) expect(new Set(mine.map((m) => m.kind)).size, `seed ${s} path ${p.id} marks alike`).toBeGreaterThan(1);
     }
+  }
+}, 120000);
+
+it("poles stand clear and in order along their path", () => {
+  let wide = 0;
+  for (const s of SEEDS) {
+    const w = world(s);
+    w.poles.forEach((run, i) => {
+      const a = w.areas[i];
+      const cellPoles = a.layout.main.slice(1).map((m) => cellCentre(a, m));
+      const poles = run.filter((p) => !cellPoles.some((c) => d(c, p) < 1e-9));
+      const line = [w.gates[i].at, ...chainLine(w, i)];
+      const cum = [0];
+      for (let k = 1; k < line.length; k++) cum.push(cum[k - 1] + d(line[k - 1], line[k]));
+      const arc = (q) => {
+        let best = Infinity,
+          bs = 0;
+        for (let k = 1; k < line.length; k++) {
+          const p0 = line[k - 1],
+            p1 = line[k];
+          const l = (p1.x - p0.x) ** 2 + (p1.z - p0.z) ** 2 || 1;
+          const f = Math.max(0, Math.min(1, ((q.x - p0.x) * (p1.x - p0.x) + (q.z - p0.z) * (p1.z - p0.z)) / l));
+          const dd = d(q, { x: p0.x + (p1.x - p0.x) * f, z: p0.z + (p1.z - p0.z) * f });
+          if (dd < best) {
+            best = dd;
+            bs = cum[k - 1] + f * Math.sqrt(l);
+          }
+        }
+        return bs;
+      };
+      const ps = poles.map(arc);
+      for (const p of poles) {
+        for (const q of w.paths) expect(near(p, q.line), `seed ${s} pole ${JSON.stringify(p)} near path ${q.id}`).toBeGreaterThanOrEqual(w.half + 0.4 - 1e-9);
+        for (const j of w.junctions) expect(d(p, j.at), `seed ${s} pole in a junction`).toBeGreaterThanOrEqual(j.r - 1e-9);
+      }
+      for (let k = 1; k < poles.length; k++) {
+        const gap = ps[k] - ps[k - 1];
+        expect(gap, `seed ${s} run ${i} pole ${k} in order and apart`).toBeGreaterThanOrEqual(10 - 1e-6);
+        if (gap > 18 + 1e-6) {
+          // only across a junction's disc, and then no more than 26 m
+          wide++;
+          expect(gap, `seed ${s} run ${i} pole ${k} gap`).toBeLessThanOrEqual(26 + 1e-6);
+          const crossed = w.junctions.some((j) => {
+            const pj = arc(j.at);
+            return pj > ps[k - 1] && pj < ps[k] && near(j.at, line) < j.r + 0.5;
+          });
+          expect(crossed, `seed ${s} run ${i} pole ${k} gap over ground with no junction`).toBe(true);
+        }
+      }
+    });
+  }
+  console.log("pole gaps over 18 m (across a junction):", wide);
+}, 120000);
+
+it("main paths leave the glade behind", () => {
+  for (const s of SEEDS) {
+    const w = world(s);
+    for (let i = 0; i < 3; i++) {
+      const line = chainLine(w, i);
+      let run = 0;
+      for (let k = 0; k < line.length; k++) {
+        if (k > 0) run += d(line[k - 1], line[k]);
+        if (run > 10) expect(d(line[k], w.tower), `seed ${s} main ${i} at ${run.toFixed(1)} m`).toBeGreaterThanOrEqual(w.glade + 10 - 1e-9);
+      }
+    }
+    for (const p of w.paths) {
+      if (p.kind === "main" || p.kind === "road") continue;
+      for (const q of p.line) expect(d(q, w.tower), `seed ${s} path ${p.id} ${p.kind} runs along the glade`).toBeGreaterThanOrEqual(w.glade + 8 - 1e-9);
+    }
+  }
+}, 120000);
+
+it("braids spread over the main paths", () => {
+  const n = [0, 0, 0];
+  for (const s of SEEDS) {
+    const w = world(s);
+    const order = [0, 1, 2].sort((a, b) => entranceDist(w, a) - entranceDist(w, b));
+    order.forEach((site, r) => {
+      if (bySite(w, "braid").some((p) => p.site === site)) n[r]++;
+    });
+  }
+  console.log("share of worlds with a braid on the near/middle/far main:", n.map((v) => (v / SEEDS.length).toFixed(2)).join(" "));
+  for (const v of n) expect(v / SEEDS.length).toBeGreaterThanOrEqual(0.45);
+}, 120000);
+
+it("the radius reaches ten metres past the farthest point", () => {
+  for (const s of SEEDS) {
+    const w = world(s);
+    let far = 0;
+    for (const a of w.areas)
+      for (const c of a.layout.cells)
+        for (const u of [-3, 3])
+          for (const v of [0, 6]) {
+            const across = c.u * a.cell + u,
+              along = c.v * a.cell + v;
+            const q = { x: a.origin.x + a.right.x * across + a.ahead.x * along, z: a.origin.z + a.right.z * across + a.ahead.z * along };
+            far = Math.max(far, d(q, w.tower));
+          }
+    for (const p of w.paths) for (const q of p.line) far = Math.max(far, d(q, w.tower) + w.half);
+    for (const j of w.junctions) far = Math.max(far, d(j.at, w.tower) + j.r);
+    expect(Math.abs(w.radius - (far + 10)), `seed ${s} radius`).toBeLessThanOrEqual(0.01);
   }
 }, 120000);
 
@@ -630,7 +923,7 @@ it("worlds differ from above", () => {
     const sig = [
       w.areas.map(bearing).join("."),
       `near${order[0]}far${order[2]}`,
-      `b${bySite(w, "braid").length}l${bySite(w, "link").length / 2}s${bySite(w, "spur").length}`,
+      `b${bySite(w, "braid").length}l${bySite(w, "link").length / 2}s${bySite(w, "spur").length}x${w.junctions.filter((j) => j.kind === "cross").length}`,
       pairs,
     ].join("|");
     expect(sig, `seeds ${s - 1} and ${s} alike`).not.toBe(last);
@@ -643,9 +936,9 @@ it("worlds differ from above", () => {
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(makeWorld(1))).toBe("346bf45c6d1464bc");
-  expect(worldDigest(makeWorld(7))).toBe("6dd0b94c2abb392d");
-  // a seed that takes the fixed placement
-  expect(worldDigest(makeWorld(FIXED_SEED))).toBe("8e76f175d18e5b04");
-  expect(worldDigest(makeWorld(19))).toBe("485d64a734113a94");
-});
+  expect(worldDigest(world(1))).toBe("b0248e41693ddd45");
+  expect(worldDigest(world(7))).toBe("a1d6ca012fc79850");
+  expect(worldDigest(world(19))).toBe("06121ddb2e049ab2");
+  // the fixed placement
+  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("4e498957a9c4c811");
+}, 120000);

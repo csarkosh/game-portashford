@@ -1,6 +1,6 @@
 import { churchGround } from "../region.js";
 import type { Point, Solid } from "../region.js";
-import { apart, at, cellCentre, copy, D, segDist } from "./geom.js";
+import { at, cellCentre, copy, D, segDist } from "./geom.js";
 import { layoutArea } from "./layout.js";
 import { HALF, buildNetwork } from "./paths.js";
 import type { Network } from "./paths.js";
@@ -120,22 +120,29 @@ function along(l: Point[], cum: number[], s: number): { p: Point; t: Point } {
   };
 }
 
-function nearOtherPath(p: Point, paths: Path[], skip: (q: Path) => boolean, within: number): boolean {
-  for (const q of paths) {
-    if (skip(q)) continue;
-    for (let i = 1; i < q.line.length; i++)
-      if (segDist(p, q.line[i - 1] as Point, q.line[i] as Point) < within) return true;
+// The arclength along a line of the point nearest to q.
+function projS(l: Point[], cum: number[], q: Point): number {
+  let best = Infinity,
+    bs = 0;
+  for (let i = 1; i < l.length; i++) {
+    const p0 = l[i - 1] as Point,
+      p1 = l[i] as Point;
+    const dx = p1.x - p0.x,
+      dz = p1.z - p0.z;
+    const len2 = dx * dx + dz * dz || 1;
+    const f = Math.max(0, Math.min(1, ((q.x - p0.x) * dx + (q.z - p0.z) * dz) / len2));
+    const d = dist(q, { x: p0.x + dx * f, z: p0.z + dz * f });
+    if (d < best) {
+      best = d;
+      bs = (cum[i - 1] as number) + f * Math.sqrt(len2);
+    }
   }
-  return false;
+  return bs;
 }
 
-// Poles: run i from church gate i across the glade, then beside main path i, then the main-path cell centres.
-function polesFor(
-  next: () => number,
-  net: Network,
-  paths: Path[],
-  areas: Area[],
-): Point[][] {
+// Poles: run i from church gate i across the glade, then beside main path i (always clear of every path's centre line
+// and of every junction, 10 to 18 m apart along the run, or up to 26 m across a junction), then the main-path cell centres.
+function polesFor(next: () => number, net: Network, paths: Path[], areas: Area[]): Point[][] {
   const gates = net.gates;
   const doors: Point[] = [...gates];
   areas.forEach((a) =>
@@ -148,33 +155,69 @@ function polesFor(
       }),
     ),
   );
+  const clear = (q: Point): boolean => {
+    for (const p of paths)
+      for (let i = 1; i < p.line.length; i++)
+        if (segDist(q, p.line[i - 1] as Point, p.line[i] as Point) < HALF + 0.45) return false;
+    for (const j of net.junctions) if (dist(q, j.at) < j.r + 0.05) return false;
+    return doors.every((d) => dist(q, d) >= 1.6);
+  };
   return areas.map((a, i) => {
-    const out: Point[] = [];
     const g = gates[i] as Point;
-    const mouth = at(tower, D(net.mouths[i] as number), net.glade);
-    const len = dist(g, mouth);
-    const dir = { x: (mouth.x - g.x) / len, z: (mouth.z - g.z) / len };
-    for (let f = between(next, 10, 12); f < len - 3; f += between(next, 10, 12)) out.push(at(g, dir, f));
     const chain = chainOf(paths, i);
-    const cum = cumOf(chain);
+    const run = [copy(g), ...chain];
+    const cum = cumOf(run);
     const L = cum[cum.length - 1] as number;
+    const lead = dist(g, chain[0] as Point);
+    const out: Point[] = [];
     const side = next() < 0.5 ? -1 : 1;
-    const own = (q: Path) => q.kind === "main" && q.site === i;
-    for (let s = between(next, 12, 16); s < L - 10; s += between(next, 12, 16)) {
-      for (let shift = 0; shift < 5; shift++) {
-        const { p, t } = along(chain, cum, s + shift);
-        const q = { x: p.x + -t.z * side * (HALF + 0.6), z: p.z + t.x * side * (HALF + 0.6) };
-        if (dist(q, tower) < net.glade + 1) continue;
-        if (nearOtherPath(q, paths, own, HALF + 0.9)) continue;
-        out.push(q);
-        break;
-      }
+    const spots = (sc: number): Point[] => {
+      const { p, t } = along(run, cum, sc);
+      if (sc < lead - 4) return [p];
+      const o = HALF + 0.8;
+      return [
+        [side, o],
+        [-side, o],
+        [side, o + 0.9],
+        [-side, o + 0.9],
+      ].map(([sd, off]) => ({ x: p.x - t.z * (sd as number) * (off as number), z: p.z + t.x * (sd as number) * (off as number) }));
+    };
+    let prev = -1;
+    let first = true;
+    for (;;) {
+      const target = first ? between(next, 10, 12) : prev + between(next, 12, 16);
+      if (target > L - 8) break;
+      let got: Point | null = null,
+        gotS = 0;
+      const tryAt = (sc: number, lo: number, hi: number): void => {
+        if (got || sc < 0 || sc > L - 4) return;
+        for (const q of spots(sc)) {
+          const ps = projS(run, cum, q);
+          if (!first && (ps - prev < lo || ps - prev > hi)) continue;
+          if (!first && ps < prev) continue;
+          if (sc >= lead - 4 && dist(q, tower) < net.glade + 1) continue;
+          if (!clear(q)) continue;
+          got = q;
+          gotS = ps;
+          return;
+        }
+      };
+      for (const d of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]) tryAt(target + d, 10.4, 17.6);
+      if (!got) for (let e = 18; e <= 25; e += 1) tryAt(prev + e, 17.6, 25.6);
+      if (!got) break;
+      out.push(got);
+      prev = gotS;
+      first = false;
     }
     const main = a.layout.main;
-    for (let m = 1; m < main.length; m++) out.push(cellCentre(a, main[m] as number));
-    return out.filter((p) => doors.every((q) => dist(p, q) >= 1.6));
+    for (let m = 1; m < main.length; m++) {
+      const c = cellCentre(a, main[m] as number);
+      if (doors.every((q) => dist(c, q) >= 1.6)) out.push(c);
+    }
+    return out;
   });
 }
+
 
 function treesFor(next: () => number, net: Network, poles: Point[][]): Solid[] {
   const out: Solid[] = [];
@@ -216,34 +259,41 @@ function marksFor(next: () => number, paths: Path[]): Mark[] {
     const L = cum[cum.length - 1] as number;
     if (L < 12) continue;
     const mine: Mark[] = [];
+    let prevS = -100;
     let s = Math.min(between(next, 6, 12), Math.max(L / 2, 0));
     if (L - 5 < s) s = L / 2;
     while (s <= L - 5 || mine.length === 0) {
-      let side = next() < 0.5 ? -1 : 1;
-      let spot = p.line[0] as Point;
-      let used = side;
-      let sUsed = s;
+      let found: { spot: Point; side: -1 | 1; ps: number } | null = null;
       // on a tight bend the inner side falls nearer the line than the half-width: take the other side, or a step on
-      for (let shift = 0; shift < 8; shift++) {
-        sUsed = Math.min(L, s + shift * 1.5);
-        const { p: q, t } = along(p.line, cum, sUsed);
-        let ok = false;
-        for (let k = 0; k < 2 && !ok; k++) {
-          used = side;
-          spot = { x: q.x + -t.z * side * HALF, z: q.z + t.x * side * HALF };
-          ok = Math.abs(nearLine(spot, p.line) - HALF) <= 0.15;
-          if (!ok) side = -side;
+      for (const d of [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6]) {
+        const sc = Math.max(0, Math.min(L, s + d));
+        const { p: q, t } = along(p.line, cum, sc);
+        const first = next() < 0.5 ? -1 : 1;
+        for (const side of [first, -first] as (-1 | 1)[]) {
+          const spot = { x: q.x + -t.z * side * HALF, z: q.z + t.x * side * HALF };
+          if (Math.abs(nearLine(spot, p.line) - HALF) > 0.15) continue;
+          const ps = projS(p.line, cum, spot);
+          if (mine.length > 0 && (ps - prevS < 13.5 || ps - prevS > 26.5)) continue;
+          found = { spot, side, ps };
+          break;
         }
-        if (ok) break;
+        if (found) break;
+      }
+      if (!found) {
+        s += 2;
+        if (s > L - 5 && mine.length > 0) break;
+        if (s > L) break;
+        continue;
       }
       mine.push({
-        at: spot,
+        at: found.spot,
         path: p.id,
         theme: p.theme,
         kind: between(next, 0, 3) as 0 | 1 | 2 | 3,
-        side: used as -1 | 1,
+        side: found.side,
       });
-      s = sUsed + between(next, 15, 25);
+      prevS = found.ps;
+      s = found.ps + between(next, 17, 23);
     }
     if (mine.length >= 3 && mine.every((m) => m.kind === (mine[0] as Mark).kind))
       (mine[1] as Mark).kind = ((((mine[1] as Mark).kind + 1) % 4) as 0 | 1 | 2 | 3);
@@ -271,7 +321,6 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
   const glade = between(stream(s, KIND.glade), 30, 38);
 
   let frames: Frame[] = [],
-    areas: Area[] = [],
     net: Network | null = null;
   const tryNetwork = (fr: Frame[], bearings: number[], salt: number, count: number, forced: boolean): void => {
     const geo = fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
@@ -281,7 +330,6 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
       if (made) {
         net = made;
         frames = fr;
-        areas = geo;
       }
     }
   };
@@ -294,15 +342,39 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
       bearings = [k % 16, (5 + k) % 16, (11 + k) % 16];
       distances = FIXED_DISTANCES;
     } else {
-      bearings = [between(place, 0, 15), between(place, 0, 15), between(place, 0, 15)];
-      const perm = PERMS[between(place, 0, 5)] as [number, number, number];
+      // three bearings a third of a turn apart, give or take a sixteenth (gaps of 5, 5 and 6 sixteenths in some order), so
+      // that every site has a neighbour a path can reach; drawn until they do
+      bearings = [0, 5, 11];
+      for (let r = 0; r < 600; r++) {
+        const b3 = [between(place, 0, 15), between(place, 0, 15), between(place, 0, 15)];
+        const so = b3.slice().sort((x, y) => x - y);
+        const g3 = [(so[1] as number) - (so[0] as number), (so[2] as number) - (so[1] as number), 16 - (so[2] as number) + (so[0] as number)];
+        if (Math.min(...g3) >= 5 && Math.max(...g3) <= 6) {
+          bearings = b3;
+          break;
+        }
+      }
+      const perm = (PERMS[between(place, 0, 5)] as [number, number, number]).slice() as [number, number, number];
+      // the two sites either side of the widest gap are the near and the middle one, so that a path can link them
+      const order = [0, 1, 2].sort((x, y) => (bearings[x] as number) - (bearings[y] as number));
+      let wide = 0,
+        gapMax = -1;
+      for (let q = 0; q < 3; q++) {
+        const g0 = (bearings[order[(q + 1) % 3] as number] as number) - (bearings[order[q] as number] as number);
+        const g1 = g0 <= 0 ? g0 + 16 : g0;
+        if (g1 > gapMax) {
+          gapMax = g1;
+          wide = q;
+        }
+      }
+      const third = order[(wide + 2) % 3] as number;
+      const farSite = perm.indexOf(2);
+      if (farSite !== third) {
+        const tmp = perm[third] as number;
+        perm[third] = 2;
+        perm[farSite] = tmp;
+      }
       distances = perm.map((b) => between(place, BAND_LO[b] as number, BAND_HI[b] as number));
-      if (
-        apart(bearings[0] as number, bearings[1] as number) < 4 ||
-        apart(bearings[0] as number, bearings[2] as number) < 4 ||
-        apart(bearings[1] as number, bearings[2] as number) < 4
-      )
-        continue;
     }
     tryNetwork(
       bearings.map((b, i) => frameOf(b, distances[i] as number)),
@@ -343,7 +415,6 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
       puzzle: puzzleFor(pz, THEMES[i] as Theme),
     };
   }) as [Area, Area, Area];
-  void areas;
   const gates: Gate[] = made.gates.map((p) => ({ at: p, half: GATE_HALF }));
   const roadPath = made.paths.find((p) => p.kind === "road") as Path;
   const roadMouth = at(tower, D(made.roadMouth), glade);
@@ -365,10 +436,23 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
   const trees = treesFor(stream(s, KIND.trees), made, poles);
   const marks = marksFor(stream(s, KIND.marks), made.paths);
 
+  // the true farthest point of anything laid out: every corner of every cell (a cell is CELL across and along)
   let far = 0;
   for (const a of worldAreas)
     a.layout.cells.forEach((_, k) => {
-      far = Math.max(far, dist(cellCentre(a, k), tower) + CELL * 0.7072);
+      const c = cellCentre(a, k);
+      for (const [u, v] of [
+        [-1, -1],
+        [-1, 1],
+        [1, -1],
+        [1, 1],
+      ] as [number, number][]) {
+        const q = {
+          x: c.x + a.right.x * u * (CELL / 2) + a.ahead.x * v * (CELL / 2),
+          z: c.z + a.right.z * u * (CELL / 2) + a.ahead.z * v * (CELL / 2),
+        };
+        far = Math.max(far, dist(q, tower));
+      }
     });
   for (const p of made.paths) for (const q of p.line) far = Math.max(far, dist(q, tower) + HALF);
   for (const j of made.junctions) far = Math.max(far, dist(j.at, tower) + j.r);

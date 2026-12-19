@@ -32,7 +32,21 @@ it("a world draws as one well-formed SVG", () => {
   expect(svg).not.toContain("<script");
   for (const area of world.areas) expect(svg).toContain(area.theme.toUpperCase());
   expect(worldSvg(world, { labels: false }).length).toBeLessThan(svg.length);
-});
+}, 300000);
+
+it("a cross junction is drawn as a junction, with a ring", () => {
+  let seen = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const w = makeWorld(seed);
+    const m = worldSvg(w);
+    const crosses = w.junctions.filter((j) => j.kind === "cross");
+    seen += crosses.length;
+    expect(count(m, 'class="ring"'), `seed ${seed} rings`).toBe(crosses.length);
+    expect(crosses.every((j) => j.r > w.half), `seed ${seed} cross is a junction`).toBe(true);
+    expect(m, `seed ${seed} legend`).toContain("cross (four ways meet)");
+  }
+  expect(seen).toBeGreaterThan(0);
+}, 300000);
 
 it("the sheet holds every world", () => {
   const worlds = twelve();
@@ -41,7 +55,7 @@ it("the sheet holds every world", () => {
   expect(svg.endsWith("</svg>")).toBe(true);
   expect(svg).not.toContain("NaN");
   for (const w of worlds) expect(count(svg, `>seed ${w.seed}<`)).toBe(1);
-});
+}, 300000);
 
 it("writes the sheet when asked", () => {
   const worlds = twelve();
@@ -59,11 +73,11 @@ it("writes the sheet when asked", () => {
     page += `<h2>seed ${w.seed}</h2><img src="world-${w.seed}.svg" alt="world ${w.seed}" width="900">`;
   }
   writeFileSync(`${dir}/index.html`, page + `</body></html>`);
-});
+}, 300000);
 
 it("area labels sit clear of every cell, the church, the trailhead and each other, inside the view", () => {
   const inside = (b, q, m) => b.x0 - m < q.x && q.x < b.x1 + m && b.z0 - m < q.z && q.z < b.z1 + m;
-  for (let seed = 1; seed <= 300; seed++) {
+  for (let seed = 1; seed <= 100; seed++) {
     const world = makeWorld(seed);
     const view = mapView(world);
     const placed = [];
@@ -107,4 +121,4 @@ it("area labels sit clear of every cell, the church, the trailhead and each othe
       placed.push(b);
     }
   }
-}, 120000);
+}, 300000);

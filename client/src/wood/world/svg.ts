@@ -118,6 +118,11 @@ function legendRows(): { swatch: (x: number, y: number, s: number) => string; la
   rows.push({ label: "glade", swatch: (x, y, s) => `<rect x="${n(x)}" y="${n(y - s * 0.8)}" width="${n(s)}" height="${n(s * 0.8)}" fill="${GLADE}"/>` });
   rows.push({ label: "thicket (no way through)", swatch: (x, y, s) => `<rect x="${n(x)}" y="${n(y - s * 0.8)}" width="${n(s)}" height="${n(s * 0.8)}" fill="${THICKET}" stroke="#2c4a37" stroke-width="${n(s * 0.06)}"/>` });
   rows.push({ label: "clearing, fork, end, trailhead", swatch: (x, y, s) => `<circle cx="${n(x + s * 0.5)}" cy="${n(y - s * 0.4)}" r="${n(s * 0.38)}" fill="${JUNCTION}" stroke="#000" stroke-width="${n(s * 0.06)}"/>` });
+  rows.push({
+    label: "cross (four ways meet)",
+    swatch: (x, y, s) =>
+      `<circle cx="${n(x + s * 0.5)}" cy="${n(y - s * 0.4)}" r="${n(s * 0.3)}" fill="${JUNCTION}" fill-opacity="0.55" stroke="#000" stroke-width="${n(s * 0.06)}"/><circle cx="${n(x + s * 0.5)}" cy="${n(y - s * 0.4)}" r="${n(s * 0.45)}" fill="none" stroke="#fff" stroke-width="${n(s * 0.09)}"/>`,
+  });
   rows.push({ label: "R  record", swatch: (x, y, s) => mark("R", x + s * 0.5, y - s * 0.4, s * 0.45) });
   rows.push({ label: "T  tool", swatch: (x, y, s) => mark("T", x + s * 0.5, y - s * 0.4, s * 0.45) });
   rows.push({ label: "B  break", swatch: (x, y, s) => mark("B", x + s * 0.5, y - s * 0.4, s * 0.45) });
@@ -353,7 +358,9 @@ function worldBody(world: World, size: number, uid: string, view = mapView(world
   for (const j of world.junctions) {
     if (j.r <= world.half) continue;
     const fill = j.kind === "clearing" ? "#a9c796" : j.kind === "end" ? "#6e8d62" : j.kind === "trailhead" ? "#fff" : JUNCTION;
-    out += `<circle class="junction" cx="${n(px(j.at.x))}" cy="${n(pz(j.at.z))}" r="${n(Math.max(2, j.r * scale))}" fill="${fill}" fill-opacity="${j.kind === "fork" ? 0.55 : 0.9}" stroke="#000" stroke-width="1"/>`;
+    out += `<circle class="junction" cx="${n(px(j.at.x))}" cy="${n(pz(j.at.z))}" r="${n(Math.max(2, j.r * scale))}" fill="${fill}" fill-opacity="${j.kind === "fork" || j.kind === "cross" ? 0.55 : 0.9}" stroke="#000" stroke-width="1"/>`;
+    if (j.kind === "cross")
+      out += `<circle class="ring" cx="${n(px(j.at.x))}" cy="${n(pz(j.at.z))}" r="${n(Math.max(2, j.r * scale) + 3)}" fill="none" stroke="#fff" stroke-width="1.6"/>`;
   }
   for (const m of world.marks)
     out += `<circle class="mark" cx="${n(px(m.at.x))}" cy="${n(pz(m.at.z))}" r="${n(Math.max(1, scale * 0.55))}" fill="#f4f1e8" stroke="#000" stroke-width="0.6"/>`;

@@ -30,7 +30,7 @@ const ZONE = 5.9; // within this of an entrance or shortcut junction a corridor 
 const MARGIN = 0.25; // and its distances, grown by it
 const FORK_APART = 15;
 
-type Fork = { s: number; vi: number; j: number };
+type Fork = { s: number; vi: number; j: number; sides: number[] }; // sides: which side of the main each branch leaves on
 type Rec = {
   id: number;
   kind: PathKind;
@@ -205,45 +205,57 @@ function clash(p: Point, sg: Seg, ends: { at: Point }[], acc: Rec): boolean {
 }
 
 // Does a candidate line keep to the thicket rules against everything accepted so far (and against itself)?
-function fits(st: St, line: Point[], ends: { at: Point }[], self: number): boolean {
+// `mode` says how it keeps to the glade: a main path leaves it radially for MAIN_LEAD m and then stays 10 m beyond it,
+// the road keeps to its mouth, everything else stays 8 m beyond it.
+type Mode = "main" | "road" | "other";
+const MAIN_LEAD = 12;
+function fits(st: St, line: Point[], ends: { at: Point }[], self: number, mode: Mode = "other"): boolean {
   const dense = sampleLine(line, 0.8);
-  for (const p of dense) {
-    if (!cellsOk(st, p, CLEAR + 0.06)) return false;
-    if (dist(p, st.tower) < st.g + 0.3 && !st.glades.some((q) => dist(p, q) <= 1.5)) return false;
+  let run = 0;
+  for (let k = 0; k < dense.length; k++) {
+    const p = dense[k] as Point;
+    if (k > 0) run += dist(dense[k - 1] as Point, p);
+    if (!cellsOk(st, p, CLEAR + 0.06)) { return false; }
+    const dt = dist(p, st.tower);
+    if (mode === "road") {
+      if (dt < st.g + 0.3 && !st.glades.some((q) => dist(p, q) <= 1.5)) return false;
+    } else if (mode === "main") {
+      if (run > MAIN_LEAD + 0.5 ? dt < st.g + 10.3 : dt < st.g + 0.3 && !st.glades.some((q) => dist(p, q) <= 1.5)) return false;
+    } else if (dt < st.g + 8.3) { return false; }
     for (const sg of near(st, p)) {
       if (sg.acc === self) continue;
-      if (clash(p, sg, ends, st.recs[sg.acc] as Rec)) return false;
+      if (clash(p, sg, ends, st.recs[sg.acc] as Rec)) { return false; }
     }
     for (const d of st.discs) {
       if (d.accs.indexOf(self) >= 0) continue;
-      if (dist(p, d.at) < d.r + CLEAR + 0.1) return false;
+      if (dist(p, d.at) < d.r + CLEAR + 0.1) { return false; }
     }
   }
   for (const p of sampleLine(line, 0.1))
     if (!cellsOk(st, p, CLEAR + 0.06)) return false;
   const own = sampleLine(line, 1);
   for (let i = 0; i < own.length; i++)
-    for (let j = i + 26; j < own.length; j++) if (dist(own[i] as Point, own[j] as Point) < GAP + MARGIN) return false;
+    for (let j = i + 26; j < own.length; j++) if (dist(own[i] as Point, own[j] as Point) < GAP + MARGIN) { return false; }
   return true;
 }
 
 // A main path split at its forks: two points of different pieces keep GAP apart unless both are near their shared fork.
 function chainOk(m: Rec): boolean {
-  const pts = sampleLine(m.line, 0.5);
+  const pts = sampleLine(m.line, 1);
   const fs = m.forks.slice().sort((a, b) => a.s - b.s);
   const pieceOf = (k: number): number => {
-    const s = k * 0.5;
+    const s = k;
     let n = 0;
     for (const f of fs) if (s > f.s) n++;
     return n;
   };
   for (let i = 0; i < pts.length; i++)
     for (let j = i + 1; j < pts.length; j++) {
-      if (dist(pts[i] as Point, pts[j] as Point) >= GAP + MARGIN) continue;
+      if (dist(pts[i] as Point, pts[j] as Point) >= GAP + MARGIN + 0.35) continue;
       const a = pieceOf(i),
         b = pieceOf(j);
       if (a === b) {
-        if (j - i <= 50) continue;
+        if (j - i <= 25) continue;
         return false;
       }
       if (b - a !== 1) return false;
@@ -354,10 +366,17 @@ function vertexAt(m: Rec, s: number): number {
 
 function addFork(st: St, m: Rec, vi: number): Fork {
   const p = m.line[vi] as Point;
-  const f: Fork = { s: m.cum[vi] as number, vi, j: junc(st, "fork", p, 4) };
+  const f: Fork = { s: m.cum[vi] as number, vi, j: junc(st, "fork", p, 4), sides: [] };
   m.forks.push(f);
   m.js.push({ at: p, s: f.s });
   return f;
+}
+function dropForkAt(m: Rec, f: Fork): void {
+  const k = m.forks.indexOf(f);
+  if (k >= 0) {
+    m.forks.splice(k, 1);
+    for (let q = m.js.length - 1; q >= 0; q--) if ((m.js[q] as { s: number }).s === f.s) { m.js.splice(q, 1); break; }
+  }
 }
 function dropFork(m: Rec): void {
   m.forks.pop();
@@ -367,10 +386,10 @@ function dropFork(m: Rec): void {
 // ---- the stages ----
 
 type Opts = { amp: [number, number]; roadAmp: [number, number] };
-const OPTS: Opts = { amp: [18, 28], roadAmp: [8, 13] };
+const OPTS: Opts = { amp: [13, 21], roadAmp: [8, 13] };
 
 function mainLine(next: () => number, area: Area, mouth: Point, md: Point, o: Opts): Point[] {
-  const a = at(mouth, md, 5);
+  const a = at(mouth, md, MAIN_LEAD);
   const p = at(area.origin, area.ahead, -6);
   return join([straight(mouth, a), wind(next, a, p, [12, 16], o.amp, 0.85, 4), straight(p, area.origin)]);
 }
@@ -406,7 +425,7 @@ function shortcutPrep(st: St, ai: number, clr: number, step: number, smooth: boo
   for (let i = 0; i < nu; i++)
     for (let j = 0; j < nv; j++) {
       const w = toW(i, j);
-      let b = dist(w, st.tower) < st.g + 1.5 || !cellsOk(st, w, clr);
+      let b = dist(w, st.tower) < st.g + 8.6 || !cellsOk(st, w, clr);
       if (!b) for (const a of st.areas) if (cellDist(a, w) < 1) b = true;
       let d = 99;
       if (!b)
@@ -521,7 +540,7 @@ export function buildNetwork(
   const mouths = bearings.map((b) => (b + between(next, -1, 1) + 16) % 16);
   const free: number[] = [];
   for (let k = 0; k < 16; k++) if (mouths.every((m) => apart(k, m) >= 2)) free.push(k);
-  if (free.length === 0)return null;
+  if (free.length === 0) return null;
   const roadMouth = free[between(next, 0, free.length - 1)] as number;
   const mouthAt = mouths.map((m) => at(tower, D(m), glade));
   const roadAt = at(tower, D(roadMouth), glade);
@@ -540,10 +559,10 @@ export function buildNetwork(
       const line = mainLine(next, area, mouthAt[i] as Point, D(mouths[i] as number), o);
       if (!mainOk(line, mouthAt[i] as Point, area.origin)) continue;
       const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-      if (!fits(st, line, ends, -1)) continue;
+      if (!fits(st, line, ends, -1, "main")) continue;
       rec = accept(st, "main", area.theme, i, line, gj[i] as number, ej[i] as number, true);
     }
-    if (!rec)return null;
+    if (!rec) return null;
     mains.push(rec);
   }
   const lens = mains.map((m) => m.cum[m.cum.length - 1] as number);
@@ -570,13 +589,144 @@ export function buildNetwork(
     const line = fwd.slice().reverse();
     const tj = st.juncs.length;
     const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-    if (!fits(st, line, ends, -1)) continue;
+    if (!fits(st, line, ends, -1, "road")) continue;
     junc(st, "trailhead", far, 4);
     road = accept(st, "road", "road", -1, line, tj, rj);
   }
-  if (!road)return null;
+  if (!road) return null;
 
-  // a shortcut at every site
+  // braids: one on each main first, in a drawn order, then a second where more are wanted
+  const wantBraids = between(next, 2, 4);
+  let made = 0;
+  const first = between(next, 0, 2);
+  for (let r = 0; r < 6 && made < wantBraids; r++) {
+    // the nearest site's main first (it has the least room), then the others from a drawn start
+    const nearest = [0, 1, 2].sort((p, q) => dist((areas[p] as Area).origin, tower) - dist((areas[q] as Area).origin, tower))[0] as number;
+    const rest = [0, 1, 2].filter((i) => i !== nearest);
+    const m = mains[r % 3 === 0 ? nearest : (rest[(first + r) % 2] as number)] as Rec;
+    if (m.braids >= (r < 3 ? 1 : 2)) continue;
+    const L = m.cum[m.cum.length - 1] as number;
+    for (let t = 0; t < 60; t++) {
+      const span = between(next, 25, 60);
+      let anchor: Fork | null = null;
+      let s1 = 14 + next() * Math.max(0, L - 28 - span);
+      let side = next() < 0.5 ? -1 : 1;
+      let anchorAtStart = true;
+      const anchors = anchorsOf(st, m, 16, 16);
+      if (anchors.length > 0 && crossCount(st) < MAX_CROSS && next() < 0.6) {
+        anchor = anchors[between(next, 0, anchors.length - 1)] as Fork;
+        side = -(anchor.sides[0] as number);
+        anchorAtStart = next() < 0.5;
+        s1 = anchorAtStart ? anchor.s : anchor.s - span;
+        if (s1 < 14) continue;
+      }
+      if (!anchor && t % 2 === 1) side = -side;
+      const s2 = s1 + span;
+      if (s2 > L - 14) continue;
+      const i1 = anchor && anchorAtStart ? anchor.vi : vertexAt(m, s1),
+        i2 = anchor && !anchorAtStart ? anchor.vi : vertexAt(m, s2);
+      const a = m.cum[i1] as number,
+        b = m.cum[i2] as number;
+      if (b - a < 25 || b - a > 60) continue;
+      if (m.forks.some((f) => f !== anchor && f.s > a - FORK_APART - 0.01 && f.s < b + FORK_APART + 0.01)) continue;
+      const d = between(next, 9, 17);
+      const line = braidLine(m, i1, i2, side, d);
+      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+      const f1 = anchor && anchorAtStart ? anchor : addFork(st, m, i1);
+      const f2 = anchor && !anchorAtStart ? anchor : addFork(st, m, i2);
+      const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
+      if (fits(st, line, ends, -1) && chainOk(m)) {
+        accept(st, "braid", m.theme, m.site, line, f1.j, f2.j);
+        f1.sides.push(side);
+        f2.sides.push(side);
+        if (anchor) makeCross(st, anchor);
+        m.braids++;
+        made++;
+        break;
+      }
+      if (f1 !== anchor) dropForkAt(m, f1);
+      if (f2 !== anchor) dropForkAt(m, f2);
+      undoTo(st, mark[0], mark[1], mark[2]);
+    }
+  }
+  if (made < 2 && !forced) return null;
+
+  // links between the sites: one for each pair first, then up to three more, at different depths in the woods
+  const snap = {
+    recs: st.recs.length,
+    juncs: st.juncs.map((j) => ({ kind: j.kind, r: j.r })),
+    discs: st.discs.length,
+    forks: mains.map((m) => m.forks.length),
+    js: mains.map((m) => m.js.length),
+    sides: mains.map((m) => m.forks.map((f) => f.sides.length)),
+  };
+  let links: number | null = null;
+  for (let attempt = 0; attempt < 5 && links === null; attempt++) {
+    if (attempt > 0) {
+      dropSegs(st, snap.recs);
+      st.recs.length = snap.recs;
+      st.discs.length = snap.discs;
+      st.juncs.length = snap.juncs.length;
+      st.juncs.forEach((j, i) => {
+        j.kind = (snap.juncs[i] as { kind: JunctionKind }).kind;
+        j.r = (snap.juncs[i] as { r: number }).r;
+      });
+      mains.forEach((m, i) => {
+        m.forks.length = snap.forks[i] as number;
+        m.js.length = snap.js[i] as number;
+        m.forks.forEach((f, q) => (f.sides.length = (snap.sides[i] as number[])[q] as number));
+      });
+    }
+    links = linkStage(st, mains, next, attempt < 2);
+  }
+  if (!links) return null;
+
+  // spurs, some of them across a main path from a branch already there
+  const wantSpurs = between(next, 0, 2);
+  for (let r = 0, made2 = 0; r < 6 && made2 < wantSpurs; r++) {
+    const m = mains[between(next, 0, 2)] as Rec;
+    const L = m.cum[m.cum.length - 1] as number;
+    const anchors = anchorsOf(st, m, 16, 16);
+    for (let t = 0; t < 10; t++) {
+      let anchor: Fork | null = null;
+      let s = 16 + next() * (L - 32);
+      let side = next() < 0.5 ? -1 : 1;
+      if (anchors.length > 0 && crossCount(st) < MAX_CROSS && next() < 0.6) {
+        anchor = anchors[between(next, 0, anchors.length - 1)] as Fork;
+        s = anchor.s;
+        side = -(anchor.sides[0] as number);
+      } else if (!freeAt(m, s, 16, 16)) continue;
+      const vi = anchor ? anchor.vi : vertexAt(m, s);
+      const tg = TANGENT(m.line, vi);
+      const len = between(next, 13, 22);
+      const p = m.line[vi] as Point;
+      const e = { x: p.x + -tg.z * side * len, z: p.z + tg.x * side * len };
+      const line = wind(next, p, e, [8, 10], [1.5, 3], 0.9);
+      const L2 = lengthOf(line);
+      if (L2 < 12 || L2 > 30) continue;
+      if (anchor && branchSide(m, vi, line) !== side) continue;
+      const er = between(next, 4, 6);
+      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+      const fk = anchor ?? addFork(st, m, vi);
+      const ej2 = junc(st, "end", line[line.length - 1] as Point, er);
+      const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
+      if (fits(st, line, ends, -1) && chainOk(m)) {
+        const rec = accept(st, "spur", m.theme, m.site, line, fk.j, ej2);
+        if (discOk(st, line[line.length - 1] as Point, er, [rec.id])) {
+          st.discs.push({ at: line[line.length - 1] as Point, r: er, accs: [rec.id] });
+          fk.sides.push(side);
+          if (anchor) makeCross(st, anchor);
+          made2++;
+          break;
+        }
+        undoTo(st, rec.id, st.juncs.length, st.discs.length);
+      }
+      if (!anchor) dropFork(m);
+      undoTo(st, mark[0], mark[1], mark[2]);
+    }
+  }
+
+  // a shortcut at every site, last, so that the search only runs on a network that has otherwise come out
   const shorts: Rec[] = [];
   for (let i = 0; i < 3; i++) {
     const m = mains[i] as Rec;
@@ -588,26 +738,27 @@ export function buildNetwork(
     let done = false;
     const triedT: Point[] = [];
     for (let pass = 0; pass < (forced ? 5 : 4) && !done; pass++) {
-    const route = shortcutPrep(st, i, [5.5, 4.2, 3.9, 3.7, 3.6][pass] as number, [3, 3, 1.5, 0.75, 0.5][pass] as number, pass < 4);
-    triedT.length = 0;
-    for (let c = 0; c < cands.length && triedT.length < 20 && !done; c++) {
-      const vi = cands[c] as number;
-      if (triedT.some((q) => dist(q, m.line[vi] as Point) < 5)) continue;
-      triedT.push(m.line[vi] as Point);
-      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-      const fk = addFork(st, m, vi);
-      const line = route(m.line[vi] as Point);
-      if (line) {
-        const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-        if (fits(st, line, ends, -1) && chainOk(m)) {
-          shorts.push(accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j));
-          done = true;
-          continue;
+      const route = shortcutPrep(st, i, [5.5, 4.2, 3.9, 3.7, 3.6][pass] as number, [3, 3, 1.5, 0.75, 0.5][pass] as number, pass < 4);
+      triedT.length = 0;
+      for (let c = 0; c < cands.length && triedT.length < 20 && !done; c++) {
+        const vi = cands[c] as number;
+        if (triedT.some((q) => dist(q, m.line[vi] as Point) < 5)) continue;
+        triedT.push(m.line[vi] as Point);
+        const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+        const fk = addFork(st, m, vi);
+        const line = route(m.line[vi] as Point);
+        if (line) {
+          const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
+          if (fits(st, line, ends, -1) && chainOk(m)) {
+            shorts.push(accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j));
+            fk.sides.push(branchSide(m, vi, line.slice().reverse()));
+            done = true;
+            continue;
+          }
         }
+        dropFork(m);
+        undoTo(st, mark[0], mark[1], mark[2]);
       }
-      dropFork(m);
-      undoTo(st, mark[0], mark[1], mark[2]);
-    }
     }
     if (!done) {
       if (!forced) return null;
@@ -615,147 +766,451 @@ export function buildNetwork(
     }
   }
 
-  // braids
-  const wantBraids = between(next, 2, 4);
-  let made = 0;
-  const first = between(next, 0, 2);
-  for (let r = 0; r < 6 && made < wantBraids; r++) {
-    const m = mains[(first + r) % 3] as Rec;
-    if (m.braids >= 2) continue;
-    const L = m.cum[m.cum.length - 1] as number;
-    for (let t = 0; t < 14; t++) {
-      const span = between(next, 25, 60);
-      const s1 = 16 + next() * Math.max(0, L - 32 - span);
-      const s2 = s1 + span;
-      if (s2 > L - 16) continue;
-      const i1 = vertexAt(m, s1),
-        i2 = vertexAt(m, s2);
-      const a = m.cum[i1] as number,
-        b = m.cum[i2] as number;
-      if (b - a < 25 || b - a > 60) continue;
-      if (m.forks.some((f) => f.s > a - FORK_APART - 0.01 && f.s < b + FORK_APART + 0.01)) continue;
-      const side = next() < 0.5 ? -1 : 1;
-      const d = between(next, 10, 14);
-      const line = braidLine(m, i1, i2, side, d);
-      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-      const f1 = addFork(st, m, i1);
-      const f2 = addFork(st, m, i2);
-      const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-      if (fits(st, line, ends, -1) && chainOk(m)) {
-        accept(st, "braid", m.theme, m.site, line, f1.j, f2.j);
-        m.braids++;
-        made++;
-        break;
+  const net = assemble(st, mains, gj, rj, glade, mouths, roadMouth);
+  if (loopsOf(net) < 4) return null;
+  return net;
+}
+
+const MAX_CROSS = 3;
+
+// Does a three-point chord cross a path laid, more than 14 m from its two ends? (Then no route is likely.)
+function chordCrosses(st: St, poly: Point[]): boolean {
+  const pa = poly[0] as Point,
+    pb = poly[2] as Point;
+  const side = (a: Point, b: Point, c: Point): number => (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x);
+  for (let h = 1; h < 3; h++) {
+    const a = poly[h - 1] as Point,
+      b = poly[h] as Point;
+    for (const r of st.recs)
+      for (let k = 1; k < r.line.length; k++) {
+        const c = r.line[k - 1] as Point,
+          d = r.line[k] as Point;
+        if (Math.max(c.x, d.x) < Math.min(a.x, b.x) || Math.min(c.x, d.x) > Math.max(a.x, b.x)) continue;
+        if (Math.max(c.z, d.z) < Math.min(a.z, b.z) || Math.min(c.z, d.z) > Math.max(a.z, b.z)) continue;
+        if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0 && dist(c, pa) > 14 && dist(c, pb) > 14) return true;
       }
-      dropFork(m);
-      dropFork(m);
-      undoTo(st, mark[0], mark[1], mark[2]);
+  }
+  return false;
+}
+
+const crossCount = (st: St): number => st.juncs.filter((j) => j.kind === "cross").length;
+
+// Which side of a main path (by the sign of the cross product with its direction at the fork) a branch lies on over its
+// first 12 m, or 0 when it is not plainly on one side.
+function branchSide(m: Rec, vi: number, br: Point[]): number {
+  const t = TANGENT(m.line, vi);
+  const p0 = m.line[vi] as Point;
+  let sign = 0,
+    run = 0;
+  for (let k = 1; k < br.length && run <= 12; k++) {
+    run += dist(br[k - 1] as Point, br[k] as Point);
+    const q = br[k] as Point;
+    const off = (q.x - p0.x) * -t.z + (q.z - p0.z) * t.x;
+    if (Math.abs(off) < 0.4) return 0;
+    const sg = off > 0 ? 1 : -1;
+    if (sign !== 0 && sg !== sign) return 0;
+    sign = sg;
+  }
+  return sign;
+}
+
+// Forks of a main path with exactly one branch (so a branch from the other side makes four ways meet).
+function anchorsOf(st: St, m: Rec, lo: number, hi: number): Fork[] {
+  const L = m.cum[m.cum.length - 1] as number;
+  return m.forks.filter(
+    (f) => f.sides.length === 1 && f.sides[0] !== 0 && (st.juncs[f.j] as Junc).kind === "fork" && f.s >= lo && f.s <= L - hi,
+  );
+}
+
+function makeCross(st: St, f: Fork): void {
+  const j = st.juncs[f.j] as Junc;
+  j.kind = "cross";
+  j.r = 5;
+}
+
+
+// ---- routing a link through the free ground ----
+const GSTEP = 3,
+  GR = 200;
+const GCOUNT = Math.floor((2 * GR) / GSTEP) + 1;
+type Free = { st: St; base: Int8Array; dmin: Float32Array };
+
+// A lazily filled grid over the woods: is a square ruled out whatever the paths (the glade, the cells), and how far is
+// the nearest path.
+function freeGrid(st: St): Free {
+  return { st, base: new Int8Array(GCOUNT * GCOUNT).fill(-1), dmin: new Float32Array(GCOUNT * GCOUNT).fill(-1) };
+}
+function fill(g: Free, i: number, j: number): void {
+  const k = i * GCOUNT + j;
+  if ((g.base[k] as number) >= 0) return;
+  const st = g.st;
+  const w = { x: -GR + i * GSTEP, z: -GR + j * GSTEP };
+  g.dmin[k] = 99;
+  g.base[k] = 1;
+  if (dist(w, st.tower) < st.g + 8.8 || !cellsOk(st, w, CLEAR + 0.8)) return;
+  for (const a of st.areas) if (cellDist(a, w) < 1) return;
+  g.base[k] = 0;
+  let d = 99;
+  for (const sg of near(st, w)) d = Math.min(d, segDist(w, { x: sg.ax, z: sg.az }, { x: sg.bx, z: sg.bz }));
+  g.dmin[k] = d;
+}
+const baseAt = (g: Free, i: number, j: number): number => {
+  fill(g, i, j);
+  return g.base[i * GCOUNT + j] as number;
+};
+const dminAt = (g: Free, i: number, j: number): number => {
+  fill(g, i, j);
+  return g.dmin[i * GCOUNT + j] as number;
+};
+
+const cellOf = (v: number): number => Math.max(0, Math.min(GCOUNT - 1, Math.floor((v + GR) / GSTEP + 0.5)));
+
+// The shortest free way from a to b over the grid (squares near the `exempt` points need not keep clear of paths).
+const LEGPAR = new Int32Array(GCOUNT * GCOUNT),
+  LEGSEEN = new Int32Array(GCOUNT * GCOUNT);
+let legStamp = 0;
+const LEGQ = new Int32Array(GCOUNT * GCOUNT);
+const NBI = [1, 0, -1, 0, 1, -1, -1, 1],
+  NBJ = [0, 1, 0, -1, 1, 1, -1, -1];
+const OKSEEN = new Int32Array(GCOUNT * GCOUNT),
+  OKVAL = new Uint8Array(GCOUNT * GCOUNT);
+type Exempt = { at: Point; rec: number; s: number }; // a fork or clearing the route starts or ends at, and where along its main
+function leg(st: St, g: Free, a: Point, b: Point, exempt: Exempt[]): Point[] | null {
+  const lo_i = Math.min(cellOf(a.x), cellOf(b.x)) - 16,
+    hi_i = Math.max(cellOf(a.x), cellOf(b.x)) + 16,
+    lo_j = Math.min(cellOf(a.z), cellOf(b.z)) - 16,
+    hi_j = Math.max(cellOf(a.z), cellOf(b.z)) + 16;
+  const okRaw = (i: number, j: number): boolean => {
+    if (i < lo_i || j < lo_j || i > hi_i || j > hi_j || i < 0 || j < 0 || i >= GCOUNT || j >= GCOUNT) return false;
+    if (baseAt(g, i, j)) return false;
+    if (dminAt(g, i, j) >= GAP + 1.1) return true;
+    const w = { x: -GR + i * GSTEP, z: -GR + j * GSTEP };
+    for (const e of exempt) {
+      if (dist(w, e.at) > EXEMPT - 1) continue;
+      // near its own fork a route keeps clear of the other stretches of the main and of every other path there
+      let d = 99;
+      for (const sg of near(st, w)) {
+        const r = st.recs[sg.acc] as Rec;
+        if (e.rec >= 0 && sg.acc === e.rec && Math.abs(sg.sa - e.s) <= 13 && Math.abs(sg.sb - e.s) <= 13) continue;
+        if (sg.acc !== e.rec && (same(r.line[0] as Point, e.at) || same(r.line[r.line.length - 1] as Point, e.at))) continue;
+        d = Math.min(d, segDist(w, { x: sg.ax, z: sg.az }, { x: sg.bx, z: sg.bz }));
+      }
+      if (d >= GAP + 0.4) return true;
+    }
+    return false;
+  };
+  legStamp++;
+  const ok = (i: number, j: number): boolean => {
+    if (i < 0 || j < 0 || i >= GCOUNT || j >= GCOUNT) return false;
+    const k = i * GCOUNT + j;
+    if ((OKSEEN[k] as number) === legStamp) return OKVAL[k] === 1;
+    const v = okRaw(i, j);
+    OKSEEN[k] = legStamp;
+    OKVAL[k] = v ? 1 : 0;
+    return v;
+  };
+  const ai = cellOf(a.x),
+    aj = cellOf(a.z),
+    bi = cellOf(b.x),
+    bj = cellOf(b.z);
+  const queue = LEGQ;
+  let qn = 0;
+  // start from the free squares touching a
+  for (let di = -1; di <= 1; di++)
+    for (let dj = -1; dj <= 1; dj++)
+      if (ok(ai + di, aj + dj)) {
+        const k = (ai + di) * GCOUNT + aj + dj;
+        LEGSEEN[k] = legStamp;
+        LEGPAR[k] = -1;
+        queue[qn++] = k;
+      }
+  let goal = -1;
+    for (let h = 0; h < qn; h++) {
+    const k = queue[h] as number;
+    const i = Math.floor(k / GCOUNT),
+      j = k - i * GCOUNT;
+    if (Math.abs(i - bi) <= 1 && Math.abs(j - bj) <= 1) {
+      goal = k;
+      break;
+    }
+    for (let d = 0; d < 8; d++) {
+      const di = NBI[d] as number,
+        dj = NBJ[d] as number;
+      const ni = i + di,
+        nj = j + dj;
+      const m = ni * GCOUNT + nj;
+      if ((LEGSEEN[m] as number) === legStamp && ni >= 0 && nj >= 0 && ni < GCOUNT && nj < GCOUNT) continue;
+      if (!ok(ni, nj)) continue;
+      if (di !== 0 && dj !== 0 && (!ok(i + di, j) || !ok(i, j + dj))) continue;
+      LEGSEEN[m] = legStamp;
+      LEGPAR[m] = k;
+      queue[qn++] = m;
     }
   }
-  if (made < 2 && !forced) return null;
+  if (goal < 0) return null;
+  const cells: Point[] = [];
+  for (let k = goal; k >= 0; k = LEGPAR[k] as number) {
+    const i = Math.floor(k / GCOUNT);
+    cells.push({ x: -GR + i * GSTEP, z: -GR + (k - i * GCOUNT) * GSTEP });
+  }
+  cells.reverse();
+  return [copy(a), ...cells, copy(b)];
+}
 
-  // links between neighbouring sites
-  const pairs: [number, number][] = [
+// One half of a link: from the fork on a main, square off it for 12 m, then through waypoints that swing from side to
+// side of the way to the clearing, each leg routed over the free ground, the corners cut.
+function routeHalf(
+  st: St,
+  g: Free,
+  next: () => number,
+  fork: Point,
+  forkAt: { rec: number; s: number },
+  cc: Point,
+  amp: [number, number],
+  spacing: [number, number],
+): Point[] | null {
+  const wd = dist(fork, cc) || 1;
+  const ux = (cc.x - fork.x) / wd,
+    uz = (cc.z - fork.z) / wd;
+  const n = Math.max(1, Math.floor(wd / between(next, spacing[0], spacing[1]) + 0.5));
+  const pts: Point[] = [copy(fork)];
+  let sign = next() < 0.5 ? -1 : 1;
+  for (let k = 1; k < n; k++) {
+    if (next() < 0.85) sign = -sign;
+    let off = sign * (amp[0] + next() * (amp[1] - amp[0]));
+    for (let tries = 0; tries < 3; tries++) {
+      const w = { x: fork.x + ux * wd * (k / n) + -uz * off, z: fork.z + uz * wd * (k / n) + ux * off };
+      const i = cellOf(w.x),
+        j = cellOf(w.z);
+      if (!baseAt(g, i, j) && dminAt(g, i, j) >= GAP + 3) {
+        pts.push(w);
+        break;
+      }
+      off *= 0.5;
+    }
+  }
+  pts.push(copy(cc));
+  const raw: Point[] = [copy(fork)];
+  let prev = fork;
+  for (let k = 1; k < pts.length; k++) {
+    const l = leg(st, g, prev, pts[k] as Point, [{ at: fork, rec: forkAt.rec, s: forkAt.s }, { at: cc, rec: -1, s: 0 }]);
+    if (!l) {
+      if (k === pts.length - 1) return null;
+      continue; // a waypoint on the wrong side of a corridor: leave it out
+    }
+    for (let q = 1; q < l.length; q++) raw.push(l[q] as Point);
+    prev = pts[k] as Point;
+  }
+  return resample(cutCorners(cutCorners(raw)), SPACING);
+}
+
+type LinkRec = { a: number; b: number; sa: number; sb: number };
+type End = { vi: number; f: Fork | null; s: number };
+
+function linkStage(st: St, mains: Rec[], next: () => number, strict: boolean): number | null {
+  const done: LinkRec[] = [];
+  // the pairs, the one farthest round the tower (the hardest to join) first
+  const turn = (p: [number, number]): number => {
+    const u = (mains[p[0]] as Rec).line[0] as Point,
+      v = (mains[p[1]] as Rec).line[0] as Point;
+    return u.x * v.x + u.z * v.z;
+  };
+  const pairs: [number, number][] = ([
     [0, 1],
     [1, 2],
     [0, 2],
-  ];
+  ] as [number, number][]).sort((p, q) => turn(p) - turn(q));
   const start = between(next, 0, 2);
-  const wantLinks = between(next, 1, 3);
-  let links = 0;
-  for (let r = 0; r < 3 && links < wantLinks; r++) {
-    const [a, b] = pairs[(start + r) % 3] as [number, number];
+  const want = between(next, 3, 6);
+  const targets: number[] = [];
+  const pickTarget = (): number => {
+    const n = targets.length;
+    const t =
+      n === 0
+        ? between(next, st.g + 45, st.g + 85)
+        : n === 1
+          ? between(next, st.g + 12, st.g + 28)
+          : n === 2
+            ? between(next, st.g + 29, st.g + 44)
+            : between(next, st.g + 12, st.g + 90);
+    targets.push(t);
+    return t;
+  };
+  // the end spots on a main for a link of the pair (a, b)
+  const forkOk = new Map<number, boolean>();
+  const okFork = (site: number, vi: number): boolean => {
+    const key = site * 1000 + vi;
+    const hit = forkOk.get(key);
+    if (hit !== undefined) return hit;
+    const m = mains[site] as Rec;
+    const f = addFork(st, m, vi);
+    const good = chainOk(m);
+    dropFork(m);
+    st.juncs.length -= 1;
+    void f;
+    forkOk.set(key, good);
+    return good;
+  };
+  const endsOf = (site: number, other: number): End[] => {
+    const m = mains[site] as Rec;
+    const L = m.cum[m.cum.length - 1] as number;
+    const spaced = (s: number): boolean =>
+      done.every((l) => !((l.a === site && l.b === other) || (l.a === other && l.b === site)) || Math.abs((l.a === site ? l.sa : l.sb) - s) >= 30);
+    const out: End[] = [];
+    for (let vi = 0; vi < m.line.length; vi += 2) {
+      const s = m.cum[vi] as number;
+      if (s < 14 || s > L - 18 || !freeAt(m, s, 14, 18) || !spaced(s)) continue;
+      out.push({ vi, f: null, s });
+    }
+    if (crossCount(st) < MAX_CROSS)
+      for (const f of anchorsOf(st, m, 18, 18)) if (spaced(f.s)) out.push({ vi: f.vi, f, s: f.s });
+    return out;
+  };
+  const one = (a: number, b: number, preferAnchor: boolean): boolean => {
     const ma = mains[a] as Rec,
       mb = mains[b] as Rec;
-    const ca: number[] = [],
-      cb: number[] = [];
-    for (let vi = 0; vi < ma.line.length; vi += 3) if (freeAt(ma, ma.cum[vi] as number, 18, 18)) ca.push(vi);
-    for (let vi = 0; vi < mb.line.length; vi += 3) if (freeAt(mb, mb.cum[vi] as number, 18, 18)) cb.push(vi);
-    const cand: { x: number; y: number; d: number }[] = [];
-    for (const x of ca)
-      for (const y of cb) {
-        const d = dist(ma.line[x] as Point, mb.line[y] as Point);
-        if (d >= 50 && d <= 170) cand.push({ x, y, d });
+    const ea = endsOf(a, b),
+      eb = endsOf(b, a);
+    const target = pickTarget();
+    const grid = freeGrid(st);
+    type Cand = { x: End; y: End; d: number; score: number; c0: Point; sideA: number; sideB: number };
+    const cand: Cand[] = [];
+    for (const x of ea)
+      for (const y of eb) {
+        const pa = ma.line[x.vi] as Point,
+          pb = mb.line[y.vi] as Point;
+        const d = dist(pa, pb);
+        if (d < 40 || d > 140) { continue; }
+        const mid = { x: (pa.x + pb.x) / 2, z: (pa.z + pb.z) / 2 };
+        const nx = -(pb.z - pa.z) / d,
+          nz = (pb.x - pa.x) / d;
+        const out = nx * mid.x + nz * mid.z >= 0 ? 1 : -1;
+        // the clearing: outward of the chord's middle by as much as brings it to the target depth (2 m to 0.4 of the chord)
+        let bb = 2;
+        for (let b = 2; b <= d * 0.7; b += 2)
+          if (Math.abs(dist({ x: mid.x + nx * out * b, z: mid.z + nz * out * b }, st.tower) - target) < Math.abs(dist({ x: mid.x + nx * out * bb, z: mid.z + nz * out * bb }, st.tower) - target)) bb = b;
+        const c0 = { x: mid.x + nx * out * bb, z: mid.z + nz * out * bb };
+        if (segDist({ x: 0, z: 0 }, pa, c0) < st.g + 10 || segDist({ x: 0, z: 0 }, c0, pb) < st.g + 10) { continue; }
+        // it leaves each main square on, to the side the chord lies on, and keeps clear of the other paths
+        const ta = TANGENT(ma.line, x.vi),
+          tb = TANGENT(mb.line, y.vi);
+        const sideA = ta.x * (c0.z - pa.z) - ta.z * (c0.x - pa.x) > 0 ? 1 : -1;
+        const sideB = tb.x * (c0.z - pb.z) - tb.z * (c0.x - pb.x) > 0 ? 1 : -1;
+        if (x.f && sideA !== -(x.f.sides[0] as number)) continue;
+        if (y.f && sideB !== -(y.f.sides[0] as number)) continue;
+        let score = Math.abs(dist(c0, st.tower) - target);
+        if (preferAnchor && !x.f && !y.f) score += 1000;
+        cand.push({ x, y, d, score, c0, sideA, sideB });
       }
-    cand.sort((p, q) => p.d - q.d || p.x - q.x || p.y - q.y);
-    const tried: { x: number; y: number }[] = [];
-    let ok = false;
-    for (let c = 0; c < cand.length && tried.length < 14 && !ok; c++) {
-      const k = cand[c] as { x: number; y: number; d: number };
-      if (tried.some((q) => dist(ma.line[q.x] as Point, ma.line[k.x] as Point) < 12 && dist(mb.line[q.y] as Point, mb.line[k.y] as Point) < 12)) continue;
+    
+    cand.sort((p, q) => p.score - q.score || p.x.vi - q.x.vi || p.y.vi - q.y.vi);
+    const tried: Cand[] = [];
+    let looked = 0;
+    for (let c = 0; c < cand.length && tried.length < 14; c++) {
+      const k = cand[c] as Cand;
+      if (tried.some((q) => dist(ma.line[q.x.vi] as Point, ma.line[k.x.vi] as Point) < 10 && dist(mb.line[q.y.vi] as Point, mb.line[k.y.vi] as Point) < 10)) continue;
+      if (++looked > 700) break;
+      const ptA = ma.line[k.x.vi] as Point,
+        ptB = mb.line[k.y.vi] as Point;
+      if (chordCrosses(st, [ptA, k.c0, ptB])) { continue; }
+      if (!okFork(a, k.x.vi) || !okFork(b, k.y.vi)) { continue; }
       tried.push(k);
-      const pa = ma.line[k.x] as Point,
-        pb = mb.line[k.y] as Point;
+      const needed = (k.x.f ? 1 : 0) + (k.y.f ? 1 : 0);
+      if (crossCount(st) + needed > MAX_CROSS) continue;
+      const pa = ma.line[k.x.vi] as Point,
+        pb = mb.line[k.y.vi] as Point;
       const len = k.d;
-      const nx = -(pb.z - pa.z) / len,
-        nz = (pb.x - pa.x) / len;
-      const bend = (next() * 2 - 1) * Math.min(14, len * 0.2);
-      const cc: Point = { x: (pa.x + pb.x) / 2 + nx * bend, z: (pa.z + pb.z) / 2 + nz * bend };
-      const rr = between(next, 6, 8);
-      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-      const fa = addFork(st, ma, k.x);
-      const fb = addFork(st, mb, k.y);
-      const cj = junc(st, "clearing", cc, rr);
-      const la = wind(next, pa, cc, [12, 16], [5, 9], 0.8);
-      const lb = wind(next, cc, pb, [12, 16], [5, 9], 0.8);
-      const endsA = [{ at: la[0] as Point }, { at: cc }];
-      if (fits(st, la, endsA, -1) && chainOk(ma) && chainOk(mb)) {
-        const ra = accept(st, "link", ma.theme, a, la, fa.j, cj);
-        const endsB = [{ at: cc }, { at: lb[lb.length - 1] as Point }];
-        if (fits(st, lb, endsB, -1) && discOk(st, cc, rr, [ra.id, ra.id + 1])) {
-          const rb = accept(st, "link", mb.theme, b, lb, cj, fb.j);
-          st.discs.push({ at: cc, r: rr, accs: [ra.id, rb.id] });
-          links++;
-          ok = true;
-          continue;
+      let firstCc: Point | null = null;
+      for (let draw = 0; draw < 2; draw++) {
+        const rr = between(next, 6, 8);
+        // the clearing sits on the free ground nearest the chosen spot (the second draw: the nearest 8 m or more from the first)
+        let cc: Point | null = null;
+        {
+          let bd = 1e9;
+          const ci = cellOf(k.c0.x),
+            cj0 = cellOf(k.c0.z);
+          for (let di = -6; di <= 6; di++)
+            for (let dj = -6; dj <= 6; dj++) {
+              const gi2 = ci + di,
+                gj2 = cj0 + dj;
+              if (gi2 < 0 || gj2 < 0 || gi2 >= GCOUNT || gj2 >= GCOUNT || baseAt(grid, gi2, gj2) || dminAt(grid, gi2, gj2) < rr + CLEAR + 0.9) continue;
+              const q = { x: -GR + gi2 * GSTEP, z: -GR + gj2 * GSTEP };
+              if (dist(q, st.tower) < st.g + rr + 6) continue;
+              if (draw === 1 && firstCc && dist(q, firstCc) < 8) continue;
+              const dd = dist(q, k.c0);
+              if (dd < bd) {
+                bd = dd;
+                cc = q;
+              }
+            }
         }
-      }
-      dropFork(ma);
-      dropFork(mb);
-      undoTo(st, mark[0], mark[1], mark[2]);
-    }
-  }
-  if (links < 1 && !forced) return null;
-
-  // spurs
-  const wantSpurs = between(next, 0, 2);
-  for (let r = 0, made2 = 0; r < 6 && made2 < wantSpurs; r++) {
-    const m = mains[between(next, 0, 2)] as Rec;
-    const L = m.cum[m.cum.length - 1] as number;
-    for (let t = 0; t < 10; t++) {
-      const s = 16 + next() * (L - 32);
-      if (!freeAt(m, s, 16, 16)) continue;
-      const vi = vertexAt(m, s);
-      const tg = TANGENT(m.line, vi);
-      const side = next() < 0.5 ? -1 : 1;
-      const len = between(next, 13, 22);
-      const p = m.line[vi] as Point;
-      const e = { x: p.x + -tg.z * side * len, z: p.z + tg.x * side * len };
-      const line = wind(next, p, e, [8, 10], [1.5, 3], 0.9);
-      const L2 = lengthOf(line);
-      if (L2 < 12 || L2 > 30) continue;
-      const er = between(next, 4, 6);
-      const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-      const fk = addFork(st, m, vi);
-      const ej2 = junc(st, "end", line[line.length - 1] as Point, er);
-      const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-      if (fits(st, line, ends, -1) && chainOk(m)) {
-        const rec = accept(st, "spur", m.theme, m.site, line, fk.j, ej2);
-        if (discOk(st, line[line.length - 1] as Point, er, [rec.id])) {
-          st.discs.push({ at: line[line.length - 1] as Point, r: er, accs: [rec.id] });
-          made2++;
-          break;
+        if (!cc) continue;
+        if (draw === 0) firstCc = cc;
+        let la: Point[] | null = null,
+          lb: Point[] | null = null,
+          total = 0;
+        const AMPS: [number, number][] = [[5, 8], [2.5, 4.5], [8, 11], [0.5, 1.5]];
+        for (let w = 0; w < AMPS.length; w++) {
+          la = routeHalf(st, grid, next, pa, { rec: ma.id, s: k.x.s }, cc, AMPS[w] as [number, number], [14, 18]);
+          if (!la) break;
+          const lbr = routeHalf(st, grid, next, pb, { rec: mb.id, s: k.y.s }, cc, AMPS[w] as [number, number], [14, 18]);
+          lb = lbr ? lbr.slice().reverse() : null;
+          if (!lb) break;
+          total = la && lb ? lengthOf(la) + lengthOf(lb) : 0;
+          if (total >= 1.2 * len && total <= 180) break;
         }
-        undoTo(st, rec.id, st.juncs.length, st.discs.length);
+        if (!la || !lb || total < 1.2 * len || total > 180) continue;
+        const sa = branchSide(ma, k.x.vi, la),
+          sb = branchSide(mb, k.y.vi, lb.slice().reverse());
+        if (k.x.f && sa !== -(k.x.f.sides[0] as number)) { continue; }
+        if (k.y.f && sb !== -(k.y.f.sides[0] as number)) { continue; }
+        const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+        const fa = k.x.f ?? addFork(st, ma, k.x.vi);
+        const fb = k.y.f ?? addFork(st, mb, k.y.vi);
+        const cj = junc(st, "clearing", cc, rr);
+        const endsA = [{ at: la[0] as Point }, { at: cc }];
+        const fa1 = fits(st, la, endsA, -1);
+        if (fa1 && chainOk(ma) && chainOk(mb)) {
+          const ra = accept(st, "link", ma.theme, a, la, fa.j, cj);
+          const endsB = [{ at: cc }, { at: lb[lb.length - 1] as Point }];
+          const fb1 = fits(st, lb, endsB, -1);
+          if (fb1 && discOk(st, cc, rr, [ra.id, ra.id + 1])) {
+            const rb = accept(st, "link", mb.theme, b, lb, cj, fb.j);
+            st.discs.push({ at: cc, r: rr, accs: [ra.id, rb.id] });
+            fa.sides.push(sa);
+            fb.sides.push(sb);
+            if (k.x.f) makeCross(st, fa);
+            if (k.y.f) makeCross(st, fb);
+            done.push({ a, b, sa: fa.s, sb: fb.s });
+            return true;
+          }
+        }
+        if (!k.y.f) dropFork(mb);
+        if (!k.x.f) dropFork(ma);
+        undoTo(st, mark[0], mark[1], mark[2]);
       }
-      dropFork(m);
-      undoTo(st, mark[0], mark[1], mark[2]);
     }
+    
+    targets.pop();
+    return false;
+  };
+  for (let r = 0; r < 3; r++) {
+    const [a, b] = pairs[r] as [number, number];
+    if (!one(a, b, next() < 0.75) && strict) return null;
   }
-
-  const net = assemble(st, mains, gj, rj, glade, mouths, roadMouth);
-  if (!forced && loopsOf(net) < 2)return null;
-  return net;
+  for (let r = 0; done.length < want && r < 10; r++) {
+    const [a, b] = pairs[(start + r) % 3] as [number, number];
+    one(a, b, next() < 0.7);
+  }
+  if (done.length < 3) return null;
+  const linked = [false, false, false];
+  for (const l of done) {
+    linked[l.a] = true;
+    linked[l.b] = true;
+  }
+  if (!linked.every((x) => x)) return null;
+  if (strict && !(done.some((l) => l.a === 0 && l.b === 1) && done.some((l) => l.a === 1 && l.b === 2) && done.some((l) => l.a === 0 && l.b === 2))) return null;
+  return done.length;
 }
 
 export function loopsOf(net: { paths: Path[]; junctions: Junction[] }): number {
