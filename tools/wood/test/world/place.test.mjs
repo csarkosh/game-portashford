@@ -218,7 +218,7 @@ const fixedW = (s) => {
   return FIXED.get(s);
 };
 const lastW = (s) => {
-  if (!LAST.has(s)) LAST.set(s, makeWorldWith(s, 0, 0));
+  if (!LAST.has(s)) LAST.set(s, makeWorldWith(s, 0, 0, true));
   return LAST.get(s);
 };
 
@@ -227,23 +227,23 @@ beforeAll(() => {
   for (const s of SEEDS) world(s);
 }, 600000);
 
-// The fixed placement and the last resort are held to the same rules on every sixteenth seed.
-const SOME = SEEDS.filter((_, i) => i % 16 === 0);
+// The fixed placement and the last resort's forced draw are held to the same rules on every seed.
+const shortcutsOf = (w) => w.paths.filter((p) => p.kind === "shortcut").length;
 
 it("every world is laid out without collisions", () => {
   for (const s of SEEDS) check(world(s), `seed ${s}`);
 }, 120000);
 
 it("the fixed placement is laid out without collisions", () => {
-  for (const s of SOME) check(fixedW(s), `fallback seed ${s}`);
+  for (const s of SEEDS) check(fixedW(s), `fallback seed ${s}`);
 }, 120000);
 
 it("the last resort is laid out without collisions", () => {
-  for (const s of SOME) check(lastW(s), `last resort seed ${s}`);
+  for (const s of SEEDS) check(lastW(s), `last resort seed ${s}`);
 }, 120000);
 
 it("few worlds come from the fixed placement", () => {
-  // the fixed placement puts the sites at 85, 105 and 130 m on bearings 5, 6 and 5 sixteenths apart
+  // the fixed placement puts the sites at 85, 105 and 130 m on bearings 0, 4 and 8 sixteenths (gaps of 4, 4 and 8)
   let fixed = 0;
   for (const s of SEEDS) {
     const w = world(s);
@@ -255,7 +255,7 @@ it("few worlds come from the fixed placement", () => {
 }, 120000);
 
 it("the fixed placement and the last resort keep the every-world rules", () => {
-  for (const s of SOME)
+  for (const s of SEEDS)
     for (const [w, name] of [[fixedW(s), "fixed"], [lastW(s), "last resort"]]) {
       const ls = linksOf(w);
       expect(ls.length, `${name} seed ${s} links`).toBeGreaterThanOrEqual(3);
@@ -267,8 +267,12 @@ it("the fixed placement and the last resort keep the every-world rules", () => {
       let edges = 0;
       for (const [, l] of adj) edges += l.length;
       expect(edges / 2 - adj.size + 1, `${name} seed ${s} loops`).toBeGreaterThanOrEqual(4);
+      // the fixed placement has all three shortcuts; the forced draw skips a site whose shortcut it cannot route, so
+      // only one is certain (measured: three in 447 of 501 seeds, two in 53, one in 1)
+      if (name === "fixed") expect(shortcutsOf(w), `fixed seed ${s} shortcuts`).toBe(3);
+      else expect(shortcutsOf(w), `last resort seed ${s} shortcuts`).toBeGreaterThanOrEqual(1);
     }
-}, 300000);
+}, 600000);
 
 // The allowed gaps between bearings, in sixteenths of a turn: a quarter turn or more each, at least two of them 5 or less.
 const ALLOWED = new Set(["4,4,8", "4,5,7", "5,5,6"]);
@@ -988,8 +992,37 @@ it("worlds differ from above", () => {
 }, 120000);
 
 // What a world costs to build is the generator's own measure of whether its search does its work: one build out of
-// or two is the usual world. Measured over these seeds: median 2, most 28 (a world whose drawn placements all fail
-// goes to the fixed placement after 24 builds); each pinned a quarter above.
+// or two is the usual world. Measured over these seeds: median 2, most 25 (a world whose drawn placements all fail
+// goes to the fixed placement after 24 builds); each pinned a quarter above, the most rounded up.
+// A shortcut path leaves its site's wall. `hug` is the share of a shortcut's length, not counting its first 10 m from
+// the gate, that lies within 9 m of a cell of its own site, the line sampled every 1 m. Measured over the shortcuts of
+// these seeds, the median fell from 0.900 (and the 90th percentile stood at 1.000) to 0.116 once the shortcut's search
+// charged more for ground near its own site; pinned a quarter above.
+it("a shortcut leaves its site's wall", () => {
+  const hugs = [];
+  for (const s of SEEDS) {
+    const w = world(s);
+    for (const p of w.paths.filter((q) => q.kind === "shortcut")) {
+      const area = w.areas[p.site];
+      const pts = sampleLine(p.line, 1);
+      let n = 0,
+        near = 0,
+        run = 0;
+      for (let i = 0; i < pts.length; i++) {
+        if (i > 0) run += d(pts[i], pts[i - 1]);
+        if (run < 10) continue;
+        n++;
+        if (cellDist(area, pts[i]) <= 9) near++;
+      }
+      hugs.push(n === 0 ? 0 : near / n);
+    }
+  }
+  hugs.sort((a, b) => a - b);
+  const median = hugs[Math.floor(hugs.length / 2)];
+  console.log("shortcut hug: median", median.toFixed(3), "90th percentile", hugs[Math.floor(hugs.length * 0.9)].toFixed(3));
+  expect(median).toBeLessThanOrEqual(0.145);
+}, 120000);
+
 it("a world builds for cause", () => {
   const builds = [];
   for (const s of SEEDS) {
@@ -999,14 +1032,14 @@ it("a world builds for cause", () => {
   builds.sort((a, b) => a - b);
   console.log("builds per world: median", builds[Math.floor(builds.length / 2)], "most", builds[builds.length - 1]);
   expect(builds[Math.floor(builds.length / 2)]).toBeLessThanOrEqual(2.5);
-  expect(builds[builds.length - 1]).toBeLessThanOrEqual(35);
+  expect(builds[builds.length - 1]).toBeLessThanOrEqual(31);
 }, 300000);
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(world(1))).toBe("153a50533b1e196f");
-  expect(worldDigest(world(7))).toBe("2f769531f7398b69");
-  expect(worldDigest(world(19))).toBe("9492c7e3aa97359e");
+  expect(worldDigest(world(1))).toBe("1d8a884b88dbdb30");
+  expect(worldDigest(world(7))).toBe("914bba9d7156b530");
+  expect(worldDigest(world(19))).toBe("b8e227666baa4857");
   // the fixed placement
-  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("096b443f1771fb78");
+  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("7904c0a2aba8d010");
 }, 120000);

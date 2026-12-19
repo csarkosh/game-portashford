@@ -330,12 +330,14 @@ function puzzleFor(next: () => number, theme: Theme): Puzzle {
 }
 
 // What the last world cost to make: networks built, and searches run in them.
-export const lastWorld = { builds: 0, searches: 0 };
+export const lastWorld = { builds: 0, searches: 0, forced: false };
 
-export function makeWorldWith(seed: number, tries: number, steps = 8): World {
+// `forcedOnly` goes straight to the last resort's forced draw, which the other draws seldom or never reach (for tests).
+export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly = false): World {
   const s = seed >>> 0;
   built.count = 0;
   searches.count = 0;
+  lastWorld.forced = false;
   const barred = between(stream(s, KIND.barred), 0, 2) as 0 | 1 | 2;
   const layouts = THEMES.map((t, i) =>
     layoutArea(s, t, { tool: i !== barred, barred: i === barred }),
@@ -397,7 +399,8 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     // streams of their own until one fits; the forced draw then keeps whatever corridors it found.
     const bearings = [0, 4, 8];
     const fr = bearings.map((b, i) => frameOf(b, FIXED_DISTANCES[i] as number));
-    tryNetwork(fr, bearings, 200, 30, false);
+    if (!forcedOnly) tryNetwork(fr, bearings, 200, 30, false);
+    lastWorld.forced = !net;
     if (!net) tryNetwork(fr, bearings, 400, 60, true);
   }
   lastWorld.builds = built.count;

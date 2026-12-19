@@ -77,7 +77,7 @@ it("writes the sheet when asked", () => {
 
 it("area labels sit clear of every cell, the church, the trailhead and each other, inside the view", () => {
   const inside = (b, q, m) => b.x0 - m < q.x && q.x < b.x1 + m && b.z0 - m < q.z && q.z < b.z1 + m;
-  for (let seed = 1; seed <= 100; seed++) {
+  for (let seed = 1; seed <= 300; seed++) {
     const world = makeWorld(seed);
     const view = mapView(world);
     const placed = [];

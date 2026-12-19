@@ -1331,6 +1331,27 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void):
 
 // The way from a site's shortcut gateway to a main path of its own: from the open squares round the gateway to the
 // first usable port on that main, or null.
+// A shortcut costs more to run near its own site's cells, so that it leaves the wall rather than keeping to it: the cost
+// of a metre of ground is raised by WALL_COST at the wall, falling off evenly to nothing at WALL_REACH m from the cells.
+const WALL_REACH = 14;
+const WALL_COST = 6;
+const WALLED = new Float32Array(NSQ);
+function awayFromWall(wc: Float32Array, area: Area): Float32Array {
+  WALLED.set(wc);
+  const half = area.cell * 10 + WALL_REACH;
+  const i0 = Math.max(0, cellOf(area.origin.x - half)),
+    i1 = Math.min(GCOUNT - 1, cellOf(area.origin.x + half)),
+    j0 = Math.max(0, cellOf(area.origin.z - half)),
+    j1 = Math.min(GCOUNT - 1, cellOf(area.origin.z + half));
+  for (let i = i0; i <= i1; i++)
+    for (let j = j0; j <= j1; j++) {
+      const k = i * GCOUNT + j;
+      const d = cellDist(area, { x: sqX(k), z: sqZ(k) });
+      if (d < WALL_REACH) WALLED[k] = (wc[k] as number) * (1 + (WALL_COST * (WALL_REACH - d)) / WALL_REACH);
+    }
+  return WALLED;
+}
+
 function shortcutVia(st: St, i: number, m: Rec, margin: number, bans: Ban[]): { line: Point[]; vi: number } | null {
   const F = syncField(st);
   const mask = openMask(st, F, margin, -1, -1);
@@ -1357,7 +1378,7 @@ function shortcutVia(st: St, i: number, m: Rec, margin: number, bans: Ban[]): { 
     }
   }
   if (starts.length === 0 || ports.length === 0) return null;
-  const res = search(mask, st.wc as Float32Array, starts, ports.flatMap((p, id) => p.sqs.map((q) => ({ k: q.k, off: q.off, id }))), () => true);
+  const res = search(mask, awayFromWall(st.wc as Float32Array, st.areas[i] as Area), starts, ports.flatMap((p, id) => p.sqs.map((q) => ({ k: q.k, off: q.off, id }))), () => true);
   if (!res) return null;
   const p = ports[res.to] as Port;
   return { line: smooth([copy(J), ...cellsLine(res.cells), copy(m.line[p.vi] as Point)]), vi: p.vi };
