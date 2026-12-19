@@ -2,7 +2,8 @@ import { churchGround } from "../region.js";
 import type { Point, Solid } from "../region.js";
 import { at, cellCentre, copy, D, segDist } from "./geom.js";
 import { layoutArea } from "./layout.js";
-import { HALF, WORLD_WORK, buildNetwork, resetWork, workSpent } from "./paths.js";
+import { HALF, buildNetwork, built } from "./paths.js";
+import { searches } from "./route.js";
 import type { Network } from "./paths.js";
 import { between, dist, KIND, stream } from "./rand.js";
 import type {
@@ -24,7 +25,9 @@ const THEMES: Theme[] = ["mill", "well", "lodge"];
 const CELL = 6;
 const GATE_HALF = 1.5;
 const TRIES = 60;
-const PATH_TRIES = 24;
+const PATH_TRIES = 6;
+// Past this many networks built and thrown away on drawn placements, a world goes to the fixed placement.
+const BUILD_BUDGET = 24;
 // The three bands of a site's entrance distance from the tower: near, middle, far.
 const BAND_LO = [75, 95, 120],
   BAND_HI = [90, 115, 140];
@@ -326,8 +329,13 @@ function puzzleFor(next: () => number, theme: Theme): Puzzle {
   return { kind: "trace", runs: n, line: which };
 }
 
+// What the last world cost to make: networks built, and searches run in them.
+export const lastWorld = { builds: 0, searches: 0 };
+
 export function makeWorldWith(seed: number, tries: number, steps = 8): World {
   const s = seed >>> 0;
+  built.count = 0;
+  searches.count = 0;
   const barred = between(stream(s, KIND.barred), 0, 2) as 0 | 1 | 2;
   const layouts = THEMES.map((t, i) =>
     layoutArea(s, t, { tool: i !== barred, barred: i === barred }),
@@ -341,8 +349,15 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     const geo = fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
     if (!areasFit(geo, glade)) return;
     for (let q = 0; q < count && !net; q++) {
-      if (salt < 100 && workSpent() > WORLD_WORK) break;
-      const made = buildNetwork(geo, bearings, glade, stream(s, KIND.paths, salt * 64 + q), forced);
+      const made = buildNetwork(
+        geo,
+        bearings,
+        glade,
+        stream(s, KIND.paths, salt * 64 + q),
+        forced,
+        stream(s, KIND.dense, salt * 64 + q),
+        salt >= 100,
+      );
       if (made) {
         net = made;
         frames = fr;
@@ -350,11 +365,8 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     }
   };
   // Past the redraws, the areas a third of a turn apart at fixed distances, turned a sixteenth at a time.
-  resetWork();
   for (let t = 0; t < tries + steps && !net; t++) {
-    // past its work budget the random placement gives up for the fixed one, which has a budget of its own
-    if (t < tries && workSpent() > WORLD_WORK) t = tries;
-    if (t === tries) resetWork();
+    if (t < tries && built.count >= BUILD_BUDGET) t = tries;
     const fallback = t >= tries;
     let bearings: number[], distances: number[];
     if (fallback) {
@@ -383,12 +395,13 @@ export function makeWorldWith(seed: number, tries: number, steps = 8): World {
     // origin. At 85, 105 and 130 m, a third of a turn or more apart, the areas clear each other (the nearest
     // chord is 158 m, more than 2 * 51 + 15) and every cell clears the glade. The corridors are drawn on
     // streams of their own until one fits; the forced draw then keeps whatever corridors it found.
-    resetWork();
     const bearings = [0, 4, 8];
     const fr = bearings.map((b, i) => frameOf(b, FIXED_DISTANCES[i] as number));
     tryNetwork(fr, bearings, 200, 30, false);
     if (!net) tryNetwork(fr, bearings, 400, 60, true);
   }
+  lastWorld.builds = built.count;
+  lastWorld.searches = searches.count;
   const made = net as Network | null;
   if (!made) throw new Error("no corridors fit");
 

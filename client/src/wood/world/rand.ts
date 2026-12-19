@@ -1,6 +1,6 @@
 import { seedStream } from "../region.js";
 
-export const KIND = { layout: 11, place: 12, trails: 13, trees: 14, puzzle: 15, barred: 16, paths: 17, marks: 18, glade: 19 } as const;
+export const KIND = { layout: 11, place: 12, trails: 13, trees: 14, puzzle: 15, barred: 16, paths: 17, marks: 18, glade: 19, dense: 20 } as const;
 
 // One stream per stage: seed, salt and the stage's own constant are mixed, built like director.ts's.
 export function stream(seed: number, kind: number, salt = 0): () => number {

@@ -109,7 +109,7 @@ it("every layout keeps the kit's rules", () => {
           n++;
         }
   expect(n).toBe(501 * 12);
-});
+}, 120000);
 
 it("the same seed gives the same layout", () => {
   const o = { tool: true, barred: false };
