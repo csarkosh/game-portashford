@@ -62,6 +62,33 @@
   right: 0.36em;
   border-right: 2px solid var(--ink);
 }
+/* Captions in Down Below's framed look, as the shared walk HUD gives them (hud.ts): two short bars each side. */
+.walk-hud .heard.mine-line:not(:empty) {
+  position: relative;
+  max-width: 100%;
+  font-size: clamp(14px, 1.21vw, 17px);
+  font-style: italic;
+  --ink: #a9b8bb;
+  color: #e1e6e5;
+  transition-duration: 210ms;
+}
+.walk-hud .heard.mine-line:not(:empty)::before,
+.walk-hud .heard.mine-line:not(:empty)::after {
+  top: 36%;
+  bottom: 36%;
+  width: 2px;
+  border: none;
+  background: var(--ink);
+  box-shadow:
+    -3px 0 0 -0.5px var(--ink),
+    3px 0 0 -0.5px var(--ink);
+}
+.walk-hud .heard.mine-line::before {
+  left: 0.65em;
+}
+.walk-hud .heard.mine-line::after {
+  right: 0.65em;
+}
 .walk-hud .prompt.mine-line:not(:empty) {
   top: auto;
   bottom: 22%;

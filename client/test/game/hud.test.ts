@@ -8,6 +8,8 @@ import { RACE, resetRace } from "../../src/game/forest/mineInside/race.js";
 import { mineThought, resetThoughts } from "../../src/game/forest/mineInside/thoughts.js";
 import { MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../../src/game/forest/mineInside/words.js";
 import { createWalkHud } from "../../src/hud.js";
+import { useCaptionTone } from "../../src/game/captionTone.js";
+import { ascentCaptionTone } from "../../src/ascent/captions.js";
 import { MAP_AHEAD } from "../../src/game/driveIn/mapAhead.js";
 import { HORN_LABEL, SPORT_LABEL, MAP_BUTTON_LABEL, PAUSE_LABEL } from "../../src/game/words.js";
 import { CROUCH, PRONE, resetSneak, SNEAK, STAND } from "../../src/game/forest/mineInside/stealth.js";
@@ -18,6 +20,7 @@ import type { MapFrame } from "../../src/game/map/mapFeed.js";
 import { CSS as MAP_CSS } from "../../src/game/map/mapCss.js";
 
 afterEach(() => {
+  useCaptionTone(null);
   resetThoughts();
   resetRace();
   setLanguage("en", null);
@@ -92,6 +95,25 @@ describe("mine posture control", () => {
     expect(heard.classList.contains("unsettled")).toBe(false);
     hud.setHeard("No!");
     expect(heard.classList.contains("mine-line")).toBe(false);
+    hud.dispose();
+  });
+  it("gives an episode's own captions, both voices, Down Below's framed look, and leaves its prompts alone", () => {
+    useCaptionTone(ascentCaptionTone);
+    const { container, hud } = made({ onPause: () => undefined });
+    const [they, heard] = container.querySelectorAll("div.heard") as [StandInElement, StandInElement];
+    const prompt = container.querySelector("div.prompt")!;
+    hud.setHeard("That's my home.");
+    expect(heard.classList.contains("mine-line")).toBe(true);
+    expect(heard.classList.contains("danger") || heard.classList.contains("dread")).toBe(false);
+    hud.setHeard("No!");
+    expect(heard.classList.contains("danger")).toBe(true);
+    hud.setHeardThey("I see you.");
+    expect(they.classList.contains("mine-line")).toBe(true);
+    expect(they.classList.contains("dread")).toBe(true);
+    hud.setHeardThey("Found you.");
+    expect(they.classList.contains("danger")).toBe(true);
+    hud.setPrompt("Keep clear of the black fog");
+    expect(prompt.classList.contains("mine-line")).toBe(false);
     hud.dispose();
   });
   it("shows proximity on the sound line and clears white smoothly after escape", () => {

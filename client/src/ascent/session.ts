@@ -18,9 +18,13 @@ import { createWalkWorld } from "../sim.js";
 import type { Lobby } from "./lobby.js";
 import { finale, identity, loading, title } from "./screens.js";
 import { journey } from "./journey.js";
+import { useCaptionTone } from "../game/captionTone.js";
+import { ascentCaptionTone } from "./captions.js";
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
   onLanguageChange(translateShell);
+  // Her lines, the creature's and the thoughts take Down Below's framed caption look.
+  useCaptionTone(ascentCaptionTone);
   const hold = createLoadHold();
   let screen: typeof first | undefined = first;
   let playing = true;
