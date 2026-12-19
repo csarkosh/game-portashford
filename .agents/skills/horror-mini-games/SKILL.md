@@ -1,6 +1,6 @@
 ---
 name: horror-mini-games
-description: Use when designing, building, extending or reviewing a Port Ashford horror mini game, a standalone episode such as The Ascent from Darkness, There's Something Down Below or The Red Hunt. Covers "a new episode", "a new mini game", "a playable preview", an encounter, creature, capture scare, sound, voice, music or lighting pass, an episode's title, loading, pause, HUD, co-op or ending, and its standalone release.
+description: Use when designing, building, extending or reviewing a Port Ashford horror mini game, a standalone episode such as The Ascent from Darkness, There's Something Down Below or The Red Hunt. Covers "a new episode", "a new mini game", "a playable preview", an encounter, creature, capture scare, sound, voice, music or lighting pass, an episode's title, loading, pause, HUD, controller support, co-op or ending, and its standalone release.
 ---
 
 # Horror mini games
@@ -94,7 +94,10 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | The player sees | Call | Where it lives |
 | --- | --- | --- |
 | Title, loading film and bars, "Thanks for playing" | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits)` → `{ title, loading, finale }` | `client/src/mini/screens.ts` |
-| Pause, settings, graphics tiers, keys, mouse, touch, mute | `startShell({ identity, game, protocol, side, ... })` | the episode's `session.ts`; `@csarkosh/engine/shell` |
+| Pause, settings, graphics tiers, keys, mouse, touch, a controller in play, mute | `startShell({ identity, game, protocol, side, ... })` | the episode's `session.ts`; `@csarkosh/engine/shell` |
+| A controller on the title, settings and pause | `startPadMenu()` in `main.ts`, before the title is shown | `@csarkosh/engine/game/padMenu` |
+| Key hints that follow the device in use | `bindKey(el, key)` for a key cap, `shown(english)` for a line that names a key | `@csarkosh/engine/game/inputDevice`, `client/src/mini/padWords.ts` |
+| The pause menu in front of everything of play | list a new layer in `PLAY_LAYERS`, a new line of words in `PLAY_WORDS` | `client/src/game/pause.ts` |
 | The walk, its HUD, captions, sprint and posture | `EMPTY_GAME`, `walkSide(host)`; `createWalkHud`; `host.hud.setHeard` | `client/src/game.ts`, `client/src/hud.ts` |
 | Languages | `useLanguage`, `setWords(tr)`, `renderLanguageChoice`, `tr()` on every string | `client/src/i18n/` |
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |

@@ -59,6 +59,9 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 | Sound on phones, and mute across the whole mix | wrap the game's bus in `gameAudio(...)`; `claimTouch` on the canvas | `client/src/mini/mobile.ts` | both sessions |
 | Audio output setting (headphones, computer speakers, surround) and the mix for each | `enableOutput()` and `renderAudioSettings(panel, back)` in `main.ts`; then the scene's sound through `createMix`, or `createStage` with `follow` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `audition.ts`, `deviceMix.ts` | `ascent/main.ts`; see [the mix by output device](#the-mix-by-output-device) |
 | Ending: voiced exchange, score, "Thanks for playing", back to the title | `finale(done)` from `screens(...)` for the card; Down Below's `Victory` for a voiced, scored ending | `client/src/mini/screens.ts`, `client/src/downbelow/victory.ts` | `ascent/session.ts` (`escaped`), `downbelow/session.ts` |
+| A controller: play, and the title, settings and pause menus | play comes with `startShell`; `startPadMenu()` in `main.ts` for the menus | `@csarkosh/engine/game/gamepad`, `padMenu` | `client/src/ascent/main.ts` |
+| Key caps and hint lines that name the controller's buttons while one is in use | `bindKey(el, key)`; `shown(english)` | `@csarkosh/engine/game/inputDevice`, `client/src/mini/padWords.ts` | `client/src/hud.ts`, `client/src/downbelow/guide.ts` |
+| The pause menu in front of everything of play | `PLAY_LAYERS`, `PLAY_WORDS` | `client/src/game/pause.ts` | the mine's thought line; Ascent's `play-layer` in `game/coldOpen/walkView.ts` |
 | Push and deploy | the repo's `github-push` and `deploy-production` skills | `.agents/skills/` | |
 
 ## The mix by output device
@@ -82,6 +85,61 @@ Computer speakers, Surround / soundbar); the choice is one for every episode on 
 - A scene shared with the detective game makes none of this unless `standaloneAudio` is set (`game/coldOpen/coldSound.ts`).
 - The profiles' numbers (`profiles`) are shared. Do not retune them for one episode: a change is for every episode, and
   is the owner's to hear.
+
+## The controller
+
+Every episode is played from start to end with a controller alone, from the first preview. The owner plays on a
+television with a PS5 controller and nothing else in reach.
+
+- **Play comes with the shell.** `startShell` reads the first controller the browser reports and joins it to the keys
+  and the touch layer. An episode writes no controller code and calls nothing of `navigator.getGamepads`.
+
+  | Control | Button (PlayStation / Xbox) |
+  | --- | --- |
+  | Move, look | left stick, right stick |
+  | Sprint | L3 / LS, pressed once; it ends when the stick rests |
+  | Jump | ✕ / A |
+  | Crouch (tap), prone (hold) | ○ / B |
+  | Torch | △ / Y |
+  | The scene's interaction (`game.actions.interact`) | R2 or □ / RT or X |
+  | Pause | Options / Menu |
+  | Full screen | Create / View |
+
+- **The menus need one call.** An episode shows its title before the shell starts, so `main.ts` calls `startPadMenu()`
+  itself, before the title. The D-pad or the left stick then moves between the page's controls, ✕ presses, ○ and
+  Options go back, and ✕ on a dropdown opens a list that up and down walk and ✕ chooses. This works on any shared
+  screen because it reads the page's own buttons, selects and sliders: a control built from a `div` with a click
+  handler is not reached. Use the shared screens' controls and it needs nothing more.
+- **A scene reads keys the controller sends.** The scene's own keys reach it as key events on `window` whichever device
+  pressed them: Space, C, F and Shift. A scene that wants another key has no button for it. Ask before adding one,
+  and never read a key only while the pointer is locked: a controller locks no pointer.
+- **Sound starts from a controller's press.** The shell's bus opens on a controller's first press as it does on a
+  click, and asks again while the browser holds it suspended. A scene plays through that bus (`host.sound`) and never
+  opens an `AudioContext` of its own that waits for a mouse or a key.
+- **Hints name the device in use.** That is the last one pressed: a controller's button or stick switches every hint
+  to its buttons, and a real key or mouse button switches them back. PlayStation shapes or Xbox letters are chosen
+  from the controller's name.
+  - A key cap is filled with `bindKey(el, "C")`, never `el.textContent = "C"`. A key with no button (M, G) hides
+    its cap while a controller is in use.
+  - A line that names a key or the mouse is shown with `shown("Tap C to crouch")`, never bare `tr(...)`. A line
+    whose wording changes for a controller ("Click to …", "Move the mouse to look", "WASD · Move") gets its
+    controller wording in `client/src/mini/padWords.ts`, and a line that only names a key is listed in its `NAMED`.
+  - The HUD repaints on `onInputDevice`; a line painted once (a lesson, a prompt) is painted again from it.
+- **Check it with the diagnostics panel**: `?paddebug=1` on any episode shows the controller the page sees, whether
+  play has the controls, whether the browser took the press as leave to start sound, and the device's channel count.
+
+## The pause menu is in front
+
+Nothing of play is ever in front of the pause menu, in any game (the owner's ruling, 2026-12-18).
+
+- The engine stacks the pause menu at 18. A layer of play stacks **under 18**.
+- A layer that has to stack at or over 18 to do its work (a scare's picture over the HUD, the mine's thought line over
+  a scare) is listed in `PLAY_LAYERS` in `client/src/game/pause.ts`, which puts it under the menu for as long as the
+  menu is open. A layer with no class of its own takes the class `play-layer`.
+- The menu's ground lets the world show through, so words under it are still read across its buttons. Every line of
+  words of play (a thought, a caption, a prompt, an episode's own hint) is listed in `PLAY_WORDS`, which hides it
+  while the menu is open. Pictures stay, dimmed, as the world does.
+- What may stand over the menu is the frame's own: the party box, the mute button, the reconnect panel, a fade.
 
 ## The episode folder
 
@@ -144,3 +202,7 @@ something that move removes. Until it lands, nothing new is built on these files
 
 Its sound (`client/src/wood/sound.ts`) does play through the shared device stage and has the shared Audio output setting,
 at the owner's request by name (2026-12-18): that is the one piece of the shared sound it uses, and it moves with the rest.
+
+Its controller is wired by hand in `client/src/wood/main.ts`, also at his request by name (2026-12-18): the engine's
+controller source joined to its own sampler, R1 for the next destination, R2, □ or ✕ for the hold. An episode on the
+shell writes none of that.

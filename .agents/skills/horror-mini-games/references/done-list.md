@@ -22,6 +22,8 @@ more.
 - [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
 - [ ] Audio output offers Headphones, Computer speakers and Surround / soundbar, with no "Auto", and Test audio plays.
       The episode's sound is mixed for the choice: its whole mix by the profile, placed sounds binaural on headphones.
+- [ ] With a controller alone, from the title: New Game, Settings and every dropdown in it (✕ opens its list, the D-pad
+      walks it), Credits, the carousel, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
 - [ ] "Buy me tokens" at the top right, leading to the episode's own donations page.
@@ -32,6 +34,11 @@ more.
 - [ ] One immediate objective, with a pointer in the world and a line on the HUD. Movement, sprint, crouch and prone
       are taught through play in the first minute.
 - [ ] HUD and controls are the shared walk HUD's, on desktop and touch. Nothing on the HUD is the episode's own markup.
+- [ ] The whole episode is played with a controller alone, and its sound is heard from a controller-only start.
+- [ ] Every key cap and every line that names a key or the mouse shows the controller's button while a controller is in
+      use, and the key again after a key or the mouse is pressed.
+- [ ] With the pause menu open, nothing of play is in front of it and none of play's words can be read through it:
+      pause while a caption, a thought, a prompt and a scare are on screen.
 - [ ] Self-talk is voiced and captioned. Filler lines (wrong way, get back on track) pause while the threat is active;
       lines that mark progress still play.
 - [ ] A capture drags the camera to face what caught the player, then plays the overlay scare (`scare-scene`), with a
@@ -66,6 +73,10 @@ His words, so they are not argued again.
   'Auto' option from the audio devices."
 - 2026-12-18, on the party box while loading: "It should look the same as the title screen and be placed in the same
   location."
+- 2026-12-18, on a controller: "I only play on my TV with my PS5 controller." "All the HUD buttons need to be updated
+  when the gamepad is detected." "In the settings page, for the dropdown inputs, I should be able to click on the
+  setting for the dropdown to appear and then navigate between them using the D-pad."
+- 2026-12-18, on the pause menu: "Nothing in-game should ever appear in front of the pause menu."
 
 - 2026-12-16, on the first forest preview: "They are not atmospheric like my 2 previous game that I listed and don't
   follow their graphics / visual style." "The sound effects are cartoonish and do not represent AAA quality." "The jump
