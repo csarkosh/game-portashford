@@ -1376,6 +1376,8 @@ export function route(
   const PULL = 28;
   const taut = (way: Point[]): Point[] => {
     let r = way;
+    // A start that stands on a node joins it at no distance: that waypoint is where the body already is.
+    while (r.length > 1 && dist(from, r[0] as Point) < 0.01) r = r.slice(1);
     for (let k = r.length - 1; k >= 1; k--) {
       const p = r[k] as Point;
       if (dist(from, p) > PULL) continue;

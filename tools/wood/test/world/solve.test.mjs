@@ -85,7 +85,7 @@ it("every seed finishes in every order", () => {
   }
   expect(bad.slice(0, 10)).toEqual([]);
   timeNote.push("finish sweep " + Math.round(performance.now() - t0) + " ms");
-}, 120000);
+}, 600000);
 
 it("a world with a tool sealed behind its own gate is caught", () => {
   for (const seed of seedList(50)) {

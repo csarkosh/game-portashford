@@ -1423,6 +1423,53 @@ it("a walker leaves a church gate post", { timeout: 60000 }, () => {
   const r = route(w, doors, from, end);
   expect(r.length).toBeGreaterThan(0);
   expect(walkAlong(w, doors, from, r).bad).toBe("");
+  // the case as first found: doors shut, 0.24 m outside the wall by gate 0, to the gate 1 side
+  const first = { x: -11.106, z: 5.155 },
+    goal = { x: 9.192, z: 9.192 };
+  const r1 = route(w, SHUT, first, goal);
+  expect(r1.length).toBeGreaterThan(0);
+  expect(walkAlong(w, SHUT, first, r1).bad).toBe("");
+  const moved = replanWalk(w, SHUT, first, goal, 200);
+  expect(moved.bad).toBe("");
+  expect(dist(moved.at, first)).toBeGreaterThan(5);
+});
+
+it("a route never begins where the body stands", { timeout: 600000 }, () => {
+  const bad = [];
+  let routes = 0;
+  for (const seed of [21, 137, 2000]) {
+    const w = worldOf(seed);
+    const ends = [w.start, ...w.areas.map((a) => cellCentre(a, 0))];
+    // the gates' graph nodes: the waypoints of routes from the tower that lie by a gate, and the points a metre
+    // either side of each gate on its radius
+    const froms = [];
+    for (const g of w.gates) {
+      const dx = g.at.x - w.tower.x,
+        dz = g.at.z - w.tower.z,
+        d = Math.sqrt(dx * dx + dz * dz);
+      for (const k of [-1, 1]) froms.push({ x: g.at.x + (dx / d) * k, z: g.at.z + (dz / d) * k });
+      for (const e of [...ends, w.tower])
+        for (const wp of route(w, SHUT, w.tower, e).concat(route(w, SHUT, e, w.tower)))
+          if (dist(wp, g.at) < 2.5) froms.push({ x: wp.x, z: wp.z });
+    }
+    for (const from of froms) {
+      if (!isFree(w, from, SHUT)) continue;
+      for (const to of ends) {
+        routes++;
+        const r = route(w, SHUT, from, to);
+        const sealed = w.areas.some((a) => a.barred && dist(to, cellCentre(a, 0)) < 1e-9);
+        if (r.length === 0) {
+          if (!sealed) bad.push(`seed ${seed} from ${from.x},${from.z}: no route`);
+          continue;
+        }
+        if (r.length > 1 && dist(from, r[0]) <= 0.01) bad.push(`seed ${seed} from ${from.x},${from.z}: first waypoint on the start`);
+        const walked = walkAlong(w, SHUT, from, r);
+        if (walked.bad) bad.push(`seed ${seed} from ${from.x},${from.z}: ${walked.bad}`);
+      }
+    }
+  }
+  expect(routes).toBeGreaterThan(50);
+  expect(bad.slice(0, 5)).toEqual([]);
 });
 
 // Where a body may begin a walk beside a wall, a post or a corridor's edge, by a fixed rule.
