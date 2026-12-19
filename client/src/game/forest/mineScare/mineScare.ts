@@ -16,8 +16,8 @@
  * - **Reduced motion** (`flashChoice.calm`): the lamps dim and return without flicker, the clip is one still, and the hit is 6 dB lower.
  */
 import { createClipFrames, type ClipFrames } from "../../scare/frames.js";
-import { createMix, type MineMix } from "../../../downbelow/mix.js";
-import { standaloneAudio } from "../../../downbelow/output.js";
+import { createMix, type MineMix } from "../../../mini/deviceMix.js";
+import { standaloneAudio } from "../../../mini/output.js";
 import { idleTwitch } from "./twitch.js";
 import { ShoulderSmoke } from "./smoke.js";
 import { ThoughtVoice } from "./thoughtVoice.js";

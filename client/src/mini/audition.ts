@@ -1,4 +1,4 @@
-import { activeMix, createMix } from "./mix.js";
+import { activeMix, createMix } from "./deviceMix.js";
 
 // A short sweep of struck steel around the listener, then a quiet response
 // in the center. Synthesized on demand so the title never loads mine assets.

@@ -17,12 +17,22 @@ more.
       units, and no other bar.
 - [ ] Title, loading, settings and pause match Port Ashford's layout and inputs, and every move between them is smooth.
       No unstyled page flashes when arriving from the carousel.
+- [ ] Every shared piece is where it is in the other episodes ([the places](shell-wiring.md#one-layout-in-every-episode)):
+      the party box bottom right, "Buy me tokens" top right, Back and mute top left, the loading lines bottom left,
+      "Click to start" in the middle, sprint and posture bottom left. The episode's own styles set no place or size.
 - [ ] Carousel chevrons (and swipe on a phone) move between episodes with the slide transition; the party stays
       connected across the move.
-- [ ] Settings: graphics, language, sound, reduced flashing. The language changes live and keeps progress.
+- [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
+- [ ] Audio output offers Headphones, Computer speakers and Surround / soundbar, with no "Auto", and Test audio plays.
+      The episode's sound is mixed for the choice: its whole mix by the profile, placed sounds binaural on headphones.
+- [ ] With a controller alone, from the title: New Game, Settings and every dropdown in it (✕ opens its list, the D-pad
+      walks it), Credits, the carousel, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
-- [ ] "Buy me tokens" at the top right, leading to the episode's own donations page.
+- [ ] "Buy me tokens" at the top right, leading to the episode's own donations page: a door at
+      `donate.csarko.sh/<slug>`, added in the csarko.sh repository (`admin/api/src/donate/doors.mjs`, then its
+      admin service's donate step makes the payment links and `donate/deploy.sh` ships the page). The address answers
+      200 before the episode is released; a link to a door that does not exist is a 404.
 - [ ] Analytics under the episode's own identity: start, checkpoint or encounter, death, retry, victory, party events.
 
 ## Play
@@ -30,6 +40,14 @@ more.
 - [ ] One immediate objective, with a pointer in the world and a line on the HUD. Movement, sprint, crouch and prone
       are taught through play in the first minute.
 - [ ] HUD and controls are the shared walk HUD's, on desktop and touch. Nothing on the HUD is the episode's own markup.
+- [ ] The whole episode is played with a controller alone, and its sound is heard from a controller-only start.
+- [ ] Every key cap and every line that names a key or the mouse shows the controller's button while a controller is in
+      use, and the key again after a key or the mouse is pressed.
+- [ ] With the pause menu open, nothing of play is in front of it and none of play's words can be read through it:
+      pause while a caption, a thought, a prompt and a scare are on screen.
+- [ ] Every caption (speech, self-talk, a creature, a sound) wears Down Below's framed caption look with a tone, named
+      in the episode's `captions.ts` and registered with `useCaptionTone` ([shell wiring](shell-wiring.md#one-caption-look-in-every-episode)).
+      None shows in the town's plain box.
 - [ ] Self-talk is voiced and captioned. Filler lines (wrong way, get back on track) pause while the threat is active;
       lines that mark progress still play.
 - [ ] A capture drags the camera to face what caught the player, then plays the overlay scare (`scare-scene`), with a
@@ -39,7 +57,9 @@ more.
 - [ ] The layout varies by seed, so a replay feels like a different world, and every layout has a fair route.
 - [ ] Ambient music for the calm state and for the threat, blending into each other as the state changes.
 - [ ] Footsteps for every surface the player can walk on.
-- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play.
+- [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play. On the title,
+      the loading screen and its "Click to start", the party box is in the bottom right corner with one size and look;
+      on a narrow phone the loading lines stand above it, not under it.
 
 ## Ending
 
@@ -57,6 +77,21 @@ more.
 # The owner's rulings
 
 His words, so they are not argued again.
+
+- 2026-12-18, on sound: "I like that There's Something Down Below optimizes for the player's audio output device. I want
+  the other 2 mini games (The Red Hunt, The Ascent From Darkness) to also have these audio optimizations." "Remove the
+  'Auto' option from the audio devices."
+- 2026-12-18, on the party box while loading: "It should look the same as the title screen and be placed in the same
+  location."
+- 2026-12-18, on a controller: "I only play on my TV with my PS5 controller." "All the HUD buttons need to be updated
+  when the gamepad is detected." "In the settings page, for the dropdown inputs, I should be able to click on the
+  setting for the dropdown to appear and then navigate between them using the D-pad."
+- 2026-12-18, on the pause menu: "Nothing in-game should ever appear in front of the pause menu."
+- 2026-12-18, on the donation pages: "Make sure all the donation pages are working for the 3 mini games." "The Red
+  Hunt is missing a donation page."
+- 2026-12-18, on the party box and the layout: "fix the multiplayer widget in the loading screen so it stays fixed to
+  the bottom right corner." "All my mini horror games should have common layouts, buttons, etc so it's familiar to the
+  player."
 
 - 2026-12-16, on the first forest preview: "They are not atmospheric like my 2 previous game that I listed and don't
   follow their graphics / visual style." "The sound effects are cartoonish and do not represent AAA quality." "The jump

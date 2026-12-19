@@ -1756,6 +1756,8 @@ In a car there is no arm (the hands are on the wheel), and the switch shows the 
 
 The engine owns the pause state, input and focus. Its Settings extension adds Language and calls `game/pause.ts` on the pause page. The options scroll in their own pane while Apply and Back stay in a separate row. Settings takes the whole view and hides the map and roster until the player goes back.
 
+Nothing of play is in front of the pause menu, in any game. The engine stacks the menu at 18, and some layers of play stack at or over that to do their work (a scare's picture, the mine's thought line and dawn, the cold open's title card and its words). `PLAY_LAYERS` in `game/pause.ts` lists them, and the pause style puts them at 17 for as long as the menu is open. The menu's ground lets the world show through, so words under it would still be read across its buttons: `PLAY_WORDS` lists every line of play's words (thoughts, captions, the prompt, the flash, an episode's own), and they are not shown while the menu is open. A new layer of play stacks under 18 or joins the first list; a new line of words joins the second.
+
 `phoneShape.ts` places the map beside the actions in landscape and below them on narrow upright screens. `minimap.ts` updates the layout and canvas on viewport changes without reopening the map. `phoneScreen.ts` shows the game clock, route, zoom and centring controls, and the nearest place. Tap the Places handle or drag it up to see destinations. Long lists scroll within the map. The map and menu honour reduced motion.
 
 ### The party
@@ -2267,6 +2269,26 @@ the same town. The code is `client/src/game/coldOpen/`.
   `a3`, higher, louder and the pause shorter each time), silence in the hold (what sounds goes over `LULL_FADE`, 1.5 s), the top chord
   struck at the catch and cut by the sting, each at the scene's mix's level for it and skipped where it is not yet rendered. The scene's
   own sounds are the other (`coldSoundCues`): see "The cold open's sound", next.
+- **A controller, in the standalone episodes.** Play with a controller comes with the engine's shell (its README, "A
+  controller"): the sticks, sprint, the interaction, pause, and the keys Space, C, F and Shift sent to the page, which the
+  scenes' own key listeners (`walkControls.ts`, the torch's) answer unchanged. An episode shows its title before the shell
+  starts, so its `main.ts` calls `startPadMenu()` itself. The hints follow the device in use, the last one pressed: a key's
+  cap is made with the engine's `bindKey` (`hud.ts`, `game/coldOpen/walkView.ts`), and a line that names a key or the mouse
+  is shown through `shown` (`client/src/mini/padWords.ts`), which puts the controller's button for the key's token in any
+  language and, in English, rewords the lines that speak of a click or the mouse. The Red Hunt, which is not on the shell,
+  joins the engine's controller source to its own sampler in `client/src/wood/main.ts`, with R1 for the next destination and
+  R2, Square or Cross for its hold.
+- **The mix by output device, in the standalone episodes** (`client/src/mini/output.ts`, `deviceMix.ts`, `audioSettings.ts`,
+  `audition.ts`). Each episode's settings offer Audio output: Headphones (the default), Computer speakers, or Surround /
+  soundbar, kept under one key for every episode on the site. There is no automatic choice, because a page cannot learn what
+  is plugged in: a browser gives no output names or ids without microphone permission, which an episode never asks for.
+  The choice sets a profile (`profiles`: bass, body, the room's share, speech, impacts, dynamics), places sounds binaurally
+  on headphones, and opens six channels for surround where the device has them (`layout`, checked again when the route may
+  have changed). Down Below sorts its sounds onto the mix's buses (`createMix`, made by `mineScare.ts`). The Ascent from
+  Darkness and The Red Hunt keep their own graphs and play their master through the device's stage (`createStage`), with
+  `follow` holding a level of theirs to the profile and `ears` giving a placed sound its binaural path. The detective game
+  opts out (`standaloneAudio` is set only by an episode's page). `client/test/mini/output.test.ts` holds the choice, the
+  stage's wiring and the binaural path.
 - **The cold open's sound** (`coldSound.ts`, `coldStride.ts`, `coldMix.ts`, `coldQueue.ts`, `coldPageAudio.ts`; the
   instruments, pure arithmetic from parameters and a rate to stereo samples, under `sound/`). The scene's own sounds are worn
   by the cold open's own bus (`coldBus.ts`: the game's sound with the scene's beside it, made only by `coldGame.ts`; play's

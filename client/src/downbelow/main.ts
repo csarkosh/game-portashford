@@ -8,10 +8,14 @@ import { layoutPauseSettings } from "../game/pause.js";
 import { renderLanguageChoice } from "../i18n/settingsWords.js";
 import { tr } from "../i18n/tr.js";
 import { loadingMute, type TitleFrame } from "../mini/loading.js";
+import { ghostParty } from "../mini/handBack.js";
 import { identity, loading, title } from "./screens.js";
 import { renderAudioSettings } from "./audioSettings.js";
-import { enableOutput } from "./output.js";
+import { enableOutput } from "../mini/output.js";
 import "./screens.css";
+// The title answers a controller before the engine's shell has started.
+import { startPadMenu } from "@csarkosh/engine/game/padMenu";
+startPadMenu();
 
 document.documentElement.classList.add("downbelow");
 Object.assign(document.documentElement.dataset, { VITE_BUILD_SHA: import.meta.env.VITE_BUILD_SHA ?? "dev" });
@@ -40,11 +44,12 @@ function play(run: Lobby = createLobby(), from?: TitleFrame) {
     if (cancelled) return;
     cancelled = true;
     window.removeEventListener("popstate", back);
-    screen.end();
+    // The title fades up over the loading screen, which goes once it is up (handBack.ts).
+    const unghost = ghostParty();
     run.dispose();
     membership();
     history.replaceState(history.state, "", import.meta.env.BASE_URL + location.search);
-    menu = title(app, play);
+    menu = title(app, play, undefined, () => { screen.end(); unghost(); });
   };
   const screen = loading(undefined, from, back);
   menu?.dispose();

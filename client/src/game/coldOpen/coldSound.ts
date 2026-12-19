@@ -102,6 +102,12 @@
  *     within 100 ms (its hold, before the shaper) and started again, with play, where it was, as the picture's clock is (the held
  *     source stopped then, so two never sound); let go once its samples end. The hit is not held in a pause, as before.
  * - **Paused** (the controls let go), nothing is triggered and the loops are held down within 100 ms; under the opening's cover too.
+ * - **An episode's mix by output device** (`standaloneAudio`, set by The Ascent from Darkness's page; the detective game's cold open
+ *   has none of this, and its graph is as drawn above): the bus's master reaches the device through the stage of the mix the player
+ *   chose (`createStage`, `../../mini/deviceMix.ts`: tone, dynamics and a ceiling, and on a 5.1 device chosen as surround a rear pair
+ *   and the LFE), so the engine's voice and the world are shaped with the scene. The echo's return and the finish's level stand at the
+ *   mix's share of a room and of an impact (`follow`), each on a gain of its own after the scene's. On headphones the creak, the snaps
+ *   and the gutter are heard where they are, before or behind (`ears`), beside the panner they keep for every other mix.
  *
  * Per frame (`coldFrame`) it does a handful of arithmetic and allocates nothing; the graph is built once.
  */
@@ -112,6 +118,8 @@ import type { ColdBeat } from "./coldCues.js";
 import { finishEnd } from "./coldScore.js";
 import { BREATH_HELD_DB, BREATH_HOLD_TAU, COLD_MIX, FINISH_SPAN, LEAVE_TICK, bearingPan, creakCutoff, creakDb, dbGain, finishCurve, gutterLevel, panPeak, setMix, snapDb, swellLevel, type ColdMix } from "./coldMix.js";
 import { createStride, type StepCue } from "./coldStride.js";
+import { createStage, ears, type Stage } from "../../mini/deviceMix.js";
+import { standaloneAudio } from "../../mini/output.js";
 import { CREAK_RUNGS, renderWork } from "./coldRenders.js";
 import { bufferWork, slices, type Slices } from "./renderSlices.js";
 import type { Stereo, Work } from "./sound/dsp.js";
@@ -325,6 +333,9 @@ type Graph = {
   frightened: GainNode;
   gutter: GainNode;
   gutterPan: StereoPannerNode;
+  /** The gutter's binaural path, and the device's stage the master plays through: an episode's alone (`standaloneAudio`), else null. */
+  gutterEars: Placed | null;
+  stage: Stage | null;
   /**
    * The finish: the roar's hold (the pause's), the drive into the shaper (where the finish's hit joins it), and the finish's level after
    * the shaper (the finish's course, the roar's and the hit's both), on the master.
@@ -350,7 +361,15 @@ type Graph = {
  */
 type FinishLayer = { buf: AudioBuffer; hold: GainNode; from: number; to: number; offset: number; cut: boolean; ramp: boolean };
 
-type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; x: number; z: number; trim: number };
+type Placed = ReturnType<typeof ears>;
+/** How far ahead of the facing a place is, of one: `bearingPan`'s other part, which a binaural path needs to tell before from behind. */
+function bearingAhead(dx: number, dz: number, yaw: number): number {
+  const d = Math.hypot(dx, dz);
+  return d < 1e-6 ? 1 : (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d;
+}
+/** A placed sound's binaural path where an episode mixes for the device: fed the mono downmix, with its `PAN_LAW` taken back. */
+const placed = (ctx: AudioContext, feed: AudioNode, to: AudioNode): Placed | null => (standaloneAudio ? ears(ctx, feed, to, 1 / PAN_LAW) : null);
+type Creak = { src: AudioBufferSourceNode; filter: BiquadFilterNode; gain: GainNode; mono: GainNode; pan: StereoPannerNode; ears: Placed | null; x: number; z: number; trim: number };
 
 export const coldSound: SoundGame<ColdSoundApi> = () => {
   const mix: ColdMix = { ...COLD_MIX };
@@ -460,6 +479,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       n.connect(to);
       return n;
     };
+    // An episode's whole mix, the engine's voice with it, reaches the device through the stage of the mix the player chose.
+    const stage = standaloneAudio ? createStage(ctx, h.master) : null;
     const out = gain(1, h.scene);
     // Held down until the scene is played (under the opening's cover, it is not).
     const loops = gain(0, out);
@@ -488,16 +509,24 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     // Before any buffer: a browser rescales the response of a normalised convolver.
     convolver.normalize = false;
     send.connect(convolver);
-    const echo = gain(dbGain(mix.echo), out);
+    // The street's return, at the chosen mix's share of the room.
+    const room = stage ? gain(1, out) : out;
+    stage?.follow((room as GainNode).gain, "room");
+    const echo = gain(dbGain(mix.echo), room);
     convolver.connect(echo);
     const breath = gain(1, loops);
     const settled = gain(dbGain(mix.breathSettled), breath);
     const frightened = gain(0, breath);
     const gutterPan = ctx.createStereoPanner();
-    gutterPan.connect(loops);
-    const gutter = gain(0, mono(ctx, gutterPan));
-    // The finish, on the master (so under the page's volume and mute): the shaper's curve made once, here.
-    const roarLevel = gain(0, h.master);
+    const gutterMono = mono(ctx, gutterPan);
+    const gutterEars = placed(ctx, gutterMono, loops);
+    gutterPan.connect(gutterEars ? gutterEars.flat : loops);
+    const gutter = gain(0, gutterMono);
+    // The finish, on the master (so under the page's volume and mute): the shaper's curve made once, here. An episode's is at the
+    // chosen mix's share of an impact, after the finish's own level.
+    const impact = stage ? gain(1, h.master) : h.master;
+    stage?.follow((impact as GainNode).gain, "impact");
+    const roarLevel = gain(0, impact);
     const shaper = ctx.createWaveShaper();
     shaper.curve = finishCurve();
     shaper.oversample = "none";
@@ -512,7 +541,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const blast = gain(dbGain(mix.blast), finishIn);
     const blastHold = gain(1, blast);
     unhookResume = resumeOnGesture(ctx);
-    return { out, loops, steps: stepsBus, concrete, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek, blastHold, blast };
+    return { out, loops, steps: stepsBus, concrete, send, convolver, echo, breath, settled, frightened, gutter, gutterPan, gutterEars, stage, roarHold, finishIn, roarLevel, roarIn, airHold, air, shriekHold, shriek, blastHold, blast };
   };
 
   const loopOn = (buffer: AudioBuffer, to: AudioNode): AudioBufferSourceNode => {
@@ -669,6 +698,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     const level = dbGain(creakDb(d, mix) + c.trim);
     const cutoff = creakCutoff(d, mix);
     const pan = bearingPan(dx, dz, yaw);
+    c.ears?.aim(pan, bearingAhead(dx, dz, yaw));
     if (at) {
       c.gain.gain.setValueAtTime(level, now);
       c.filter.frequency.setValueAtTime(cutoff, now);
@@ -707,12 +737,13 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
     filter.Q.value = Math.SQRT1_2;
     const gain = ctx.createGain();
     const pan = ctx.createStereoPanner();
-    pan.connect(g.out);
     const down = mono(ctx, pan);
+    const binaural = placed(ctx, down, g.out);
+    pan.connect(binaural ? binaural.flat : g.out);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(down);
-    const c: Creak = { src, filter, gain, mono: down, pan, x, z, trim };
+    const c: Creak = { src, filter, gain, mono: down, pan, ears: binaural, x, z, trim };
     placeCreak(c, now, true);
     src.onended = () => {
       if (creak === c) creak = null;
@@ -721,6 +752,7 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
       gain.disconnect();
       down.disconnect();
       pan.disconnect();
+      binaural?.stop();
     };
     src.start();
     creak = c;
@@ -1063,6 +1095,8 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         unhookResume();
         unhookResume = () => undefined;
         forget();
+        g?.gutterEars?.stop();
+        g?.stage?.dispose();
         g = null;
         host = null;
       },
@@ -1130,7 +1164,10 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
           const level = gutterLevel(Math.hypot(dx, dz), mix);
           follow(S_GUTTER, g.gutter.gain, level, now, FOLLOW);
           // Out of hearing, its side is left as it was.
-          if (level > 0) follow(S_GUTTER_PAN, g.gutterPan.pan, bearingPan(dx, dz, yaw), now, FOLLOW, 1e-3);
+          if (level > 0) {
+            follow(S_GUTTER_PAN, g.gutterPan.pan, bearingPan(dx, dz, yaw), now, FOLLOW, 1e-3);
+            g.gutterEars?.aim(bearingPan(dx, dz, yaw), bearingAhead(dx, dz, yaw));
+          }
         }
         // The breath: settled giving way to frightened from the first visit, for good, equal-power; a little up at a sprint.
         const u = frightAt === null ? 0 : Math.min(1, Math.max(0, (now - frightAt) / mix.breathFade));
@@ -1396,13 +1433,17 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         const ctx = host.ctx;
         const place = ctx.createStereoPanner();
         place.pan.value = Math.min(1, Math.max(-1, pan));
-        place.connect(g.out);
         const down = mono(ctx, place);
+        // A joint's snap is heard as the view reaches the creature: ahead of the facing.
+        const binaural = placed(ctx, down, g.out);
+        binaural?.aim(place.pan.value, Math.sqrt(1 - place.pan.value * place.pan.value));
+        place.connect(binaural ? binaural.flat : g.out);
         // Its peak in the louder ear once placed, not only in the middle: under the visit's voice by `snapUnder` wherever it is heard.
         const at = ctx.currentTime + (after > 0 && Number.isFinite(after) ? after : 0);
         oneShot(snap.buf, (Math.min(1, level) * dbGain(snapDb(visitAt, mix))) / (Math.max(snap.peak, 1e-9) * panPeak(pan)), down, at, () => {
           down.disconnect();
           place.disconnect();
+          binaural?.stop();
         });
       },
       coldEnd() {

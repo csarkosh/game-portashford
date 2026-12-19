@@ -6,6 +6,7 @@ import { SNEAK, PRONE, CROUCH, GUARDS, crossed } from "../game/forest/mineInside
 import { RACE, FETCH, RETURN, RIDE, GRAB, racing } from "../game/forest/mineInside/race.js";
 import { MINE_WORDS as W } from "../game/forest/mineInside/words.js";
 import { tr } from "../i18n/tr.js";
+import { shown } from "../mini/padWords.js";
 import { MineRoute, sneakExit } from "./route.js";
 import { guidance } from "./guideSettings.js";
 import { report } from "./events.js";
@@ -102,7 +103,7 @@ export function createGuide(touch: boolean) {
     }
     instruction.hidden = false;
     instruction.classList.toggle("emphasis", repeat > 0);
-    write(instruction, tr(controls[next][touch ? 1 : 0]!));
+    write(instruction, shown(controls[next][touch ? 1 : 0]!));
   }
   function close() {
     if (disposed) return;

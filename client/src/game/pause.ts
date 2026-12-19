@@ -16,6 +16,18 @@ export function layoutPauseSettings(panel: HTMLElement, back: HTMLElement): void
   panel.append(style, scroll, actions);
 }
 
+/**
+ * Every layer of play that is stacked at the pause menu's level or over it, as selectors. A new layer of play either stacks under 18 or is
+ * added here (the class `play-layer` is for one that has no name of its own), so that the open pause menu is always in front.
+ */
+export const PLAY_LAYERS = "[data-scare], .play-layer, .cold-card, .walk-hud .mine-thought, .walk-hud .mine-dawn";
+
+/**
+ * Play's words: the thoughts, the captions of what is heard and said, the prompt and the flash, an episode's own words and buttons. None is
+ * shown while the pause menu is open. A new line of words on the HUD is added here.
+ */
+export const PLAY_WORDS = ".walk-hud .mine-thought, .walk-hud .heards, .walk-hud .speech, .walk-hud .line.prompt, .walk-hud .line.flash, .play-layer";
+
 const PAUSE_STYLE = `
 body .pausemenu {
   --paper: ${TITLE_CREAM};
@@ -30,6 +42,12 @@ body .pausemenu {
   transition-timing-function: var(--leave);
 }
 body .pausemenu.open { transition-timing-function: var(--settle); }
+/* Nothing of play stands in front of the pause menu, which the engine stacks at 18. The layers of play that stack at or over that (a
+   scare's picture, a thought or a caption, the dawn, a title card, an episode's words: \`PLAY_LAYERS\`) go under it for as long as it is open. */
+body:has(.pausemenu.open) :is(${PLAY_LAYERS}) { z-index: 17 !important; }
+/* The menu's ground lets the world show through, so play's words under it would still be read across its buttons: they are not shown
+   while it is open (\`PLAY_WORDS\`). The pictures stay, dimmed, as the world does. */
+body:has(.pausemenu.open) :is(${PLAY_WORDS}) { visibility: hidden !important; }
 body .pausemenu .panel {
   position: absolute; inset: 0; display: block;
   transition-timing-function: var(--leave);

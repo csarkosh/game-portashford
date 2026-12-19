@@ -10,6 +10,8 @@ import { onLanguageChange, tr } from "../i18n/tr.js";
 import { membership, report } from "./events.js";
 import type { connect, Peer, LobbyEvents } from "./party.js";
 import { invitationOf } from "./readyRoom.js";
+import { LOADING_CLASS } from "../game/chrome.js";
+import { installTitleLayout } from "./titleLayout.js";
 
 
 const touch = () => matchMedia("(pointer: coarse)").matches;
@@ -88,9 +90,18 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         }
         // The engine can engage touch controls while the Start overlay
         // is still visible. Keep party actions available until dismissal.
-        if (next && document.body.classList.contains("opening-up")) next = false;
+        const loading = document.body.classList.contains(LOADING_CLASS);
+        if (next && loading) next = false;
+        // Every loading screen shows the title's box in the title's corner, a game started without
+        // the title (a direct link) included, whose page has not installed the title's styles.
+        if (loading && !box.classList.contains("db-framed")) {
+          installTitleLayout();
+          box.classList.add("db-framed");
+        }
         if (playing === next) return;
         playing = next;
+        // The title's look and place hold through loading, until play begins.
+        if (next) box.classList.remove("db-framed");
         paint();
       },
       dispose() {
@@ -99,6 +110,8 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         unwatch();
         switcher?.dispose();
         size?.disconnect();
+        loadingCue?.disconnect();
+        document.documentElement.style.removeProperty("--party-height");
         if (launched && link) {
           run.pair?.close();
           link.detach();
@@ -110,7 +123,7 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       },
     };
     const box = document.createElement("section");
-    box.className = "db-lobby";
+    box.className = title ? "db-lobby db-framed" : "db-lobby";
     const status = document.createElement("p"), error = document.createElement("p");
     status.setAttribute("role","status");
     error.setAttribute("role","alert");
@@ -126,8 +139,13 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     let active = false, generation = 0, disposed = false;
     let link: Connection | undefined, timer: number | undefined;
     let attempt: RosterAttempt | null = null;
-    const size = title && typeof ResizeObserver !== "undefined" ? new ResizeObserver(() =>
-      title?.root.style.setProperty("--roster-height", box.getBoundingClientRect().height + "px")) : undefined;
+    // The box's height, for what must clear it: the title's buttons (`--roster-height` on the title)
+    // and, on a narrow loading screen, the progress lines (`--party-height` on the page).
+    const size = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+      const height = box.getBoundingClientRect().height + "px";
+      title?.root.style.setProperty("--roster-height", height);
+      document.documentElement.style.setProperty("--party-height", height);
+    }) : undefined;
     const switcher = title && carousel(title.root, incoming?.direction, dir => {
       if (other) link?.move(dir);
       else if (!active || (share && link)) switcher?.slide(dir,self);
@@ -145,6 +163,13 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     box.append(roster.root,detail,error,status);
     (title?.root ?? document.body).append(box);
     size?.observe(box);
+    // A game started without the title (a direct link) is loading before its session asks for the box: the loading
+    // screen's class going on is the cue to show it as the title would.
+    const loadingCue = typeof MutationObserver !== "undefined" ? new MutationObserver(() => {
+      if (document.body.classList.contains(LOADING_CLASS)) run.update(false);
+    }) : undefined;
+    loadingCue?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    if (document.body.classList.contains(LOADING_CLASS)) run.update(false);
     if (title) title.start.onclick = () => {
       if (launched || switcher?.moving || (active && (target || !link))) return;
       link?.start();
@@ -158,7 +183,6 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       launched = true;
       playing = false;
       switcher?.dispose();
-      size?.disconnect();
       document.body.append(box);
       paint();
       title.play(run);

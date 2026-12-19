@@ -1,5 +1,5 @@
 import { CREDIT_WORDS } from "../mini/creditsWords.js";
-import { audioWords } from "../downbelow/audioWords.js";
+import { audioWords } from "../mini/audioWords.js";
 /**
  * Every English string the game translates, with what a translator needs to know of it: the one list each language's table is
  * held to (`client/test/i18n/`), and the list a translation is drafted from.
@@ -315,7 +315,7 @@ function wordEntries(): Entry[] {
   }
   for (const text of THOUGHTS) out.push({ text, kind: "subtitle", context: "An isolated woman walking home in the rain, and her family welcoming her back." });
   for (const text of ASCENT_WORDS) out.push({ text, kind: "ui", context: "The Ascent from Darkness menu, stealth hints and route to the next lantern." });
-  for (const text of Object.values(audioWords)) out.push({ text, kind: "ui", context: "Mine audio playback settings" });
+  for (const text of Object.values(audioWords)) out.push({ text, kind: "ui", context: "Audio playback settings of a horror game: which device the sound is mixed for" });
   for (const text of Object.values(MINE_ENDING)) out.push({ text, kind: "subtitle", context: "Down Below victory. A woman and a man speak tenderly, alternating lines." });
   for (const text of Object.values(MINE_THOUGHTS)) out.push({ text, kind: "subtitle", context: "A woman's private thought in the mine. First person. Sadness and confusion give way to quiet resolve." });
   for (const text of Object.values(MINE_SOUNDS)) out.push({ text, kind: "heard", context: "Short closed caption for a sound in an abandoned mine." });

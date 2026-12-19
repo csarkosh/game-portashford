@@ -1,6 +1,6 @@
 ---
 name: horror-mini-games
-description: Use when designing, building, extending or reviewing a Port Ashford horror mini game, a standalone episode such as The Ascent from Darkness, There's Something Down Below or The Red Hunt. Covers "a new episode", "a new mini game", "a playable preview", an encounter, creature, capture scare, sound, voice, music or lighting pass, an episode's title, loading, pause, HUD, co-op or ending, and its standalone release.
+description: Use when designing, building, extending or reviewing a Port Ashford horror mini game, a standalone episode such as The Ascent from Darkness, There's Something Down Below or The Red Hunt. Covers "a new episode", "a new mini game", "a playable preview", an encounter, creature, capture scare, sound, voice, music or lighting pass, an episode's title, loading, pause, HUD, controller support, co-op or ending, and its standalone release.
 ---
 
 # Horror mini games
@@ -35,6 +35,13 @@ Violating the letter of these is violating their spirit.
 3. **Call it, do not copy it.** Every piece in the wiring table is called from where it lives. Do not write markup or CSS
    that imitates a shared screen. If a shared piece lacks something the episode needs, change the shared piece for every
    episode and say so.
+   **One layout in every episode** (the owner's ruling, 2026-12-18), so the player is at home in each one: the same
+   buttons, in the same places, at the same sizes, on every screen of every episode. An episode's own styles change its
+   colours and pictures (the `--episode-*` variables, its films), never where a shared piece stands or how big it is.
+   The places are listed in [the shell's wiring](references/shell-wiring.md#one-layout-in-every-episode); one that is
+   wrong is fixed in the shared code, for every episode at once.
+   **One caption look in every episode** (2026-12-18): every caption of play wears Down Below's framed look, with a
+   tone; see [the shell's wiring](references/shell-wiring.md#one-caption-look-in-every-episode).
 4. **`client/src/wood/` is not a model, and it is on its way out.** Read The Red Hunt for its ideas (the bell's two
    worlds, the crowds, the dialogue file). Never copy its `main.ts`, `index.html`, `hud.css`, `controls.ts` or
    `vite.wood.config.ts`. Work on The Red Hunt itself follows from what the work touches:
@@ -61,7 +68,8 @@ Violating the letter of these is violating their spirit.
 
 **Stop and go back to rule 1 if you are about to:** run `npm install` for a library, create a `.html` or `vite.*.config.ts`
 file, import `three`, call `createPauseMenu`, `createInputSampler` or `createTouchModel` from episode code, write
-`document.getElementById("pause")`, or add a `hud.css` or `controls.ts` to an episode folder.
+`document.getElementById("pause")`, add a `hud.css` or `controls.ts` to an episode folder, or set where a shared piece
+stands (`top`, `right`, `bottom`, `left`, `inset`, a width) in an episode's own stylesheet.
 
 ## Start here
 
@@ -94,14 +102,20 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | The player sees | Call | Where it lives |
 | --- | --- | --- |
 | Title, loading film and bars, "Thanks for playing" | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits)` → `{ title, loading, finale }` | `client/src/mini/screens.ts` |
-| Pause, settings, graphics tiers, keys, mouse, touch, mute | `startShell({ identity, game, protocol, side, ... })` | the episode's `session.ts`; `@csarkosh/engine/shell` |
-| The walk, its HUD, captions, sprint and posture | `EMPTY_GAME`, `walkSide(host)`; `createWalkHud`; `host.hud.setHeard` | `client/src/game.ts`, `client/src/hud.ts` |
+| Pause, settings, graphics tiers, keys, mouse, touch, a controller in play, mute | `startShell({ identity, game, protocol, side, ... })` | the episode's `session.ts`; `@csarkosh/engine/shell` |
+| A controller on the title, settings and pause | `startPadMenu()` in `main.ts`, before the title is shown | `@csarkosh/engine/game/padMenu` |
+| Key hints that follow the device in use | `bindKey(el, key)` for a key cap, `shown(english)` for a line that names a key | `@csarkosh/engine/game/inputDevice`, `client/src/mini/padWords.ts` |
+| The pause menu in front of everything of play | list a new layer in `PLAY_LAYERS`, a new line of words in `PLAY_WORDS` | `client/src/game/pause.ts` |
+| The walk, its HUD, sprint and posture | `EMPTY_GAME`, `walkSide(host)`; `createWalkHud` | `client/src/game.ts`, `client/src/hud.ts` |
+| Captions, in the one framed caption look every episode shares | `host.hud.setHeard`, `setHeardThey`; every line named with a tone in the episode's `captions.ts`, registered by `useCaptionTone` | `client/src/hud.ts`, `client/src/game/captionTone.ts`; Ascent's `captions.ts` |
 | Languages | `useLanguage`, `setWords(tr)`, `renderLanguageChoice`, `tr()` on every string | `client/src/i18n/` |
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |
 | Two players by invite link | `lobbyFor`, `connect`, `readyRoom` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts` |
+| The party box in the bottom right corner on the title and through loading | nothing: `lobbyFor` places it, and no episode style moves it | `client/src/mini/lobby.ts`, `titleLayout.ts` |
 | Analytics | `report`, `titleEvents`, `shellEvents`, `membership` | `client/src/mini/events.ts` |
+| Audio output setting, and sound mixed for the device chosen | `enableOutput`, `renderAudioSettings`; `createMix`, or `createStage` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `deviceMix.ts` |
 
-The full table (objective pointer, flashing choice, checkpoints, credits, audio output, the voiced ending, deploy) is in
+The full table (objective pointer, flashing choice, checkpoints, credits, the voiced ending, deploy) is in
 [the shell's wiring](references/shell-wiring.md).
 
 ## How the owner works

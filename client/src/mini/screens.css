@@ -225,21 +225,21 @@ html.downbelow .db-roster button:hover:not([disabled]) { color: #ffe3bc; backgro
 .db-lobby p[role=status] { color: var(--brass); font-style: italic; }
 .db-lobby .db-error { color: #f3ac90; }
 .db-detail p { font: .86rem/1.5 system-ui,sans-serif; margin: 1rem 0 .6rem; }
-html.downbelow body > .db-lobby {
+html.downbelow body > .db-lobby:not(.db-framed) {
   position: fixed; box-sizing: border-box; margin: 0; width: 21rem; max-height: 84dvh; overflow: auto;
   z-index: 31; border-radius: 0; background: #081115e0; min-width: min(17rem,65vw);
   max-width: 38vw; right: max(1rem,env(safe-area-inset-right)); bottom: max(1rem,env(safe-area-inset-bottom));
 }
 /* The pause menu keeps both players. In the mine only the partner's
    name remains, with no panel over the scenery or the captions. */
-html.downbelow body > .db-lobby.paired {
+html.downbelow body > .db-lobby.paired:not(.db-framed) {
   min-width: 0; width: min(13rem, 43vw); padding: .4rem .65rem;
   background: #08111552; border-color: #abc9d322; backdrop-filter: none; box-shadow: none;
 }
 html.downbelow .paired .db-roster { font-size: .84rem; }
 html.downbelow .paired .db-roster .head { min-height: 1.6em; margin-bottom: .2em; }
 html.downbelow .paired .db-roster li { min-height: 1.65em; padding: .12em .25em; gap: .55em; }
-html.downbelow body > .db-lobby.db-hud {
+html.downbelow body > .db-lobby.db-hud:not(.db-framed) {
   width: fit-content; min-width: 0; max-width: min(12rem, 40vw); padding: 0;
   border: none; background: transparent; box-shadow: none; backdrop-filter: none; pointer-events: none;
 }
@@ -259,7 +259,7 @@ html.downbelow body:has(.pausemenu.show-settings) > .db-lobby { display: none; }
   .db-menu .db-choices { margin-block: 3vh; }
   .db-menu .db-note { margin-top: 0; }
   .db-menu .db-lobby { margin-block: .55rem max(1.25rem,3vh); padding: .85rem; }
-  html.downbelow body > .db-lobby:not(.paired):not(.db-hud) { left: 5vw; right: 5vw; width: auto; max-width: none; max-height: 38dvh; }
+  html.downbelow body > .db-lobby:not(.paired):not(.db-hud):not(.db-framed) { left: 5vw; right: 5vw; width: auto; max-width: none; max-height: 38dvh; }
 }
 @media (max-height: 540px) and (min-width: 661px) {
   html.downbelow .db-menu { grid-template-columns: minmax(0,1fr) min(40vw,21rem); }
@@ -290,3 +290,14 @@ html.downbelow body:has(.pausemenu.show-settings) > .db-lobby { display: none; }
 }
 
 html.downbelow body:has(.db-menu:not([hidden])) .mute { z-index: 10001; }
+
+/* The audio output setting (audioSettings.ts), in every episode. */
+html.downbelow mine-output {
+  display: grid; justify-items: center; gap: .45rem; margin: .8rem auto .3rem;
+  border-top: 1px solid #92b6be35; padding-top: .8rem; width: 100%; min-width: 0;
+}
+html.downbelow .pausemenu .options mine-output { justify-items: stretch; }
+html.downbelow mine-output .group { margin: 0; }
+html.downbelow mine-output select.choice { min-width: 0; max-width: 100%; width: min(100%, 19rem); font-size: 16px; }
+html.downbelow .settings mine-output button { margin-top: .25rem; }
+html.downbelow .pausemenu .options mine-output button { justify-self: start; }

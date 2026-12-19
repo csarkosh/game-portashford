@@ -2,6 +2,7 @@ import "../terrain.js";
 import "./assets.js";
 import { membership, report, shellEvents } from "../mini/events.js";
 import { translateShell } from "../mini/translateShell.js";
+import { exitThroughBlack, ghostParty, liftBlack } from "../mini/handBack.js";
 import { gameAudio, claimTouch } from "../mini/mobile.js";
 import { onLanguageChange } from "../i18n/tr.js";
 import { startShell } from "@csarkosh/engine/shell";
@@ -18,9 +19,13 @@ import { createWalkWorld } from "../sim.js";
 import type { Lobby } from "./lobby.js";
 import { finale, identity, loading, title } from "./screens.js";
 import { journey } from "./journey.js";
+import { useCaptionTone } from "../game/captionTone.js";
+import { ascentCaptionTone } from "./captions.js";
 
 export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined) {
   onLanguageChange(translateShell);
+  // Her lines, the creature's and the thoughts take Down Below's framed caption look.
+  useCaptionTone(ascentCaptionTone);
   const hold = createLoadHold();
   let screen: typeof first | undefined = first;
   let playing = true;
@@ -67,6 +72,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
       };
     },
   };
+  exitThroughBlack();
   startShell({
     identity, game, protocol: WALK_PROTOCOL,
     away: { still: () => null, credits: creditsEntries },
@@ -77,9 +83,11 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
     probeState: (_level, _seed, forest) => createWalkWorld(forest, false).state,
     side: page => ({
       showLanding(container, _route, shell) {
+        // The title fades up over what is left of the screen (the loading screen, or Exit's black), which goes once it is up.
+        const unghost = ghostParty();
         leave();
         playing = false;
-        screen?.end();
+        const under = screen;
         screen = undefined;
         return title(container, (next, from) => {
           run = next;
@@ -90,7 +98,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
           screen = loading(hold.after, from);
           Object.assign(look.weather,weather());
           navigateToGame(visit(next.layout));
-        }, shell.chooseTier);
+        }, shell.chooseTier, () => { under?.end(); unghost(); liftBlack(); });
       },
       landingUp: () => !playing,
       repaint() {}, showPanel() {}, left() { hold.drop(); }, played() {}, muteChanged() {}, keepOpening() {}, saveMode() {},

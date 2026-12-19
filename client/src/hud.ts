@@ -8,10 +8,12 @@
 import { flashChoice } from "./game/flashing.js";
 import { RACE } from "./game/forest/mineInside/race.js";
 import { mineThought } from "./game/forest/mineInside/thoughts.js";
-import { mineTone } from "./game/forest/mineInside/captions.js";
+import { captionTone } from "./game/captionTone.js";
 import { MINE_SOUNDS, MINE_WORDS, mineTouchPrompt } from "./game/forest/mineInside/words.js";
 import { onLanguageChange, tr } from "./i18n/tr.js";
 import { lineIcon } from "@csarkosh/engine/game/icons";
+import { bindKey, keyLabel, onInputDevice } from "@csarkosh/engine/game/inputDevice";
+import { shown } from "./mini/padWords.js";
 import type { PageHud } from "@csarkosh/engine/game/sessionGame";
 import { displayLanguage, slur } from "./game/needs/slur.js";
 import { HORN_LABEL, MAP_BUTTON_LABEL, MENU_HINT_AWAY, MENU_HINT_CHOOSE, MENU_HINT_ORDER, MENU_HINT_TAP, MENU_NOT_NOW, MENU_OPEN, PAUSE_LABEL, SPORT_LABEL } from "./game/words.js";
@@ -474,7 +476,7 @@ function makePosture() {
   button.setAttribute("aria-keyshortcuts", "C");
   const key = document.createElement("span");
   key.className = "key";
-  key.textContent = "C";
+  bindKey(key, "C");
   const stand = lineIconOf(["M10 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M6 14l2-6h8l2 6", "M12 8v6", "M9 21l3-7 3 7"]);
   const crouch = lineIconOf(["M15 5a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M14 8l-7 5 8 1-3 6h4", "M12 10l4 2 5-1", "M7 13l2 5H4"]);
   const prone = lineIconOf(["M17 10a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M2 16l5-2 5 1 3-3 2 4h5", "M3 19h18"]);
@@ -484,7 +486,7 @@ function makePosture() {
   sprint.setAttribute("aria-keyshortcuts", "Shift");
   const shift = document.createElement("span");
   shift.className = "key";
-  shift.textContent = "Shift";
+  bindKey(shift, "Shift");
   sprint.append(lineIconOf(["M14 4a2 2 0 1 1 4 0 2 2 0 1 1-4 0", "M5 10l4-3 5 1 3 4 4-1", "M14 8l-4 6 5 2 2 5", "M10 14l-3 4H2"]), shift);
   const releaseSprint = () => { SNEAK.sprintHeld = false; };
   sprint.addEventListener("pointerdown", e => {
@@ -567,7 +569,7 @@ function makeHorn(): HTMLButtonElement {
   horn.setAttribute("aria-keyshortcuts", "H");
   const key = document.createElement("span");
   key.className = "key";
-  key.textContent = "H";
+  bindKey(key, "H");
   horn.append(hornIcon(), key);
   const set = (held: boolean): void => {
     HORN_HELD.button = held;
@@ -606,7 +608,7 @@ function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLEl
   modes.append(drive, sport);
   const key = document.createElement("span");
   key.className = "key";
-  key.textContent = "Shift";
+  bindKey(key, "Shift");
   el.append(modes, key);
   // The press is kept from the look drag under it; the click, a finger's or the keyboard's, is the change.
   el.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -615,9 +617,10 @@ function makeSport(): { el: HTMLButtonElement; drive: HTMLElement; sport: HTMLEl
   return { el, drive, sport };
 }
 
-// Classify the lookup key before translation so every language gets the same treatment.
+// Classify the lookup key before translation so every language gets the same treatment. Down Below's lines, and any
+// episode's that named its own (`game/captionTone.ts`), take the framed caption look; the town's keep the plain box.
 function styleMineLine(el: HTMLElement, key: string | null): boolean {
-  const tone = key === null ? null : mineTone(key);
+  const tone = key === null ? null : captionTone(key);
   el.classList.toggle("mine-line", tone !== null);
   el.classList.toggle("dread", tone === "dread");
   el.classList.toggle("danger", tone === "danger");
@@ -648,7 +651,7 @@ function makeControls(hooks: { onPause(): void }): { lamp: HTMLElement; lampKey:
   mapBtn.setAttribute("aria-keyshortcuts", "G");
   const mapKey = document.createElement("span");
   mapKey.className = "key";
-  mapKey.textContent = "G";
+  bindKey(mapKey, "G");
   mapBtn.append(mapIcon(), mapKey);
   mapBtn.addEventListener("click", () => toggleWatch());
   return { lamp, lampKey, pause, pauseKey, mapBtn };
@@ -787,7 +790,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     const show = !HAND_SWITCH.barred && wanted !== null && kind !== null;
     lamp.classList.toggle("shown", show);
     lamp.classList.toggle("lit", show && wanted?.on === true);
-    lampKey.textContent = show ? (wanted?.key ?? "") : "";
+    lampKey.textContent = show ? keyLabel(wanted?.key ?? "") : "";
     const k = kind;
     if (show && k !== null && k !== drawn) {
       const icon = (icons[k] ??= k === "lamp" ? lineIcon("lamp") : headlightIcon());
@@ -799,12 +802,16 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // timers, or the action a player is holding on a touch screen.
   let statusKey: string | null = null, flashKey: string | null = null;
   let promptKey: string | null = null, theyKey: string | null = null;
+  // The prompt names the device in use: a controller's button while one is, the key otherwise.
+  const unpad = onInputDevice(() => {
+    if (promptKey !== null) prompt.textContent = shown(promptKey);
+  });
   const unwatch = onLanguageChange(() => {
     controls?.pause.setAttribute("aria-label", tr(PAUSE_LABEL));
     stance?.translate();
     if (statusKey !== null) status.textContent = tr(statusKey);
     if (flashKey !== null) flash.textContent = tr(flashKey);
-    if (promptKey !== null) prompt.textContent = tr(promptKey);
+    if (promptKey !== null) prompt.textContent = shown(promptKey);
     if (theyKey !== null) they.textContent = tr(theyKey);
     if (lastThought !== null) thought.textContent = tr(lastThought);
     if (heardLine !== null) heard.textContent = heardDrunk ? slur(tr(heardLine), displayLanguage()) : tr(heardLine);
@@ -831,7 +838,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       press = line === null ? null : (next ?? null);
       styleMineLine(prompt, line);
       promptKey = line === null ? null : next ? mineTouchPrompt(line) : line;
-      prompt.textContent = promptKey === null ? "" : tr(promptKey);
+      prompt.textContent = promptKey === null ? "" : shown(promptKey);
       prompt.classList.toggle("pressable", press !== null);
     },
     setMenuRow(i) {
@@ -1058,6 +1065,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         they.style.opacity = "0";
         return;
       }
+      styleMineLine(they, line);
       const text = tr(line);
       if (they.textContent !== text) they.textContent = text;
       they.style.display = "";
@@ -1128,13 +1136,14 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     setPause(state) {
       if (controls === null) return;
       controls.pause.classList.toggle("shown", state !== null);
-      controls.pauseKey.textContent = state?.key ?? "";
+      controls.pauseKey.textContent = keyLabel(state?.key ?? "");
     },
     pause: () => (controls !== null && controls.pause.classList.contains("shown") ? { key: controls.pauseKey.textContent ?? "" } : null),
     setReveal,
     reveal: () => revealed,
     dispose() {
       unwatch();
+      unpad();
       if (revealed !== null) setReveal(null);
       if (flashTimer !== null) clearTimeout(flashTimer);
       if (drive !== null) window.removeEventListener?.("resize", resized);

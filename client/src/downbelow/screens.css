@@ -1,15 +1,5 @@
 @import "../mini/screens.css";
 
-html.downbelow mine-output {
-  display: grid; justify-items: center; gap: .45rem; margin: .8rem auto .3rem;
-  border-top: 1px solid #92b6be35; padding-top: .8rem; width: 100%; min-width: 0;
-}
-html.downbelow .pausemenu .options mine-output { justify-items: stretch; }
-html.downbelow mine-output .group { margin: 0; }
-html.downbelow mine-output select.choice { min-width: 0; max-width: 100%; width: min(100%, 19rem); font-size: 16px; }
-html.downbelow .settings mine-output button { margin-top: .25rem; }
-html.downbelow .pausemenu .options mine-output button { justify-self: start; }
-
 /* Stay in the light of the shaft until the answer has landed. */
 .db-light {
   background: radial-gradient(ellipse at 52% 2%, #ffeec3 -12%, #ae805b 9%, #503c32 34%, #1d2021 66%, #080f13 100%);

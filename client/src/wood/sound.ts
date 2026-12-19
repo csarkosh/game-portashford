@@ -6,6 +6,8 @@ import rain from "../../assets/audio/mine.drips.mp3?url";
 import air from "../../assets/audio/mine.air.mp3?url";
 import { woodMusic } from "./music.js";
 import { gameAudio } from "../mini/mobile.js";
+import { createStage, ears, profiles } from "../mini/deviceMix.js";
+import { currentMix } from "../mini/output.js";
 import type { Stereo } from "../game/coldOpen/sound/dsp.js";
 import { stations, smooth, distance, tower } from "./region.js";
 import { bearing, type Hunt, type Demon } from "./hunt.js";
@@ -51,17 +53,23 @@ export function forestSound() {
   const master = ctx.createGain();
   master.gain.value = 0.62;
   limiter.connect(master).connect(ctx.destination);
+  // The whole mix reaches the device through the stage of the chosen output.
+  const stage = createStage(ctx, master);
   function bus(target: AudioNode, level = 1) {
     const g = ctx.createGain();
     g.gain.value = level;
     g.connect(target);
     return g;
   }
-  const woods = bus(limiter),
+  const struck = bus(master),
+    woods = bus(limiter),
     // The strike is a single peak-bounded buffer. Keep the forest compressor
     // from rounding off its first few milliseconds or pumping on the cut.
-    impact = bus(master),
-    returns = bus(woods);
+    impact = bus(struck),
+    returns = bus(woods),
+    room = bus(woods);
+  stage.follow(struck.gain, "impact");
+  stage.follow(room.gain, "room");
   // Short, unequal forest reflections. They die with the ambience before the strike.
   for (const [time, pan, volume] of [
     [0.109, -0.62, 0.12],
@@ -74,22 +82,29 @@ export function forestSound() {
     stereo.pan.value = pan;
     delay.delayTime.value = time;
     filter.frequency.value = 3100 - time * 4100;
-    returns.connect(delay).connect(filter).connect(stereo).connect(bus(woods, volume));
+    returns.connect(delay).connect(filter).connect(stereo).connect(bus(room, volume));
   }
   const transient = new Set<AudioBufferSourceNode>();
-  function play(name: string, gain: number, rate = 1, pan = 0, after = 0, target = returns, loop = false, stopAfter?: number) {
+  // A sound with a place in the wood says how far `ahead` of the facing it
+  // is, and is heard there on headphones. Anything else is only panned.
+  function play(name: string, gain: number, rate = 1, pan = 0, after = 0, target = returns, loop = false, stopAfter?: number, ahead?: number) {
     const source = ctx.createBufferSource(),
       p = ctx.createStereoPanner();
     source.buffer = bank[name]!;
     source.loop = loop;
+    const level = bus(target, gain);
+    const there = ahead === undefined || loop ? undefined : ears(ctx, source, level);
+    there?.aim(pan, ahead);
     if (!loop || stopAfter !== undefined) {
       transient.add(source);
-      source.onended = () => transient.delete(source);
+      source.onended = () => {
+        transient.delete(source);
+        there?.stop();
+      };
     }
     source.playbackRate.value = rate;
     p.pan.value = pan;
-    const level = bus(target, gain);
-    source.connect(p).connect(level);
+    source.connect(p).connect(there ? there.flat : level);
     const start = ctx.currentTime + after;
     source.start(start);
     if (stopAfter !== undefined) source.stop(start + stopAfter);
@@ -185,7 +200,7 @@ export function forestSound() {
         const source = ctx.createBufferSource();
         source.buffer = bank.voice!;
         const voice = take.phone ? phone : h.phase === "won" ? closingPlayerVoice : playerVoice;
-        speaking = bus(voice, take.phone ? 1.28 : 0.7);
+        speaking = bus(voice, (take.phone ? 1.28 : 0.7) * profiles[currentMix()].speech);
         source.connect(speaking);
         transient.add(source);
         source.onended = () => transient.delete(source);
@@ -266,16 +281,19 @@ export function forestSound() {
       const volume = 1 - smooth(1, 27, distance(h.player, m));
       if (!volume || h.time < nextContact) continue;
       nextContact = h.time + 0.42 + 0.28 * Math.random();
-      const pan = Math.sin(bearing(h.player, m) - yaw);
-      play("brush" + (n % 4), volume * 0.24, 0.54 + Math.random() * 0.11, pan, 0, woods);
+      const from = bearing(h.player, m) - yaw;
+      play("brush" + (n % 4), volume * 0.24, 0.54 + Math.random() * 0.11, Math.sin(from), 0, woods, false, undefined, Math.cos(from));
     }
     for (const cue of h.cues) {
       const m = cue === "flank" ? h.flankSpawn : h.monsters.find((a) => a.kind === cue);
-      const pan = Math.sin(bearing(h.player, m ?? tower) - yaw);
+      const from = bearing(h.player, m ?? tower) - yaw;
+      const pan = Math.sin(from),
+        ahead = Math.cos(from);
+      const placed = [0, returns, false, undefined, ahead] as const;
       const strength = 1 - 0.37 * smooth(2, 53, distance(h.player, tower));
       switch (cue) {
         case "phone":
-          ringing = play("phone", 0.33 * strength, 1, pan * 0.79);
+          ringing = play("phone", 0.33 * strength, 1, pan * 0.79, ...placed);
           break;
         case "receiver":
           if (ringing) mix(ringing, 0, 0.009);
@@ -291,23 +309,26 @@ export function forestSound() {
           play("wood3", 0.19, 1.22, 0.15, 0.19);
           break;
         case "chain":
-          play("axle", 0.26 * strength, 0.98, pan * 0.64);
+          play("axle", 0.26 * strength, 0.98, pan * 0.64, ...placed);
           break;
         case "toll":
         case "return":
-          play("bell", 0.26 * strength, 1, pan * 0.64);
+          play("bell", 0.26 * strength, 1, pan * 0.64, ...placed);
           play("bell", 0.068 * strength, 0.996, -pan * 0.73, 0.381);
           break;
         case "flank":
           // One directional tell for the pair. Keep the other layers clear.
-          if (m) play("bellow", 0.145, 0.68, pan);
+          if (m) play("bellow", 0.145, 0.68, pan, ...placed);
           break;
         case "sexton":
-          play("bellow", 0.18, 0.72, pan, 0.9);
+          play("bellow", 0.18, 0.72, pan, 0.9, returns, false, undefined, ahead);
           break;
         case "rise": {
           const bank = h.crowd.at(-1);
-          if (bank) play("brush3", 0.155, 0.27, Math.sin(bearing(h.player, bank) - yaw));
+          if (bank) {
+            const rising = bearing(h.player, bank) - yaw;
+            play("brush3", 0.155, 0.27, Math.sin(rising), 0, returns, false, undefined, Math.cos(rising));
+          }
           break;
         }
         case "shadows":
@@ -381,6 +402,7 @@ export function forestSound() {
         mix(master.gain, on ? 0 : 0.62, 0.009);
       },
       dispose() {
+        stage.dispose();
         void ctx.close();
       },
     }),

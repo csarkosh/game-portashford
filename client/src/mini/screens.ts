@@ -3,6 +3,7 @@ import { loadingScreens, stillLoadingFilm, type TitleFrame } from "./loading.js"
 import { navigateToLanding } from "@csarkosh/engine/game/router";
 import type { lobbyFor, Lobby } from "./lobby.js";
 import { report } from "./events.js";
+import { fadeTitleIn } from "./handBack.js";
 import { setGameIdentity } from "@csarkosh/engine/identity";
 import { readChoice, writeChoice, pageStorage, parseTierOverride, type TierChoice } from "@csarkosh/engine/game/tierChoice";
 import { flashChoice } from "../game/flashing.js";
@@ -36,7 +37,10 @@ export function screens<P extends Peer>(
 ) {
   setGameIdentity(identity);
   const loader = loadingScreens(identity.name ?? identity.title, W.failed);
-  function title(container: HTMLElement, play: (run: Lobby<P>, from?: TitleFrame) => void, choose?: (choice: TierChoice) => void) {
+  /** The title. `back`, when it is come back to (from the loading screen or play): it fades up over what is on the
+   * screen, and `back` is called once it is up, to end what was under it (`handBack.ts`). */
+  function title(container: HTMLElement, play: (run: Lobby<P>, from?: TitleFrame) => void, choose?: (choice: TierChoice) => void,
+    back?: () => void) {
     loader.prepare();
     installTitleLayout();
     const root = element("main", "episode-title");
@@ -144,6 +148,7 @@ export function screens<P extends Peer>(
     };
     showPanel("home");
     container.append(root);
+    if (back) fadeTitleIn(root, back);
     let started = false;
     const lobby = createLobby({ root, start, invitation, play(run) {
       started = true;

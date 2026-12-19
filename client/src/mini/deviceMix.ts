@@ -1,8 +1,11 @@
 import { currentMix, monitorOutput, onOutput, surroundActive, type Mix } from "./output.js";
 import { cutoff, directLevel } from "../game/forest/mineInside/soundDistance.js";
 
-const profiles = {
-  balanced:   { bass: 0, body: 1, room: 1, speech: 1, impact: .96, threshold: -10, ratio: 2 },
+// The mix by output device, for every episode. `createMix` is the whole mix of
+// a scene that sorts its sounds onto buses (Down Below). `createStage` shapes a
+// finished mix on its way to the device, and `ears` gives one placed sound a
+// binaural path, for a scene with a graph of its own (Ascent, The Red Hunt).
+export const profiles = {
   speakers:   { bass: -6, body: 4, room: .68, speech: 1.12, impact: .82, threshold: -19, ratio: 3 },
   headphones: { bass: -1, body: 0, room: .84, speech: .95, impact: .83, threshold: -11, ratio: 2 },
   surround:   { bass: 1, body: 0, room: 1.17, speech: 1.05, impact: 1, threshold: -6, ratio: 1.4 },
@@ -90,7 +93,7 @@ export function createMix(ctx: AudioContext, out: AudioNode, inGame = false) {
   hit.connect(sub);
   sub.connect(lfe);
 
-  let six = false, mode: Mix = "balanced";
+  let six = false, mode: Mix = currentMix();
   let extra: ChannelMergerNode | undefined;
   let restore = 0;
   const points = new Set<Voice>();
@@ -123,7 +126,7 @@ export function createMix(ctx: AudioContext, out: AudioNode, inGame = false) {
         lfe.disconnect();
         extra?.disconnect();
         extra = undefined;
-        layout(ctx.destination, "balanced");
+        layout(ctx.destination, "headphones");
       }, 380);
     }
     move(center.gain, six ? .95 : 0, time);
@@ -141,7 +144,7 @@ export function createMix(ctx: AudioContext, out: AudioNode, inGame = false) {
     // Compensate Web Audio's built-in makeup gain when changing range.
     move(trim.gain, Math.pow(10, profile.threshold * (1 - 1/profile.ratio) * .6 / 20), time);
     for (const point of points) point.route();
-    surroundActive(six);
+    surroundActive(points, six);
   }
 
   // Keep a sound anchored where it happened while the listener moves.
@@ -262,8 +265,9 @@ export function createMix(ctx: AudioContext, out: AudioNode, inGame = false) {
   const result = {
     ctx, voice, score, fx, room, hit, spatial, frame, pose,
     dispose() {
-      endWatch();
       unlisten();
+      endWatch();
+      surroundActive(points, false);
       window.clearTimeout(restore);
       for (const p of points) p.stop();
       safe.disconnect();
@@ -275,4 +279,187 @@ export function createMix(ctx: AudioContext, out: AudioNode, inGame = false) {
   };
   if (inGame) activeMix = result;
   return result;
+}
+
+// Where a point `ahead` and to the `side` of the listener is, in the frame the
+// context's listener stands in now. An engine moves its listener every frame.
+function before(ctx: AudioContext, side: number, ahead: number): [number, number, number] {
+  const l = ctx.listener;
+  const ax = l.forwardX?.value ?? 0, az = l.forwardZ?.value ?? -1;
+  const norm = Math.hypot(ax, az) || 1;
+  return [
+    (l.positionX?.value ?? 0) + (ax*ahead - az*side)/norm,
+    l.positionY?.value ?? 0,
+    (l.positionZ?.value ?? 0) + (az*ahead + ax*side)/norm,
+  ];
+}
+
+// Binaural paths open now, by context: a closed context takes its count with it.
+const binaural = new WeakMap<BaseAudioContext, number>();
+const placed = new Set<() => void>();
+onOutput(() => { for (const route of placed) route(); });
+
+/**
+ * A binaural path for one sound a scene already places with its own stereo
+ * panner, heard only when the mix is for headphones. `feed` is the mono signal
+ * the panner is fed and `to` is where the panner went: connect the panner to
+ * `flat` instead, and `aim` whenever the pan is set. `side` and `ahead` are
+ * the unit direction to the sound from the listener's facing, and `whole` is
+ * the binaural path's level (a feed raised for the panner's law takes it
+ * back). Off headphones nothing is added but one gain at one.
+ */
+export function ears(ctx: AudioContext, feed: AudioNode, to: AudioNode, whole = 1) {
+  const flat = gain(ctx);
+  flat.connect(to);
+  let hrtf: PannerNode | undefined, level: GainNode | undefined;
+  let side = 0, ahead = 1, first = true;
+  const aim = (s = side, a = ahead) => {
+    side = s; ahead = a;
+    if (!hrtf) return;
+    const [x, y, z] = before(ctx, s, a);
+    if (hrtf.positionX) {
+      hrtf.positionX.value = x;
+      hrtf.positionY.value = y;
+      hrtf.positionZ.value = z;
+    } else hrtf.setPosition(x, y, z);
+  };
+  const route = () => {
+    const want = currentMix() === "headphones";
+    if (want && !hrtf && (binaural.get(ctx) ?? 0) < 5) {
+      try {
+        hrtf = ctx.createPanner();
+        hrtf.panningModel = "HRTF";
+        hrtf.rolloffFactor = 0;
+        level = gain(ctx, 0);
+        feed.connect(hrtf).connect(level).connect(to);
+        binaural.set(ctx, (binaural.get(ctx) ?? 0) + 1);
+        aim();
+      } catch { hrtf = undefined; /* Stereo remains on older devices. */ }
+    }
+    const on = want && !!hrtf;
+    const ease = first ? .001 : .06;
+    move(flat.gain, on ? 0 : 1, ctx.currentTime, ease);
+    if (level) move(level.gain, on ? whole : 0, ctx.currentTime, ease);
+    first = false;
+  };
+  placed.add(route);
+  route();
+  return {
+    flat,
+    aim,
+    stop() {
+      placed.delete(route);
+      flat.disconnect();
+      if (hrtf) {
+        binaural.set(ctx, (binaural.get(ctx) ?? 1) - 1);
+        hrtf.disconnect();
+        level?.disconnect();
+      }
+    },
+  };
+}
+
+export type Stage = ReturnType<typeof createStage>;
+
+/**
+ * The device's stage for a finished mix: everything `from` sends to the
+ * device passes through the chosen mix's tone, dynamics and ceiling instead.
+ * On a 5.1 device chosen as surround, the mix keeps the front pair and gains a
+ * rear pair of what only one side carries, and the low end on the LFE.
+ * `follow` holds a level a scene owns to the mix's share for its kind.
+ */
+export function createStage(ctx: AudioContext, from: AudioNode, to: AudioDestinationNode = ctx.destination) {
+  const original = to.channelCount;
+  const bass = filter(ctx, "lowshelf", 115), body = filter(ctx, "peaking", 236);
+  const dynamics = ctx.createDynamicsCompressor();
+  dynamics.attack.value = .006;
+  dynamics.release.value = .18;
+  dynamics.knee.value = 8;
+  const trim = gain(ctx);
+  const safe = ctx.createWaveShaper();
+  safe.curve = shape;
+  try { from.disconnect(to); } catch { /* It was not joined to the device. */ }
+  from.connect(bass).connect(body).connect(dynamics).connect(trim).connect(safe).connect(to);
+
+  // The rear pair: what the two sides do not share, late and dull, so nothing
+  // in the middle (a voice) leaves the front.
+  const split = ctx.createChannelSplitter(2);
+  const left = gain(ctx, 0), right = gain(ctx, 0), turn = gain(ctx, -1), other = gain(ctx, -1);
+  const late = ctx.createDelay(.05), dull = filter(ctx, "lowpass", 6200);
+  late.delayTime.value = .016;
+  const sub = filter(ctx, "lowpass", 85), lfe = gain(ctx, 0);
+  sub.channelCount = 1;
+  sub.channelCountMode = "explicit";
+  let extra: ChannelMergerNode | undefined;
+  let six = false, restore = 0;
+  const held = new Set<() => void>();
+
+  function configure() {
+    const time = ctx.currentTime;
+    const mode = currentMix();
+    const profile = profiles[mode];
+    window.clearTimeout(restore);
+    six = mode === "surround" && to.maxChannelCount >= 6 && layout(to, mode);
+    if (six && !extra) {
+      // Web Audio's order is L R C LFE SL SR. The front pair upmixes into
+      // 0 and 1 at the ceiling; only the three channels added are fed here.
+      extra = ctx.createChannelMerger(6);
+      trim.connect(split);
+      split.connect(late, 0);
+      split.connect(turn, 1).connect(late);
+      late.connect(dull);
+      dull.connect(left).connect(extra, 0, 4);
+      dull.connect(other).connect(right).connect(extra, 0, 5);
+      trim.connect(sub).connect(lfe).connect(extra, 0, 3);
+      extra.connect(safe);
+    }
+    if (!six && extra) {
+      restore = window.setTimeout(() => {
+        if (six) return;
+        trim.disconnect(split);
+        trim.disconnect(sub);
+        for (const node of [split, turn, late, dull, other, left, right, sub, lfe]) node.disconnect();
+        extra?.disconnect();
+        extra = undefined;
+        layout(to, "headphones");
+      }, 380);
+    }
+    move(left.gain, six ? .5 : 0, time);
+    move(right.gain, six ? .5 : 0, time);
+    move(lfe.gain, six ? .28 : 0, time);
+    move(bass.gain, profile.bass, time);
+    move(body.gain, profile.body, time);
+    move(dynamics.threshold, profile.threshold, time);
+    move(dynamics.ratio, profile.ratio, time);
+    // Compensate Web Audio's built-in makeup gain when changing range.
+    move(trim.gain, Math.pow(10, profile.threshold * (1 - 1/profile.ratio) * .6 / 20), time);
+    for (const hold of held) hold();
+    surroundActive(held, six);
+  }
+  const unlisten = onOutput(configure);
+  const endWatch = monitorOutput(ctx);
+  configure();
+  return {
+    follow(level: AudioParam, kind: "room" | "speech" | "impact", whole = 1) {
+      const hold = () => move(level, whole * profiles[currentMix()][kind], ctx.currentTime);
+      held.add(hold);
+      level.value = whole * profiles[currentMix()][kind];
+      return () => { held.delete(hold); };
+    },
+    dispose() {
+      unlisten();
+      endWatch();
+      surroundActive(held, false);
+      window.clearTimeout(restore);
+      held.clear();
+      if (ctx.state === "closed") return;
+      for (const node of [bass, body, dynamics, trim, safe, split, turn, late, dull, other, left, right, sub, lfe]) node.disconnect();
+      extra?.disconnect();
+      try {
+        from.disconnect(bass);
+        from.connect(to);
+        if (to.channelCount !== original) to.channelCount = original;
+      } catch { /* The old device is gone. */ }
+    },
+  };
 }

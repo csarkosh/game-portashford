@@ -7,6 +7,7 @@ import { mineTrace } from "./trace.js";
 import "./assets.js";
 import { onLanguageChange } from "../i18n/tr.js";
 import { translateShell } from "../mini/translateShell.js";
+import { exitThroughBlack, ghostParty, liftBlack } from "../mini/handBack.js";
 import { startShell } from "@csarkosh/engine/shell";
 import { createLiteRenderer } from "@csarkosh/engine/game/lite/renderer";
 import type { NoPartsApi } from "@csarkosh/engine/game/lite/noParts";
@@ -89,6 +90,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
       });
     },
   };
+  exitThroughBlack();
   startShell({
     identity, game, protocol: WALK_PROTOCOL,
     away: { still: () => null, credits: creditsEntries },
@@ -99,9 +101,11 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
     probeState: (_level, _seed, forest) => createWalkWorld(forest, false).state,
     side: page => ({
       showLanding(container, _route, shell) {
+        // The title fades up over what is left of the screen (the loading screen, or Exit's black), which goes once it is up.
+        const unghost = ghostParty();
         leave();
         playing = false;
-        screen?.end();
+        const under = screen;
         screen = undefined;
         return title(container, (next, from) => {
           run = next;
@@ -111,7 +115,7 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
           playing = true;
           screen = loading(undefined, from);
           navigateToGame("qabtrmqem");
-        }, shell.chooseTier);
+        }, shell.chooseTier, () => { under?.end(); unghost(); liftBlack(); });
       },
       landingUp: () => !playing,
       repaint() {}, showPanel() {}, left() {}, played() {}, muteChanged() {}, keepOpening() {}, saveMode() {},

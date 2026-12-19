@@ -29,7 +29,7 @@ and audio, which is one reason an episode stays on that renderer. Paths are from
 | The creature's motif and the scene's mix | `client/src/game/coldOpen/motif.ts`, `motifVoice.ts`, `motifSound.ts`, `coldMix.ts`, `coldBus.ts`, `coldSound.ts` |
 | Inner voice and spoken lines | `client/src/game/forest/mineScare/thoughtVoice.ts`, `voices.ts`; `client/src/game/coldOpen/herVoice.ts` |
 | Ending music | `client/src/game/coldOpen/homeMusic.ts`, `client/src/ascent/homeScore.ts`, `client/src/downbelow/victory.ts` |
-| The mix by output device | `client/src/downbelow/mix.ts`, `output.ts` |
+| The mix by output device (every episode; see [the shell's wiring](shell-wiring.md#the-mix-by-output-device)) | `client/src/mini/deviceMix.ts`, `output.ts`, `audioSettings.ts` |
 
 The Red Hunt's own pieces (`client/src/wood/shroud.ts`, `vapour.ts`, `weather.ts`, `sound.ts`, `music.ts`) are three.js
 and hand-built audio made to imitate the above. Read them for what the owner approved in that episode, and build the
