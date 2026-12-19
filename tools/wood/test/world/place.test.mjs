@@ -42,19 +42,6 @@ function inside(area, p) {
   );
 }
 
-// Points every 0.25 m along a trail's segments.
-function sample(tr) {
-  const out = [];
-  for (let i = 1; i < tr.length; i++) {
-    const n = Math.max(1, Math.ceil(d(tr[i - 1], tr[i]) / 0.25));
-    for (let k = 0; k <= n; k++)
-      out.push({
-        x: tr[i - 1].x + ((tr[i].x - tr[i - 1].x) * k) / n,
-        z: tr[i - 1].z + ((tr[i].z - tr[i - 1].z) * k) / n,
-      });
-  }
-  return out;
-}
 function segDist(p, a, b) {
   const dx = b.x - a.x,
     dz = b.z - a.z,
@@ -98,17 +85,6 @@ function check(w, label) {
       z: a.origin.z + a.ahead.z * a.cell * 0.5,
     });
   });
-  // no sampled point of any trail lies inside any cell, its own area's included (the entrance edge is the way in)
-  let trailBad = "";
-  w.trails.forEach((tr, t) => {
-    for (const p of sample(tr)) {
-      for (const a of w.areas)
-        if (inside(a, p)) trailBad = `trail ${t} through area ${a.index}`;
-      if (t >= 4 && d(p, w.tower) <= w.wall)
-        trailBad = `trail ${t} inside the wall`;
-    }
-  });
-  expect(trailBad, say("trails")).toBe("");
   w.gates.forEach((g, i) => {
     expect(
       Math.abs(d(g.at, w.tower) - w.wall),
@@ -174,15 +150,6 @@ function check(w, label) {
     for (const q of doors)
       expect(d(p, q), say("pole at a door")).toBeGreaterThanOrEqual(1.5);
   }
-  expect(w.trails.length, say("trail count")).toBe(4 + w.paths.filter((p) => p.kind !== "road" && p.kind !== "main").length);
-  for (const t of w.trails) expect(t.length).toBeGreaterThanOrEqual(2);
-  w.gates.forEach((g, i) => {
-    expect(w.trails[1 + i][0]).toEqual(g.at);
-    expect(w.trails[1 + i][w.trails[1 + i].length - 1]).toEqual(
-      w.areas[i].origin,
-    );
-  });
-  expect(w.trails[0][0]).toEqual(w.start);
   expect(d(w.start, w.tower), say("start near wall")).toBeGreaterThanOrEqual(
     w.wall + 6,
   );
@@ -198,9 +165,6 @@ function check(w, label) {
     if (d(t, w.tower) <= w.wall + t.r) bad = "tree in churchyard";
     if (d(t, w.tower) + t.r >= w.radius - 6 + 1e-9) bad = "tree outside radius";
     if (cells.some((c) => d(t, c.p) <= w.areas[0].cell)) bad = "tree in cell";
-    for (const tr of w.trails)
-      for (let k = 1; k < tr.length; k++)
-        if (segDist(t, tr[k - 1], tr[k]) < t.r + 0.3) bad = "tree on trail";
   }
   expect(bad, say("trees")).toBe("");
 }
@@ -1037,9 +1001,9 @@ it("a world builds for cause", () => {
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(world(1))).toBe("1d8a884b88dbdb30");
-  expect(worldDigest(world(7))).toBe("914bba9d7156b530");
-  expect(worldDigest(world(19))).toBe("b8e227666baa4857");
+  expect(worldDigest(world(1))).toBe("8f3013ed06932aea");
+  expect(worldDigest(world(7))).toBe("bd5a940db9ee4d57");
+  expect(worldDigest(world(19))).toBe("ea6f7b035046b188");
   // the fixed placement
-  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("7904c0a2aba8d010");
+  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("ac447388022e270c");
 }, 120000);

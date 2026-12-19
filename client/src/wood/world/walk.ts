@@ -1,6 +1,8 @@
 import type { Point, Solid } from "../region.js";
 import { cellCentre } from "./place.js";
 import { dist } from "./rand.js";
+import { groundAt, groundDepth, groundPull, groundReach, makeGround } from "./ground.js";
+import type { Ground } from "./ground.js";
 import type { Area, World } from "./types.js";
 
 export type Doors = { gates: number; done: number };
@@ -55,6 +57,19 @@ type Graph = {
   adj: number[][];
 };
 type Grid = { n: number; org: number; cells: number[][] };
+// A cell edge that is open or has a gateway, as the graph needs it: the cell, its side, its neighbour (or -1), the
+// gateway (or -1), the edge's midpoint and the unit vector out of the cell across it.
+type CellEdge = {
+  area: number;
+  cell: number;
+  side: number;
+  nb: number;
+  gw: number;
+  mx: number;
+  mz: number;
+  ox: number;
+  oz: number;
+};
 type Cache = {
   grid: Grid;
   maxR: number;
@@ -62,7 +77,9 @@ type Cache = {
   gateways: Gateway[];
   gaps: Gap[];
   solids: Solid[];
-  graph: Graph;
+  ground: Ground;
+  edges: CellEdge[];
+  graph: Graph | null;
 };
 
 // Eight fixed unit directions, from literals.
@@ -407,15 +424,6 @@ function build(world: World): Cache {
     });
   };
 
-  const nodes: Point[] = [];
-  const gate: number[] = [];
-  const adj: number[][] = [];
-  const addNode = (x: number, z: number, gw = -1): number => {
-    nodes.push({ x, z });
-    gate.push(gw);
-    adj.push([]);
-    return nodes.length - 1;
-  };
   const gaps: Gap[] = world.gates.map((g) => {
     const W = world.wall,
       D = dist(g.at, world.tower);
@@ -440,7 +448,6 @@ function build(world: World): Cache {
     for (const p of run) solids.push({ x: p.x, z: p.z, r: POLE_R });
   for (const t of world.trees) solids.push(t);
 
-  const graph: Graph = { nodes, gate, adj };
   const org = -(world.radius + 10);
   const gn = Math.floor((2 * (world.radius + 10)) / GRID) + 1;
   const grid: Grid = { n: gn, org, cells: [] };
@@ -452,20 +459,7 @@ function build(world: World): Cache {
       i,
     );
   });
-  const cache: Cache = { grid, maxR, segs, gateways, gaps, solids, graph };
-
-  // Walls are all built before any link is tested against them.
-  const cellEdges: {
-    area: number;
-    cell: number;
-    side: number;
-    nb: number;
-    gw: number;
-    mx: number;
-    mz: number;
-    ox: number;
-    oz: number;
-  }[] = [];
+  const cellEdges: CellEdge[] = [];
   for (let ai = 0; ai < 3; ai++) {
     const area = world.areas[ai] as Area;
     const dirs = [
@@ -553,14 +547,46 @@ function build(world: World): Cache {
     }
   }
 
-  // The graph. Every leg of it keeps ROUTE_R from every solid wall part, the church wall, tree and pole.
+  return {
+    grid,
+    maxR,
+    segs,
+    gateways,
+    gaps,
+    solids,
+    ground: makeGround(world),
+    edges: cellEdges,
+    graph: null,
+  };
+}
+
+// How many vertices ahead along a path a node is also joined to (the legs cut the bends where the corridor allows).
+const SKIP = 4;
+
+// The graph a route is found over, made on first use: the church, the paths (every vertex of every centre line),
+// each junction's nodes joined to each other, the glade, and each area's cells and gateways. Every leg of it keeps
+// ROUTE_R from every solid wall part, the church wall, tree and pole, and stays on the ground for ROUTE_R.
+function graphOf(world: World, c: Cache): Graph {
+  if (c.graph) return c.graph;
+  const { gateways } = c;
+  const nodes: Point[] = [];
+  const gate: number[] = [];
+  const adj: number[][] = [];
+  const addNode = (x: number, z: number, gw = -1): number => {
+    nodes.push({ x, z });
+    gate.push(gw);
+    adj.push([]);
+    return nodes.length - 1;
+  };
+  const graph: Graph = { nodes, gate, adj };
   const zoneOf = (x: number, z: number): number => {
     if (dist({ x, z }, world.tower) < world.wall) return -2;
     const at = cellAt(world, { x, z });
     return at ? at.area * 100 + at.cell : -1;
   };
   const freeAt0 = (x: number, z: number) =>
-    pointClear(world, cache, ALL_OPEN, false, x, z) >= ROUTE_R;
+    pointClear(world, c, ALL_OPEN, false, x, z) >= ROUTE_R &&
+    groundDepth(c.ground, world, x, z) >= ROUTE_R;
   // A node too near a tree or pole is moved aside, by a fixed offset, to the nearest spot that is clear.
   const settle = (
     x: number,
@@ -608,26 +634,33 @@ function build(world: World): Cache {
     if ((adj[a] as number[]).indexOf(b) >= 0) return;
     // A leg that does not end at a gateway never passes through one: the spans count as walls for it.
     const doors = gate[a] === -1 && gate[b] === -1 ? SHUT : ALL_OPEN;
-    if (blockedBy(world, cache, doors, pa, pb)) return;
-    if (!wallsOk(world, cache, doors, true, pa.x, pa.z, pb.x, pb.z, ROUTE_R))
+    if (blockedBy(world, c, doors, pa, pb)) return;
+    if (!wallsOk(world, c, doors, true, pa.x, pa.z, pb.x, pb.z, ROUTE_R))
       return;
     const hits: number[] = [];
-    if (
-      !solidsOk(cache, pa.x, pa.z, pb.x, pb.z, ROUTE_R, record ? hits : null)
-    ) {
+    if (!solidsOk(c, pa.x, pa.z, pb.x, pb.z, ROUTE_R, record ? hits : null)) {
       for (const h of hits) if (hitList.indexOf(h) < 0) hitList.push(h);
       return;
     }
+    if (groundReach(c.ground, world, pa.x, pa.z, pb.x, pb.z, ROUTE_R, null) < 1)
+      return;
     (adj[a] as number[]).push(b);
     (adj[b] as number[]).push(a);
   };
   const hubs: number[] = [];
-  const trailNodes: number[] = [];
+  // Nodes on open ground outside the church and the cells, which a junction joins to each other.
+  const open: number[] = [];
+  const isOpen: boolean[] = [];
+  const noteOpen = (n: number) => {
+    if (!isOpen[n]) {
+      isOpen[n] = true;
+      open.push(n);
+    }
+  };
 
   // The church: tower, a node a metre inside each gate, the gate, a node a metre outside, so that a leg
   // crosses the wall square to it between the posts.
   const tower = addAt(world.tower);
-  const churchGates: number[] = [];
   world.gates.forEach((g) => {
     const D = dist(g.at, world.tower);
     const ux = (g.at.x - world.tower.x) / D,
@@ -641,36 +674,42 @@ function build(world: World): Cache {
     link(tower, inner, true);
     link(inner, at);
     link(at, outer);
-    churchGates.push(at);
     hubs.push(outer);
+    noteOpen(outer);
   });
   const origins = world.areas.map((a) => rawNode(a.origin, null));
-  for (const tr of world.trails) {
-    let last = -1;
-    for (const p of tr) {
+  for (const n of origins) noteOpen(n);
+
+  // The paths: every vertex of every centre line, each joined to the next few along it.
+  for (const path of world.paths) {
+    const ids: number[] = [];
+    for (const p of path.line) {
       const zone = zoneOf(p.x, p.z);
       const n = rawNode(p, (zn) => zn === zone);
-      if (trailNodes.indexOf(n) < 0) trailNodes.push(n);
-      if (last >= 0) link(last, n, true);
-      last = n;
+      ids.push(n);
+      noteOpen(n);
     }
+    for (let i = 0; i < ids.length; i++)
+      for (let k = 1; k <= SKIP && i + k < ids.length; k++)
+        link(ids[i] as number, ids[i + k] as number, k === 1);
   }
-  const outs: number[] = [];
+
+  // Each area's cells and gateways.
   const centres: number[][] = [];
   for (let ai = 0; ai < 3; ai++) {
     const area = world.areas[ai] as Area;
     const list: number[] = [];
     for (let ci = 0; ci < area.layout.cells.length; ci++) {
-      const c = cellCentre(area, ci);
+      const cc = cellCentre(area, ci);
       const zone = ai * 100 + ci;
-      const at = settle(c.x, c.z, (zn) => zn === zone);
+      const at = settle(cc.x, cc.z, (zn) => zn === zone);
       const n = addNode(at.x, at.z);
-      raw[n] = c;
+      raw[n] = cc;
       list.push(n);
     }
     centres.push(list);
   }
-  for (const e of cellEdges) {
+  for (const e of c.edges) {
     const mine = (centres[e.area] as number[])[e.cell] as number;
     const other =
       e.nb >= 0 ? ((centres[e.area] as number[])[e.nb] as number) : -1;
@@ -691,49 +730,39 @@ function build(world: World): Cache {
     link(mine, g, true);
     if (other >= 0) link(g, other, true);
     if (e.nb < 0) {
-      // The way out of the area's wall: a node a metre outside, square to the gateway.
+      // The way out of the area's wall: a node a metre outside, square to the gateway. Where no corridor
+      // leaves it the node is in the thicket and nothing joins it, so the gateway is a dead end.
       const q = rawNode({ x: e.mx + e.ox, z: e.mz + e.oz }, (zn) => zn === -1);
       link(g, q);
       const gw = gateways[e.gw] as Gateway;
       if (gw.kind <= 1) link(q, origins[e.area] as number);
-      hubs.push(q);
-      if (gw.kind === 2) outs.push(q);
+      noteOpen(q);
     }
   }
-  // Round the outside of each area: a node just off each of its convex corners.
-  for (let ai = 0; ai < 3; ai++) {
-    const area = world.areas[ai] as Area;
-    for (const c of area.layout.cells)
-      for (const su of [-1, 1])
-        for (const sv of [-1, 1]) {
-          const filled =
-            1 +
-            (cellIndex(area, c.u + su, c.v) >= 0 ? 1 : 0) +
-            (cellIndex(area, c.u, c.v + sv) >= 0 ? 1 : 0) +
-            (cellIndex(area, c.u + su, c.v + sv) >= 0 ? 1 : 0);
-          if (filled !== 1) continue;
-          const along = (c.v + 0.5 + sv * 0.5) * area.cell + sv * 0.6,
-            across = (c.u + su * 0.5) * area.cell + su * 0.6;
-          const p = {
-            x: area.origin.x + area.right.x * across + area.ahead.x * along,
-            z: area.origin.z + area.right.z * across + area.ahead.z * along,
-          };
-          const n = rawNode(p, (zn) => zn === -1);
-          if (hubs.indexOf(n) < 0) hubs.push(n);
-        }
+
+  // Each junction is open ground: the nodes in it see each other.
+  for (const j of world.junctions) {
+    noteOpen(rawNode(j.at, null));
+    const here: number[] = [];
+    for (const n of open)
+      if (dist(nodes[n] as Point, j.at) <= j.r + 1e-6) here.push(n);
+    for (let a = 0; a < here.length; a++)
+      for (let b = a + 1; b < here.length; b++)
+        link(here[a] as number, here[b] as number);
+    if (j.kind === "glade") hubs.push(rawNode(j.at, null));
   }
-  // Hubs see the trail and each other.
+
+  // The glade: the hubs (outside each church gate and at each corridor's mouth) see each other and the
+  // corridors near them; and a lattice, so that a point anywhere in it has something near to join.
   for (let i = 0; i < hubs.length; i++) {
     const a = hubs[i] as number;
-    for (let j = i + 1; j < hubs.length; j++) link(a, hubs[j] as number);
-    for (const n of trailNodes) link(a, n);
+    for (let j = i + 1; j < hubs.length; j++) link(a, hubs[j] as number, true);
+    for (const n of open)
+      if (dist(nodes[a] as Point, nodes[n] as Point) <= JOIN) link(a, n);
   }
-  // Open ground: a lattice about the tower, so that a point anywhere has something near to join. It stops
-  // at the world's edge, so it holds at most about pi * (radius / 5)^2 nodes (about 550 at radius 66).
   const STEP = 5;
-  const half = Math.floor(world.radius / STEP);
+  const half = Math.floor(world.glade / STEP) + 1;
   const side = 2 * half + 1;
-  const lattice: number[] = [];
   const latAt: number[] = [];
   for (let iz = -half; iz <= half; iz++)
     for (let ix = -half; ix <= half; ix++) {
@@ -742,13 +771,11 @@ function build(world: World): Cache {
       let id = -1;
       if (
         sq(x - world.tower.x) + sq(z - world.tower.z) <
-          sq(world.radius - 1.5) &&
+          sq(world.glade - ROUTE_R) &&
         zoneOf(x, z) === -1 &&
         freeAt0(x, z)
-      ) {
+      )
         id = addAt({ x, z });
-        lattice.push(id);
-      }
       latAt.push(id);
     }
   for (let iz = 0; iz < side; iz++)
@@ -768,13 +795,13 @@ function build(world: World): Cache {
         if (b >= 0) link(a, b);
       }
       const p = nodes[a] as Point;
-      for (const n of trailNodes)
-        if (dist(p, nodes[n] as Point) < 9) link(a, n);
+      for (const n of open) if (dist(p, nodes[n] as Point) < 9) link(a, n);
       for (const n of hubs) if (dist(p, nodes[n] as Point) < 9) link(a, n);
     }
-  // A tree or pole that sat on a leg of the trails or the rooms gets a ring of nodes round it.
+
+  // A tree or pole that sat on a leg of the church, the corridors or the rooms gets a ring of nodes round it.
   for (const si of hitList) {
-    const o = cache.solids[si] as Solid;
+    const o = c.solids[si] as Solid;
     const rho = (o.r + ROUTE_R) / 0.9238795325112867 + 0.05;
     const ids: number[] = [];
     for (const d of DIRS8) {
@@ -796,7 +823,8 @@ function build(world: World): Cache {
       }
     }
   }
-  return cache;
+  c.graph = graph;
+  return graph;
 }
 
 function cacheOf(world: World): Cache {
@@ -1023,9 +1051,22 @@ function freeAt(
     if (segHit(prev.x, prev.z, q.x, q.z, s.ax, s.az, s.bx, s.bz) >= 0)
       return false;
   }
-  return !clearance(world, c, doors, q, prev, r, false);
+  return (
+    groundAt(c.ground, world, q.x, q.z, r) &&
+    !clearance(world, c, doors, q, prev, r, false)
+  );
 }
 
+// Whether p is on walkable ground for a body of radius r: the churchyard, the glade, a corridor, a junction or an
+// area's cell, the glade, corridors and junctions shrunk by r (walls, gateways, trees and poles are not looked at).
+export function onGround(world: World, p: Point, r = 0): boolean {
+  return groundAt(cacheOf(world).ground, world, p.x, p.z, r);
+}
+
+// Where a body of radius r that stands at `previous` is put when it asks for p: p when that is free; else the
+// nearest free point (pushed out of walls, shut gateways, trees and poles, and held on the ground), never beyond
+// a stretch of the straight step that leaves the ground, and `previous` when nothing else fits. A body that is off
+// the ground (in the thicket) may step onto it by at most a metre.
 export function constrain(
   world: World,
   doors: Doors,
@@ -1036,21 +1077,46 @@ export function constrain(
   const c = cacheOf(world);
   if (!Number.isFinite(p.x) || !Number.isFinite(p.z))
     return { x: previous.x, z: previous.z };
-  if (freeAt(world, c, doors, p, previous, r)) return { x: p.x, z: p.z };
+  const hit: number[] = [];
+  let reach = groundReach(
+    c.ground,
+    world,
+    previous.x,
+    previous.z,
+    p.x,
+    p.z,
+    r,
+    hit,
+  );
+  if (reach < 0) {
+    if (
+      dist(p, previous) > 1 ||
+      !groundAt(c.ground, world, p.x, p.z, r)
+    )
+      return { x: previous.x, z: previous.z };
+    reach = 1;
+    hit.length = 0;
+    groundReach(c.ground, world, p.x, p.z, p.x, p.z, r, hit);
+  }
+  if (reach >= 1 && freeAt(world, c, doors, p, previous, r))
+    return { x: p.x, z: p.z };
   const q = { x: p.x, z: p.z };
   for (let i = 0; i < 24; i++) {
+    const pulled = groundPull(c.ground, world, q, r, hit);
     if (crossFix(world, c, doors, q, previous, r)) continue;
-    if (!clearance(world, c, doors, q, previous, r, true)) break;
+    const pushed = clearance(world, c, doors, q, previous, r, true);
+    if (!pulled && !pushed) break;
   }
   if (
     Number.isFinite(q.x) &&
     Number.isFinite(q.z) &&
+    !groundPull(c.ground, world, q, r, hit) &&
     freeAt(world, c, doors, q, previous, r)
   )
     return q;
   // The pushes did not settle: back off along the step to the furthest point that is free.
   let lo = 0,
-    hi = 1;
+    hi = Math.min(1, reach);
   const t = { x: 0, z: 0 };
   for (let i = 0; i < 32; i++) {
     const mid = (lo + hi) / 2;
@@ -1116,7 +1182,10 @@ function awayFrom(
   return m < 1e-9 ? null : [vx / m, vz / m];
 }
 
-// A route is something a body can walk. Every leg of the waypoints it returns keeps ROUTE_R from every solid
+// A route is the shortest way over a graph of the paths (every vertex of every centre line, joined along it and
+// across each junction), the church gates, the glade (a lattice, and straight legs between its hubs) and each area's
+// cells and gateways, and it is something a body can walk. Every leg of it stays on the ground shrunk by ROUTE_R (the
+// first and last only as far in as their end point itself stands) and keeps ROUTE_R from every solid
 // wall part (the shut gateway spans included), the church wall's solid part, every tree and every pole (their
 // radii added), measured from the leg as a segment, so a walker of radius 0.29 that heads for each waypoint in
 // turn in straight steps reaches the end. The first and last legs only ask the smaller of ROUTE_R and the
@@ -1124,11 +1193,11 @@ function awayFrom(
 // An end point closer than that to a wall or a trunk, or that sees no node at that clearance, first steps off:
 // straight away from what presses on it, by the least that gives ROUTE_R (at most 1 m), and that point is the
 // route's first waypoint (or the last before `to`), from where it joins the graph at full clearance.
-// Between any two free points (those `constrain` returns unchanged) that walls and shut gateways do not
-// separate, a route exists and a 0.29 m body can walk it; [] means only that the doors as they are leave no way.
+// Between any two free points (on the ground, and those `constrain` returns unchanged) that walls, shut gateways
+// and the thicket do not separate, a route exists and a 0.29 m body can walk it; [] means only that the doors as they are leave no way.
 // A point boxed in by trunks with no room for ROUTE_R is led out with BODY (0.291 m) clear on that stretch.
 // An end point inside a solid (a pole on a cell centre) is not a free point: the route still ends at `to`, but
-// its last leg is not walkable, and that is the caller's business.
+// its last leg is not walkable, and that is the caller's business. An end point in the thicket has no way: [].
 // `blocked` is weaker: a zero-width segment against walls, shut gateways and the church wall, with trees and
 // poles ignored. A route's waypoints leave out `from` and end at `to`.
 export function route(
@@ -1138,7 +1207,7 @@ export function route(
   to: Point,
 ): Point[] {
   const c = cacheOf(world);
-  const { nodes, gate, adj } = c.graph;
+  const { nodes, gate, adj } = graphOf(world, c);
   const n = nodes.length;
   const on = (i: number) => {
     const g = gate[i] as number;
@@ -1148,10 +1217,19 @@ export function route(
     Math.min(ROUTE_R, pointClear(world, c, doors, true, p.x, p.z) - 1e-6);
   const cf = own(from),
     ct = own(to);
-  const leg = (a: Point, b: Point, clr: number) =>
+  // How far in from the edge of the ground a point stands, up to ROUTE_R (less 1e-6): what a leg that ends there asks.
+  const deep = (p: Point) =>
+    Math.min(ROUTE_R, groundDepth(c.ground, world, p.x, p.z) - 1e-6);
+  const leg = (
+    a: Point,
+    b: Point,
+    clr: number,
+    gr = Math.max(0, Math.min(deep(a), deep(b))),
+  ) =>
     !blockedBy(world, c, doors, a, b) &&
     wallsOk(world, c, doors, true, a.x, a.z, b.x, b.z, clr) &&
-    solidsOk(c, a.x, a.z, b.x, b.z, clr, null);
+    solidsOk(c, a.x, a.z, b.x, b.z, clr, null) &&
+    groundReach(c.ground, world, a.x, a.z, b.x, b.z, gr, null) >= 1;
   if (leg(from, to, Math.min(cf, ct))) return [{ x: to.x, z: to.z }];
   // Every node within reach that a point can walk to, so that opening a door can only ever shorten a route.
   const joinsOf = (e: Point, clr: number): number[] => {
@@ -1173,7 +1251,11 @@ export function route(
     for (const d of dirs)
       for (let k = 1; k <= 8; k++) {
         const q = { x: e.x + d[0] * k * 0.125, z: e.z + d[1] * k * 0.125 };
-        if (pointClear(world, c, doors, true, q.x, q.z) < ROUTE_R) continue;
+        if (
+          pointClear(world, c, doors, true, q.x, q.z) < ROUTE_R ||
+          groundDepth(c.ground, world, q.x, q.z) < ROUTE_R
+        )
+          continue;
         if (!leg(e, q, clr)) continue;
         const js = joinsOf(q, ROUTE_R);
         if (js.length > 0) return { chain: [q], js };
@@ -1201,7 +1283,10 @@ export function route(
     const room = (i: number) => {
       if (Number.isNaN(clear[i] as number)) {
         const p = at(i);
-        clear[i] = pointClear(world, c, doors, true, p.x, p.z);
+        clear[i] = Math.min(
+          pointClear(world, c, doors, true, p.x, p.z),
+          groundDepth(c.ground, world, p.x, p.z),
+        );
       }
       return clear[i] as number;
     };
@@ -1229,7 +1314,10 @@ export function route(
           let a = 0;
           while (a < pts.length - 1) {
             let b = pts.length - 1;
-            while (b > a + 1 && !leg(pts[a] as Point, pts[b] as Point, BODY))
+            while (
+              b > a + 1 &&
+              !leg(pts[a] as Point, pts[b] as Point, BODY, BODY)
+            )
               b--;
             chain.push(pts[b] as Point);
             a = b;

@@ -60,7 +60,6 @@ export type World = {
   start: Point; // the trailhead
   areas: [Area, Area, Area];
   barred: 0 | 1 | 2;
-  trails: Point[][]; // trailhead to a church gate; church gate i along main path i to area i; then every other path
   paths: Path[];
   junctions: Junction[];
   marks: Mark[];

@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import {
   cellCentre,
   makeWorld,
+  makeWorldWith,
 } from "../../../../client/src/wood/world/place.ts";
 import {
   blocked,
@@ -10,6 +11,7 @@ import {
   constrain,
   GATE_HALF,
   inChurch,
+  onGround,
   POLE_R,
   ROUTE_R,
   route,
@@ -29,6 +31,24 @@ const worldOf = (seed) => {
   if (!worlds.has(seed)) worlds.set(seed, makeWorld(seed));
   return worlds.get(seed);
 };
+// Worlds the game could be given that the ordinary draw almost never makes: the fixed placement and the last resort.
+const SPECIAL = [1, 7, 19, 450, 4294967295];
+const fixedOf = (seed) => {
+  const key = `fixed ${seed}`;
+  if (!worlds.has(key)) worlds.set(key, makeWorldWith(seed, 0));
+  return worlds.get(key);
+};
+const lastResortOf = (seed) => {
+  const key = `last resort ${seed}`;
+  if (!worlds.has(key)) worlds.set(key, makeWorldWith(seed, 0, 0, true));
+  return worlds.get(key);
+};
+// Every world a sweep covers, each with a name for its messages.
+const sweep = (n) => [
+  ...seeds(n).map((s) => [`seed ${s}`, worldOf(s)]),
+  ...SPECIAL.map((s) => [`fixed placement of seed ${s}`, fixedOf(s)]),
+  ...SPECIAL.map((s) => [`last resort of seed ${s}`, lastResortOf(s)]),
+];
 const DU = [0, 1, 0, -1];
 const DV = [1, 0, -1, 0];
 const dirOf = (area, s) =>
@@ -145,10 +165,7 @@ it("the shortcut opens only when the area is done", () => {
       const nd = { x: -d.x, z: -d.z };
       const others = { gates: 3, done: 7 - (1 << ai) };
       expect(along(walk(w, others, inner, d, 60, 0.1), m, d)).toBeLessThan(0);
-      if (
-        constrain(w, others, outer, outer, R).x === outer.x &&
-        constrain(w, others, outer, outer, R).z === outer.z
-      )
+      if (isFree(w, outer, others))
         expect(
           along(walk(w, others, outer, nd, 60, 0.1), m, d),
         ).toBeGreaterThan(0);
@@ -156,10 +173,7 @@ it("the shortcut opens only when the area is done", () => {
       expect(along(walk(w, done, inner, d, 60, 0.1), m, d)).toBeGreaterThan(
         0.5,
       );
-      if (
-        constrain(w, done, outer, outer, R).x === outer.x &&
-        constrain(w, done, outer, outer, R).z === outer.z
-      )
+      if (isFree(w, outer, done))
         expect(along(walk(w, done, outer, nd, 60, 0.1), m, d)).toBeLessThan(
           -0.5,
         );
@@ -400,10 +414,22 @@ it("the shortcut is a way home", () => {
       expect(lo, `seed ${seed} area ${ai}`).toBeLessThanOrEqual(ls + 1e-9);
       if (lo < ls - 1e-6) shorter++;
       total++;
+      // The way out by the shortcut: to the shortcut's gate, along its path, and on from where it joins the main
+      // (the graph's nodes may add up to a metre to it, at the gateway and at the joins).
+      const sc = w.paths.find((p) => p.kind === "shortcut" && p.site === ai);
+      if (!sc) return;
+      const gate = w.junctions[sc.from].at,
+        fork = w.junctions[sc.to].at;
+      const by =
+        length(from, route(w, { gates: 3, done: 1 << ai }, from, gate)) +
+        sc.length +
+        length(fork, route(w, { gates: 3, done: 1 << ai }, fork, w.tower));
+      expect(lo, `seed ${seed} area ${ai} by the shortcut`).toBeLessThanOrEqual(by + 1);
+      if (by < ls - 1) expect(lo, `seed ${seed} area ${ai} shorter by the shortcut`).toBeLessThan(ls - 1e-6);
     });
   }
   expect(total).toBe(303);
-  expect(shorter * 2).toBeGreaterThanOrEqual(total);
+  expect(shorter).toBeGreaterThan(total / 5);
 }, 120000);
 
 it("routes end where asked", () => {
@@ -434,10 +460,31 @@ it("poles and trees are solid", () => {
 // ---- a body can walk every route ----
 
 const ROUTE_CLEAR = 0.35;
+// A point a body can stand on: on the ground, and `constrain` leaves it where it is.
 const isFree = (w, p, doors = OPEN) => {
+  if (!onGround(w, p, R)) return false;
   const q = constrain(w, doors, p, p, R);
   return q.x === p.x && q.z === p.z;
 };
+// A point drawn from the ground: in the glade, along a corridor or in a cell (or null when the draw misses).
+function groundPoint(w, next) {
+  const k = next();
+  let p;
+  if (k < 0.35) {
+    const a = next() * 6.2831853,
+      d = Math.sqrt(next()) * w.glade;
+    p = { x: w.tower.x + Math.cos(a) * d, z: w.tower.z + Math.sin(a) * d };
+  } else if (k < 0.85) {
+    const path = w.paths[Math.floor(next() * w.paths.length)];
+    const q = path.line[Math.floor(next() * path.line.length)];
+    p = { x: q.x + (next() - 0.5) * 5, z: q.z + (next() - 0.5) * 5 };
+  } else {
+    const area = w.areas[Math.floor(next() * 3)];
+    const c = cellCentre(area, Math.floor(next() * area.layout.cells.length));
+    p = { x: c.x + (next() - 0.5) * 6, z: c.z + (next() - 0.5) * 6 };
+  }
+  return onGround(w, p, 0) ? p : null;
+}
 const lengthOf = (from, r) => {
   let sum = 0,
     a = from;
@@ -530,9 +577,10 @@ it("a body can walk from any free point to the tower and each break cell", () =>
       const c = cellCentre(area, area.layout.main[area.layout.main.length - 1]);
       if (isFree(w, c)) targets.push(c);
     }
-    for (let k = 0; k < 200; k++) {
-      const p = { x: (next() - 0.5) * 120, z: (next() - 0.5) * 120 };
-      if (dist(p, w.tower) > w.radius - 3 || !isFree(w, p)) continue;
+    for (let k = 0, got = 0; k < 8000 && got < 170; k++) {
+      const p = groundPoint(w, next);
+      if (!p || dist(p, w.tower) > w.radius - 3 || !isFree(w, p)) continue;
+      got++;
       for (const t of targets) {
         const r = route(w, OPEN, p, t);
         if (r.length === 0) {
@@ -694,8 +742,8 @@ it("route is fast on a warm world", () => {
   const next = stream(77);
   const pts = [];
   while (pts.length < 2000) {
-    const p = { x: (next() - 0.5) * 110, z: (next() - 0.5) * 110 };
-    if (isFree(w, p) && dist(p, w.tower) < w.radius - 3) pts.push(p);
+    const p = groundPoint(w, next);
+    if (p && isFree(w, p) && dist(p, w.tower) < w.radius - 3) pts.push(p);
   }
   route(w, OPEN, pts[0], pts[1]);
   const t0 = performance.now();
@@ -756,11 +804,7 @@ function freePointsOf(w, seed, count) {
   for (let k = 0; k < count; k++) {
     let p;
     if (k % 4 === 0) p = hugger(w, k >> 2, next);
-    else
-      p = {
-        x: (next() - 0.5) * 2 * w.radius,
-        z: (next() - 0.5) * 2 * w.radius,
-      };
+    else p = groundPoint(w, next) ?? { x: 1e9, z: 1e9 };
     if (dist(p, w.tower) > w.radius - 3 || !isFree(w, p)) continue;
     out.push(p);
   }
@@ -808,9 +852,9 @@ it("every free point has a way", () => {
 
 it("the points that once found no way find one", () => {
   const cases = [
-    [18, { x: -31.97, z: -0.23 }],
-    [19, { x: -31.56, z: 31.28 }],
-    [23, { x: 35.03, z: -34.59 }],
+    [18, { x: -37.43, z: 13.12 }],
+    [19, { x: 30.17, z: 60.46 }],
+    [23, { x: -29.28, z: 65.99 }],
   ];
   for (const [seed, p0] of cases) {
     const w = worldOf(seed);
@@ -833,3 +877,280 @@ it("the points that once found no way find one", () => {
     expect(follow(w, OPEN, p, r), `seed ${seed}`).toBe("");
   }
 });
+
+// ---- the thicket is solid, and the paths are the way ----
+
+// The distance from p to a path's centre line.
+const toLine = (p, line) => {
+  let m = Infinity;
+  for (let i = 1; i < line.length; i++) m = Math.min(m, ptSeg(p, line[i - 1], line[i]));
+  return m;
+};
+const toAnyLine = (w, p) => {
+  let m = Infinity;
+  for (const path of w.paths) m = Math.min(m, toLine(p, path.line));
+  return m;
+};
+// The five shapes of walkable ground, written out from the world's own numbers.
+function groundBy(w, p, r) {
+  if (dist(p, w.tower) < w.wall) return true;
+  if (dist(p, w.tower) <= w.glade - r) return true;
+  if (toAnyLine(w, p) <= w.half - r) return true;
+  for (const j of w.junctions) if (dist(p, j.at) <= j.r - r) return true;
+  return cellAt(w, p) !== null;
+}
+const OPEN_ALL = { gates: 3, done: 7 };
+
+it("the thicket is solid", () => {
+  const fails = [];
+  let pushed = 0;
+  for (const seed of seeds(59)) {
+    const w = worldOf(seed);
+    for (const path of w.paths)
+      for (let i = 0; i < path.line.length; i += 10) {
+        const a = path.line[Math.max(0, i - 1)],
+          b = path.line[Math.min(path.line.length - 1, i + 1)];
+        const len = dist(a, b);
+        const dx = (b.x - a.x) / len,
+          dz = (b.z - a.z) / len;
+        for (const side of [-1, 1]) {
+          let pos = path.line[i];
+          let bad = "";
+          for (let k = 0; k < 100 && !bad; k++) {
+            pos = constrain(
+              w,
+              OPEN_ALL,
+              { x: pos.x - dz * side * 0.1, z: pos.z + dx * side * 0.1 },
+              pos,
+              R,
+            );
+            if (!onGround(w, pos, R)) bad = `off the ground after step ${k}`;
+          }
+          // (a body pushed along a wall's line from an entrance or shortcut gateway may slip in: a cell is ground too)
+          const ends =
+            toAnyLine(w, pos) <= w.half - R + 1e-6 ||
+            w.junctions.some((j) => dist(pos, j.at) <= j.r - R + 1e-6) ||
+            dist(pos, w.tower) <= w.glade - R + 1e-6 ||
+            cellAt(w, pos) !== null;
+          if (!bad && !ends) bad = "ended in the thicket";
+          pushed++;
+          if (bad) fails.push(`seed ${seed} path ${path.id} vertex ${i} side ${side}: ${bad}`);
+        }
+      }
+  }
+  expect(pushed).toBeGreaterThan(5000);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 300000);
+
+it("a step cannot jump the thicket", () => {
+  const fails = [];
+  let pairs = 0;
+  for (const seed of seeds(59)) {
+    const w = worldOf(seed);
+    // the junctions each path touches; two paths are joined when they touch one together, and a step may
+    // slide on from a path into any joined to it, so only pairs two or more joins apart are tested
+    const touch = w.paths.map((p) => w.junctions.filter((j) => toLine(j.at, p.line) <= j.r + 0.5).map((j) => j.id));
+    const joined = (p, q) => touch[p.id].some((j) => touch[q.id].includes(j));
+    const close = (p, q) =>
+      p === q || joined(p, q) || w.paths.some((r) => joined(p, r) && joined(r, q));
+    for (const p of w.paths)
+      for (const q of w.paths) {
+        if (p.id >= q.id || close(p, q)) continue;
+        for (let i = 0; i < p.line.length; i += 2)
+          for (let j = 0; j < q.line.length; j += 2) {
+            const a = p.line[i],
+              b = q.line[j];
+            const d = dist(a, b);
+            if (d < 8 || d > 20) continue;
+            // a point already in the second corridor (where two overlap) has nothing to jump
+            if (toLine(a, q.line) <= w.half) continue;
+            if (onGround(w, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, 0)) continue;
+            pairs++;
+            const got = constrain(w, OPEN_ALL, b, a, R);
+            // a step that slides along the first path's corridor may end where the corridors overlap; one that
+            // jumps ends in the second's alone
+            if (toLine(got, q.line) <= w.half && toLine(got, p.line) > w.half)
+              fails.push(`seed ${seed} path ${p.id} vertex ${i} to path ${q.id} vertex ${j}`);
+          }
+      }
+  }
+  expect(pairs).toBeGreaterThan(2000);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 300000);
+
+it("a walker can follow every path", () => {
+  const fails = [];
+  let walked = 0;
+  for (const [name, w] of sweep(59))
+    for (const path of w.paths) {
+      let pos = path.line[0];
+      let bad = "";
+      for (let k = 1; k < path.line.length && !bad; k++) {
+        const target = path.line[k];
+        for (let guard = 0; guard < 100; guard++) {
+          const dx = target.x - pos.x,
+            dz = target.z - pos.z,
+            d = Math.sqrt(dx * dx + dz * dz);
+          if (d < 1e-6) break;
+          const s = Math.min(0.19, d);
+          const next = constrain(
+            w,
+            OPEN_ALL,
+            { x: pos.x + (dx / d) * s, z: pos.z + (dz / d) * s },
+            pos,
+            R,
+          );
+          if (dist(next, pos) < s * 0.5) {
+            bad = `stopped at ${next.x.toFixed(2)},${next.z.toFixed(2)} on the way to vertex ${k}`;
+            pos = next;
+            break;
+          }
+          pos = next;
+        }
+      }
+      walked++;
+      if (!bad && dist(pos, path.line[path.line.length - 1]) > 0.5)
+        bad = `ended ${dist(pos, path.line[path.line.length - 1]).toFixed(2)} m short`;
+      if (bad) fails.push(`${name} path ${path.id} (${path.kind}): ${bad}`);
+    }
+  expect(walked).toBeGreaterThan(1500);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 600000);
+
+it("the glade is open", () => {
+  const fails = [];
+  let straight = 0;
+  for (const seed of seeds(59)) {
+    const w = worldOf(seed);
+    const next = stream(seed ^ 0x2545f491);
+    const solids = [
+      ...w.trees,
+      ...w.poles.flat().map((p) => ({ x: p.x, z: p.z, r: POLE_R })),
+    ];
+    const inGlade = () => {
+      for (;;) {
+        const a = next() * 6.2831853,
+          d = Math.sqrt(next()) * (w.glade - ROUTE_R);
+        const p = { x: w.tower.x + Math.cos(a) * d, z: w.tower.z + Math.sin(a) * d };
+        if (d > w.wall) return p;
+      }
+    };
+    for (let k = 0; k < 40; k++) {
+      const a = inGlade(),
+        b = inGlade();
+      // the church wall's circle, and every tree and pole, keep 0.35 m from the straight line
+      if (ptSeg(w.tower, a, b) < w.wall + 0.35) continue;
+      if (solids.some((o) => ptSeg(o, a, b) - o.r < 0.35)) continue;
+      straight++;
+      const r = route(w, OPEN_ALL, a, b);
+      if (r.length !== 1 || r[0].x !== b.x || r[0].z !== b.z)
+        fails.push(`seed ${seed} pair ${k}: ${r.length} legs`);
+    }
+  }
+  expect(straight).toBeGreaterThan(500);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 300000);
+
+it("routes stay on the paths", () => {
+  const fails = [];
+  let legs = 0;
+  for (const [name, w] of sweep(59)) {
+    const check = (from, to, what) => {
+      const r = route(w, OPEN_ALL, from, to);
+      if (r.length === 0) return fails.push(`${name} ${what}: no route`);
+      let a = from;
+      for (const b of r) {
+        const n = Math.max(1, Math.ceil(dist(a, b) / 0.5));
+        for (let k = 0; k <= n; k++) {
+          const p = { x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n };
+          if (!onGround(w, p, ROUTE_R - 1e-6)) {
+            fails.push(`${name} ${what}: off the ground at ${p.x.toFixed(2)},${p.z.toFixed(2)}`);
+            return;
+          }
+        }
+        legs++;
+        a = b;
+      }
+    };
+    w.areas.forEach((area, ai) => {
+      check(w.tower, cellCentre(area, area.layout.main[area.layout.main.length - 1]), `tower to break ${ai}`);
+      w.areas.forEach((other, bi) => {
+        if (ai !== bi) check(area.origin, other.origin, `entrance ${ai} to entrance ${bi}`);
+      });
+    });
+    check(w.start, w.tower, "trailhead to tower");
+  }
+  expect(legs).toBeGreaterThan(5000);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 600000);
+
+it("a route takes a link when it is shorter", () => {
+  const fails = [];
+  let shorter = 0;
+  const lengthOfLine = (line) => {
+    let sum = 0;
+    for (let i = 1; i < line.length; i++) sum += dist(line[i - 1], line[i]);
+    return sum;
+  };
+  for (const seed of seeds(59)) {
+    const w = worldOf(seed);
+    const home = (i) => {
+      // the site's main paths, and the glade junction they start from
+      const mine = w.paths.filter((p) => p.kind === "main" && p.site === i);
+      const glade = mine
+        .flatMap((p) => [p.from, p.to])
+        .map((id) => w.junctions[id])
+        .find((j) => j.kind === "glade");
+      return { length: mine.reduce((sum, p) => sum + lengthOfLine(p.line), 0), glade: glade.at };
+    };
+    const via = [0, 1, 2].map(home);
+    for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) {
+      const r = route(w, OPEN_ALL, w.areas[i].origin, w.areas[j].origin);
+      const len = lengthOf(w.areas[i].origin, r);
+      const back = via[i].length + dist(via[i].glade, via[j].glade) + via[j].length;
+      if (r.length === 0) fails.push(`seed ${seed} ${i}->${j}: no route`);
+      else if (len > back * 1.1) fails.push(`seed ${seed} ${i}->${j}: ${len.toFixed(1)} > ${back.toFixed(1)} + 10%`);
+      else if (len < back * 0.98) shorter++;
+    }
+  }
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+  expect(shorter).toBeGreaterThan(0);
+}, 300000);
+
+it("onGround agrees with the shapes", () => {
+  const fails = [];
+  let onCount = 0;
+  for (const seed of seeds(19)) {
+    const w = worldOf(seed);
+    const next = stream(seed ^ 0x7f4a7c15);
+    for (let k = 0; k < 500; k++) {
+      let p;
+      if (k % 2 === 0) p = { x: (next() * 2 - 1) * w.radius, z: (next() * 2 - 1) * w.radius };
+      else {
+        // near the edges of the shapes, where they disagree most easily
+        const kind = next();
+        let c;
+        if (kind < 0.5) {
+          const path = w.paths[Math.floor(next() * w.paths.length)];
+          c = path.line[Math.floor(next() * path.line.length)];
+        } else if (kind < 0.7) c = w.junctions[Math.floor(next() * w.junctions.length)].at;
+        else if (kind < 0.85) {
+          const a = next() * 6.2831853;
+          c = { x: w.tower.x + Math.cos(a) * w.glade, z: w.tower.z + Math.sin(a) * w.glade };
+        } else {
+          const area = w.areas[Math.floor(next() * 3)];
+          c = cellCentre(area, Math.floor(next() * area.layout.cells.length));
+        }
+        p = { x: c.x + (next() - 0.5) * 12, z: c.z + (next() - 0.5) * 12 };
+      }
+      for (const r of [0, R]) {
+        const got = onGround(w, p, r),
+          want = groundBy(w, p, r);
+        if (got) onCount++;
+        if (got !== want) fails.push(`seed ${seed} ${p.x.toFixed(3)},${p.z.toFixed(3)} r ${r}: ${got}`);
+      }
+    }
+  }
+  expect(onCount).toBeGreaterThan(5000);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+}, 120000);

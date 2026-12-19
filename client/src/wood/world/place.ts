@@ -95,18 +95,6 @@ function areasFit(areas: Area[], glade: number): boolean {
   return true;
 }
 
-function line(a: Point, b: Point): Point[] {
-  const n = Math.floor(dist(a, b) / 2.5) + 1,
-    out: Point[] = [];
-  for (let k = 0; k < n; k++)
-    out.push({
-      x: a.x + ((b.x - a.x) * k) / n,
-      z: a.z + ((b.z - a.z) * k) / n,
-    });
-  out.push({ x: b.x, z: b.z });
-  return out;
-}
-
 function chainOf(paths: Path[], site: number): Point[] {
   const out: Point[] = [];
   for (const p of paths)
@@ -426,22 +414,6 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
     };
   }) as [Area, Area, Area];
   const gates: Gate[] = made.gates.map((p) => ({ at: p, half: GATE_HALF }));
-  const roadPath = made.paths.find((p) => p.kind === "road") as Path;
-  const roadMouth = at(tower, D(made.roadMouth), glade);
-  let near = 0;
-  for (let i = 1; i < 3; i++)
-    if (dist(roadMouth, (gates[i] as Gate).at) < dist(roadMouth, (gates[near] as Gate).at)) near = i;
-  const trails: Point[][] = [
-    [...roadPath.line, ...line(roadMouth, (gates[near] as Gate).at).slice(1)].map(copy),
-  ];
-  worldAreas.forEach((a, i) => {
-    const mouth = at(tower, D(made.mouths[i] as number), glade);
-    trails.push([...line((gates[i] as Gate).at, mouth), ...chainOf(made.paths, i).slice(1)].map(copy));
-    void a;
-  });
-  for (const p of made.paths)
-    if (p.kind !== "road" && p.kind !== "main") trails.push(p.line.map(copy));
-
   const poles = polesFor(stream(s, KIND.trails), made, made.paths, worldAreas);
   const trees = treesFor(stream(s, KIND.trees), made, poles);
   const marks = marksFor(stream(s, KIND.marks), made.paths);
@@ -480,7 +452,6 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
     start: copy(made.start),
     areas: worldAreas,
     barred,
-    trails,
     paths: made.paths,
     junctions: made.junctions,
     marks,
