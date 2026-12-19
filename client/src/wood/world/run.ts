@@ -3,6 +3,7 @@ import type { Beat } from "../director.js";
 import type { Point } from "../region.js";
 import { actionAt, actionsFor, apply, doorsOf, end, goalOf, mended, newProgress, type Action, type Progress } from "./progress.js";
 import { makeWorld } from "./place.js";
+import { Pursuit, type Shadow, type Sexton } from "./pursuit.js";
 import { dist } from "./rand.js";
 import type { World } from "./types.js";
 import { WORLD_GEN } from "./version.js";
@@ -98,6 +99,8 @@ export class Run {
   private holding = 0;
   private spent = false; // an action was just done: `use` must be released before the next
   private way: Way | null = null;
+  private heading = 0; // the way the player last moved, as a bearing from +z toward +x
+  private pursuit: Pursuit;
 
   constructor(save: { seed: number } | RunSave, carry?: BellCarry, world?: World) {
     this.world = world ?? makeWorld(save.seed);
@@ -106,6 +109,21 @@ export class Run {
     this.checkpoint = kept?.checkpoint ? copyPoint(kept.checkpoint) : null;
     this.player = copyPoint(this.checkpoint ?? this.world.start);
     this.bell = new Bell(save.seed >>> 0, { record: kept?.bell, carry });
+    this.pursuit = new Pursuit(this.world, save.seed >>> 0);
+  }
+
+  // The shadows of the hunt now running, and its Sextons. Nothing of them is saved or shared.
+  get crowd(): readonly Shadow[] {
+    return this.pursuit.crowd;
+  }
+
+  get monsters(): readonly Sexton[] {
+    return this.pursuit.monsters;
+  }
+
+  // A hunt restored from a paired save that is still on starts its pursuers.
+  startRestored(): void {
+    if (this.phase === "walk" && this.bell.startedRestored()) this.begin();
   }
 
   get goal(): string {
@@ -182,19 +200,31 @@ export class Run {
     this.move(input, dt);
     this.act(input, dt);
     if (this.phase !== "walk") return;
-    const events = this.bell.tick({
-      dt,
-      repairs: spans(mended(this.world, this.progress)),
-      read: this.progress.read,
-      safe: this.safe,
-      partnerSafe: this.partner ? inChurch(this.world, this.partner) : null,
-    });
+    const events = this.bell.tick(
+      {
+        dt,
+        repairs: spans(mended(this.world, this.progress)),
+        read: this.progress.read,
+        safe: this.safe,
+        partnerSafe: this.partner ? inChurch(this.world, this.partner) : null,
+      },
+      () => this.begin(),
+    );
     this.sound(events);
+    // Whoever is inside the wall is never caught, whatever stands at the gate.
+    if (this.pursuit.tick(this.player, doorsOf(this.world, this.progress), dt) === "caught" && !this.safe) this.caught();
+  }
+
+  // Each hunt draws from a stream of its own, so one that follows a capture is not the one before it.
+  private begin(): void {
+    this.pursuit = new Pursuit(this.world, this.world.seed, this.bell.step);
+    this.pursuit.start(this.player, this.heading, spans(mended(this.world, this.progress)), doorsOf(this.world, this.progress));
   }
 
   private move(input: RunInput, dt: number): void {
     const { forward, strafe, yaw } = input;
     if (forward === 0 && strafe === 0) return;
+    this.heading = yaw + Math.atan2(strafe, forward);
     const norm = Math.max(1, Math.sqrt(forward * forward + strafe * strafe));
     const scale = (dt * (input.sprint ? SPRINT_SPEED : WALK_SPEED)) / norm;
     const to = {
@@ -242,11 +272,16 @@ export class Run {
     } else if (change.cue === "answer") {
       this.phase = "won";
       this.bell.silence();
+      this.pursuit.clear();
     }
   }
 
   private sound(events: BellEvent[]): void {
-    for (const e of events) this.cues.push(e);
+    for (const e of events) {
+      this.cues.push(e);
+      if (e === "toll") this.begin();
+      else if (e === "clear") this.pursuit.clear();
+    }
   }
 
   // Whoever finds the player takes them: the run is over until `restart`.

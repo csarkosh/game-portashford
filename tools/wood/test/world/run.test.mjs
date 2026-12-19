@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { makeWorld } from "../../../../client/src/wood/world/place.ts";
-import { actionsFor, doorsOf, end, mended, newProgress } from "../../../../client/src/wood/world/progress.ts";
+import { actionAt, actionsFor, apply, doorsOf, end, mended, newProgress } from "../../../../client/src/wood/world/progress.ts";
 import { Run } from "../../../../client/src/wood/world/run.ts";
 import { solve } from "../../../../client/src/wood/world/solve.ts";
 import { blocked, inChurch, onGround, route } from "../../../../client/src/wood/world/walk.ts";
@@ -15,11 +15,15 @@ const ORDERS = [
 const dist = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.z - b.z) ** 2);
 const IDLE = { forward: 0, strafe: 0, yaw: 0, sprint: false, use: false };
 
-// One tick of the run, with its clock kept in `run.clock`.
-function tick(run, input) {
+// One tick of the run, with its clock kept in `run.clock`. The walkers of the older tests do not flee a hunt and are
+// not what those tests are about, so a capture does not end them (`mortal` lets it).
+function tick(run, input, mortal = false) {
+  const walking = run.phase === "walk";
   run.tick(input, DT);
   run.clock = (run.clock ?? 0) + DT;
+  if (!mortal && walking && run.phase === "caught") run.phase = "walk";
 }
+const live = (run, input) => tick(run, input, true);
 
 // Follows `route` with real ticks, never teleporting. `each` is called after every tick.
 function walkTo(run, p, each) {
@@ -395,4 +399,168 @@ it("a time step that is not a positive number does nothing, and a long one count
   expect(run.progress.read).toBe(false);
   expect(dist(run.player, at)).toBeLessThanOrEqual(5.6 * 0.25 + 1e-9);
   expect(Number.isFinite(run.bell.sinceRing)).toBe(true);
+});
+
+// A player standing at the point `d` metres from the church wall along the line through the church gate `i`.
+const byGate = (world, i, d) => {
+  const g = world.gates[i].at;
+  const len = dist(g, world.tower);
+  return {
+    x: world.tower.x + ((g.x - world.tower.x) / len) * (world.wall + d),
+    z: world.tower.z + ((g.z - world.tower.z) / len) * (world.wall + d),
+  };
+};
+
+// A run whose phone is lifted, with a roaming hunt about to toll.
+function readyToBeHunted(seed) {
+  const run = new Run({ seed });
+  walkTo(run, phoneAt(run));
+  doIt(run);
+  expect(run.progress.read).toBe(true);
+  return run;
+}
+
+it("a player inside the wall is not caught, one outside it is", { timeout: 300000 }, () => {
+  for (const seed of [1, 19]) {
+    // just outside: the hunt takes them (the control: the hunt below is a real one)
+    const out = readyToBeHunted(seed);
+    out.player = byGate(out.world, 0, 1);
+    out.bell.tollIn(0.5);
+    let hunted = false;
+    for (let n = 0; n < 90 / DT && out.phase === "walk"; n++) {
+      live(out, IDLE);
+      if (out.bell.active && out.crowd.length > 0 && out.monsters.length > 0) hunted = true;
+    }
+    expect(hunted, "seed " + seed).toBe(true);
+    expect(out.phase, "seed " + seed).toBe("caught");
+
+    // just inside a gate: every pursuer comes to the wall and the player is never taken
+    const run = readyToBeHunted(seed);
+    run.player = byGate(run.world, 0, -1.5);
+    expect(run.safe).toBe(true);
+    run.bell.tollIn(0.5);
+    let span = 0,
+      cleared = false;
+    for (let n = 0; n < 90 / DT; n++) {
+      live(run, IDLE);
+      if (run.bell.active) span++;
+      for (const q of [...run.crowd, ...run.monsters]) expect(inChurch(run.world, q), "seed " + seed).toBe(false);
+      expect(run.phase, "seed " + seed).toBe("walk");
+      if (!run.bell.active && span > 0) {
+        cleared = true;
+        break;
+      }
+    }
+    expect(span, "a hunt ran, seed " + seed).toBeGreaterThan(6 / DT);
+    expect(cleared, "seed " + seed).toBe(true);
+    // the hunt's end sends its pursuers away, and a new life starts with none
+    expect(run.crowd.length).toBe(0);
+    expect(run.monsters.length).toBe(0);
+  }
+});
+
+it("a restart leaves no pursuers from the life before", { timeout: 300000 }, () => {
+  const run = readyToBeHunted(7);
+  run.player = byGate(run.world, 0, 1);
+  run.bell.tollIn(0.5);
+  for (let n = 0; n < 90 / DT && run.phase === "walk"; n++) live(run, IDLE);
+  expect(run.phase).toBe("caught");
+  expect(run.crowd.length).toBeGreaterThan(0);
+  const next = run.restart();
+  expect(next.world).toBe(run.world);
+  expect(next.crowd.length).toBe(0);
+  expect(next.monsters.length).toBe(0);
+});
+
+// Plays by the compass: flees to the church whenever a hunt is on, otherwise does what the compass leads to.
+function playHunted(seed, limit) {
+  let run = new Run({ seed });
+  let caught = 0;
+  let pursued = 0;
+  let nav = null;
+  let flee = null;
+  let detour = null;
+  let jam = { at: null, n: 0 };
+  const step = (goal, input) => {
+    const doors = doorsOf(run.world, run.progress);
+    const key = JSON.stringify(goal) + JSON.stringify(doors);
+    if (!nav || nav.key !== key || nav.at >= nav.way.length) nav = { key, way: route(run.world, doors, run.player, goal), at: 0 };
+    while (nav.at < nav.way.length - 1 && dist(run.player, nav.way[nav.at]) < 0.12) nav.at++;
+    const w = nav.way[nav.at] ?? run.player;
+    if (nav.at < nav.way.length && blocked(run.world, doors, run.player, w)) nav = null;
+    const d = dist(run.player, w);
+    const yaw = Math.atan2(w.x - run.player.x, w.z - run.player.z);
+    live(run, { forward: d > 0.05 ? 1 : 0, strafe: 0, yaw, sprint: d > 1, use: false, ...input });
+  };
+  while (run.phase !== "won" && (run.clock ?? 0) < limit) {
+    if (run.phase === "caught") {
+      const clock = run.clock;
+      run = run.restart();
+      run.clock = clock;
+      caught++;
+      nav = null;
+      continue;
+    }
+    if (run.crowd.length > 0 && run.monsters.length > 0) pursued++;
+    const hunted = (run.bell.active || run.bell.warned) && !run.safe;
+    if (hunted) {
+      // the nearest gate by route, chosen once for the whole flight
+      if (!flee) {
+        const doors = doorsOf(run.world, run.progress);
+        let best = Infinity;
+        for (const g of run.world.gates) {
+          const way = route(run.world, doors, run.player, g.at);
+          let len = way.length === 0 ? Infinity : 0,
+            at = run.player;
+          for (const w of way) {
+            len += dist(at, w);
+            at = w;
+          }
+          if (len < best) {
+            best = len;
+            flee = g.at;
+          }
+        }
+      }
+      // the gate stands on the wall: on through it to the tower
+      if (dist(run.player, flee) < 0.5) flee = run.world.tower;
+      step(flee);
+      continue;
+    }
+    flee = null;
+    if (run.bell.active || run.bell.warned) {
+      live(run, IDLE);
+      continue;
+    }
+    const a = actionAt(run.world, run.progress, run.player);
+    const useful = a && apply(run.world, run.progress, a).cue !== "none" && apply(run.world, run.progress, a).cue !== "wrong";
+    if (useful) {
+      const before = JSON.stringify(run.progress);
+      for (let n = 0; n < 60 && run.phase === "walk" && JSON.stringify(run.progress) === before; n++) live(run, { ...IDLE, use: true });
+      live(run, IDLE);
+      continue;
+    }
+    const t = run.target;
+    const d = dist(run.player, t);
+    if (d < 1e-9) {
+      live(run, IDLE);
+      continue;
+    }
+    // jammed against a gate post on a straight leg: go by way of the tower, then on
+    if (jam.at && dist(jam.at, run.player) < 0.2) jam.n++;
+    else jam = { at: { ...run.player }, n: 0 };
+    if (jam.n > 45) detour = run.world.tower;
+    if (detour && dist(run.player, detour) < 3) detour = null;
+    step(detour ?? t);
+  }
+  return { run, caught, pursued };
+}
+
+it("a played run survives real pursuit", { timeout: 1800000 }, () => {
+  for (const seed of [1, 19]) {
+    const { run, caught, pursued } = playHunted(seed, 40 * 60);
+    expect(pursued, "pursuers walked, seed " + seed).toBeGreaterThan(30 / DT);
+    expect(run.phase, "seed " + seed + " caught " + caught + " times " + JSON.stringify({ progress: run.progress, at: run.player, clock: run.clock })).toBe("won");
+    expect(run.clock, "seed " + seed).toBeLessThan(40 * 60);
+  }
 });
