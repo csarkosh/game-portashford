@@ -627,13 +627,24 @@ function graphOf(world: World, c: Cache): Graph {
     return n;
   };
   const hitList: number[] = [];
+  // The doors that open just the gateway a node stands in (none for a node that is not one).
+  const opening = (n: number): Doors => {
+    const g = gate[n] as number;
+    if (g < 0) return SHUT;
+    const gw = gateways[g] as Gateway;
+    if (gw.kind === 1) return { gates: 1 << gw.bit, done: 0 };
+    if (gw.kind === 2) return { gates: 0, done: 1 << gw.bit };
+    return SHUT;
+  };
   const link = (a: number, b: number, record = false) => {
     if (a === b) return;
     const pa = nodes[a] as Point,
       pb = nodes[b] as Point;
     if ((adj[a] as number[]).indexOf(b) >= 0) return;
-    // A leg that does not end at a gateway never passes through one: the spans count as walls for it.
-    const doors = gate[a] === -1 && gate[b] === -1 ? SHUT : ALL_OPEN;
+    // A leg passes only through the gateways it ends at: every other span counts as a wall for it.
+    const oa = opening(a),
+      ob = opening(b);
+    const doors: Doors = { gates: oa.gates | ob.gates, done: oa.done | ob.done };
     if (blockedBy(world, c, doors, pa, pb)) return;
     if (!wallsOk(world, c, doors, true, pa.x, pa.z, pb.x, pb.z, ROUTE_R))
       return;

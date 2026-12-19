@@ -1219,3 +1219,122 @@ it("onGround agrees with the shapes", () => {
   expect(onCount).toBeGreaterThan(5000);
   expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
 }, 120000);
+
+// ---- a route never crosses a shut gateway ----
+
+// The places a route is asked between: the tower, the trailhead, and in every site the centres of its entrance cell,
+// of the last cell of its main line and of every cell that touches a locked gateway (both sides).
+function endpointsOf(w) {
+  const out = [
+    { p: w.tower, place: -1, cell: -1 },
+    { p: w.start, place: -2, cell: -1 },
+  ];
+  w.areas.forEach((area, ai) => {
+    const cells = [0, area.layout.main[area.layout.main.length - 1]];
+    for (const l of area.layout.locked) {
+      cells.push(l.cell);
+      const nb = nbOf(area, l.cell, l.side);
+      if (nb >= 0) cells.push(nb);
+    }
+    for (const ci of cells)
+      if (!out.some((e) => e.place === ai && e.cell === ci)) out.push({ p: cellCentre(area, ci), place: ai, cell: ci });
+  });
+  return out;
+}
+// Ordered pairs from different places, by a fixed rule (about a third of them).
+const pairsOf = (pts) => {
+  const out = [];
+  pts.forEach((a, i) =>
+    pts.forEach((b, j) => {
+      if (a.place !== b.place && (i * 7 + j) % 3 === 0) out.push([a, b]);
+    }),
+  );
+  return out;
+};
+// Whether a body in a site's cell can get out of the site under the doors, by a search over the cells (as nodes)
+// and the gateways the doors leave open (as edges), written from the layout alone.
+function canLeave(area, doors, start) {
+  const lockOf = (ci, s) => {
+    const nb = nbOf(area, ci, s);
+    return area.layout.locked.findIndex((l) => (l.cell === ci && l.side === s) || (nb >= 0 && l.cell === nb && l.side === (s + 2) % 4));
+  };
+  const seen = [start];
+  for (let i = 0; i < seen.length; i++)
+    for (let s = 0; s < 4; s++) {
+      const kind = area.layout.cells[seen[i]].edges[s];
+      const nb = nbOf(area, seen[i], s);
+      if (kind === "entrance") return true;
+      if (kind === "shortcut" && nb < 0 && ((doors.done >> area.index) & 1) === 1) return true;
+      let open = kind === "open" && nb >= 0;
+      if (kind === "locked") {
+        const k = lockOf(seen[i], s);
+        open = k >= 0 && ((doors.gates >> k) & 1) === 1;
+        if (open && nb < 0) return true;
+      }
+      if (open && nb >= 0 && !seen.includes(nb)) seen.push(nb);
+    }
+  return false;
+}
+const blockedLegs = (w, doors, from, r) => {
+  let a = from,
+    n = 0;
+  for (const b of r) {
+    if (blocked(w, doors, a, b)) n++;
+    a = b;
+  }
+  return n;
+};
+
+it("no route crosses a shut gateway", () => {
+  const fails = [];
+  let routes = 0;
+  const bySeed = (seed) => {
+    const w = worldOf(seed);
+    const pairs = pairsOf(endpointsOf(w));
+    expect(pairs.length, `seed ${seed} pairs`).toBeGreaterThanOrEqual(20);
+    for (let gates = 0; gates <= 3; gates++)
+      for (let done = 0; done <= 7; done++) {
+        const doors = { gates, done };
+        for (const [a, b] of pairs) {
+          const r = route(w, doors, a.p, b.p);
+          routes++;
+          const bad = blockedLegs(w, doors, a.p, r);
+          if (bad > 0) fails.push(`seed ${seed} doors ${gates}/${done} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: ${bad} blocked legs`);
+        }
+      }
+  };
+  for (const seed of seeds(59)) bySeed(seed);
+  expect(routes).toBeGreaterThan(30000);
+  expect(fails.length, `${fails.length} of ${routes} routes\n${fails.slice(0, 5).join("\n")}`).toBe(0);
+  // the call that showed it
+  const w250 = worldOf(250);
+  const d250 = { gates: 1, done: 0 };
+  const r250 = route(w250, d250, cellCentre(w250.areas[2], 3), w250.tower);
+  expect(blockedLegs(w250, d250, cellCentre(w250.areas[2], 3), r250), "seed 250, gates 1").toBe(0);
+}, 1800000);
+
+it("a sealed way is no route", () => {
+  const fails = [];
+  let sealed = 0;
+  for (const seed of seeds(59)) {
+    const w = worldOf(seed);
+    const pairs = pairsOf(endpointsOf(w));
+    for (let gates = 0; gates <= 3; gates++)
+      for (let done = 0; done <= 7; done++) {
+        const doors = { gates, done };
+        for (const [a, b] of pairs) {
+          if (route(w, doors, a.p, b.p).length > 0) continue;
+          sealed++;
+          if (route(w, OPEN_ALL, a.p, b.p).length === 0) {
+            fails.push(`seed ${seed} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: no route even with every door open`);
+            continue;
+          }
+          const stuck =
+            (a.place >= 0 && !canLeave(w.areas[a.place], doors, a.cell)) || (b.place >= 0 && !canLeave(w.areas[b.place], doors, b.cell));
+          if (!stuck) fails.push(`seed ${seed} doors ${gates}/${done} ${a.place}.${a.cell} -> ${b.place}.${b.cell}: [] but both can leave their site`);
+        }
+      }
+  }
+  expect(sealed).toBeGreaterThan(1000);
+  expect(fails.length, `${fails.length} of ${sealed}\n${fails.slice(0, 5).join("\n")}`).toBe(0);
+}, 1800000);
