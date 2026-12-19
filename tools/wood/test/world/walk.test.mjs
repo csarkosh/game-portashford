@@ -899,6 +899,8 @@ function groundBy(w, p, r) {
   for (const j of w.junctions) if (dist(p, j.at) <= j.r - r) return true;
   return cellAt(w, p) !== null;
 }
+// Every door open: `gates` is a bit mask (one bit per lock of the barred site's layout, which has two: walk.ts `active`
+// and `passable` shift by the lock's index) and `done` one bit per site, so 3 and 7 are all of them.
 const OPEN_ALL = { gates: 3, done: 7 };
 
 it("the thicket is solid", () => {
@@ -944,37 +946,48 @@ it("the thicket is solid", () => {
 
 it("a step cannot jump the thicket", () => {
   const fails = [];
-  let pairs = 0;
+  let pairs = 0,
+    joinedPairs = 0;
   for (const seed of seeds(59)) {
     const w = worldOf(seed);
-    // the junctions each path touches; two paths are joined when they touch one together, and a step may
-    // slide on from a path into any joined to it, so only pairs two or more joins apart are tested
-    const touch = w.paths.map((p) => w.junctions.filter((j) => toLine(j.at, p.line) <= j.r + 0.5).map((j) => j.id));
-    const joined = (p, q) => touch[p.id].some((j) => touch[q.id].includes(j));
-    const close = (p, q) =>
-      p === q || joined(p, q) || w.paths.some((r) => joined(p, r) && joined(r, q));
+    // the junctions each path touches; points inside a junction both paths touch are one open ground, not a hop
+    const touch = w.paths.map((p) => w.junctions.filter((j) => toLine(j.at, p.line) <= j.r + 0.5));
     for (const p of w.paths)
       for (const q of w.paths) {
-        if (p.id >= q.id || close(p, q)) continue;
-        for (let i = 0; i < p.line.length; i += 2)
-          for (let j = 0; j < q.line.length; j += 2) {
+        if (p.id >= q.id) continue;
+        const shared = touch[p.id].filter((j) => touch[q.id].includes(j));
+        for (let i = 0; i < p.line.length; i++)
+          for (let j = 0; j < q.line.length; j++) {
             const a = p.line[i],
               b = q.line[j];
             const d = dist(a, b);
             if (d < 8 || d > 20) continue;
-            // a point already in the second corridor (where two overlap) has nothing to jump
+            if (shared.some((s) => dist(a, s.at) <= s.r || dist(b, s.at) <= s.r)) continue;
+            // a point already in the second corridor has nothing to jump
             if (toLine(a, q.line) <= w.half) continue;
             if (onGround(w, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }, 0)) continue;
             pairs++;
+            if (shared.length > 0) joinedPairs++;
             const got = constrain(w, OPEN_ALL, b, a, R);
-            // a step that slides along the first path's corridor may end where the corridors overlap; one that
-            // jumps ends in the second's alone
-            if (toLine(got, q.line) <= w.half && toLine(got, p.line) > w.half)
-              fails.push(`seed ${seed} path ${p.id} vertex ${i} to path ${q.id} vertex ${j}`);
+            if (toLine(got, q.line) > w.half) continue;
+            // arriving in a junction both paths open on is arriving in open ground they share
+            if (shared.some((s) => dist(got, s.at) <= s.r)) continue;
+            // The straight line, followed from a while it stays on the ground, may run into the corridor that got
+            // ends in (the first path's own, the second's where they overlap, or a third's that joins them): then
+            // arriving there is a walk, not a hop. A hop ends in a corridor the line never touched on the ground.
+            let reached = false;
+            const n = Math.ceil(d / 0.05);
+            for (let k = 0; k <= n && !reached; k++) {
+              const s = { x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n };
+              if (!onGround(w, s, R)) break;
+              reached = w.paths.some((r) => toLine(got, r.line) <= w.half && toLine(s, r.line) <= w.half);
+            }
+            if (!reached) fails.push(`seed ${seed} path ${p.id} vertex ${i} to path ${q.id} vertex ${j}`);
           }
       }
   }
   expect(pairs).toBeGreaterThan(2000);
+  expect(joinedPairs, "pairs of paths that share a junction").toBeGreaterThan(200);
   expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
 }, 300000);
 
@@ -1019,7 +1032,20 @@ it("a walker can follow every path", () => {
 
 it("the glade is open", () => {
   const fails = [];
-  let straight = 0;
+  let straight = 0,
+    leftTheGround = 0;
+  // how far in from the edge of the ground a point stands, up to ROUTE_R (less 1e-6)
+  const depth = (w, p) => {
+    let lo = 0,
+      hi = ROUTE_R;
+    if (onGround(w, p, hi)) return hi - 1e-6;
+    for (let k = 0; k < 30; k++) {
+      const mid = (lo + hi) / 2;
+      if (onGround(w, p, mid)) lo = mid;
+      else hi = mid;
+    }
+    return lo - 1e-6;
+  };
   for (const seed of seeds(59)) {
     const w = worldOf(seed);
     const next = stream(seed ^ 0x2545f491);
@@ -1027,12 +1053,13 @@ it("the glade is open", () => {
       ...w.trees,
       ...w.poles.flat().map((p) => ({ x: p.x, z: p.z, r: POLE_R })),
     ];
+    // anywhere in the glade a body of ROUTE_R can stand, the rim included
     const inGlade = () => {
       for (;;) {
         const a = next() * 6.2831853,
-          d = Math.sqrt(next()) * (w.glade - ROUTE_R);
+          d = Math.sqrt(next()) * w.glade;
         const p = { x: w.tower.x + Math.cos(a) * d, z: w.tower.z + Math.sin(a) * d };
-        if (d > w.wall) return p;
+        if (d > w.wall && onGround(w, p, ROUTE_R)) return p;
       }
     };
     for (let k = 0; k < 40; k++) {
@@ -1043,11 +1070,49 @@ it("the glade is open", () => {
       if (solids.some((o) => ptSeg(o, a, b) - o.r < 0.35)) continue;
       straight++;
       const r = route(w, OPEN_ALL, a, b);
-      if (r.length !== 1 || r[0].x !== b.x || r[0].z !== b.z)
-        fails.push(`seed ${seed} pair ${k}: ${r.length} legs`);
+      if (r.length === 1 && r[0].x === b.x && r[0].z === b.z) continue;
+      // The ground is the union of shapes each shrunk by the body's radius, so near the rim, where a junction's
+      // disc meets the glade's, a straight line between two standing places can leave it; then it is not a leg.
+      const g = Math.min(depth(w, a), depth(w, b));
+      const q = constrain(w, OPEN_ALL, b, a, g);
+      if (q.x === b.x && q.z === b.z) fails.push(`seed ${seed} pair ${k}: ${r.length} legs on ground the line stays on`);
+      else leftTheGround++;
     }
   }
   expect(straight).toBeGreaterThan(500);
+  expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
+  expect(leftTheGround).toBeLessThan(straight / 20);
+}, 300000);
+
+it("a walker reaches break cells that hold a pole", () => {
+  const fails = [];
+  let walked = 0;
+  for (const seed of [...seeds(59), 73, 211, 777, 65535, 3000000000, 90]) {
+    const w = worldOf(seed);
+    w.areas.forEach((area, ai) => {
+      const to = cellCentre(area, area.layout.main[area.layout.main.length - 1]);
+      const r = route(w, OPEN_ALL, w.tower, to);
+      if (r.length === 0) return fails.push(`seed ${seed} area ${ai}: no route`);
+      let pos = w.tower;
+      for (const wp of r)
+        for (let guard = 0; guard < 2000; guard++) {
+          const dx = wp.x - pos.x,
+            dz = wp.z - pos.z,
+            d = Math.sqrt(dx * dx + dz * dz);
+          if (d < 0.05) break;
+          const s = Math.min(0.19, d);
+          const next = constrain(w, OPEN_ALL, { x: pos.x + (dx / d) * s, z: pos.z + (dz / d) * s }, pos, R);
+          if (dist(next, pos) < s * 0.25) {
+            pos = next;
+            break;
+          }
+          pos = next;
+        }
+      walked++;
+      if (dist(pos, to) > 0.5) fails.push(`seed ${seed} area ${ai}: stopped ${dist(pos, to).toFixed(1)} m short`);
+    });
+  }
+  expect(walked).toBeGreaterThan(150);
   expect(fails.length, fails.slice(0, 5).join("\n")).toBe(0);
 }, 300000);
 

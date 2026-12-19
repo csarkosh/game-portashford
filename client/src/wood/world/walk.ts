@@ -1230,7 +1230,22 @@ export function route(
     wallsOk(world, c, doors, true, a.x, a.z, b.x, b.z, clr) &&
     solidsOk(c, a.x, a.z, b.x, b.z, clr, null) &&
     groundReach(c.ground, world, a.x, a.z, b.x, b.z, gr, null) >= 1;
-  if (leg(from, to, Math.min(cf, ct))) return [{ x: to.x, z: to.z }];
+  // A leg between two points whose own clearances are ca and cb. Where an end point presses on a wall or sits in a
+  // solid, only the last TAIL metres at that end are relaxed to its clearance; the rest keeps ROUTE_R.
+  const TAIL = 1.5;
+  const leg2 = (a: Point, b: Point, ca: number, cb: number): boolean => {
+    if (!leg(a, b, Math.min(ca, cb))) return false;
+    if (ca >= ROUTE_R && cb >= ROUTE_R) return true;
+    const len = dist(a, b);
+    if (len < 1e-9) return true;
+    const ta = ca < ROUTE_R ? Math.min(TAIL, len) / len : 0,
+      tb = cb < ROUTE_R ? Math.min(TAIL, len) / len : 0;
+    if (ta + tb >= 1) return true;
+    const m1 = { x: a.x + (b.x - a.x) * ta, z: a.z + (b.z - a.z) * ta },
+      m2 = { x: b.x + (a.x - b.x) * tb, z: b.z + (a.z - b.z) * tb };
+    return leg(m1, m2, ROUTE_R);
+  };
+  if (leg2(from, to, cf, ct)) return [{ x: to.x, z: to.z }];
   // Every node within reach that a point can walk to, so that opening a door can only ever shorten a route.
   const joinsOf = (e: Point, clr: number): number[] => {
     const out: number[] = [];
@@ -1238,7 +1253,7 @@ export function route(
       const p = nodes[i] as Point;
       if (Math.abs(p.x - e.x) > JOIN || Math.abs(p.z - e.z) > JOIN || !on(i))
         continue;
-      if (dist(p, e) <= JOIN && leg(e, p, clr)) out.push(i);
+      if (dist(p, e) <= JOIN && leg2(e, p, clr, ROUTE_R)) out.push(i);
     }
     return out;
   };
@@ -1364,7 +1379,7 @@ export function route(
     if (
       ((chains[0] as Point[]).length > 0 ||
         (chains[1] as Point[]).length > 0) &&
-      leg(pts[0] as Point, pts[1] as Point, Math.min(mid(0), mid(1)))
+      leg2(pts[0] as Point, pts[1] as Point, mid(0), mid(1))
     )
       return waypoints([]);
     const total = n + 2;
