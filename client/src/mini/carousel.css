@@ -36,22 +36,9 @@
 .episode-title .episode-switch button:last-child::before { transform: rotate(45deg); }
 .episode-title .episode-switch button:is(:hover,:focus-visible) { opacity: 1; }
 .episode-title .episode-switch button:focus-visible { outline: 2px solid currentColor; }
-html.downbelow body.opening-up > .db-lobby:not(.db-hud) {
-  z-index: 60;
-  top: max(4.5rem, calc(env(safe-area-inset-top) + 3.75rem));
-  bottom: auto;
-  max-height: 32dvh;
-  right: max(.75rem,env(safe-area-inset-right));
-  left: auto;
-  max-width: min(18rem, 80vw);
-  min-width: 0;
-}
 html.downbelow body > .db-hud .db-detail { display: none; }
 @media (pointer: coarse) {
   html.downbelow body > .db-lobby.db-hud { top: max(4rem,env(safe-area-inset-top)); bottom: auto; }
-}
-@media (max-height: 500px) {
-  html.downbelow body.opening-up > .db-lobby:not(.db-hud) { top: .6rem; max-width: 36vw; }
 }
 
 /* On short phones let the controls and warning scroll above the party. */

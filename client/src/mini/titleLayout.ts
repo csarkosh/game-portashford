@@ -129,7 +129,15 @@ const EPISODE_TITLE_STYLE = `
   }
   .db-lobby.db-framed p { font: inherit; }
   .db-lobby.db-framed .db-roster { font: inherit; }
-  body > .db-lobby.db-framed { position: fixed; z-index: 31; }
+  /* Loading included, it stays in the bottom right corner, over the loading screen (40, landing.ts). */
+  body > .db-lobby.db-framed { position: fixed; z-index: 60; }
+  /* Where the loading screen's progress lines would run under it (a narrow screen), they stand
+     above it; --party-height is the box's own height (lobby.ts). */
+  @media (max-width: 719px) {
+    body.opening-up:has(> .db-lobby.db-framed) .opening-readout {
+      bottom: calc(max(.75rem, env(safe-area-inset-bottom)) + var(--party-height, 0px) + 1rem);
+    }
+  }
   .episode-title:has(.show-settings, .show-credits) > .db-lobby { visibility: hidden; }
   html.downbelow body:has(.episode-title:not([hidden]):not(.leaving)) .mute { z-index: 10001; }
   .episode-title.leaving { background: transparent; pointer-events: none; }
