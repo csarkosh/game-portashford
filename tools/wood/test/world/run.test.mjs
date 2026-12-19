@@ -684,3 +684,74 @@ it("no way is asked once while the player stands still", { timeout: 120000 }, ()
   for (let n = 0; n < 100; n++) expect(run.target).toEqual(run.player);
   expect(run.plans - before).toBe(1);
 });
+
+// Whether every point of the straight line from a to b, sampled each metre with both ends included, is on the ground.
+function lineOnGround(world, a, b) {
+  const len = dist(a, b);
+  const n = Math.max(1, Math.ceil(len));
+  for (let i = 0; i <= n; i++) {
+    const f = i / n;
+    if (!onGround(world, { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, 0)) return false;
+  }
+  return true;
+}
+
+it("the compass does not aim through the thicket", { timeout: 600000 }, () => {
+  let carries = 0,
+    leaving = 0;
+  for (const seed of [1, 7, 19]) {
+    const world = makeWorld(seed);
+    // starts by a fixed rule: the middle of every path
+    for (const path of world.paths) {
+      const start = path.line[Math.floor(path.line.length / 2)];
+      const run = new Run({ seed });
+      run.player = { x: start.x, z: start.z };
+      let last = null,
+        passed = 0;
+      for (let n = 0; n < 1500 && passed < 8; n++) {
+        const t = run.target;
+        if (last && dist(t, last) > 1e-9) {
+          passed++;
+          const len = dist(run.player, t);
+          if (len > 6) {
+            const ux = (t.x - run.player.x) / len,
+              uz = (t.z - run.player.z) / len;
+            const home = { ...run.player };
+            for (const side of [1, -1]) {
+              // carried 3.5 m sideways, which the plan kept (4 m) still allows
+              const there = { x: home.x - uz * 3.5 * side, z: home.z + ux * 3.5 * side };
+              if (!onGround(world, there, 0.29)) continue;
+              run.player = there;
+              carries++;
+              // where the plan kept before the carry would have aimed
+              if (!lineOnGround(world, there, t)) leaving++;
+              const next = run.target;
+              expect(lineOnGround(world, run.player, next), "seed " + seed + " carried to " + JSON.stringify(there)).toBe(true);
+              run.player = { ...home };
+            }
+            void run.target;
+          }
+        }
+        last = t;
+        const d = dist(run.player, t);
+        tick(run, { forward: d > 0.05 ? 1 : 0, strafe: 0, yaw: Math.atan2(t.x - run.player.x, t.z - run.player.z), sprint: false, use: false });
+      }
+    }
+  }
+  expect(carries).toBeGreaterThan(50);
+  // some of the carries would have been aimed through the thicket by the plan kept before them
+  expect(leaving, "of " + carries + " carries").toBeGreaterThan(0);
+});
+
+it("a player who moves where no way led is asked for again", { timeout: 120000 }, () => {
+  const run = new Run({ seed: 7 });
+  void run.target;
+  run.player = { x: run.world.tower.x + run.world.radius * 3, z: run.world.tower.z + run.world.radius * 3 };
+  expect(run.target).toEqual(run.player);
+  const before = run.plans;
+  run.player = { x: run.player.x + 1.5, z: run.player.z };
+  expect(run.target).toEqual(run.player);
+  expect(run.plans).toBe(before + 1);
+  for (let n = 0; n < 50; n++) void run.target;
+  expect(run.plans).toBe(before + 1);
+});

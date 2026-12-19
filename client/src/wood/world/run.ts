@@ -151,7 +151,7 @@ export class Run {
     const key = (hunted ? (this.safe ? "tower" : "gate") : "work") + JSON.stringify(this.progress);
     let w = this.way;
     // The plan is kept while the objective and the doors are the same, and asked for again only when the player has
-    // left the leg being walked, the line to its waypoint is blocked, or (with no way) the player has moved on.
+    // left the leg being walked, the line to its waypoint is blocked or leaves the ground, or (with no way) the player has moved on.
     let fresh = false;
     if (!w || w.key !== key) fresh = true;
     else if (w.points.length === 0) fresh = dist(this.player, w.from) > MOVED;
@@ -159,12 +159,23 @@ export class Run {
       while (w.at < w.points.length - 1 && dist(this.player, w.points[w.at] as Point) < PASSED) w.at++;
       const to = w.points[w.at] as Point;
       const start = w.at > 0 ? (w.points[w.at - 1] as Point) : w.from;
-      fresh = segDist(this.player, start, to) > ASTRAY || blocked(this.world, doors, this.player, to);
+      fresh = segDist(this.player, start, to) > ASTRAY || blocked(this.world, doors, this.player, to) || !this.grounded(this.player, to);
     }
     if (fresh) w = this.way = { key, points: this.plan(doors, hunted), at: 0, from: copyPoint(this.player) };
     if (!w) return copyPoint(this.player);
     if (w.points.length === 0) return copyPoint(this.player);
     return copyPoint(w.points[w.at] as Point);
+  }
+
+  // Whether the straight line from a to b stays on the ground: every point of it a metre apart, ends included, is on it
+  // (radius 0, as every leg `route` returns is, so a fresh plan's first leg passes).
+  private grounded(a: Point, b: Point): boolean {
+    const steps = Math.floor(dist(a, b)) + 1;
+    for (let i = 0; i <= steps; i++) {
+      const f = i / steps;
+      if (!onGround(this.world, { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, 0)) return false;
+    }
+    return true;
   }
 
   private plan(doors: ReturnType<typeof doorsOf>, hunted: boolean): Point[] {
