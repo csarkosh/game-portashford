@@ -2269,6 +2269,15 @@ the same town. The code is `client/src/game/coldOpen/`.
   `a3`, higher, louder and the pause shorter each time), silence in the hold (what sounds goes over `LULL_FADE`, 1.5 s), the top chord
   struck at the catch and cut by the sting, each at the scene's mix's level for it and skipped where it is not yet rendered. The scene's
   own sounds are the other (`coldSoundCues`): see "The cold open's sound", next.
+- **A controller, in the standalone episodes.** Play with a controller comes with the engine's shell (its README, "A
+  controller"): the sticks, sprint, the interaction, pause, and the keys Space, C, F and Shift sent to the page, which the
+  scenes' own key listeners (`walkControls.ts`, the torch's) answer unchanged. An episode shows its title before the shell
+  starts, so its `main.ts` calls `startPadMenu()` itself. The hints follow the device in use, the last one pressed: a key's
+  cap is made with the engine's `bindKey` (`hud.ts`, `game/coldOpen/walkView.ts`), and a line that names a key or the mouse
+  is shown through `shown` (`client/src/mini/padWords.ts`), which puts the controller's button for the key's token in any
+  language and, in English, rewords the lines that speak of a click or the mouse. The Red Hunt, which is not on the shell,
+  joins the engine's controller source to its own sampler in `client/src/wood/main.ts`, with R1 for the next destination and
+  R2, Square or Cross for its hold.
 - **The mix by output device, in the standalone episodes** (`client/src/mini/output.ts`, `deviceMix.ts`, `audioSettings.ts`,
   `audition.ts`). Each episode's settings offer Audio output: Headphones (the default), Computer speakers, or Surround /
   soundbar, kept under one key for every episode on the site. There is no automatic choice, because a page cannot learn what

@@ -1,5 +1,6 @@
 import { tr, trf } from "../../i18n/tr.js";
 import { lineIconOf, postureIcons } from "../../hudIcons.js";
+import { bindKey } from "@csarkosh/engine/game/inputDevice";
 import { THOUGHTS, CUES, HOMECOMING, HomeMusic } from "./homeMusic.js";
 import { HEARING_RADIUS } from "./passage.js";
 import { distance } from "./hunt.js";
@@ -185,7 +186,7 @@ export class WalkView {
       button.setAttribute("aria-keyshortcuts",key);
       const k = document.createElement("span");
       k.className = "key";
-      k.textContent = key;
+      bindKey(k, key);
       let owner: number | null = null;
       button.onpointerdown = e => {
         if (owner !== null || !active() || e.button !== 0) return;

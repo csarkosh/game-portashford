@@ -13,6 +13,9 @@ import { identity, loading, title } from "./screens.js";
 import { renderAudioSettings } from "../mini/audioSettings.js";
 import { enableOutput } from "../mini/output.js";
 import "../mini/screens.css";
+// The title answers a controller before the engine's shell has started.
+import { startPadMenu } from "@csarkosh/engine/game/padMenu";
+startPadMenu();
 import "./screens.css";
 
 document.documentElement.classList.add("downbelow","ascent");

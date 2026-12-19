@@ -12,6 +12,10 @@ import { setSettingsExtra } from "@csarkosh/engine/game/words";
 import { layoutPauseSettings } from "../game/pause.js";
 import { createInputSampler, type InputSampler } from "@csarkosh/engine/game/input";
 import { createTouchModel } from "@csarkosh/engine/game/touchControls";
+// A controller: the engine's source joined to this page's own sampler (an episode on the shell gets it from `startShell`).
+import { createPadSource, joinSources, Pad, type PadSource } from "@csarkosh/engine/game/gamepad";
+import { notePadUsed, padUsed, setPadPlaying, startPadMenu, toggleFullScreen } from "@csarkosh/engine/game/padMenu";
+import { bindKey, inputDevice, padStyle } from "@csarkosh/engine/game/inputDevice";
 import { claimTouch } from "../mini/mobile.js";
 import { flashChoice } from "../game/flashing.js";
 import {
@@ -98,6 +102,23 @@ let paused = false,
   time = 0,
   last = 0;
 let touchModel = createTouchModel({ width: innerWidth, height: innerHeight }, { onPause: pause });
+// The controller: its sticks and sent keys through the sampler, and what the wood reads of it itself (a hold, the next destination).
+let pad: PadSource | undefined,
+  padSeen = false,
+  padHold = false,
+  padPressed = false,
+  padNext = false;
+startPadMenu();
+setPadPlaying(() => !!sampler && !paused && !ending);
+for (const [id, key] of [
+  ["pause", "Esc"],
+  ["sprint", "Shift"],
+  ["lower", "C"],
+] as const)
+  bindKey(el(id).querySelector<HTMLElement>(".key")!, key);
+/** What a hint calls a control: the key, or the controller's button while a controller is in use. */
+const named = (key: string, playstation: string, xbox: string) =>
+  inputDevice() === "pad" ? (padStyle() === "xbox" ? xbox : playstation) : key;
 
 const motionKeys = movement(() => !!sampler && !paused && hunt?.phase === "walk");
 setGameIdentity({
@@ -266,6 +287,8 @@ function release() {
   motionKeys.controls.cancel();
   const old = sampler;
   sampler = undefined;
+  pad = undefined;
+  padHold = false;
   old?.disengage();
   old?.dispose();
   if (document.pointerLockElement === canvas) document.exitPointerLock();
@@ -303,7 +326,10 @@ function engage(yaw: number, pitch: number) {
   document.body.classList.toggle("touching", touch);
   touchModel = createTouchModel({ width: innerWidth, height: innerHeight }, { onPause: pause });
   resize();
-  sampler = createInputSampler(canvas, { touch: touchModel, touchMode: touch });
+  // A controller has no pointer to lock: once one is in use, play is taken as a touch screen takes it.
+  pad = createPadSource({ actions: { interact: 0 } });
+  padSeen = padUsed();
+  sampler = createInputSampler(canvas, { touch: joinSources(touchModel, pad), touchMode: touch || padSeen });
   sampler.setLook(yaw, pitch);
   sampler.onEngagedChange((active) => {
     if (!active && sampler) pause();
@@ -493,7 +519,7 @@ function overlay(h: Hunt) {
             ? "Restore the last line"
             : touch
               ? "Tap the arrow to change destination"
-              : "Press Q to change destination");
+              : "Press " + named("Q", "R1", "RB") + " to change destination");
   const message = h.thought;
   tell(
     el("thought"),
@@ -501,12 +527,16 @@ function overlay(h: Hunt) {
   );
   tell(el("hint"), h.pickupTime !== null ? "" : grabbed ? "The shadows are pulling you in" : warning || instruction);
   el("escape").hidden = !grabbed;
-  tell(el("escape"), grabbed ? (touch ? "Hold Run and move along the arrow!" : "Hold Shift and run along the arrow!") : "");
+  tell(el("escape"), grabbed ? (touch
+          ? "Hold Run and move along the arrow!"
+          : inputDevice() === "pad"
+            ? "Press " + named("Shift", "L3", "LS") + " and run along the arrow!"
+            : "Hold Shift and run along the arrow!") : "");
   interact.hidden = won || !at;
   tell(
     interact,
     at
-      ? (touch ? "Hold to " : "Hold E to ") +
+      ? (touch ? "Hold to " : "Hold " + named("E", "R2", "RT") + " to ") +
           at.label.charAt(0).toLowerCase() +
           at.label.slice(1) +
           (h.hold ? "   ·   " + Math.floor((100 * h.hold) / holdTime) + "%" : "")
@@ -536,6 +566,29 @@ function frame(now: number) {
     const h = hunt;
     const previousRepairs = h.lit;
     touchModel.tick(now);
+    if (pad) {
+      const press = pad.tick(now, sampler.engaged);
+      const down = pad.frame?.down;
+      if (pad.used && !padSeen) {
+        padSeen = true;
+        notePadUsed();
+        sampler.setTouchMode(true);
+      }
+      // A controller's press is the only gesture it gives: each new one lets a held context run.
+      const any = !!down?.some(Boolean);
+      if (any && !padPressed) sound?.unlock();
+      padPressed = any;
+      if (press.share) toggleFullScreen();
+      if (press.pause) {
+        pause();
+        return;
+      }
+      // R2 or Square is the hold (Cross sends Space, which is one too); R1 is the next destination.
+      padHold = !!down && sampler.engaged && (down[Pad.R2] === true || down[Pad.West] === true);
+      const next = !!down && down[Pad.R1] === true;
+      if (next && !padNext && h.phase === "walk" && !h.escaping) h.cycleTarget();
+      padNext = next;
+    }
     const cmd = sampler.sample(0);
     const key = (code: string) => Number(sampler!.keys.has(code));
     const keys = motionKeys.controls;
@@ -555,7 +608,7 @@ function frame(now: number) {
         right: directing ? 0 : cmd.moveX * pace,
         yaw,
         sprint: !directing && sprint,
-        held: !directing && held,
+        held: !directing && (held || padHold),
       });
       if (!directing && h.pickupTime === null && h.cues.includes("receiver")) {
         pickupOrigin = { yaw, pitch };

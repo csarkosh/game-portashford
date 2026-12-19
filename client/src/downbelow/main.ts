@@ -12,6 +12,9 @@ import { identity, loading, title } from "./screens.js";
 import { renderAudioSettings } from "./audioSettings.js";
 import { enableOutput } from "../mini/output.js";
 import "./screens.css";
+// The title answers a controller before the engine's shell has started.
+import { startPadMenu } from "@csarkosh/engine/game/padMenu";
+startPadMenu();
 
 document.documentElement.classList.add("downbelow");
 Object.assign(document.documentElement.dataset, { VITE_BUILD_SHA: import.meta.env.VITE_BUILD_SHA ?? "dev" });
