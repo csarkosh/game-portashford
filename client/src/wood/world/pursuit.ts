@@ -63,15 +63,44 @@ const FLANK_AFTER = 0.85;
 const FLANK_EVERY = 2.05;
 const FLANK_RETRY = 0.24;
 const SEXTON_APART = 7;
-// A Sexton goes round the church on a ring this far outside the wall, in steps of about this many metres.
+// A Sexton goes round the church on a ring this far outside the wall.
 const RING = 1;
-const RING_STEP = 2.5;
 // Departs from hunt.ts, which put the first hunter on the runner's line: no Sexton appears within HOME_CLEAR of the
 // first HOME_STRETCH metres of the player's way home (in a corridor a runner cannot go round one). Tuned by play later.
 const HOME_STRETCH = 80;
 const HOME_CLEAR = 7;
 // Directions tried in this order either side of the heading.
 const FAN = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8];
+
+// Thirty-two unit directions, the table's sixteen with one between each two neighbours (their sum, made unit by sqrt).
+const RING_N = 32;
+const RING_DIRS: Point[] = [];
+for (let j = 0; j < RING_N; j++) {
+  if (j % 2 === 0) RING_DIRS.push(D(j / 2));
+  else {
+    const p = D((j - 1) / 2),
+      q = D((j + 1) / 2);
+    const x = p.x + q.x,
+      z = p.z + q.z;
+    const len = Math.sqrt(x * x + z * z);
+    RING_DIRS.push({ x: x / len, z: z / len });
+  }
+}
+
+// The ring direction that points most nearly along (dx, dz).
+function nearestRing(dx: number, dz: number): number {
+  let best = 0,
+    bestDot = -Infinity;
+  for (let j = 0; j < RING_N; j++) {
+    const d = RING_DIRS[j] as Point;
+    const dot = d.x * dx + d.z * dz;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = j;
+    }
+  }
+  return best;
+}
 
 const ramp = (a: number, b: number, x: number): number => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
@@ -81,9 +110,9 @@ const ramp = (a: number, b: number, x: number): number => {
 // The table direction nearest an angle in radians (0 along +z, then clockwise), by exact arithmetic.
 function dirOfAngle(h: number): number {
   if (!Number.isFinite(h)) return 0;
-  const turn = 2 * Math.PI;
+  const turn = 6.283185307179586; // a whole turn, in radians
   const a = h - Math.floor(h / turn) * turn;
-  return Math.floor(a / (Math.PI / 8) + 0.5) % 16;
+  return Math.floor(a / 0.39269908169872414 + 0.5) % 16;
 }
 
 // The table direction that points most nearly along (dx, dz).
@@ -620,19 +649,22 @@ export class Pursuit {
     return out;
   }
 
-  // Points along the ring just outside the wall, the short way round, from where `a` lies to where `b` lies.
+  // Points along the ring just outside the wall, the short way round (the fewer steps of the ring), from the ring
+  // direction nearest `a` to the one nearest `b`. The ring's directions come from the table, with one between each
+  // two neighbours, so no angle is ever computed.
   private arc(a: Point, b: Point): Point[] {
     const t = this.world.tower,
       ring = this.world.wall + RING;
-    const from = Math.atan2(a.x - t.x, a.z - t.z);
-    let turn = Math.atan2(b.x - t.x, b.z - t.z) - from;
-    if (turn > Math.PI) turn -= 2 * Math.PI;
-    else if (turn < -Math.PI) turn += 2 * Math.PI;
-    const n = Math.max(1, Math.ceil((Math.abs(turn) * ring) / RING_STEP));
+    const ia = nearestRing(a.x - t.x, a.z - t.z),
+      ib = nearestRing(b.x - t.x, b.z - t.z);
+    const fwd = (((ib - ia) % RING_N) + RING_N) % RING_N;
+    const back = RING_N - fwd;
+    const step = fwd <= back ? 1 : RING_N - 1;
+    const n = fwd <= back ? fwd : back;
     const out: Point[] = [];
-    for (let k = 0; k <= n; k++) {
-      const h = from + (turn * k) / n;
-      out.push({ x: t.x + Math.sin(h) * ring, z: t.z + Math.cos(h) * ring });
+    for (let k = 0, j = ia; k <= n; k++, j = (j + step) % RING_N) {
+      const d = RING_DIRS[j] as Point;
+      out.push({ x: t.x + d.x * ring, z: t.z + d.z * ring });
     }
     return out;
   }
