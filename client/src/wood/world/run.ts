@@ -4,6 +4,7 @@ import type { Point } from "../region.js";
 import { actionAt, actionsFor, apply, doorsOf, end, goalOf, mended, newProgress, type Action, type Progress } from "./progress.js";
 import { makeWorld } from "./place.js";
 import { Pursuit, type Shadow, type Sexton } from "./pursuit.js";
+import { segDist } from "./geom.js";
 import { dist } from "./rand.js";
 import type { World } from "./types.js";
 import { WORLD_GEN } from "./version.js";
@@ -22,8 +23,10 @@ const BODY_R = 0.29;
 const MAX_DT = 0.25;
 // A waypoint this near the player is behind them.
 const PASSED = 1;
-// A player this far from the waypoint they were led to has left the route.
+// A player this far from the leg they were led along has left the route.
 const ASTRAY = 4;
+// With no way, the compass asks again only when the player has moved this far from where it asked.
+const MOVED = 1;
 
 const copyPoint = (p: Point): Point => ({ x: p.x, z: p.z });
 const copyProgress = (pr: Progress): Progress => ({
@@ -79,7 +82,7 @@ function saveOk(world: World, save: unknown): boolean {
 }
 
 // The route to the current objective, kept while it still leads the player on.
-type Way = { key: string; points: Point[]; at: number };
+type Way = { key: string; points: Point[]; at: number; from: Point }; // `from`: where the plan was asked from
 
 export class Run {
   readonly world: World;
@@ -99,6 +102,7 @@ export class Run {
   private holding = 0;
   private spent = false; // an action was just done: `use` must be released before the next
   private way: Way | null = null;
+  private asks = 0;
   private heading = 0; // the way the player last moved, as a bearing from +z toward +x
   private pursuit: Pursuit;
 
@@ -126,6 +130,11 @@ export class Run {
     if (this.phase === "walk" && this.bell.startedRestored()) this.begin();
   }
 
+  // How many times the compass has asked `route` for a plan.
+  get plans(): number {
+    return this.asks;
+  }
+
   get goal(): string {
     return goalOf(this.world, this.progress);
   }
@@ -141,19 +150,26 @@ export class Run {
     const hunted = this.bell.kind === "script" && this.bell.armed;
     const key = (hunted ? (this.safe ? "tower" : "gate") : "work") + JSON.stringify(this.progress);
     let w = this.way;
-    if (!w || w.key !== key || w.points.length === 0) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
-    else if (dist(this.player, w.points[w.at] as Point) > ASTRAY) w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
-    while (w.at < w.points.length - 1 && dist(this.player, w.points[w.at] as Point) < PASSED) w.at++;
-    // A leg that has become blocked is a plan the player has left.
-    if (w.points.length > 0 && blocked(this.world, doors, this.player, w.points[w.at] as Point)) {
-      w = this.way = { key, points: this.plan(doors, hunted), at: 0 };
+    // The plan is kept while the objective and the doors are the same, and asked for again only when the player has
+    // left the leg being walked, the line to its waypoint is blocked, or (with no way) the player has moved on.
+    let fresh = false;
+    if (!w || w.key !== key) fresh = true;
+    else if (w.points.length === 0) fresh = dist(this.player, w.from) > MOVED;
+    if (!fresh && w && w.points.length > 0) {
+      while (w.at < w.points.length - 1 && dist(this.player, w.points[w.at] as Point) < PASSED) w.at++;
+      const to = w.points[w.at] as Point;
+      const start = w.at > 0 ? (w.points[w.at - 1] as Point) : w.from;
+      fresh = segDist(this.player, start, to) > ASTRAY || blocked(this.world, doors, this.player, to);
     }
+    if (fresh) w = this.way = { key, points: this.plan(doors, hunted), at: 0, from: copyPoint(this.player) };
+    if (!w) return copyPoint(this.player);
     if (w.points.length === 0) return copyPoint(this.player);
     return copyPoint(w.points[w.at] as Point);
   }
 
   private plan(doors: ReturnType<typeof doorsOf>, hunted: boolean): Point[] {
     const world = this.world;
+    this.asks++;
     if (hunted) {
       if (this.safe) return route(world, doors, this.player, world.tower);
       let best: Point[] = [];

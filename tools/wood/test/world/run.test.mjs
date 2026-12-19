@@ -4,6 +4,8 @@ import { actionAt, actionsFor, apply, doorsOf, end, mended, newProgress } from "
 import { Run } from "../../../../client/src/wood/world/run.ts";
 import { solve } from "../../../../client/src/wood/world/solve.ts";
 import { blocked, inChurch, onGround, route } from "../../../../client/src/wood/world/walk.ts";
+import { segDist } from "../../../../client/src/wood/world/geom.ts";
+import { constrain } from "../../../../client/src/wood/world/walk.ts";
 import { WORLD_GEN } from "../../../../client/src/wood/world/version.ts";
 
 const DT = 1 / 30;
@@ -582,4 +584,103 @@ it("a capture is re-attempted and the run is still won", { timeout: 1800000 }, (
   expect(caught).toBeGreaterThanOrEqual(1);
   expect(last.phase, "won after " + caught + " captures").toBe("won");
   expect(last.clock).toBeLessThan(40 * 60);
+});
+
+// Walks `run` toward its compass at walking speed for `ticks` ticks; `each(target)` sees every tick's target.
+function followCompass(run, ticks, each) {
+  for (let n = 0; n < ticks; n++) {
+    const t = run.target;
+    each?.(t, n);
+    const d = dist(run.player, t);
+    tick(run, { forward: d > 0.05 ? 1 : 0, strafe: 0, yaw: Math.atan2(t.x - run.player.x, t.z - run.player.z), sprint: false, use: false });
+  }
+}
+
+// Whether four consecutive targets go A, B, A, B with A and B more than a metre apart.
+function swings(targets) {
+  for (let i = 0; i + 3 < targets.length; i++) {
+    const [a, b, c, d] = targets.slice(i, i + 4);
+    if (dist(a, c) < 1e-6 && dist(b, d) < 1e-6 && dist(a, b) > 1) return i;
+  }
+  return -1;
+}
+
+it("the compass asks for a route once per leg", { timeout: 300000 }, () => {
+  const run = new Run({ seed: 7 });
+  let changes = 0,
+    last = null;
+  followCompass(run, 60 / DT, (t) => {
+    if (!last || dist(t, last) > 1e-9) changes++;
+    last = t;
+  });
+  expect(changes).toBeGreaterThan(3);
+  expect(run.plans, "asks for " + changes + " targets").toBeLessThanOrEqual(changes + 3);
+  expect(run.plans).toBeLessThan(60 / DT / 10);
+});
+
+const CASE = { gen: WORLD_GEN, seed: 19, progress: { read: true, stages: [3, 0, 0], gates: 0, tools: 1, records: 1, last: 0 }, checkpoint: { x: -11.106041003187737, z: 5.154779557397155 } };
+
+it("the compass does not swing", { timeout: 600000 }, () => {
+  // the place found beside church gate 0 on seed 19
+  const run = new Run(CASE);
+  expect(run.player).toEqual(CASE.checkpoint);
+  const seen = [];
+  followCompass(run, 400, (t) => seen.push(t));
+  expect(dist(run.player, CASE.checkpoint)).toBeGreaterThan(5);
+  expect(swings(seen)).toBe(-1);
+  // twelve starts round the church gates of three worlds, with a fresh run's first objective
+  let starts = 0;
+  for (const seed of [1, 7, 19]) {
+    const world = makeWorld(seed);
+    const shut = { gates: 0, done: 0 };
+    for (const g of world.gates) {
+      const len = dist(g.at, world.tower);
+      const u = { x: (g.at.x - world.tower.x) / len, z: (g.at.z - world.tower.z) / len };
+      const v = { x: -u.z, z: u.x };
+      for (const [a, b] of [[-0.3, 0], [0.3, 0], [0, 1.3], [0, -1.3]]) {
+        const want = { x: g.at.x + u.x * a + v.x * b, z: g.at.z + u.z * a + v.z * b };
+        const prev = { x: g.at.x + u.x * 1.5, z: g.at.z + u.z * 1.5 };
+        const at = constrain(world, shut, want, prev, 0.29);
+        const r = new Run({ seed });
+        r.player = at;
+        const targets = [];
+        followCompass(r, 400, (t) => targets.push(t));
+        expect(swings(targets), "seed " + seed + " start " + JSON.stringify(at)).toBe(-1);
+        starts++;
+      }
+    }
+  }
+  expect(starts).toBe(36);
+});
+
+it("a player carried off the leg is given a new route", { timeout: 120000 }, () => {
+  const run = new Run({ seed: 7 });
+  // in the open glade, where there is ground to be carried to
+  const g = run.world.gates[0].at;
+  const len = dist(g, run.world.tower);
+  run.player = { x: run.world.tower.x + ((g.x - run.world.tower.x) / len) * (run.world.wall + 8), z: run.world.tower.z + ((g.z - run.world.tower.z) / len) * (run.world.wall + 8) };
+  followCompass(run, 10);
+  const doors = doorsOf(run.world, run.progress);
+  const t0 = run.target;
+  const from = run.player;
+  let moved = null;
+  for (let i = 0; i < 16 && !moved; i++) {
+    const p = { x: from.x + 6 * Math.sin((i * Math.PI) / 8), z: from.z + 6 * Math.cos((i * Math.PI) / 8) };
+    if (onGround(run.world, p, 0.29) && segDist(p, from, t0) > 4) moved = p;
+  }
+  expect(moved, "ground to be carried to").not.toBeNull();
+  const before = run.plans;
+  run.player = moved;
+  const t1 = run.target;
+  expect(run.plans).toBe(before + 1);
+  expect(blocked(run.world, doors, run.player, t1)).toBe(false);
+});
+
+it("no way is asked once while the player stands still", { timeout: 120000 }, () => {
+  const run = new Run({ seed: 7 });
+  void run.target;
+  run.player = { x: run.world.tower.x + run.world.radius * 3, z: run.world.tower.z + run.world.radius * 3 };
+  const before = run.plans;
+  for (let n = 0; n < 100; n++) expect(run.target).toEqual(run.player);
+  expect(run.plans - before).toBe(1);
 });
