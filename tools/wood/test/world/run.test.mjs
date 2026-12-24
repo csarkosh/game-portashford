@@ -21,6 +21,13 @@ const IDLE = { forward: 0, strafe: 0, yaw: 0, sprint: false, use: false };
 // not what those tests are about, so a capture does not end them (`mortal` lets it).
 function tick(run, input, mortal = false) {
   const walking = run.phase === "walk";
+  // Nor does a hand drag them off their work: a walker who cannot die would be held for ever.
+  if (!mortal) {
+    // This fixture exercises static routes only. The mortal runs below retain solid crowds.
+    for (const s of run.crowd) s.solid=false;
+    run.pursuit.pulling = null;
+    run.pursuit.exposure = 0;
+  }
   run.tick(input, DT);
   run.clock = (run.clock ?? 0) + DT;
   if (!mortal && walking && run.phase === "caught") run.phase = "walk";
@@ -248,15 +255,24 @@ it("caught in a roaming hunt, nothing is undone", { timeout: 120000 }, () => {
   expect(next.bell.active).toBe(false);
 });
 
-it("caught before any repair, it wakes at the trailhead with nothing lost", { timeout: 60000 }, () => {
+it("caught before the phone is lifted, it wakes at the trailhead", { timeout: 60000 }, () => {
   const run = new Run({ seed: 19 });
-  walkTo(run, phoneAt(run));
+  run.caught();
+  const next = run.restart();
+  expect(next.progress).toEqual(run.progress);
+  expect(next.player).toEqual(run.world.start);
+});
+
+it("caught after the phone and before any repair, it wakes at the phone with nothing lost", { timeout: 60000 }, () => {
+  const run = new Run({ seed: 19 });
+  const phone = phoneAt(run);
+  walkTo(run, phone);
   doIt(run);
   expect(run.progress.read).toBe(true);
   run.caught();
   const next = run.restart();
   expect(next.progress).toEqual(run.progress);
-  expect(next.player).toEqual(run.world.start);
+  expect(dist(next.player, phone)).toBeLessThan(0.5);
 });
 
 it("a paired run keeps the repair when caught", { timeout: 120000 }, () => {

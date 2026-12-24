@@ -16,7 +16,7 @@
  */
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { CAR_LEN, CAR_TOP, CAR_WIDE } from "./mine.js";
-import { CAVED, CHAMBER, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "./mineMaze.js";
+import { CAVED, CHAMBER, MAZE_CELL, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "./mineMaze.js";
 import { hashSeed, next, type Rng } from "../town/rng.js";
 
 const { abs, floor, max, min, sqrt } = Math;
@@ -123,13 +123,13 @@ function placeable(maze: MineMaze, marks: readonly { s: number; d: number }[], r
   const c1 = floor((r.s1 + 1 - eps0) / MAZE_CELL);
   const r0 = floor((r.d0 - 1 + eps0) / MAZE_CELL);
   const r1 = floor((r.d1 + 1 - eps0) / MAZE_CELL);
-  for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) if (isOpen(maze, cc, rr) && maze.kind[rr * MAZE_COLS + cc] !== CHAMBER) return false;
+  for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) if (isOpen(maze, cc, rr) && maze.kind[rr * maze.cols + cc] !== CHAMBER) return false;
   const eps = 1e-6;
   const n = min(maze.haulage.length, floor(MOUTH_REACH / MAZE_CELL));
   for (let k = 0; k < n; k++) {
     const idx = maze.haulage[k] as number;
-    const cc = idx % MAZE_COLS;
-    const rr = floor(idx / MAZE_COLS);
+    const cc = idx % maze.cols;
+    const rr = floor(idx / maze.cols);
     if (r.s0 < (cc + 1) * MAZE_CELL - eps && r.s1 > cc * MAZE_CELL + eps && r.d0 < (rr + 1) * MAZE_CELL - eps && r.d1 > rr * MAZE_CELL + eps) return false;
   }
   return true;
@@ -141,10 +141,10 @@ function placeCar(maze: MineMaze, marks: readonly { s: number; d: number }[]): F
   if (n < 2) return null;
   const e = hl[n - 1] as number;
   const p = hl[n - 2] as number;
-  const es = (e % MAZE_COLS) * MAZE_CELL + MAZE_CELL / 2;
-  const ed = floor(e / MAZE_COLS) * MAZE_CELL + MAZE_CELL / 2;
-  const a = (e % MAZE_COLS) - (p % MAZE_COLS);
-  const b = floor(e / MAZE_COLS) - floor(p / MAZE_COLS);
+  const es = (e % maze.cols) * MAZE_CELL + MAZE_CELL / 2;
+  const ed = floor(e / maze.cols) * MAZE_CELL + MAZE_CELL / 2;
+  const a = (e % maze.cols) - (p % maze.cols);
+  const b = floor(e / maze.cols) - floor(p / maze.cols);
   if (abs(a) + abs(b) !== 1) return null;
   for (let k = 0; k < 6; k++) {
     const back = 0.15 + 0.5 * k;
@@ -184,14 +184,14 @@ function placeChute(maze: MineMaze, marks: readonly { s: number; d: number }[], 
   const ch = maze.chambers[maze.chambers.length > 1 ? 1 : 0];
   if (ch === undefined) return null;
   const cells: number[] = [];
-  for (let r = ch.r0; r <= ch.r1; r++) for (let c = ch.c0; c <= ch.c1; c++) if (maze.kind[r * MAZE_COLS + c] === CHAMBER) cells.push(r * MAZE_COLS + c);
+  for (let r = ch.r0; r <= ch.r1; r++) for (let c = ch.c0; c <= ch.c1; c++) if (maze.kind[r * maze.cols + c] === CHAMBER) cells.push(r * maze.cols + c);
   if (cells.length === 0) return null;
   const start = floor(next(rng) * cells.length);
   const carBox = car === null ? null : carRect(car);
   for (let k = 0; k < cells.length; k++) {
     const idx = cells[(start + k) % cells.length] as number;
-    const c = idx % MAZE_COLS;
-    const r = floor(idx / MAZE_COLS);
+    const c = idx % maze.cols;
+    const r = floor(idx / maze.cols);
     for (const [ds, dd] of SIDES) {
       if (isOpen(maze, c + ds, r + dd) || (c + ds === MOUTH_COL && r + dd < 0)) continue;
       const f: FittingChute = { c, r, ds, dd };
@@ -219,8 +219,8 @@ export function mineFittings(maze: MineMaze, hash: number): MineFittings {
   const rng: Rng = { state: hashSeed(hash, STREAM) };
   const heaps: FittingHeap[] = [];
   for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let c = 0; c < MAZE_COLS; c++) {
-      if (maze.kind[r * MAZE_COLS + c] !== CAVED) continue;
+    for (let c = 0; c < maze.cols; c++) {
+      if (maze.kind[r * maze.cols + c] !== CAVED) continue;
       for (const [a, b] of SIDES) {
         if (!isOpen(maze, c - a, r - b)) continue;
         const oc = c - a;

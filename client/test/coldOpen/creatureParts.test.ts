@@ -320,6 +320,53 @@ describe("the cold open's part of the renderer", () => {
     side.releaseBodies();
   }, timeLimit(120_000));
 
+  it("makes the Ascent's second creature with the first (only in the Ascent), hidden, and places it, fades it and its glow from the stage on its own", () => {
+    const TWIN = COLD_CREATURE_MESH + ".twin";
+    const plain = creaturePartsWith(townPartsWith(COLD_TOWN), emptyStage())(fakeHost());
+    plain.side.late(fakeMake);
+    expect(lite.made.filter((m) => m.name.includes(".twin"))).toEqual([]);
+    plain.side.releaseBodies();
+    lite.made.length = 0;
+    const stage = emptyStage();
+    const weather = { rain: 0, street: () => undefined, fogRoute: () => undefined, cover: (() => undefined) as never };
+    const { side } = creaturePartsWith(townPartsWith(COLD_TOWN), stage, weather)(fakeHost());
+    side.late(fakeMake);
+    const segments = creatureSkeleton().segments;
+    const mine = lite.made.filter((m) => m.name.startsWith(TWIN) || m.name === COLD_GLOW_MESH + ".twin");
+    expect(mine.length).toBe(segments.length + 1);
+    // The same segments as the first, on the same skin, nothing shown until the stage stands it.
+    expect(lite.made.filter((m) => m.name.startsWith(TWIN)).map((m) => m.material)).toEqual(Array(segments.length).fill(named(COLD_CREATURE_MESH).material));
+    side.begin(frame, 1, 0, 1 / 60);
+    for (const m of mine) expect(lite.visible.get(m.name) ?? false).toBe(false);
+    stage.creature = { x: 10, y: 2, z: 30, yaw: 1.2 };
+    stage.card = { x: 20, y: 6, z: 60, yaw: -2, alpha: 1, scale: 1, light: 1 };
+    stage.fade = 1;
+    stage.eye = { x: 0, y: 1.6, z: 0 };
+    stage.creature2 = { x: -6, y: 2, z: -14, yaw: -0.4 };
+    stage.card2 = { x: -12, y: 6, z: -40, yaw: 3, alpha: 0.5, scale: 1, light: 1 };
+    stage.fade2 = 0.4;
+    side.begin(frame, 1, 0, 1 / 60);
+    const root = named(TWIN + "." + segments[1]!.name);
+    expect(lite.visible.get(root.name)).toBe(true);
+    expect(lite.opacity.get(root.name)).toBe(0.4);
+    // The first is as it was: whole, at its own place.
+    expect(named(COLD_CREATURE_MESH).position.x).toBe(10);
+    expect(lite.opacity.get(COLD_CREATURE_MESH) ?? 1).toBe(1);
+    expect(lite.visible.get(COLD_GLOW_MESH + ".twin")).toBe(true);
+    expect(lite.opacity.get(COLD_GLOW_MESH + ".twin")).toBe(0.5);
+    expect(named(COLD_GLOW_MESH + ".twin").position.x).toBe(-12);
+    // Fully there, then gone with its stage entry; the first stays.
+    stage.fade2 = 1;
+    side.begin(frame, 1, 0, 1 / 60);
+    expect(lite.opacity.get(root.name)).toBe(1);
+    stage.creature2 = null;
+    stage.card2 = null;
+    side.begin(frame, 1, 0, 1 / 60);
+    for (const m of mine) expect(lite.visible.get(m.name)).toBe(false);
+    expect(lite.visible.get(COLD_CREATURE_MESH)).toBe(true);
+    side.releaseBodies();
+  }, timeLimit(120_000));
+
   it("asks the town's streamed parts for the sweep's way as it is made, under the cover, and waits for them: on the low tier, what the sweep passes beyond her eye's reach is begun before any frame (on this world, four cells of the road inland; the highway here is the town's strip, and no roadside, pull-off or forest place is near the way)", () => {
     const { coldTown } = coldLightModule;
     const opts = coldTown(null);

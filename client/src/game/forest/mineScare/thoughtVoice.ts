@@ -8,6 +8,8 @@ const url = Object.values(urls)[0] as string | undefined;
 export const takes: readonly string[] = [
   T.goal, T.morning, T.steps, T.rift, T.hide, T.heavy, T.light, T.step, T.leave, T.sun, T.lost,
 ];
+/** Thoughts with no take in the recording yet: shown as a caption and not spoken. Each needs a take in the same voice, added to the file's end and to `takes`. */
+export const unrecorded: readonly string[] = [T.sneak, T.again, T.omen];
 const SLOT = 3.2;
 
 export class ThoughtVoice {

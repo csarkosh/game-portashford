@@ -1,4 +1,5 @@
 import { smooth } from "./region.js";
+import { huntScale } from "./world/threats.js";
 import { drawEcho, drawFalse, drawGap, drawLength, firstGapFloor, groan, ringLead, scriptCap, scriptFloor, thirdOf, type Beat, type Third } from "./director.js";
 
 // The bell: when the demonic hunts come. A phone ring, a chain's groan, a toll, how long the hunt lasts, when it ends, and how two players stay in step.
@@ -16,7 +17,7 @@ export type BellRecord = {
 // A lone player's history from the attempt before, so the next attempt does not redraw the same timeline.
 export type BellCarry = Pick<BellRecord, "step" | "lastThird" | "lastFalse" | "lastEcho" | "lastLength"> & { groaned: boolean };
 // `partnerSafe` is null when no partner is in sight.
-export type BellInput = { dt: number; repairs: number; read: boolean; safe: boolean; partnerSafe: boolean | null };
+export type BellInput = { expedition?: boolean; dt: number; repairs: number; read: boolean; safe: boolean; partnerSafe: boolean | null };
 export type BellEvent = "phone" | "chain" | "toll" | "clear";
 
 export class Bell {
@@ -100,17 +101,31 @@ export class Bell {
     };
   }
   // First reading of the phone: the first gap.
-  arm(repairs: number) {
+  arm(repairs: number, expedition = false) {
     this.armed = true;
-    this.remaining = Math.max(firstGapFloor, this.nextGap(repairs, false));
+    this.remaining = Math.max(firstGapFloor, this.nextGap(repairs, false, expedition)) / (expedition ? huntScale(repairs) : 1);
   }
-  private nextGap(repairs: number, echo: boolean) {
-    const gap = drawGap(this.seed, this.step, repairs, this.lastThird, echo);
+  private nextGap(repairs: number, echo: boolean, expedition = false) {
+    const gap = drawGap(this.seed, this.step, expedition ? 0 : repairs, this.lastThird, echo);
     this.lastThird = gap.third;
     this.lastEcho = echo;
     this.everywhere = false;
     return gap.seconds;
   }
+  // Entering the unpowered mill ends a chase or cancels a pending warning.
+  // The quiet clock stays parked until the player leaves or splices the line.
+  shelter(repairs:number):BellEvent[]{
+    const wasActive=this.active;
+    this.silence();
+    this.kind="roam";
+    this.resume=false;
+    this.committed=false;
+    this.pendingReal=null;
+    this.outbox=null;
+    this.remaining=this.nextGap(repairs,false,true)/huntScale(repairs);
+    return wasActive ? ["clear"] : [];
+  }
+
   // Force the next change after `seconds`, counting everywhere. `real` false makes it a groan that settles.
   tollIn(seconds: number, real = true) {
     this.armed = true;
@@ -260,10 +275,11 @@ export class Bell {
     this.sinceRing += input.dt;
     if (!this.armed) {
       if (!input.read) return events;
-      this.arm(input.repairs);
+      this.arm(input.repairs, input.expedition);
     }
     // On a paired game the partner's wire starts a restored hunt once it has applied any beat held for it.
     if (this.resume && !this.paired && this.startedRestored()) restore?.();
+    const scale = input.expedition ? huntScale(input.repairs) : 1;
     const near = !input.safe || (input.partnerSafe !== null && !input.partnerSafe);
     if (this.active || this.warned || this.everywhere || near) this.remaining -= input.dt;
     if (!this.warned && this.remaining <= groan) {
@@ -291,18 +307,19 @@ export class Bell {
     if (!this.active && !this.realGroan) {
       // A false groan settles without a toll.
       this.step++;
-      this.remaining = this.nextGap(input.repairs, false);
+      this.remaining = this.nextGap(input.repairs, false, input.expedition) / scale;
       this.put("quiet", this.remaining, false);
       return events;
     }
     if (!this.active) {
       this.step++;
-      const seconds = this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, input.repairs);
+      let seconds = this.kind === "script" ? scriptCap : drawLength(this.seed, this.step, input.repairs);
+      if (input.expedition && this.kind !== "script") seconds = Math.max(15 + 4 * input.repairs, seconds + 5);
       this.put("hunt", seconds, true);
       events.push(this.toll(seconds));
     } else {
       this.step++;
-      this.remaining = this.nextGap(input.repairs, drawEcho(this.seed, this.step, input.repairs, this.lastLength, this.lastEcho));
+      this.remaining = this.nextGap(input.repairs, drawEcho(this.seed, this.step, input.repairs, this.lastLength, this.lastEcho), input.expedition) / scale;
       this.put("quiet", this.remaining, true);
       events.push(this.clear());
     }

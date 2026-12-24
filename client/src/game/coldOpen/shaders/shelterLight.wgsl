@@ -39,6 +39,14 @@ if(shH>0.0){
   let shelter=1.0-smoothstep(0.0,__RADIUS__,length(shEye.xz));
   shColour=mix(vec3<f32>(0.81,0.46,0.0015),vec3<f32>(1.0,0.53,0.002),glow);
   shAlpha*=1.0-exp(-density*stride*0.075*(1.0+0.36*shelter)-0.29*glow);
+  // The Ascent's ink edge (`shelterState.w`, 0 anywhere else): a thin dark line along the cone's silhouette, an isoline of its opacity about two pixels wide, laid over the glow as the beam's is.
+  if(material.shelterState.w>0.5){
+    let inkPx=abs(shAlpha-0.3)/max(fwidth(shAlpha),0.00002);
+    let inkA=0.85*(1.0-smoothstep(0.5,1.5,inkPx))*smoothstep(0.04,0.2,shAlpha);
+    let inked=inkA+shAlpha*(1.0-inkA);
+    shColour=mix(shColour,vec3<f32>(0.16,0.17,0.22)*0.3,inkA/max(inked,0.0001));
+    shAlpha=inked;
+  }
 }else{
   // Honey-coloured glass, dark mullions, copper eaves and a lit diffuser.
   let local=vec2<f32>(shP.x-shP.z,shP.x+shP.z)*0.70710678;
@@ -50,7 +58,11 @@ if(shH>0.0){
   let under=1.0-smoothstep(0.68,0.8,max(abs(local.x),abs(local.y)*1.18));
   let attic=1.0-smoothstep(0.112,0.147,length(vec2<f32>(local.x,shP.y+0.68)));
   let lit=select(max(glass,attic),under,shP.y< -2.15);
-  let frame=vec3<f32>(0.048,0.021,0.008)*(0.4+0.6*smoothstep(-0.7,0.7,-shP.y));
-  shColour=mix(frame,vec3<f32>(1.5,0.68,0.009)*(1.2-0.65*tall),lit);
+  let ascentFrame=step(0.5,material.shelterState.w);
+  // (The Ascent's frame is a deep gold, not the main game's dark copper.)
+  let frame=mix(vec3<f32>(0.048,0.021,0.008),vec3<f32>(0.5,0.3,0.04),ascentFrame)*(0.4+0.6*smoothstep(-0.7,0.7,-shP.y));
+  // The Ascent's lantern (`shelterState.w`, 0 anywhere else) burns white-gold, not honey.
+  let glassColour=mix(vec3<f32>(1.5,0.68,0.009),vec3<f32>(1.7,1.45,0.85),step(0.5,material.shelterState.w));
+  shColour=mix(frame,glassColour*(1.2-0.65*tall),lit);
 }
 alpha=shAlpha;

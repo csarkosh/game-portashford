@@ -52,6 +52,9 @@ more.
       lines that mark progress still play.
 - [ ] A capture drags the camera to face what caught the player, then plays the overlay scare (`scare-scene`), with a
       calm version under reduced flashing.
+- [ ] **Every** way to die plays that same Alan Wake 2 overlay scare (the skill's rule 6): photographic, hard-lit media
+      on true black made for that killer, over the live game, with static, breakup, black gaps and the cut to black.
+      Stills through each killer's scare have been compared with the cold open's, the mine's and The Red Hunt's.
 - [ ] After any death the player is back in live play at the last checkpoint, with no screen, prompt or click.
 - [ ] Difficulty rises after each checkpoint (the threat's duration, density or reach).
 - [ ] The layout varies by seed, so a replay feels like a different world, and every layout has a fair route.
@@ -104,6 +107,9 @@ His words, so they are not argued again.
   open the pause menu and quit if they like."
 - 2026-12-16, on a capture: "the player's camera should be dragged to face the monster before the jump scare plays so
   the player knows they were caught."
+- 2026-12-19, on a new killer (The Ascent's red eye) whose death was drawn as vector eyeballs: "The death screen from the
+  eye needs to be the Alan Wake 2 jump scare style that all 3 mini games follow. Fix it and add a rule to the mini
+  horror game skill because this is a repeated problem."
 - 2026-12-16, on the HUD: "fix the player's HUD so it mirrors Down Below and The Ascent. The buttons aren't right and
   neither is the instructional text. Everything should mirror those 2 previous games."
 - 2026-12-16, on smoke: "blend better into the monsters so it looks like the monster's mesh is emitting the smoke",

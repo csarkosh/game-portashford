@@ -40,10 +40,11 @@ export class CatchPicture {
     layer?: ScareSurface,
     still: HTMLImageElement | null = null,
     ending: readonly (ScareLook | null)[] = [],
+    warning: readonly (ScareLook | null)[] | null = null,
   ) {
     this.looks = catchLooks(calm);
     // A half-second intrusion, with a fast push and a soft release.
-    this.warning = Array.from({ length: 15 }, (_, i) => {
+    this.warning = warning ?? Array.from({ length: 15 }, (_, i) => {
       const look = this.looks[i < 10 ? i : 22 + (i - 10) * 2]!;
       return { ...look, opacity: look.opacity * Math.min(1, (15 - i) / 5) };
     });

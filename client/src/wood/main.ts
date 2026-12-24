@@ -1,4 +1,5 @@
 import { lobbyFor } from "../mini/lobby.js";
+import { pressLine } from "../pressLine.js";
 import type { WoodPair } from "./pair.js";
 import { movement } from "./controls.js";
 import { createMuteButton, readMuted, writeMuted } from "@csarkosh/engine/game/muteButton";
@@ -436,7 +437,13 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("keyup", (e) => {
   if (e.code === "Space" || e.code === "KeyE") held = false;
 });
-for (const surface of [canvas, interact] as HTMLElement[]) {
+// The line that is held takes no pointer of its own: a finger that starts on it and moves turns the view (pressLine.ts).
+pressLine(interact, () =>
+  sampler && !paused && hunt?.phase === "walk" && interact.offsetParent !== null
+    ? { down: () => void (held = true), up: () => void (held = false) }
+    : null,
+);
+for (const surface of [canvas] as HTMLElement[]) {
   surface.addEventListener("touchstart", claimTouch, { passive: false });
   surface.onpointerdown = (e) => {
     if (!sampler || paused || hunt?.phase !== "walk") return;

@@ -8,6 +8,22 @@ import { calmFailing, DIM, drawFailing, drawReturn } from "./failing.js";
 type Lamps = readonly { x: number; y: number; z: number }[];
 const DISTANCE = [17, 12, 10, 9, 24, 6.5];
 const HOLD = [2.9, 1.05, 1.55, 1.14, 1.3, 1.22];
+/**
+ * The warning before an appearance, `OMEN_S` seconds long. The mine turns green as it begins (`dread`, which the air is eased to in `mineScare.ts`), and footsteps are heard part way through. A player who has
+ * got low by its end (crouched or prone for `LOW_S`) and stays low for `PASS_S` more is passed by: the appearance is spent and never plays. One still standing gets it as before.
+ * With no lamp in sight to stand it under, it waits `OMEN_WAIT_S` more and then strikes with no figure seen: a warning not heeded always ends in the hit.
+ */
+export const OMEN_S = 3.5;
+export const LOW_S = 0.6;
+export const PASS_S = 2.2;
+const OMEN_STEPS_S = 0.8;
+/** How far short of the ore car (m) the first warning begins: a step or two before the figure itself, which shows within 6. */
+const FIRST_OMEN_M = 9;
+/** How long the first figure, at the ore car, may be stood in front of before the player is seen. */
+export const EXPOSED_S = 5;
+const OMEN_WAIT_S = 3;
+/** The phase of the warning (0 none, 1 and 3 the lamps failing, 2 the figure shown, 4 the lamps returning). */
+const OMEN = 5;
 
 /** Find a lamp *now*. Collinear track alone is insufficient when the player
  * has turned, gone around a corner or passed the selected lamp in the dark. */
@@ -35,7 +51,7 @@ export function sight(eye: Float64Array, lamps: Lamps, want: number, last: boole
         z = eye[2]! + (dz * t) / d - room.oz;
       const c = Math.floor((x * room.tx + z * room.tz) / 3),
         r = Math.floor((-x * room.nx - z * room.nz) / 3);
-      if (!maze.kind[c + 40 * r]) {
+      if (c < 0 || c >= maze.cols || !maze.kind[c + maze.cols * r]) {
         blocked = true;
         break;
       }
@@ -56,6 +72,11 @@ export class Encounter {
   private rest = 0;
   private serial = 0;
   private previous = -1;
+  /** Seconds the player has been low under a warning, and seconds of the pass. */
+  private low = 0;
+  /** Seconds the player has stood in the first figure's view at the ore car without getting behind it. */
+  private exposed = 0;
+  private pass = 0;
   private readonly failures = Array.from({ length: 24 }, () => new Float32Array(160));
   private readonly rises = Array.from({ length: 24 }, () => new Float32Array(160));
   private readonly falls = new Uint8Array(24);
@@ -72,11 +93,17 @@ export class Encounter {
   near = -1;
   event = 0;
   lamp = -1;
+  /** The lamp of the post the watcher is about to go to, while it has turned to go and until it stands there; -1 otherwise. */
+  next = -1;
   cue = -1;
   mill = 1000;
   quiet = false;
   visible = false;
   floor = 0;
+  /** Whether the mine is to be green for what is coming: 1 from the start of a warning, while the figure is about and in a watched hall; 0 otherwise. */
+  dread = 0;
+  /** A warning is running and the player is low enough under it to be passed by. */
+  hiding = false;
   constructor(salt: number, calm: boolean) {
     this.calm = calm;
     SNEAK.calm = calm;
@@ -91,9 +118,18 @@ export class Encounter {
     this.sheltered = 0;
     this.phase = this.seen = this.rest = this.step = this.elapsed = 0;
     this.mill = 1000;
-    this.cue = this.lamp = -1;
+    this.cue = this.lamp = this.next = -1;
     this.watching = this.alerted = this.lunged = false;
     this.visible = this.quiet = false;
+    this.dread = this.low = this.pass = this.exposed = 0;
+    this.hiding = false;
+  }
+  /** The hit of a player found with no lamp to show the figure under (`near`, the see-through picture), which spends the appearance. */
+  private strike(): void {
+    this.seen |= 1 << this.event;
+    if (this.event === 0) return;
+    this.near = 0;
+    this.cue = 9;
   }
   private fail(phase: number): void {
     this.phase = phase;
@@ -108,6 +144,8 @@ export class Encounter {
     const work = activeWorking.maze?.descent;
     const room = activeWorking.room;
     if (!work || !room) return;
+    this.dread = 0;
+    this.hiding = false;
     // The first sighting is local to each player. It teaches sight lines
     // without entering the shared hunt or punishing a player who walks past.
     if (work.opening && CASE.opened && (CASE.lesson === "hide" || CASE.lesson === "hidden")) {
@@ -118,8 +156,15 @@ export class Encounter {
     if(work.opening && !CASE.opened && CASE.lesson!=="past" && !RACE.phase){
       const {bin}=work.opening;
       const s=CASE.at[0]!, d=CASE.at[1]!;
-      const near=s-bin.s;
-      if(near<-.2) CASE.lesson="past";
+      // How far short of the car, along the way the first level runs.
+      const near=(bin.s-s)*work.opening.dir;
+      // The first warning: the mine turns green as the player walks up to the car, before anything is seen.
+      if(near>=-.2 && near<FIRST_OMEN_M && Math.abs(d-bin.d)<5) this.dread=1;
+      // Walking on past the car without having hidden behind it is being seen: the brief close picture plays, and no more.
+      if(near<-.2){
+        if(CASE.lesson==="hide" || CASE.lesson==="hidden"){ this.near=0; this.cue=9; }
+        CASE.lesson="past";
+      }
       else if(near<6 && Math.abs(d-bin.d)<5){
         if(CASE.lesson==="approach"){
           const lamp=sight(eye,lamps,13,false);
@@ -135,10 +180,14 @@ export class Encounter {
         CASE.lesson=covered?"hidden":"hide";
         this.sheltered=covered?this.sheltered+dt:0;
         this.visible=true;
-        if(this.sheltered<1.6) return;
+        // So is standing in its view for `EXPOSED_S` seconds.
+        this.exposed=covered?0:this.exposed+dt;
+        if(this.exposed>=EXPOSED_S){ this.near=0; this.cue=9; }
+        else if(this.sheltered<1.6) return;
         CASE.lesson="past";
       } else if(CASE.lesson!=="approach") CASE.lesson="past";
       if(CASE.lesson==="past"){
+        this.dread=0;
         this.lamp=-1;
         this.visible=false;
         this.rest=2;
@@ -147,7 +196,7 @@ export class Encounter {
     }
     if (this.near >= 0) {
       this.near += dt;
-      if (this.near >= .5 || RACE.phase || SNEAK.room >= 0) this.near = -1;
+      if (this.near >= .6 || RACE.phase || SNEAK.room >= 0) this.near = -1;
     }
     if (RACE.phase) {
       this.phase = 0;
@@ -172,6 +221,7 @@ export class Encounter {
       const lamp = lamps[index];
       if (!lamp) return;
       SNEAK.calm = this.calm;
+      this.dread = 1;
       // Render exactly the heading used by sight, independently of the eye.
       this.watching = true;
       const along = Math.cos(SNEAK.turn) * v.dir;
@@ -190,10 +240,12 @@ export class Encounter {
       this.lunged = SNEAK.caught > 0;
       this.lamp = lit ? index : -1;
       this.visible = lit;
+      // Where it is going: the lamp of its next post, from the moment it turns to go until it stands there.
+      this.next = (SNEAK.tell > 0 || SNEAK.shift > 0.46) && SNEAK.nextPost !== SNEAK.post ? index - SNEAK.post + SNEAK.nextPost : -1;
       return;
     }
     if (this.watching) {
-      this.lamp = -1;
+      this.lamp = this.next = -1;
       this.watching = this.visible = this.alerted = this.lunged = false;
       this.mill = 1000;
       this.rest = 1.5;
@@ -213,10 +265,40 @@ export class Encounter {
       }
       if (id < 0 || this.seen & (1 << id) || sight(eye, lamps, DISTANCE[id]!, id === 5) < 0) return;
       this.event = id;
+      this.phase = OMEN;
+      this.elapsed = this.low = this.pass = 0;
+      return;
+    }
+    if (this.phase === OMEN) {
+      const before = this.elapsed - dt;
+      this.dread = 1;
+      this.low = SNEAK.stance !== 0 ? this.low + dt : 0;
+      this.hiding = this.low >= LOW_S;
+      if (before < OMEN_STEPS_S && this.elapsed >= OMEN_STEPS_S) this.cue = 13;
+      if (this.elapsed < OMEN_S) return;
+      if (this.hiding) {
+        // Low when it comes: it goes by. Standing up before it has gone is being found.
+        this.pass += dt;
+        if (this.pass < PASS_S) return;
+        this.seen |= 1 << this.event;
+        this.cue = 14;
+        this.phase = 0;
+        this.rest = 4;
+        return;
+      }
+      this.pass = 0;
+      if (sight(eye, lamps, DISTANCE[this.event]!, this.event === 5) < 0) {
+        if (this.elapsed < OMEN_S + OMEN_WAIT_S) return;
+        this.strike();
+        this.phase = 0;
+        this.rest = 4;
+        return;
+      }
       this.step = 0;
       this.fail(1);
       return;
     }
+    this.dread = this.phase === 4 ? 0 : 1;
     const rush = this.event === 4;
     if (this.phase === 1 || this.phase === 3) {
       const end = this.phase === 3;
@@ -245,7 +327,7 @@ export class Encounter {
           this.seen |= 1 << this.event;
           this.cue = rush && this.step < 2 ? 6 : this.event;
           this.visible = true;
-        }
+        } else if (SNEAK.room < 0 && !CASE.final) this.strike();
       }
       this.phase = this.lamp < 0 ? 4 : 2;
       this.quiet = false;
@@ -277,8 +359,11 @@ export class Encounter {
     // The figure stands one metre beyond its lamp. End this appearance
     // immediately so lingering here cannot fire the warning twice.
     if (dist < 3.6 && SNEAK.room < 0 && !CASE.final) {
-      this.near = 0;
-      this.cue = 9;
+      // Its hit has played already, unless this is a figure that only stands (the first, or the rush before its last step).
+      if (this.event === 0 || (rush && this.step < 2)) {
+        this.near = 0;
+        this.cue = 9;
+      }
       this.visible = false;
       this.fail(3);
       return;

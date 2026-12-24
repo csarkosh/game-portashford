@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { buildArgs, baseOf, buildTagOf, productionEnv, signalingWsUrl, sitePathOf, telemetryPostUrl } from '../lib/buildEnv.mjs';
+import { buildArgs, clientBuildArgs, baseOf, buildTagOf, productionEnv, signalingWsUrl, sitePathOf, telemetryPostUrl } from '../lib/buildEnv.mjs';
 
 const SITE = 'https://games.csarko.sh/portashford';
 
@@ -76,6 +76,18 @@ describe('buildArgs', () => {
   it('is the plain production build with no mode, and passes --mode through to vite when asked', () => {
     expect(buildArgs(null)).toEqual(['run', 'build']);
     expect(buildArgs('film')).toEqual(['run', 'build', '-w', 'client', '--', '--mode', 'film']);
+  });
+});
+
+describe('clientBuildArgs', () => {
+  it('builds the live Red Hunt page for production and the shell page for a preview in a mode', () => {
+    expect(clientBuildArgs('/redhunt/', null)).toEqual(['run', 'build:redhunt']);
+    expect(clientBuildArgs('/redhunt/', 'preview')).toEqual(['run', 'build', '-w', 'client', '--', '--mode', 'preview']);
+  });
+
+  it('is the plain client build for every other path', () => {
+    expect(clientBuildArgs('/portashton/', null)).toEqual(['run', 'build']);
+    expect(clientBuildArgs('/downbelow/', 'film')).toEqual(['run', 'build', '-w', 'client', '--', '--mode', 'film']);
   });
 });
 

@@ -40,6 +40,18 @@ describe("the cave plugin's lamps", () => {
     expect(vertex).not.toContain("//");
   });
 
+  it("seals the roof to torch and lamp light while leaving the eye beam in front of the fog", () => {
+    const code = caveDarkPlugin().getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
+    const geometry = readFileSync(new URL("../../src/game/forest/mineInside/geometry.ts", import.meta.url), "utf8");
+    expect(geometry).toMatch(/const roofSurface = .*wearKind: "grime".*wearKind2: "rust"/);
+    expect(code).toContain("abs(tsSurf.z-4.0)<.01 && abs(tsWearV.y-1.0)<.01");
+    expect(code).toContain("1.0,ckRoof)");
+    expect(code).toContain("caveVeil=ckKeep*waVeil");
+    expect(code.indexOf("let csGlow=")).toBeGreaterThan(code.indexOf("waShown=waShown*ckKeep"));
+    expect(code).toContain("waShown=waShown*ckKeep");
+    expect(code).toContain("caveHalo=caveHalo*caveVeil+waShown");
+  });
+
   it("clips the ground haze to the visible ray and follows the graded floor and lamp levels", () => {
     const code = caveDarkPlugin().getCustomCode?.("fragment")?.CUSTOM_FRAGMENT_UPDATE_DIFFUSE ?? "";
     expect(code).toContain("material.caveGrade");
@@ -150,7 +162,7 @@ describe("the cave plugin's lamps", () => {
 
   it("declares lamp and body vec4 fields", () => {
     const ubo = caveDarkPlugin().getUniforms?.().ubo ?? [];
-    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake","caveVent","caveFoot"]);
+    expect(ubo.map((f) => f.name)).toEqual(["caveLampP0", "caveLampP1", "caveLampP2", "caveLampP3", "caveLampP4", "caveLampP5", "caveLampTint","caveBody","cavePose","caveTurn","caveGrade","caveMist","caveSource","caveDrift","caveWake","caveVent","caveFoot","caveGaze","caveSign","caveNext","caveHell"]);
     for (const f of ubo) expect(f.type).toBe("vec4<f32>");
   });
 

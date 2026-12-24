@@ -12,6 +12,7 @@ import type { Walker, WalkState } from "../sim.js";
 import { caveClearPlugin, caveDarkPlugin } from "../game/forest/caveMaterial.js";
 import { createMineInsideParts, type MineInsideParts } from "../game/forest/mineInside/parts.js";
 import { RACE, racing } from "../game/forest/mineInside/race.js";
+import { eyeShadow, type EyeShadow } from "../game/forest/mineInside/eyeShadow.js";
 import { SNEAK } from "../game/forest/mineInside/stealth.js";
 import { emptyTownReady, townSurfacePlugin } from "../game/town/townMaterial.js";
 import { createPackedMesh } from "../game/town/vertexPack.js";
@@ -28,6 +29,7 @@ export function underground(seed: number, run: MineRun, project?: (pose: CameraP
     const shot: RenderShot = { fov: null, centre: null, coverAtEye: false };
     let current: MinePair | undefined, makePartner: ((pair: MinePair) => ReturnType<typeof partner>) | undefined;
     let miner: ReturnType<typeof partner> | undefined;
+    let shadow: EyeShadow | undefined;
     let mine: MineInsideParts | undefined;
     let textures: TownTextures | undefined;
     let colour: Mesh | undefined, owner: SceneContext | undefined;
@@ -57,10 +59,11 @@ export function underground(seed: number, run: MineRun, project?: (pose: CameraP
         });
         const surface = townSurfacePlugin(textures, ready, low, undefined, false, undefined, true);
         const mobile = low && matchMedia("(pointer: coarse)").matches;
-        cave.plugins = [baseColourPlugin(), caveDarkPlugin(), mobile ? mobileMineSurface(surface) : surface,
+        shadow = eyeShadow(engine);
+        cave.plugins = [baseColourPlugin(), caveDarkPlugin(shadow.texture), mobile ? mobileMineSurface(surface) : surface,
           surfaceSplitPlugin(), air(), caveClearPlugin(ATMOSPHERE_PRIORITY)];
         makePartner = pair => partner(pair, engine, scene, cave, DRAW_ORDER.scenery);
-        mine = createMineInsideParts({ engine, scene, material: cave, order: DRAW_ORDER.scenery, seed,
+        mine = createMineInsideParts({ engine, scene, material: cave, shadow, order: DRAW_ORDER.scenery, seed,
           uploads: host.uploads, through: null, outside: null });
       },
       waiting() {
@@ -99,6 +102,8 @@ export function underground(seed: number, run: MineRun, project?: (pose: CameraP
         miner = current = makePartner = undefined;
         mine?.dispose();
         mine = undefined;
+        shadow?.dispose();
+        shadow = undefined;
         if (owner && colour) {
           removeFromScene(owner, colour);
           disposeMeshGpu(colour);

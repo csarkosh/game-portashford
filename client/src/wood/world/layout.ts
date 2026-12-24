@@ -4,6 +4,8 @@ import type { AreaLayout, Cell, Edge, Role, Side, Theme } from "./types.js";
 const DU: [number, number, number, number] = [0, 1, 0, -1];
 const DV: [number, number, number, number] = [1, 0, -1, 0];
 const SIDES: Side[] = [0, 1, 2, 3];
+// How many cells along the front from the entrance cell a shortcut gate stands at least.
+const GATE_ALONG = 2;
 const THEMES: Theme[] = ["mill", "well", "lodge"];
 
 type Pos = { u: number; v: number };
@@ -72,46 +74,41 @@ function finish(p: Plan): AreaLayout {
   };
 }
 
-// A shape that is always valid, for the rare seed whose draws cannot be placed.
-function fixed(tool: boolean, barred: boolean): AreaLayout {
+// A shape that is always valid, for the rare seed whose draws cannot be placed: the main goes along the front to the break,
+// whose gate faces the church three cells along from the entrance; the loop lies behind the main (the record on it), and the
+// tool, when there is one, on a spur off the entrance cell, so the break stays a dead end.
+export function fixed(tool: boolean, barred: boolean): AreaLayout {
   const pos: Pos[] = [
     { u: 0, v: 0 },
-    { u: 0, v: 1 },
-    { u: 1, v: 1 },
-    { u: 1, v: 2 },
-    { u: -1, v: 1 },
     { u: 1, v: 0 },
+    { u: 2, v: 0 },
+    { u: 3, v: 0 },
+    { u: 1, v: 1 },
+    { u: 2, v: 1 },
   ];
   const links: [number, number][] = [
     [0, 1],
     [1, 2],
     [2, 3],
     [1, 4],
-    [2, 5],
-    [5, 0],
+    [4, 5],
+    [5, 2],
   ];
-  const roles: Role[] = [
-    "entrance",
-    "passage",
-    "passage",
-    "break",
-    "record",
-    "passage",
-  ];
+  const roles: Role[] = ["entrance", "passage", "passage", "break", "passage", "record"];
   if (tool) {
-    pos.push({ u: 2, v: 1 });
-    links.push([2, 6]);
+    pos.push({ u: 0, v: 1 });
+    links.push([0, 6]);
     roles.push("tool");
   }
   return finish({
     pos,
     links,
     main: [0, 1, 2, 3],
-    record: 4,
+    record: 5,
     tool: tool ? 6 : -1,
     barred,
     roles,
-    shortcut: { cell: 3, side: 0 },
+    shortcut: { cell: 3, side: 2 },
   });
 }
 
@@ -205,7 +202,10 @@ function attempt(
       );
     }
   }
-  // The shortcut leaves the area from the break, or from a cell beside it; toward the church when that side is free.
+  // The shortcut leaves the area from the break, or from a cell beside it, and always toward the church: it is the short
+  // way home, and a gate on any other side must wrap the site. A gate on a cell beside the entrance gains nothing over the
+  // entrance either, so the cell lies GATE_ALONG cells or more along the front from the entrance cell. A layout with no
+  // such gate is thrown away.
   const brk = len - 1;
   const outer = (cell: number) =>
     SIDES.filter(
@@ -214,13 +214,10 @@ function attempt(
         !(cell === 0 && s === 2),
     ).map((s): { cell: number; side: Side } => ({ cell, side: s }));
   let options = outer(brk);
-  if (options.length === 0) {
-    for (let i = 0; i < pos.length; i++)
-      if (linked(links, i, brk)) options = options.concat(outer(i));
-  }
-  if (options.length === 0) return null;
-  const towards = options.filter((o) => o.side === 2);
-  const shortcut = pick(next, towards.length > 0 ? towards : options);
+  for (let i = 0; i < pos.length; i++) if (linked(links, i, brk)) options = options.concat(outer(i));
+  const towards = options.filter((o) => o.side === 2 && Math.abs(P(pos, o.cell).u) >= GATE_ALONG);
+  if (towards.length === 0) return null;
+  const shortcut = pick(next, towards);
   return finish({
     pos,
     links,
@@ -239,7 +236,7 @@ export function layoutArea(
   opts: { tool: boolean; barred: boolean },
 ): AreaLayout {
   const next = stream(seed >>> 0, KIND.layout, THEMES.indexOf(theme));
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 120; i++) {
     const layout = attempt(next, opts.tool, opts.barred);
     if (layout) return layout;
   }

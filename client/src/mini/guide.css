@@ -98,6 +98,65 @@
   white-space: nowrap;
   transform: translateX(-50%);
 }
+/* The watcher's mark: a small red chevron over its head, pointing down at it, or at the screen's edge pointing toward it. */
+.db-watcher {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: #e0503c;
+  opacity: 0.7;
+  transition: opacity 0.3s;
+}
+.db-watcher i {
+  display: block;
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  filter: drop-shadow(0 1px 2px #1a0503) drop-shadow(0 0 6px #b3261a);
+}
+.db-watcher i::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  transform: rotate(45deg);
+  border: 2px solid;
+  border-left: 0;
+  border-bottom: 0;
+}
+.db-watcher.edge {
+  opacity: 0.95;
+}
+.db-watcher.edge i {
+  scale: 1.35;
+}
+.db-watcher.leaving i {
+  animation: watcher-leaving 0.65s ease-in-out infinite;
+}
+.db-watcher.alarmed {
+  color: #ff3a24;
+  opacity: 1;
+}
+.db-watcher.alarmed i {
+  scale: 1.6;
+  animation: watcher-alarm 0.45s ease-in-out infinite;
+}
+@keyframes watcher-leaving {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes watcher-alarm {
+  50% {
+    filter: drop-shadow(0 0 3px #ff2a12) drop-shadow(0 0 14px #ff5a3a);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .db-watcher i {
+    animation: none !important;
+  }
+}
 .db-guide.quiet .db-pin {
   opacity: 0.62;
 }

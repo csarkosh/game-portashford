@@ -84,6 +84,12 @@ if(material.caveTurn.w>0.0){
   caveHalo=caveHalo+select(metal,sky,skyPanel)+radiance+shaftLight+
     pearl*motes*(0.032+reach*1.57+0.43*beams);
 }else{
+// How far a hall with a watcher in it has turned green and black (`caveHell`, 0 to 1): the lamps and their shafts go a sick green,
+// the far air glows green, the bank on the floor goes black and thickens.
+let waHell=material.caveHell.x;
+// Outside a watched hall the same turn is a warning and has to be seen where few lamps hang: the air itself glows green
+// (`caveHell.y`, 0 in a hall). The black bank on the floor and the black cloud under the roof are the hall's own.
+let waOmen=material.caveHell.y;
 let waWater=tsWearV.y>14.9;
 let waSunken=smoothstep(0.18,0.91,waDepth);
 let waX=input.worldPos.xz;
@@ -127,7 +133,7 @@ let waNoise=sin(dot(input.worldPos,vec3<f32>(0.84,0.39,1.63))+sin(waX.y*2.8+waX.
 let waLeak=smoothstep(0.44,0.99,waNoise+0.17*sin(waX.x*7.4+waX.y*4.6+input.worldPos.y*0.5-waTime*0.17));
 let waWet=select((0.09+0.58*waSunken)*waLeak,1.0,waWater);
 let waRock=baseColor*mix(vec3<f32>(0.79,0.86,0.97),vec3<f32>(1.12,0.97,0.73),0.5+0.5*waNoise)*(1.0-waWet*0.4);
-let waTint=vec3<f32>(0.62,0.91,0.68);
+let waTint=mix(vec3<f32>(0.62,0.91,0.68),vec3<f32>(0.13,0.66,0.09),waHell);
 var waLight=vec3<f32>(0.0);
 var waFog=0.0;
 // Floor-hugging dust. Approximate the visible column by integrating an
@@ -142,9 +148,10 @@ let waFloorEnd=waGrade.w+waMist.x*clamp(waGrade.z+dot(waGrade.xy,waEnd.xz),0.0,1
 let waStartH=max(0.0,waEye.y-waFloor);
 let waEndH=max(0.0,waEye.y+waEnd.y-waFloorEnd);
 let waSlope=abs(waEndH-waStartH);
-// Give the bank a half-height of 41 cm, integrating both level
+// Give the bank a half-height of 41 cm (taller in a green hall), integrating both level
 // and sloping rays with the same extinction coefficient.
-let waFalloff=2.45;
+// In a green hall the black bank stands taller: a half-height of about 70 cm instead of 41.
+let waFalloff=mix(2.45,1.4,waHell);
 let waDelta=waFalloff*max(.001,waSlope);
 let waSpan=waRange*(1.0-exp2(-waDelta))/(.693147*waDelta);
 // Sample at two places along the sight line. The sample positions
@@ -157,7 +164,7 @@ let waFold=sin(dot(waFlow,vec2f(-1.9,2.63))+1.48*waCurl-waTime*.105);
 let waNearCurl=sin(dot(waNearFlow,vec2f(1.32,.71))+1.2*sin(waNearFlow.y*1.38+waTime*.062));
 let waThread=sin(dot(waFlow,vec2f(4.24,2.87))+2.18*waFold+waTime*.09);
 let waVeins=.70+.19*waCurl+.17*waNearCurl+.14*waFold+.10*waThread*(1.0-smoothstep(5.0,15.0,waRange));
-let waLow=waSpan*exp2(-waFalloff*min(waStartH,waEndH))*waVeins*(.47+.13*waMist.y+.1*waMist.z);
+let waLow=waSpan*exp2(-waFalloff*min(waStartH,waEndH))*waVeins*(.47+.13*waMist.y+.1*waMist.z)*(1.0+3.2*waHell);
 // The outer bank has the floor's gravel texture and UV frame. Wet
 // stone darkens before it takes a reflection. Let grains break the edge.
 var waCover=0.0;
@@ -253,14 +260,14 @@ if(waWater){
   let column=exp2(-2.8*dot(offAxis.xz,offAxis.xz)/radius2)*
     smoothstep(.0,.6,along)*smoothstep(-.5,.5,offAxis.y)*smoothstep(-.1,.65,reflected.y*along);
   let reflectance=waFresnel*(.019+.42*glow+2.24*column+17.0*spike*spike)+.00028;
-  let image=vec3f(.77,.92,1.0)*waLamp.w*waShade*reflectance*
+  let image=mix(vec3f(.77,.92,1.0),vec3f(.2,1.0,.34),waHell)*waLamp.w*waShade*reflectance*
     (1.0-smoothstep(49.0,196.0,waR2))/(1.0+.055*waR2);
   let bed=baseColor*waTint*waLamp.w*waShade*waDiffuse*.51;
   waLight=waLight+bed*(1.0-waCover)*(1.0-waCover)+image*waCover;
 }else{
   waLight=waLight+waLamp.w*waShade*(waRock*waDiffuse+vec3<f32>(waGlint*waAtt*1.75));
 }
-if(waR2<0.0144){waLight=waLight+vec3<f32>(1.12)*waLamp.w;}
+if(waR2<0.0144){waLight=waLight+mix(vec3<f32>(1.12),vec3<f32>(.34,1.0,.44),waHell)*waLamp.w;}
 }
 // Integrate the shaft between bulb and rail grade. The air stops at the
 // first visible surface. Even near-horizontal views see the foot of the
@@ -309,12 +316,17 @@ let waThrough=exp2(-waFar*(0.019+0.046*waSunken));
 let waPathNormal=smoothstep(.48,.94,waN.y);
 let waPool=smoothstep(.13,.82,max(waLight.g,waLight.r));
 let waFeature=abs(tsWearV.y-12.0)<.01 || (tsWearV.y>12.9 && tsWearV.y<13.9);
-let waExposure=select(mix(.29+.24*waPathNormal,.91,waPool),1.0,waFeature);
+// A green hall's walls take more of the spill: the room reads as green, not as pools on black.
+let waExposure=select(mix(.29+.24*waPathNormal+.04*waHell,.91,waPool),1.0,waFeature);
+// With the bed black, a dip of the lamps would leave nothing: a green hall's rock keeps an ember of the air's glow on it.
+let waEmber=waRock*vec3f(.004,.026,.004)*(waHell+10.0*waOmen)*(.35+.65*waMist.w)*(.45+.55*abs(waN.y));
 // Scatter in the floor layer independently of wall exposure. Preserve
 // the black water beneath thin mist and let lamps die on a power cut.
-let waMistLight=vec3f(.62,.77,.83)*(.139*waMist.w+.19*min(1.5,waBounce));
+// Underground soot in a green hall: extinction leaves the bed all but black, with a trace of the lamp above it in the wisps.
+let waMistLight=mix(vec3f(.62,.77,.83)*(.139*waMist.w+.19*min(1.5,waBounce)),
+  vec3f(.003,.004,.003)+vec3f(.003,.026,.008)*min(1.5,waBounce)*waMist.w,waHell);
 waFog=waFog*.66;
-var waView=select(waTint*waLight*waExposure,waLight,waWater)*waThrough+waTint*waFog+vec3f(.001,.0016,.00185)*(1.0-waThrough);
+var waView=(select(waTint*waLight*waExposure,waLight,waWater)+waEmber)*waThrough+waTint*waFog+mix(vec3f(.001,.0016,.00185)*(1.0-waThrough),(vec3f(.008,.06,.007)+vec3f(.03,.3,.028)*waOmen)*(.3+.7*waMist.w)*(1.0-exp2(-waFar*(.07+.05*waOmen))),waHell);
 if(material.caveBody.y>0.0){
   let shSkin=tsWearV.y>12.9 && tsWearV.y<13.9;
   let shFace=shSkin && tsWearV.y>13.1;
@@ -439,7 +451,7 @@ if(material.caveBody.y>0.0){
         let shFalloff=exp2(-length(shAt-shEye)*(.019+.046*waSunken));
         let shTint=mix(waTint,vec3f(.88,.89,.84),.44+.34*shPale);
         let shGlow=(.042*waMist.w+.22*min(1.22,shLight))*(.13+shPale*shPale*2.7)/(1.0+.27*shDepth);
-        let shSmoke=shTint*shGlow*shFalloff+waTint*waFog;
+        let shSmoke=shTint*shGlow*shFalloff*(1.0-.82*waHell)+waTint*waFog;
         waView=mix(waView,shSmoke,shVeil);
       }
     }
@@ -448,5 +460,53 @@ if(material.caveBody.y>0.0){
 let gearGlow=select(0.0,material.caveTurn.z,abs(tsWearV.y-12.0)<.01);
 // Let the reflected fill fall with the bulbs, including on Low.
 let waFillDim=mix(.55,1.0,clamp(waMist.w,0.0,1.0));
-caveHalo=caveHalo+mix(waView,waMistLight,waOpacity)*waFillDim+vec3f(1.0,.55,.14)*gearGlow;
+var waShown=mix(waView,waMistLight,waOpacity)*waFillDim+vec3f(1.0,.55,.14)*gearGlow;
+// What the torch keeps: all of it, but under the black bed of a green hall.
+var waVeil=1.0-.97*waHell*waOpacity;
+// A green mist stands in the air where the figure is and thickens as it comes near (`caveHell.z`, 0 to 1). Its density is a
+// thin even part (thick through a warning in the open mine, `caveHell.w`, before any figure is seen) plus a cloud about the figure that falls off as 1/(1+r*r/81), whose sum along the view ray is exact.
+let gmNear=material.caveHell.z;
+if(gmNear>0.0){
+  let gmDir=waRay/max(waFar,.001);
+  var gmSum=waFar*(.105+.18*material.caveHell.w);
+  if(material.caveBody.y>0.0){
+    let gmTo=material.caveBody.xyz-vec3f(0.0,2046.4,0.0)-waEye;
+    let gmAlong=dot(gmTo,gmDir);
+    let gmWide=sqrt(81.0+max(0.0,dot(gmTo,gmTo)-gmAlong*gmAlong));
+    gmSum=gmSum+.26*81.0/gmWide*(atan((waFar-gmAlong)/gmWide)+atan(gmAlong/gmWide));
+  }
+  let gmAt=waEye+waRay*.5;
+  let gmFold=.75+.48*sin(dot(gmAt.xz,vec2f(.57,-.36))+gmAt.y*.9-waTime*.11+1.3*sin(gmAt.x*.29+gmAt.z*.44+waTime*.07));
+  let gmKeep=exp2(-gmNear*gmSum*gmFold);
+  // Darken the rock independently of the light scattered in the air.
+  let gmBody=brineMist(gmAt*vec3f(.34,.75,.34)+vec3f(.08,-.04,.05)*waTime);
+  let gmGreen=vec3f(.006,.176,.014)*(.4+.6*gmNear)*(.48+.94*gmBody);
+  waShown=waShown*gmKeep*(1.0-.58*waHell)+gmGreen*(1.0-gmKeep);
+  waVeil=waVeil*(.28+.72*gmKeep);
+}
+// The black bank closes over the green mist. Shade the far walls by height,
+// and seal the roof even when the eye is only inches from it.
+var ckKeep=1.0;
+if(waHell>0.0){
+  let ckAt=waEye+waDir*min(waFar*.85,11.0);
+  let ckCurl=brineMist(ckAt*.42+vec3f(waTime*.09,waTime*.05,-waTime*.07));
+  let ckRoll=brineMist(ckAt*vec3f(.8,1.15,.8)+vec3f(-waTime*.21,ckCurl*2.3-waTime*.06,ckCurl*2.6+waTime*.13));
+  let ckBank=smoothstep(.18,.82,.35*ckCurl+.65*ckRoll);
+  let ckH=input.worldPos.y-waFloorEnd;
+  let ckLow=clamp(waOmen/max(.001,waHell),0.0,1.0);
+  let ckTop=mix(6.8,2.85,ckLow)-.85*ckBank;
+  let ckHeight=smoothstep(ckTop*.45,ckTop,ckH);
+  let ckUp=smoothstep(.23,.57,waDir.y);
+  // The roof lattice in geometry.ts carries grime and a secondary rust
+  // layer even where the rust amount is zero. Normals are smoothed at seams.
+  let ckRoof=abs(tsSurf.z-4.0)<.01 && abs(tsWearV.y-1.0)<.01;
+  let ckFigure=tsWearV.y>12.9 && tsWearV.y<13.9;
+  let ckCloud=select(select(max(ckUp,ckHeight),.15*ckUp,ckFigure),1.0,ckRoof);
+  ckKeep=1.0-smoothstep(.0,.5,waHell)*ckCloud;
+  waShown=waShown*ckKeep*(1.0-.32*waHell);
+}
+/* CAVE_SIGHT */
+// The torch is graded as the green hall is; what the air made is green already.
+caveVeil=ckKeep*waVeil*mix(vec3f(1.0),vec3f(.42,.92,.5),waHell);
+caveHalo=caveHalo*caveVeil+waShown;
 }

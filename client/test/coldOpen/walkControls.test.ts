@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MoveButton } from "@csarkosh/engine/sim/core";
 import { PRONE_MS, WalkControls } from "../../src/game/coldOpen/walkControls.js";
+import { TOUCH_STANCE_BOTTOM } from "../../src/game/coldOpen/walkView.js";
 import { fillBanks } from "../../src/game/coldOpen/roadFog.js";
 
 function forward(controls: WalkControls, final = false) {
@@ -23,6 +24,59 @@ describe("walking home", () => {
       controls.run(key,false);
       expect(forward(controls).buttons).toBe(0);
     }
+  });
+
+  it("sprints on the touch stick's double tap as Down Below does, and lets go when the stick rests", () => {
+    const c = new WalkControls();
+    const stick = (held: boolean, final = false) => {
+      const cmd = { seq:1, moveX:0, moveZ:1, yaw:0, pitch:0, buttons:held ? MoveButton.Sprint : 0 };
+      c.move(cmd, final, held);
+      return cmd;
+    };
+    expect(stick(false)).toMatchObject({ buttons:0, moveZ:.52 });
+    expect(stick(true).buttons & MoveButton.Sprint).toBeTruthy();
+    expect(c.running).toBe(true);
+    expect(stick(true).moveZ).toBe(.82);
+    expect(stick(true, true).moveZ).toBe(1);
+    expect(stick(false)).toMatchObject({ buttons:0, moveZ:.52 });
+    expect(c.running).toBe(false);
+    // Without the touch flag a sampler's sprint bit is still taken off (Shift is read from the key events).
+    expect(forward(c).buttons).toBe(0);
+  });
+
+  it("needs a fresh double tap after a pause, and a fresh one leaves a low stance", () => {
+    const c = new WalkControls();
+    const go = (held: boolean) => {
+      const cmd = { seq:1, moveX:0, moveZ:1, yaw:0, pitch:0, buttons:held ? MoveButton.Sprint : 0 };
+      c.move(cmd, false, held);
+      return cmd;
+    };
+    go(true);
+    c.cancel();
+    expect(go(true)).toMatchObject({ buttons:0, moveZ:.52 });
+    go(false);
+    expect(go(true).buttons & MoveButton.Sprint).toBeTruthy();
+    go(false);
+    c.posture("C",true,0);
+    c.posture("C",false,50);
+    expect(c.stance).toBe("crouch");
+    c.quickStealth = true;
+    expect(go(true).buttons & MoveButton.Sprint).toBeTruthy();
+    expect(c.stance).toBe("stand");
+    // Held on while ducking again, it does not sprint low or pull the player back up.
+    c.posture("C",true,100);
+    c.posture("C",false,150);
+    expect(c.stance).toBe("crouch");
+    expect(go(true)).toMatchObject({ buttons:0, moveZ:.41 });
+    expect(c.stance).toBe("crouch");
+  });
+
+  it("stands the touch stance button over the stick's 120 px base, which is 20 px up, and hides the engine's lamp button in the Ascent", async () => {
+    expect(TOUCH_STANCE_BOTTOM).toBeGreaterThanOrEqual(20 + 120);
+    const { readFileSync } = await import("node:fs");
+    const hud = readFileSync(new URL("../../src/hud.ts", import.meta.url), "utf8");
+    expect(hud).toMatch(/html\.ascent \.touch \.lamp[^{]*\{ display: none !important/);
+    expect(hud).toContain(".walk-hud .horn.tap.large { width: 52px; height: 52px; }");
   });
 
   it("cancels a pending tap, lowers on a hold and never sprints while low", () => {

@@ -27,6 +27,7 @@ import { checkInStep } from "./sim/inside/checkIn.js";
 import { townConstrain } from "./sim/town/solid.js";
 import { constrainSteps } from "./sim/town/steps/field.js";
 import { townStart } from "./sim/town/start.js";
+import { constrainCover } from "./game/solidBoxes.js";
 
 /** A player: what the engine moves, where it is in a car, where it is by the rooms that can be walked into (`sim/inside/rooms.ts`), and whether it holds the key to its room at the lodging (`sim/inside/checkIn.ts`). */
 export type Walker = Rider & { inside: Inside; order: Order; key: boolean };
@@ -104,6 +105,12 @@ export const WALK_RULES: Rules<WalkWorld, Walker> = {
     constrainByCars(world, pos, vel);
     constrainSteps(world.forest.seed, world.ground, pos, vel);
     townConstrain(world, pos, vel);
+    // The Ascent's cover is solid too (`game/coldOpen/cover.ts`; none anywhere else): the walls are held to again where it moved the hull.
+    if (constrainCover(pos, vel)) {
+      townConstrain(world, pos, vel);
+      // And the cover once more, where the walls moved the hull back toward a piece (a no-op where no night is planned).
+      constrainCover(pos, vel);
+    }
   },
   /** The cars' step, then each player's door, the key of a player found in their room at the lodging, and their needs. */
   hostStep: (world) => {

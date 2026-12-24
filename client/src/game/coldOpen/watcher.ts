@@ -50,16 +50,18 @@ export function watcher(make: RenderMakeLate, low: boolean, name="coldopen.watch
   return {
     mesh,bytes:positions.byteLength+normals.byteLength+indices.byteLength+uvs.byteLength,
     frame(m:Float32Array, at:number,
-      seconds:number, strength:number, focus:number, reveal:number) {
+      seconds:number, strength:number, focus:number, reveal:number, rest=0) {
       // Look down the shaft at its moving footprint until contact.
       const x=m[at+12]!, y=m[at+13]!, z=m[at+14]!;
       origin[0]=x; origin[1]=y; origin[2]=z;
       aim[0]=x+28*m[at+8]!;
       aim[1]=y+28*m[at+9]!;
       aim[2]=z+28*m[at+10]!;
+      // Free w of the aim: how far the Ascent's light has shut the eye (0 anywhere else).
+      aim[3]=rest;
       mood[0]=strength; mood[1]=focus; mood[2]=reveal; mood[3]=seconds;
       markMaterialUboDirty(material);
-      setMeshVisible(mesh,strength>0 && reveal>0);
+      setMeshVisible(mesh,strength>0 && reveal>0 && rest<1);
     },
   };
 }

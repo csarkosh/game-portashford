@@ -336,7 +336,8 @@ function lightOf(bright: number): string {
   return `rgb(${g}, ${g}, ${g})`;
 }
 
-function lookOf(s: ScareState, seed: number): ScareLook {
+/** One state as it is drawn: its look, its tear's bands and its static's pattern those of `seed` (a score's frames each have their own; the player's live state too). */
+export function lookOf(s: ScareState, seed: number): ScareLook {
   const bands = s.tear === true ? tearBands(seed) : null;
   const sounds: readonly ScareSound[] = s.sound === undefined ? [] : Array.isArray(s.sound) ? (s.sound as readonly ScareSound[]) : [s.sound as ScareSound];
   return Object.freeze({

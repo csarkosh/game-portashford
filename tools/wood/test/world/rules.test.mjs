@@ -50,7 +50,7 @@ const findings = (file, text) => {
   lines.forEach((l, k) => {
     const at = `${file}:${k + 1}: ${l.trim()}`;
     for (const m of l.matchAll(/\bMath\.(\w+)/g)) {
-      const ok = MATH_OK.includes(m[1]) || (file === "run.ts" && MATH_RUN.includes(m[1]));
+      const ok = MATH_OK.includes(m[1]) || ((file === "run.ts" || file === "step.ts") && MATH_RUN.includes(m[1]));
       if (!ok) out.push(`${at} (Math.${m[1]})`);
     }
     if (/\*\*/.test(l)) out.push(`${at} (**)`);

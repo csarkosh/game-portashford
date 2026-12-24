@@ -23,7 +23,7 @@
     "gate": "node tools/gate.mjs",
     "build:wood": "npm run build -w client -- --config vite.wood.config.ts",
     "preview:wood": "npm exec -w client -- vite preview --config vite.wood.config.ts",
-    "build:redhunt": "PORTASHTON_BASE=/redhunt/ npm run build:wood",
+    "build:redhunt": "PORTASHTON_BASE=/redhunt/ npm run build",
     "deploy:redhunt": "node tools/deploy/client.mjs --redhunt",
     "verify:redhunt": "node tools/deploy/verify.mjs --redhunt",
     "build:admin": "npm exec -w client -- vite build --config vite.admin.config.ts",

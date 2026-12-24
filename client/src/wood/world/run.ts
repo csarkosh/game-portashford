@@ -3,24 +3,19 @@ import type { Beat } from "../director.js";
 import type { Point } from "../region.js";
 import { actionAt, actionsFor, apply, doorsOf, end, goalOf, mended, newProgress, type Action, type Progress } from "./progress.js";
 import { makeWorld } from "./place.js";
-import { Pursuit, type Shadow, type Sexton } from "./pursuit.js";
+import { crowdStep, gripOf, Pursuit, type Shadow, type Sexton } from "./pursuit.js";
 import { segDist } from "./geom.js";
 import { dist } from "./rand.js";
 import type { World } from "./types.js";
-import { WORLD_GEN } from "./version.js";
-import { blocked, constrain, inChurch, onGround, route } from "./walk.js";
+import { BODY_R, MAX_DT, headingOf } from "./step.js";
+import { expedition, EXPEDITION_GEN } from "./expedition.js";
+import { blocked, cellAt, inChurch, onGround, route } from "./walk.js";
 
 export type RunSave = { gen: number; seed: number; progress: Progress; checkpoint: Point | null; bell?: BellRecord };
 export type RunInput = { forward: number; strafe: number; yaw: number; sprint: boolean; use: boolean };
 
-// The live hunt's walking and sprinting speeds (metres a second) and how long an action is held.
-const WALK_SPEED = 2.85;
-const SPRINT_SPEED = 5.6;
+// How long an action is held.
 const HOLD_TIME = 0.83;
-// The body's radius against walls, trunks and poles.
-const BODY_R = 0.29;
-// The longest step of time one tick takes; a longer one counts as this.
-const MAX_DT = 0.25;
 // A waypoint this near the player is behind them.
 const PASSED = 1;
 // A player this far from the leg they were led along has left the route.
@@ -87,7 +82,7 @@ function beatOk(b: unknown): b is Beat {
 // Whether a save is a whole one for this world: every field there, of its type, in its range, and the checkpoint on
 // the ground. Anything else is not repaired.
 function saveOk(world: World, save: unknown): boolean {
-  if (!isObject(save) || save.gen !== WORLD_GEN) return false;
+  if (!isObject(save) || save.gen !== world.gen) return false;
   if (!progressOk(world, save.progress)) return false;
   const c = save.checkpoint;
   if (c !== null) {
@@ -105,10 +100,12 @@ export class Run {
   readonly bell: Bell;
   progress: Progress;
   player: Point;
+  home = false;
   phase: "walk" | "caught" | "won" = "walk";
   cues: string[] = []; // drained by whoever draws and sounds the run
   partner: Point | null = null;
   line = ""; // the words of the last thing done
+  lines = 0; // how many times `line` has been set, so a repeat of the same words can be told from no change
   private checkpoint: Point | null;
   // The area whose splice started the hunt now running (-1 when no hunt of this player's own splice is running: it is
   // reset when that hunt clears and when a partner's beat is adopted), and the area mended before it.
@@ -117,14 +114,16 @@ export class Run {
   private focus = -1;
   private held: string | null = null; // the action being held, as a key
   private holding = 0;
+  get working():number {return Math.min(1,this.holding/HOLD_TIME)}
   private spent = false; // an action was just done: `use` must be released before the next
   private way: Way | null = null;
   private asks = 0;
   private heading = 0; // the way the player last moved, as a bearing from +z toward +x
   private pursuit: Pursuit;
+  private retry = 0;
 
   constructor(save: { seed: number } | RunSave, carry?: BellCarry, world?: World) {
-    this.world = world ?? makeWorld(save.seed);
+    this.world = world ?? ("gen" in save && save.gen === EXPEDITION_GEN ? expedition(save.seed) : makeWorld(save.seed));
     const kept = saveOk(this.world, save) ? (save as RunSave) : null;
     this.progress = kept ? copyProgress(kept.progress) : newProgress();
     this.checkpoint = kept?.checkpoint ? copyPoint(kept.checkpoint) : null;
@@ -134,6 +133,9 @@ export class Run {
   }
 
   // The shadows of the hunt now running, and its Sextons. Nothing of them is saved or shared.
+  get repairs(): number {
+    return spans(mended(this.world, this.progress));
+  }
   get crowd(): readonly Shadow[] {
     return this.pursuit.crowd;
   }
@@ -149,6 +151,11 @@ export class Run {
 
   get pulling(): Readonly<Shadow> | null {
     return this.pursuit.pulling;
+  }
+
+  // How far the grip has closed, 0 to 1.
+  get grip(): number {
+    return this.pursuit.pulling === null ? 0 : gripOf(this.pursuit.exposure);
   }
 
   // A hunt restored from a paired save that is still on starts its pursuers.
@@ -167,6 +174,25 @@ export class Run {
 
   get safe(): boolean {
     return inChurch(this.world, this.player);
+  }
+
+  // Commit the HUD to an objective until progress changes. Route bends and
+  // camera motion only affect the walker's internal navigation.
+  private pin: { key:string; point:Point } | undefined;
+  get destination(): Point {
+    const returning=this.bell.kind==="script" && this.bell.armed;
+    const key=(returning?"home":"work")+JSON.stringify(this.progress);
+    if(this.pin?.key!==key){
+      const point=returning ? this.world.tower :
+        this.plan(doorsOf(this.world,this.progress),false).at(-1) ?? this.world.tower;
+      this.pin={key,point};
+    }
+    return this.pin.point;
+  }
+
+  private get sheltered():boolean {
+    return this.world.gen===EXPEDITION_GEN && this.progress.stages[0]<end(this.world,0) &&
+      cellAt(this.world,this.player)?.area===0;
   }
 
   // The next waypoint toward the chosen objective: the church gate, then the tower, during a scripted hunt. The
@@ -247,16 +273,37 @@ export class Run {
     return best;
   }
 
-  tick(input: RunInput, dt: number): void {
+  // With `body`, the shell has moved the body already: the player is put there and no step is taken here.
+  tick(input: RunInput, dt: number, body?: Point): void {
     if (this.phase !== "walk" || !(dt > 0) || !Number.isFinite(dt)) return;
     if (dt > MAX_DT) dt = MAX_DT;
-    this.move(input, dt);
-    this.act(input, dt);
+    this.heading = headingOf(input, this.heading);
+    if (body) this.player = { x: body.x, z: body.z };
+    else this.move(input, dt);
+    this.act(this.pulling ? {...input, use:false} : input, dt);
     if (this.phase !== "walk") return;
+    const repairs = this.repairs;
+    if (!this.home && repairs === 3 && this.safe) {
+      const near = actionAt(this.world, this.progress, this.player);
+      if (near?.kind === "phone" && near.part === 2) {
+        this.home = true;
+        this.bell.silence();
+        this.pursuit.clear();
+      }
+    }
+    if (this.home) return;
+    // A splice above removes shelter on the very tick it succeeds.
+    if(this.sheltered){
+      if(this.bell.active || this.bell.warned || this.bell.hell>0 || this.bell.kind==="script"){
+        this.sound(this.bell.shelter(repairs));
+      }
+      return;
+    }
     const events = this.bell.tick(
       {
         dt,
-        repairs: spans(mended(this.world, this.progress)),
+        expedition: this.world.gen === EXPEDITION_GEN,
+        repairs,
         read: this.progress.read,
         safe: this.safe,
         partnerSafe: this.partner ? inChurch(this.world, this.partner) : null,
@@ -270,21 +317,16 @@ export class Run {
 
   // Each hunt draws from a stream of its own, so one that follows a capture is not the one before it.
   private begin(): void {
-    this.pursuit = new Pursuit(this.world, this.world.seed, this.bell.step);
+    this.pursuit = new Pursuit(this.world, this.world.seed, this.bell.step + 65537 * this.retry);
     this.pursuit.start(this.player, this.heading, spans(mended(this.world, this.progress)), doorsOf(this.world, this.progress));
   }
 
   private move(input: RunInput, dt: number): void {
-    const { forward, strafe, yaw } = input;
-    if (forward === 0 && strafe === 0) return;
-    this.heading = yaw + Math.atan2(strafe, forward);
-    const norm = Math.max(1, Math.sqrt(forward * forward + strafe * strafe));
-    const scale = (dt * (input.sprint ? SPRINT_SPEED : WALK_SPEED)) / norm;
-    const to = {
-      x: this.player.x + (strafe * Math.cos(yaw) + forward * Math.sin(yaw)) * scale,
-      z: this.player.z + (forward * Math.cos(yaw) - strafe * Math.sin(yaw)) * scale,
-    };
-    this.player = constrain(this.world, doorsOf(this.world, this.progress), to, this.player, BODY_R);
+    const hand = this.pursuit.pulling;
+    if (hand === null && input.forward === 0 && input.strafe === 0) return;
+    const doors = doorsOf(this.world, this.progress);
+    // A hand that holds drags the body toward its shadow before the body's own step.
+    this.player = crowdStep(this.world, doors, this.player, input, dt, hand && {at:hand,exposure:this.exposure}, this.crowd);
   }
 
   private act(input: RunInput, dt: number): void {
@@ -310,10 +352,12 @@ export class Run {
     const change = apply(this.world, this.progress, a);
     if (change.cue === "none") {
       this.line = change.words;
+      this.lines++;
       return;
     }
     this.cues.push(change.cue);
     this.line = change.words;
+    this.lines++;
     if (change.cue === "wrong") return;
     const was = this.progress.last;
     this.progress = copyProgress(change.progress);
@@ -321,8 +365,14 @@ export class Run {
       this.before = was;
       this.repair = a.area;
       this.checkpoint = copyPoint(a.at);
-      this.sound(this.bell.splice(spans(mended(this.world, this.progress))));
-    } else if (change.cue === "answer") {
+      const completed=spans(mended(this.world,this.progress));
+      this.pursuit.setRepairs(completed);
+      this.sound(this.bell.splice(completed));
+    } else if (a.kind === "phone" && this.checkpoint === null) {
+      // The phone lifted: from here a death wakes at the church, not back at the trailhead (the live game keeps every deed's place).
+      this.checkpoint = copyPoint(a.at);
+    }
+    if (change.cue === "answer") {
       this.phase = "won";
       this.bell.silence();
       this.pursuit.clear();
@@ -361,9 +411,12 @@ export class Run {
       const splice = actionsFor(world, progress).find((a) => a.kind === "splice" && a.area === this.repair);
       if (splice) checkpoint = copyPoint(splice.at);
     }
-    const save: RunSave = { gen: WORLD_GEN, seed: world.seed, progress, checkpoint };
+    const save: RunSave = { gen: world.gen, seed: world.seed, progress, checkpoint };
     if (this.bell.paired) save.bell = this.bell.record;
-    return new Run(save, this.bell.paired ? undefined : this.bell.carry, world);
+    const next = new Run(save, this.bell.paired ? undefined : this.bell.carry, world);
+    // Preserve every puzzle and trail on a retry, vary the encounter.
+    next.retry = this.retry + 1;
+    return next;
   }
 
   get save(): RunSave {
@@ -381,6 +434,7 @@ export class Run {
   shareProgress(remote: Progress): void {
     if (!progressOk(this.world, remote)) return;
     const mine = this.progress;
+    const before = this.repairs;
     const stages: [number, number, number] = [
       Math.max(mine.stages[0], remote.stages[0]),
       Math.max(mine.stages[1], remote.stages[1]),
@@ -394,6 +448,7 @@ export class Run {
       records: mine.records | remote.records,
       last: mine.last >= 0 ? mine.last : remote.last,
     };
+    if (this.repairs !== before) this.pursuit.setRepairs(this.repairs);
   }
 
   takeBeat(): Beat | null {
@@ -403,7 +458,7 @@ export class Run {
   // Takes a partner's beat. A wire shares progress first (`shareProgress`), then hands over beats: a beat does nothing
   // for a player who has not lifted the phone, as on the live hunt, and one that is not whole changes nothing.
   adopt(beat: Beat): void {
-    if (!this.progress.read || !beatOk(beat)) return;
+    if (!this.progress.read || !beatOk(beat) || this.sheltered) return;
     const step = this.bell.step,
       kind = this.bell.kind;
     const events = this.bell.adopt(beat);

@@ -175,7 +175,7 @@ it("same seed, same world", () => {
   for (const s of [0, 7, 19, 4294967295])
     expect(makeWorld(s)).toEqual(makeWorld(s));
   expect(makeWorld(-1).seed).toBe(4294967295);
-});
+}, 60000);
 
 const FIXED = new Map(),
   LAST = new Map();
@@ -200,13 +200,14 @@ it("every world is laid out without collisions", () => {
   for (const s of SEEDS) check(world(s), `seed ${s}`);
 }, 120000);
 
+// each of these two makes 501 worlds on its own plan: about 0.3 s a world on a loaded Mac, so about 150 s (the room is for that)
 it("the fixed placement is laid out without collisions", () => {
   for (const s of SEEDS) check(fixedW(s), `fallback seed ${s}`);
-}, 120000);
+}, 600000);
 
 it("the last resort is laid out without collisions", () => {
   for (const s of SEEDS) check(lastW(s), `last resort seed ${s}`);
-}, 120000);
+}, 600000);
 
 it("few worlds come from the fixed placement", () => {
   // the fixed placement puts the sites at 85, 105 and 130 m on bearings 0, 4 and 8 sixteenths (gaps of 4, 4 and 8)
@@ -233,8 +234,9 @@ it("the fixed placement and the last resort keep the every-world rules", () => {
       let edges = 0;
       for (const [, l] of adj) edges += l.length;
       expect(edges / 2 - adj.size + 1, `${name} seed ${s} loops`).toBeGreaterThanOrEqual(4);
-      // the fixed placement has all three shortcuts; the forced draw skips a site whose shortcut it cannot route, so
-      // only one is certain (measured: three in 447 of 501 seeds, two in 53, one in 1)
+      // the fixed placement has all three shortcuts; the forced draw skips a site whose shortcut it cannot route, so only
+      // one is certain (measured: three in 500 of 501 seeds, two in 1); the way home through an opened gate is the short
+      // one at every site all the same, which `walk.test.mjs` holds
       if (name === "fixed") expect(shortcutsOf(w), `fixed seed ${s} shortcuts`).toBe(3);
       else expect(shortcutsOf(w), `last resort seed ${s} shortcuts`).toBeGreaterThanOrEqual(1);
     }
@@ -297,18 +299,55 @@ it("no two fields of a world share a point", () => {
 // ---- the corridors ----
 
 const WORLDS = new Map();
-// what each cached world cost to make: networks built, and whether the last resort's forced draw was needed
+// what each cached world cost to make: networks built, layouts drawn again, where it was found, and whether the last
+// resort's forced draw was needed
 const BUILT = new Map();
 const world = (s) => {
   if (!WORLDS.has(s)) {
     WORLDS.set(s, makeWorld(s));
-    BUILT.set(s, { builds: lastWorld.builds, forced: lastWorld.forced });
+    BUILT.set(s, { builds: lastWorld.builds, forced: lastWorld.forced, phase: lastWorld.phase, chained: lastWorld.chained, redraws: lastWorld.redraws });
   }
   return WORLDS.get(s);
 };
 const entranceDist = (w, i) => d(w.areas[i].origin, w.tower);
 const band = (v) => ((x) => (x >= 75 && x <= 90 ? 0 : x >= 95 && x <= 115 ? 1 : x >= 120 && x <= 140 ? 2 : -1))(Math.round(v * 1e6) / 1e6);
 const bySite = (w, kind) => w.paths.filter((p) => p.kind === kind);
+// A shortcut may end on a braid or a link, which cuts it at that fork into two paths. The whole braids or links of a world:
+// the paths of one kind joined where only they and shortcuts meet (a link's clearing ends a half), each with its outer ends, its length and its theme.
+const wholes = (w, kind) => {
+  const of = w.paths.filter((p) => p.kind === kind);
+  const joint = (id) => {
+    const here = w.paths.filter((p) => p.from === id || p.to === id);
+    return w.junctions[id].kind !== "clearing" && here.filter((p) => p.kind === kind).length === 2 && here.every((p) => p.kind === kind || p.kind === "shortcut");
+  };
+  const used = new Set();
+  const out = [];
+  for (const p of of) {
+    if (used.has(p.id)) continue;
+    let pieces = [p];
+    used.add(p.id);
+    let ends = [p.from, p.to];
+    for (let side = 0; side < 2; side++)
+      for (;;) {
+        const at = ends[side];
+        if (!joint(at)) break;
+        const next = of.find((q) => !used.has(q.id) && (q.from === at || q.to === at));
+        if (!next) break;
+        used.add(next.id);
+        pieces.push(next);
+        ends[side] = next.from === at ? next.to : next.from;
+      }
+    out.push({
+      pieces,
+      from: ends[0],
+      to: ends[1],
+      site: p.site,
+      theme: p.theme,
+      length: pieces.reduce((a, q) => a + q.length, 0),
+    });
+  }
+  return out;
+};
 const chain = (w, i) => w.paths.filter((p) => p.kind === "main" && p.site === i);
 const chainLine = (w, i) => {
   const out = [];
@@ -507,15 +546,15 @@ it("the paths interweave", () => {
   for (const s of SEEDS) {
     const w = world(s);
     const say = (m) => `seed ${s}: ${m}`;
-    const braids = bySite(w, "braid").length ? w.paths.filter((p) => p.kind === "braid") : [];
+    const braids = wholes(w, "braid");
     const links = w.paths.filter((p) => p.kind === "link");
+    const clearings = w.junctions.filter((j) => j.kind === "clearing");
     const spurs = w.paths.filter((p) => p.kind === "spur");
     if (braids.length >= 2) twoBraids++;
     if (braids.length >= 1) oneBraid++;
     for (let i = 0; i < 3; i++) expect(braids.filter((p) => p.site === i).length, say("braids on a main path")).toBeLessThanOrEqual(2);
-    expect(links.length % 2, say("links come in halves")).toBe(0);
-    expect(links.length / 2, say("links")).toBeGreaterThanOrEqual(3);
-    expect(links.length / 2, say("links")).toBeLessThanOrEqual(6);
+    expect(clearings.length, say("links")).toBeGreaterThanOrEqual(3);
+    expect(clearings.length, say("links")).toBeLessThanOrEqual(6);
     expect(spurs.length, say("spurs")).toBeLessThanOrEqual(2);
     for (const b of braids) {
       const jf = w.junctions[b.from],
@@ -548,7 +587,7 @@ it("the paths interweave", () => {
     for (const j of w.junctions)
       expect(w.paths.some((p) => p.from === j.id || p.to === j.id), say(`junction ${j.id} ${j.kind}`)).toBe(true);
     for (let i = 0; i < 3; i++)
-      expect(w.junctions.filter((j) => j.kind === "fork" && chain(w, i).some((p) => p.to === j.id)).length, say("a fork on every main path")).toBeGreaterThanOrEqual(1);
+      expect(w.junctions.filter((j) => (j.kind === "fork" || j.kind === "cross") && chain(w, i).some((p) => p.to === j.id)).length, say("a fork on every main path")).toBeGreaterThanOrEqual(1);
     // loops: edges - nodes + 1, the glade counted once
     const { adj } = graph(w);
     let edges = 0;
@@ -568,7 +607,7 @@ const linksOf = (w) =>
   w.junctions
     .filter((j) => j.kind === "clearing")
     .map((c) => {
-      const halves = w.paths.filter((p) => p.kind === "link" && (p.from === c.id || p.to === c.id));
+      const halves = wholes(w, "link").filter((h) => h.from === c.id || h.to === c.id);
       const ends = halves.map((h) => (h.from === c.id ? h.to : h.from));
       return { c, halves, ends, sites: ends.map((e) => attachSite(w, e)) };
     });
@@ -633,7 +672,9 @@ it("links cross the woods at different depths", () => {
   }
   console.log("worlds with the far pair linked too:", farPair, "of", SEEDS.length, "; four or more links:", four, "; depth spread >= 25 m:", spread);
   expect(spread / SEEDS.length).toBeGreaterThanOrEqual(0.8);
-  expect(four / SEEDS.length, "four or more links").toBeGreaterThanOrEqual(0.25);
+  // The floor stood at 0.25 before the shortcut rule. Measured now: 24.4% over seeds 0..499 and 4294967295. The shortcuts are laid last, and worlds are
+  // rebuilt until every shortcut pays, so the floor is 0.2.
+  expect(four / SEEDS.length, "four or more links").toBeGreaterThanOrEqual(0.2);
   winding.sort((a, b) => a - b);
   const med = winding[Math.floor(winding.length / 2)];
   console.log("median link length over chord:", med.toFixed(3));
@@ -770,8 +811,14 @@ it("a shortcut path leads home", () => {
       const p = sc[0];
       expect(d(p.line[0], shortcutAt(a)), `seed ${s} shortcut start`).toBeLessThan(1e-9);
       expect(w.junctions[p.from].kind).toBe("shortcut");
-      expect(w.junctions[p.to].kind).toBe("fork");
-      expect(chain(w, i).some((m) => m.line.some((q) => d(q, p.line[p.line.length - 1]) < 1e-9)), `seed ${s} ends on its main path`).toBe(true);
+      // the fork it ends at becomes a cross when a spur later leaves the path from the other side
+      expect(["fork", "cross"]).toContain(w.junctions[p.to].kind);
+      // it ends on a path of the network: a main, a braid or a link, never a spur, the road or another shortcut
+      const end = p.line[p.line.length - 1];
+      expect(
+        w.paths.some((m) => ["main", "braid", "link"].includes(m.kind) && m.line.some((q) => d(q, end) < 1e-9)),
+        `seed ${s} ends on a path`,
+      ).toBe(true);
       for (const q of sampleLine(p.line, 0.5))
         for (const o of w.areas) expect(inside(o, q), `seed ${s} shortcut in a cell`).toBe(false);
     });
@@ -951,7 +998,7 @@ it("worlds differ from above", () => {
     const sig = [
       w.areas.map(bearing).join("."),
       `near${order[0]}far${order[2]}`,
-      `b${bySite(w, "braid").length}l${bySite(w, "link").length / 2}s${bySite(w, "spur").length}x${w.junctions.filter((j) => j.kind === "cross").length}`,
+      `b${wholes(w, "braid").length}l${w.junctions.filter((j) => j.kind === "clearing").length}s${bySite(w, "spur").length}x${w.junctions.filter((j) => j.kind === "cross").length}`,
       pairs,
     ].join("|");
     expect(sig, `seeds ${s - 1} and ${s} alike`).not.toBe(last);
@@ -1007,8 +1054,10 @@ it("a shortcut leaves its site's wall", () => {
 }, 120000);
 
 // What a world costs to build is the generator's own measure of whether its search does its work: one build out of
-// or two is the usual world. Measured over these seeds: median 2, most 25 (a world whose drawn placements all fail
-// goes to the fixed placement after 24 builds); each pinned a quarter above, the most rounded up.
+// or two is the usual world. A world is also built again until its shortcuts are the short way home at every site, and
+// a site whose layout cannot pay is drawn again, so the usual world takes a few more. Measured over these seeds: median
+// 8, most 78 (seeds 1..3000 and the largest seed: median 8, p99 55, most 78); the limits are the median and the most
+// rounded up a quarter above. A world whose drawn placements all fail goes to the fixed placement after 60 builds.
 it("a world builds for cause", () => {
   const builds = [];
   for (const s of SEEDS) {
@@ -1018,29 +1067,41 @@ it("a world builds for cause", () => {
   }
   builds.sort((a, b) => a - b);
   console.log("builds per world: median", builds[Math.floor(builds.length / 2)], "most", builds[builds.length - 1]);
-  expect(builds[Math.floor(builds.length / 2)]).toBeLessThanOrEqual(2.5);
-  expect(builds[builds.length - 1]).toBeLessThanOrEqual(31);
+  expect(builds[Math.floor(builds.length / 2)]).toBeLessThanOrEqual(10);
+  expect(builds[builds.length - 1]).toBeLessThanOrEqual(100);
+}, 300000);
+
+// A world is found on the placements drawn for it almost always: 3 of these 501 seeds (0.8% of 3000 seeds) go on to the
+// ladder of fixed placements, none to the last resort or to another seed of the chain. At most 2%.
+it("few worlds leave the drawn placements", () => {
+  let left = 0;
+  for (const s of SEEDS) {
+    world(s);
+    if (BUILT.get(s).phase !== "drawn" || BUILT.get(s).chained > 0) left++;
+  }
+  console.log("worlds that left the drawn placements:", left, "of", SEEDS.length);
+  expect(left).toBeLessThanOrEqual(Math.floor(SEEDS.length * 0.02));
 }, 300000);
 
 it("the generator is pinned", () => {
   // WORLD_GEN rises when these move.
-  expect(worldDigest(world(1))).toBe("8f3013ed06932aea");
-  expect(worldDigest(world(7))).toBe("bd5a940db9ee4d57");
-  expect(worldDigest(world(19))).toBe("ea6f7b035046b188");
+  expect(worldDigest(world(1))).toBe("58a7f685dfc24dc8");
+  expect(worldDigest(world(7))).toBe("a01571c1139b941d");
+  expect(worldDigest(world(19))).toBe("6be539b2e804cce3");
   // the fixed placement
-  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("ac447388022e270c");
+  expect(worldDigest(makeWorldWith(FIXED_SEED, 0))).toBe("66d0c945790d231a");
 }, 120000);
 
 it("every world, the fixed placement and the forced draw are pinned", () => {
-  expect(WORLD_GEN).toBe(1);
+  expect(WORLD_GEN).toBe(2);
   // one digest over the 501 cached worlds, in seed order
   const all = createHash("sha256");
   for (const s of SEEDS) all.update(`${s}:${worldDigest(world(s))};`);
-  expect(all.digest("hex").slice(0, 16)).toBe("2adcfcfa328e9d60");
+  expect(all.digest("hex").slice(0, 16)).toBe("6cf093526831533f");
   for (const [s, fixed, forced] of [
-    [1, "352093283ce51f00", "3f9e3462fc3e3843"],
-    [7, "f4c41bc9d51f353d", "ed200c33e7cfca43"],
-    [19, "ca6581aba0db2807", "a95b662089cf8204"],
+    [1, "df81d7be1f06152a", "1cab1fbfc76e306d"],
+    [7, "57a60e9698615dd6", "b0178236ae5085a5"],
+    [19, "49728aacd12be41c", "b20783517031766c"],
   ]) {
     expect(worldDigest(fixedW(s)), `fixed placement seed ${s}`).toBe(fixed);
     expect(worldDigest(lastW(s)), `forced draw seed ${s}`).toBe(forced);

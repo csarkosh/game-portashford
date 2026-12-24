@@ -71,6 +71,7 @@ import { beaconPlugin, type BeaconHeld } from "../beacon/beaconPlugin.js";
 import { dockFor } from "./dock.js";
 import { harbourMesh } from "./harbour.js";
 import { shelterLight } from "./shelterLight.js";
+import { shelterMotes } from "./shelterMotes.js";
 import { roadFog } from "./roadFog.js";
 import type { RoutePoint } from "./passage.js";
 import { windowMist } from "./windowMist.js";
@@ -88,6 +89,8 @@ export type TownPart = RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPar
 /** The meshes' names: no file outside the cold open's names them (a test holds it). The creature's root segment is `COLD_CREATURE_MESH`, the rest it followed by a dot and the segment's name. */
 export const COLD_CREATURE_MESH = "coldopen.creature";
 export const COLD_GLOW_MESH = "coldopen.glow";
+/** The Ascent's pair ground's second creature: its segments are the creature's names with this after the mesh's name, and its glow the glow's. */
+export const COLD_TWIN_SUFFIX = ".twin";
 /** The smoke's meshes: this and `.streams`, and this and `.pool`. */
 export const COLD_SMOKE_MESH = "coldopen.smoke";
 /** The beam over home. */
@@ -130,6 +133,8 @@ export function placeMesh(mesh: Mesh, at: Placed): void {
   mesh.rotationQuaternion.w = q[3];
 }
 
+/** An eye nowhere near anything: the cover is made with every ground hidden. */
+const FAR = { x: 1e9, z: 1e9 };
 type Companion = { frame(x: number, z: number, shown: boolean): void; dispose(): void };
 
 /** `inner` (the town's part) with the creature, its glow and the beam added, placed each frame from `stage`, and the camera on the stage's sweep while it has one. */
@@ -137,6 +142,11 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
   weather?: {
     seaFog?:typeof import("../../ascent/fog.js").seaFog;
     partner?: (make: RenderMakeLate) => Companion;
+    memories?: typeof import("../../ascent/memoryParts.js").memories;
+    /** The Ascent's cover: the maker, the town's solid material it draws in, and the pieces the walk dealt. */
+    cover?: typeof import("../../ascent/coverParts.js").cover;
+    solids?: () => import("../town/railParts.js").RailDraw | undefined;
+    pieces?: () => readonly import("./cover.js").Cover[] | undefined;
     rain: number;
     street: () => StreetLights | undefined;
     fogRoute: () => RoutePoint[] | undefined;
@@ -145,9 +155,12 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
     const town = inner(host);
     const made: Mesh[] = [];
     let friend: Companion | undefined;
+    let memories: ReturnType<typeof import("../../ascent/memoryParts.js").memories> | undefined;
+    let cover: ReturnType<typeof import("../../ascent/coverParts.js").cover> | undefined;
     const water = { x:0, z:0, time:0, rain:Math.min(1,(weather?.rain ?? 0)/.45) };
     let surface: ReturnType<typeof harbourMesh> = null;
     let shelters: ReturnType<typeof shelterLight> | null = null;
+    let motes: ReturnType<typeof shelterMotes> | null = null;
     let mist:ReturnType<typeof import("../../ascent/fog.js").seaFog>|undefined;
     let banks: ReturnType<typeof roadFog> = null;
     let shafts: ReturnType<typeof windowMist> = null;
@@ -155,6 +168,14 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
     /** The creature's segments, the root first, and where the pose puts them (written in place each frame). */
     const body: Mesh[] = [];
     const places: SegmentPlace[] = [];
+    /** The Ascent's second creature (a pair ground's): its segments, their places, its glow, and what is shown of them. Made only for the Ascent (`weather.cover`), with the first, behind the loading screen. */
+    const twin: Mesh[] = [];
+    const places2: SegmentPlace[] = [];
+    let card2: Mesh | null = null;
+    let twinShown = false;
+    let twinOpacity = -1;
+    let card2Shown = false;
+    let card2Opacity = -1;
     /**
      * The smoke's streams and pool, and their positions (written in place: the streams each frame, the pool where the figure stands somewhere
      * new); where and at which visit the pool was last laid; the clock and the pool's radius as its materials were last written; the drawn ground.
@@ -257,6 +278,25 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
       host.uploads.count("geometry", m.positions.byteLength + m.normals.byteLength + m.colors.byteLength + m.indices.byteLength, 4);
       host.uploads.made();
     };
+    /** The second creature at `fade`, every segment together (as `fadeFigure` does the first's); whether it is to be drawn. */
+    const fadeTwin = (fade: number): boolean => {
+      if (fade <= 0) return false;
+      if (!figureFades) return fade >= 0.5;
+      if (fade === twinOpacity) return true;
+      try {
+        for (const mesh of twin) {
+          const order = fade < 1 ? BODY_FADED_ORDER : DRAW_ORDER.bodies;
+          if (mesh.renderOrder !== order) mesh.renderOrder = order;
+          setMeshOpacity(mesh, fade);
+        }
+        twinOpacity = fade;
+        return true;
+      } catch (e) {
+        figureFades = false;
+        console.warn("the cold open's second figure cannot be faded; it is shown whole from half its fade", e);
+        return fade >= 0.5;
+      }
+    };
     const glowing = (make: RenderMakeLate, name: string, g: ReturnType<typeof localCard>, gain: number): Mesh => {
       const mesh = createMeshFromData(make.engine, name, g.positions, g.normals, g.indices, undefined, undefined, undefined, g.colors);
       const light = createPbrMaterial({
@@ -309,10 +349,13 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         const route=weather?.fogRoute();
         const warmth=lights?.warmth ?? 0;
         shafts?.frame(pose,water.time,lights,reveal*(1-.85*warmth),route);
-        shelters?.frame(lights?.lamps,lights?.time ?? 0,reveal,warmth);
+        shelters?.frame(lights?.lamps,lights?.time ?? 0,reveal,warmth,lights?.ink ?? 0);
+        motes?.frame(lights?.lamps,pose,lights?.time ?? 0,reveal);
         const integrated=mist?.frame(pose,route,lights,reveal);
         banks?.frame(pose,integrated?undefined:route,lights?.time ?? 0,reveal,warmth,lights?.branch,lights?.wall);
         friend?.frame(pose.x,pose.z,!!route && reveal > .5);
+        memories?.frame(lights?.scenes,lights?.time ?? 0,reveal,pose);
+        cover?.frame(weather?.pieces?.(),pose);
         return own;
       },
 
@@ -341,6 +384,23 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         figure.length = 0;
         figure.push(...body);
         bodyCount = body.length;
+        // The Ascent's second creature (a pair ground's): the same segments on the same skin, made now so nothing is made when it appears.
+        twin.length = 0;
+        places2.length = 0;
+        if (weather?.cover !== undefined) {
+          creatureSkeleton().segments.forEach((seg) => {
+            const c = seg.geometry;
+            const mesh = createMeshFromData(make.engine, `${COLD_CREATURE_MESH}${COLD_TWIN_SUFFIX}.${seg.name}`, c.positions, c.normals, c.indices, undefined, undefined, undefined, c.colors);
+            mesh.material = skin;
+            mesh.renderOrder = DRAW_ORDER.bodies;
+            mesh.sortOrigin = FIGURE_SORT;
+            setMeshVisible(mesh, false);
+            addToScene(make.scene, mesh);
+            twin.push(mesh);
+            made.push(mesh);
+            count(c);
+          });
+        }
 
         // The smear's copies, three of each segment on the body's material, under 1 from now on and hidden until a part shakes.
         const segs = creatureSkeleton().segments;
@@ -429,6 +489,14 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         pool = smoky(`${COLD_SMOKE_MESH}.pool`, poolGeometry(), poolPos, "pool");
         const ground = townGround(host.forest.seed);
         drawnGround = (x, z) => groundAt(ground, x, z);
+        // The Ascent's memories: made with the figure, their files loaded behind the loading screen.
+        memories = weather?.memories?.(make, host, drawnGround);
+        // The Ascent's cover: laid now, behind the loading screen, in the town's own material (its part has made it, above); a frame only shows or hides.
+        const solid = weather?.solids?.();
+        if (solid !== undefined && weather?.cover !== undefined) {
+          cover = weather.cover(solid, host, ground);
+          cover.frame(weather.pieces?.(), FAR);
+        }
 
         // The beam over home, made now with the figure (so its pipeline is built under the cover) and hidden until the stage brings it in.
         const home = homeFor(host.forest.seed);
@@ -440,11 +508,14 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
           const low = host.tier === "low";
           surface = harbourMesh(make, water, low);
           const windows=redWindowLights(seed,COLD_WINDOWS,sceneRedFor(seed).keep,home?.building);
-          shafts = windowMist(make,windows,low,drawnGround);
+          // The Ascent's mist is made first: the crossing's beam, drawn over it, reads the mist's atlas to fade where the mist stands in front.
           mist=weather.seaFog?.(make,low,drawnGround,windows,ground.plan.buildings);
-          shelters = shelterLight(make,drawnGround);
+          shafts = windowMist(make,windows,low,drawnGround,mist ? {atlas:mist.atlas} : undefined);
+          shelters = shelterLight(make,drawnGround,mist ? {atlas:mist.atlas} : undefined);
+          // The Ascent's motes: one set of cards for every lantern, made here behind the loading screen.
+          motes = mist ? shelterMotes(make,drawnGround,low) : null;
           banks = roadFog(make,drawnGround);
-          for (const draw of [surface,shafts,shafts?.globe,...(shafts?.distant ?? []),shelters,banks,mist]) {
+          for (const draw of [surface,shafts,shafts?.ink,shafts?.globe,...(shafts?.distant ?? []),shelters,shelters?.volume,motes,banks,mist]) {
             if (!draw) continue;
             made.push(draw.mesh);
             addToScene(make.scene,draw.mesh);
@@ -487,6 +558,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         card.renderOrder = CARD_ORDER;
         card.sortOrigin = FIGURE_SORT;
         setMeshVisible(card, false);
+        card2 = null;
+        if (twin.length > 0) {
+          card2 = glowing(make, COLD_GLOW_MESH + COLD_TWIN_SUFFIX, localCard(CARD, TINTS[COLD_GLOW.tint], COLD_GLOW.glow), CARD.brightness * Math.max(1, COLD_GLOW.glow));
+          card2.renderOrder = CARD_ORDER;
+          card2.sortOrigin = FIGURE_SORT;
+          setMeshVisible(card2, false);
+        }
+        twinShown = card2Shown = false;
+        twinOpacity = card2Opacity = -1;
 
         creatureShown = false;
         cardShown = false;
@@ -613,6 +693,44 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
           // The pool with them once it is laid where the figure stands.
           if (pool !== null) poolShown = show(pool, want && c !== null && c.x === laid.x && c.z === laid.z && (stage.smoke?.visit ?? 1) === laid.n, poolShown);
         }
+        // The second creature: posed as the first (the same joints at rest or shaking: one model, one look), placed where its own body stands.
+        const c2 = stage.creature2 ?? null;
+        if (twin.length > 0) {
+          if (c2 !== null) {
+            posePlaces(creatureSkeleton(), stage.joints ?? null, c2, stage.eye, places2, shake?.head ?? null);
+            for (let i = 0; i < twin.length; i++) {
+              const mesh = twin[i] as Mesh;
+              const p = places2[i] as SegmentPlace;
+              mesh.position.set(p.x, p.y, p.z);
+              mesh.rotationQuaternion.x = p.qx;
+              mesh.rotationQuaternion.y = p.qy;
+              mesh.rotationQuaternion.z = p.qz;
+              mesh.rotationQuaternion.w = p.qw;
+            }
+          }
+          const want2 = c2 !== null && fadeTwin(stage.fade2 ?? 0);
+          if (want2 !== twinShown) for (const mesh of twin) setMeshVisible(mesh, want2);
+          twinShown = want2;
+          const g2 = stage.card2 ?? null;
+          if (card2 !== null) {
+            const on = c2 !== null && g2 !== null && g2.alpha > 0;
+            if (on) {
+              placeMesh(card2, g2);
+              if (card2.scaling.x !== g2.scale) card2.scaling.set(g2.scale, g2.scale, 1);
+              const alpha = g2.alpha * g2.light;
+              if (fades && alpha !== card2Opacity) {
+                try {
+                  setMeshOpacity(card2, alpha);
+                  card2Opacity = alpha;
+                } catch (e) {
+                  fades = false;
+                  console.warn("the cold open's glow cannot be faded; it is shown whole", e);
+                }
+              }
+            }
+            card2Shown = show(card2, on, card2Shown);
+          }
+        }
         const g = stage.card;
         if (card !== null) {
           const want = c !== null && g !== null && g.alpha > 0;
@@ -637,8 +755,15 @@ export function creaturePartsWith(inner: TownPart, stage: Readonly<Stage>,
         mist=undefined;
         friend?.dispose();
         friend = undefined;
-        surface = shafts = shelters = banks = null;
+        memories?.dispose();
+        memories = undefined;
+        cover?.dispose();
+        cover = undefined;
+        surface = shafts = shelters = motes = banks = null;
         body.length = 0;
+        twin.length = 0;
+        places2.length = 0;
+        card2 = null;
         streams = null;
         pool = null;
         figure.length = 0;

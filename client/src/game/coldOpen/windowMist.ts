@@ -1,9 +1,12 @@
-import { createMeshFromData, createPbrMaterial, markMaterialUboDirty, setMeshVisible, setThinInstanceCount, setThinInstances, type MaterialPlugin } from "@babylonjs/lite";
+import { createMeshFromData, createPbrMaterial, markMaterialUboDirty, setMeshVisible, setThinInstanceCount, setThinInstances, type MaterialPlugin, type PluginTextureBinding } from "@babylonjs/lite";
 import { FRAME_BLOCK, FRAME_PROJECTION_NAME } from "@csarkosh/engine/game/lite/frameBlock";
 import type { AirLight } from "@csarkosh/engine/game/airLights";
 import type { RenderMakeLate } from "@csarkosh/engine/game/lite/renderGame";
 import { SEE_THROUGH_ORDER } from "@csarkosh/engine/game/lite/drawOrder";
 import source from "./shaders/windowMist.wgsl?raw";
+import inkSource from "./shaders/windowMistInk.wgsl?raw";
+import frontSource from "./shaders/windowMistFront.wgsl?raw";
+import frontDefs from "./shaders/windowMistFrontDefs.wgsl?raw";
 import type { StreetLights, Watch } from "../town/watchLights.js";
 import { along, project, type RoutePoint } from "./passage.js";
 import { watcher } from "./watcher.js";
@@ -35,9 +38,18 @@ export function sideStreetEyes(route: RoutePoint[], ground: (x:number,z:number)=
   return eyes;
 }
 
+/** How much of the mist's floor a new kind's beam keeps at a flat distance `d` from its origin: 1 within 30 m, 0 from 45 m. */
+export const seeNear = (d: number): number => Math.max(0, Math.min(1, (45 - d) / 15));
+
 // Shear along the outward normal, leaving the pane vertical at the source.
 export const WINDOW_DROP = Math.tan(7*Math.PI/180);
 const volume = source.replaceAll("__PROJ__",FRAME_BLOCK+"."+FRAME_PROJECTION_NAME);
+// The Ascent's crossing beam is one even volume: no march, the chord through the hull is the whole density (`windowMistInk.wgsl`).
+export const RIGID_VOLUME = volume.replace("const wmSteps=select(6,24,wmFilm);","const wmSteps=0;");
+
+/** The Ascent's inked light. `rigid` is the crossing's own hull (an even volume, drawn after the mist); `ink` is the flag the walk raises (0 or 1); `atlas` is the mist's integral, so the beam can be faded by the mist in front of it. */
+export type MistAtlas = { integral: PluginTextureBinding["texture"]; lookup: PluginTextureBinding["texture"]; width: number; height: number };
+export type InkOptions = { rigid: boolean; ink: () => number; atlas?: MistAtlas; over?: boolean; see?: () => number };
 // The original hull widens along local +Z. On the crossing its slices
 // run parallel to the road. Put the z=28 slice on the pavement so the
 // last four units can extend into a sloping street without a hard seam.
@@ -63,11 +75,12 @@ export function placeCrossing(m: Float32Array, at: number, c: NonNullable<Street
   ], at);
 }
 
-export function windowMistPlugin(make: RenderMakeLate, time: () => number, crossing: () => number, reveal: () => number, film=false): MaterialPlugin {
+export function windowMistPlugin(make: RenderMakeLate, time: () => number, crossing: () => number, reveal: () => number, film=false, rest: () => number = () => 0, inked?: InkOptions): MaterialPlugin {
+  const atlas=inked?.atlas;
   return {
     name:"ColdWindowMist", priority:200,
     getUniformBlocks: () => [make.shared],
-    getUniforms: () => ({ ubo:[{ name:"windowTime", type:"f32" },{ name:"crossLight", type:"f32" },{ name:"streetReveal", type:"f32" }] }),
+    getUniforms: () => ({ ubo:[{ name:"windowTime", type:"f32" },{ name:"crossLight", type:"f32" },{ name:"streetReveal", type:"f32" },{ name:"windowRest", type:"f32" },...(inked ? [{ name:"windowInk", type:"f32" as const },{ name:"windowSee", type:"f32" as const }] : [])] }),
     writeUbo(data, offsets) {
       const at = offsets.get("windowTime");
       if (at !== undefined) data[at/4] = time();
@@ -75,9 +88,19 @@ export function windowMistPlugin(make: RenderMakeLate, time: () => number, cross
       if (strength !== undefined) data[strength/4] = crossing();
       const opacity = offsets.get("streetReveal");
       if (opacity !== undefined) data[opacity/4] = reveal();
+      const calm = offsets.get("windowRest");
+      if (calm !== undefined) data[calm/4] = rest();
+      const flag = offsets.get("windowInk");
+      if (flag !== undefined && inked) data[flag/4] = inked.ink();
+      const see = offsets.get("windowSee");
+      if (see !== undefined && inked) data[see/4] = inked.see?.() ?? 0;
     },
-    getSamplers: () => [{ texture:"windowDepth", sampleType:"unfilterable-float" as const }],
-    bindTextures(out) { out.push({ texture:make.behind!.depth(), sampler:false }); },
+    getSamplers: () => [{ texture:"windowDepth", sampleType:"unfilterable-float" as const },
+      ...(atlas ? [{ texture:"mistIntegral" },{ texture:"mistLookup", sampler:"mistLinear" }] : [])],
+    bindTextures(out) {
+      out.push({ texture:make.behind!.depth(), sampler:false });
+      if (atlas) out.push({ texture:atlas.integral, sampler:false },{ texture:atlas.lookup });
+    },
     getVaryings: () => [{ name:"vShaft", type:"vec4<f32>" },{ name:"vShaftEye", type:"vec4<f32>" },{ name:"vToSource", type:"vec3<f32>" }],
     getCustomCode: stage => stage === "vertex" ? {
       CUSTOM_VERTEX_MAIN_END: `
@@ -107,28 +130,32 @@ export function windowMistPlugin(make: RenderMakeLate, time: () => number, cross
         }
         out.vToSource=-wmEye;
         out.vShaft=vec4<f32>(wmPoint,select(wmGain,select(1.0,0.56*wmFade,wmSide),wmCross));
-        out.vShaftEye=vec4<f32>(dot(wmPlane,wmRight)/dot(wmRight,wmRight),dot(wmPlane,wmUp)/dot(wmUp,wmUp),wmZ,select(0.0,select(1.0,2.0,wmSide),wmCross));`,
+        out.vShaftEye=vec4<f32>(dot(wmPlane,wmRight)/dot(wmRight,wmRight),dot(wmPlane,wmUp)/dot(wmUp,wmUp),wmZ,select(0.0,select(1.0,2.0,wmSide),wmCross));`+(inked?.rigid ? `
+        // The rigid beam's full width at its footprint, in metres.
+        out.vShaft.w=length(wmRight)*8.0;` : ""),
     } : {
-      CUSTOM_FRAGMENT_BEFORE_LIGHTS:"const wmFilm="+film+";\n"+volume,
-      CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION:"color=vec3<f32>(1.3,0.006,0.002);",
+      ...(atlas ? { CUSTOM_FRAGMENT_DEFINITIONS:frontDefs.replaceAll("__WIDTH__",String(atlas.width)).replaceAll("__HEIGHT__",String(atlas.height)) } : {}),
+      CUSTOM_FRAGMENT_BEFORE_LIGHTS:"const wmFilm="+film+";\n"+(inked?.rigid ? RIGID_VOLUME : volume)
+        +(inked ? "const wmRigid="+inked.rigid+";\nconst wmMistTake="+(inked.over ? "0.6" : "0.3")+";\nconst wmFadeLines="+!!inked.over+";\n"+(atlas ? frontSource : "let wmFront=0.0;\nlet mfNear=0.0;\n")+inkSource : ""),
+      CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION:"color=mix("+(inked?.rigid ? "vec3<f32>(1.0,0.02,0.01)" : "vec3<f32>(1.3,0.006,0.002)")+",vec3<f32>(1.0,0.62,0.28),material.windowRest);"+(inked ? "color=mix(color,wmInkColour,wmInkMix);" : ""),
     },
   };
 }
 
 // Lite adds specular highlights to alpha after material shading. Keep the
 // hull transparent even when a street light catches one of its faces.
-export function mistOutput(air: MaterialPlugin): MaterialPlugin {
+export function mistOutput(air: MaterialPlugin, inked=false): MaterialPlugin {
   return {
     name:"ColdMistOpacity", priority:(air.priority ?? 500)+1,
     getCustomCode: stage => stage === "fragment" ? {
-      CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR:"if (wmOpacity<1.0) { return vec4<f32>(color,wmOpacity); }",
+      CUSTOM_FRAGMENT_BEFORE_FRAGCOLOR:inked ? "if (wmShown<1.0) { return vec4<f32>(color,wmShown); }" : "if (wmOpacity<1.0) { return vec4<f32>(color,wmOpacity); }",
     } : null,
   };
 }
 
 // One instanced draw even on low, where the engine has no post-process
 // shafts. Keep the active crossing and favor distinct windows in view.
-export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], low: boolean, groundAt: (x: number, z: number) => number) {
+export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], low: boolean, groundAt: (x: number, z: number) => number, inked?: { atlas?: MistAtlas }) {
   if (!make.behind) return null;
   const globe = watcher(make,low);
   const distant=Array.from({length:low ? 5 : 7},(_,i)=>watcher(make,true,"coldopen.distant."+i));
@@ -136,30 +163,44 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
   let sites: Float32Array[]=[];
   const cap = low ? 6 : 12;
   const matrices = new Float32Array(16*(cap+1+distant.length));
-  let clock=0, strength=0, opacity=0;
-  const {mesh,material,bytes}=shaftHull(make,matrices,()=>clock,()=>strength,()=>opacity);
+  let clock=0, strength=0, opacity=0, warm=0, inkFlag=0, seeFlag=0, air=1;
+  const {mesh,material,bytes}=shaftHull(make,matrices,()=>clock,()=>strength,()=>opacity,false,()=>warm,inked && {rigid:false,ink:()=>inkFlag,atlas:inked.atlas,over:!!inked.atlas});
   setThinInstanceCount(mesh,0);
   setMeshVisible(mesh,false);
+  // The Ascent's crossing beam (and its twin) is its own draw, laid over the mist; everything else keeps the first one.
+  const crossMatrices=new Float32Array(32);
+  const rigid=inked ? shaftHull(make,crossMatrices,()=>clock,()=>strength*air,()=>opacity,false,()=>warm,{rigid:true,ink:()=>inkFlag,atlas:inked.atlas,see:()=>seeFlag}) : null;
+  if (rigid) { setThinInstanceCount(rigid.mesh,0); setMeshVisible(rigid.mesh,false); }
   const candidates: AirLight[]=[];
   let lastX=Infinity,lastZ=Infinity;
   let lastYaw=Infinity;
   const picked: AirLight[]=[];
   const same=(a:AirLight,b:Watch)=>a.x===b.x && a.y===b.y && a.z===b.z;
-  let lastPane: Watch | undefined;
-  return {mesh, globe, distant, bytes,
+  let lastPane: Watch | undefined, lastOwn=false;
+  return {mesh, globe, distant, bytes, ink:rigid,
     frame(eye:{x:number;z:number;yaw:number},seconds:number,street?:StreetLights,reveal=1,route?:RoutePoint[]) {
       if (reveal <= 0) {
         setMeshVisible(mesh,false);
         setMeshVisible(globe.mesh,false);
         for (const other of distant) setMeshVisible(other.mesh,false);
+        if (rigid) setMeshVisible(rigid.mesh,false);
         return;
       }
       opacity=reveal;
       clock=seconds;
+      // The Ascent's light turns the shafts warm and shuts the eyes (0 anywhere else).
+      warm=street?.rest ?? 0;
+      inkFlag=rigid ? street?.ink ?? 0 : 0;
       markMaterialUboDirty(material);
       const pane=street?.crossing ? street.windows[0] : undefined;
-      if (Math.hypot(lastX-eye.x,lastZ-eye.z)>=1 || Math.abs(eye.yaw-lastYaw)>=.12 || lastPane!==pane) {
-        lastX=eye.x; lastZ=eye.z; lastYaw=eye.yaw; lastPane=pane;
+      // One value of the sweep says how much of its beam shows in the air; and with the Ascent's flag the crossing's pane is drawn by its own hull alone, not also as a window's shaft.
+      air=inkFlag>0 ? street?.crossing?.air ?? 1 : 1;
+      const own=inkFlag>0 && !!street?.crossing;
+      const fresh=street?.crossing?.fresh===true;
+      // The floor under the mist's fade is for what is near: full within 30 m of the sweep's origin and gone by 45 m, so a distant beam is hidden by thick mist as the town is.
+      seeFlag=own && fresh ? seeNear(Math.hypot(eye.x-(street?.crossing?.x ?? 0),eye.z-(street?.crossing?.z ?? 0))) : 0;
+      if (Math.hypot(lastX-eye.x,lastZ-eye.z)>=1 || Math.abs(eye.yaw-lastYaw)>=.12 || lastPane!==pane || lastOwn!==own) {
+        lastX=eye.x; lastZ=eye.z; lastYaw=eye.yaw; lastPane=pane; lastOwn=own;
         const fx=Math.sin(eye.yaw), fz=Math.cos(eye.yaw);
         const score=(p:AirLight)=>{
           if (pane && same(p,pane)) return -1;
@@ -170,6 +211,7 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         for (const p of sources) {
           const dx=p.x-eye.x,dz=p.z-eye.z;
           if (dx*dx+dz*dz>220*220 || dx*fx+dz*fz < -32 || dx*p.nx+dz*p.nz>3) continue;
+          if (own && pane && same(p,pane)) continue;
           candidates.push(p);
         }
         candidates.sort((a,b)=>score(a)-score(b));
@@ -194,7 +236,7 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         matrices.set([p.nz*w,0,-p.nx*w,0,0,h,0,0,p.nx*reach,-WINDOW_DROP*reach,p.nz*reach,0,p.x,p.y,p.z,1],count*16);
         count++;
       }
-      let slot=0;
+      let slot=0, laid=0;
       const cross=street?.crossing ?? street?.preview?.crossing;
       const sourcePane=pane ?? street?.preview?.pane;
       strength=cross ? Math.max(cross.strength, cross.shade ? .12 : 0) : 0;
@@ -206,15 +248,18 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         // The eye stays fixed above the road when it turns toward a hillside.
         const y=groundAt(cross.x,cross.z);
         const focus=street?.crossing ? street.focus ?? 0 : 0;
-        placeCrossing(matrices,16*count,cross,sourcePane,y);
-        globe.frame(matrices,16*count,street?.time ?? seconds,strength,focus,reveal);
+        // With the Ascent's flag up the crossing lies in its own hull's matrices (and takes no place among the window shafts).
+        const into=inkFlag>0 ? crossMatrices : matrices;
+        const at=inkFlag>0 ? 0 : 16*count;
+        placeCrossing(into,at,cross,sourcePane,y);
+        globe.frame(into,at,street?.time ?? seconds,strength,focus,reveal,warm);
         if(cross.twin!==undefined) {
-          count++;
-          placeCrossing(matrices,count*16,{...cross,center:cross.twin},sourcePane,y,true);
-          distant[slot++]!.frame(matrices,count*16,street?.time ?? seconds,strength,focus,reveal);
+          placeCrossing(into,at+16,{...cross,center:cross.twin},sourcePane,y,true);
+          distant[slot++]!.frame(into,at+16,street?.time ?? seconds,strength,focus,reveal,warm);
         }
         strength*=1+focus*1.45;
-        count++;
+        if (inkFlag>0) laid=cross.twin!==undefined ? 2 : 1;
+        else count+=cross.twin!==undefined ? 2 : 1;
       } else setMeshVisible(globe.mesh,false);
       if (route && route!==streetRoute) {
         streetRoute=route;
@@ -227,18 +272,24 @@ export function windowMist(make: RenderMakeLate, sources: readonly AirLight[], l
         if (fade<=0 || dx*Math.sin(eye.yaw)+dz*Math.cos(eye.yaw)<-40) continue;
         matrices.set(site,16*count++);
         const time=street?.time ?? seconds;
-        distant[slot++]!.frame(site,0,time ? time+i*1.67 : 0,.72,0,reveal*fade);
+        distant[slot++]!.frame(site,0,time ? time+i*1.67 : 0,.72,0,reveal*fade,warm);
         if (slot===distant.length) break;
       }
       for (;slot<distant.length;slot++) setMeshVisible(distant[slot]!.mesh,false);
       setThinInstanceCount(mesh,count);
       setMeshVisible(mesh,count>0);
+      if (rigid) {
+        // The hull's uniforms (strength, reveal, the air and see values) are written when it is marked: in the Ascent every frame, for every kind, so an eye can be seen opening and closing.
+        if (inkFlag>0) markMaterialUboDirty(rigid.material);
+        setThinInstanceCount(rigid.mesh,laid);
+        setMeshVisible(rigid.mesh,laid>0);
+      }
     },
   };
 }
 
 // The films and the walk use exactly the same window frustum and depth clip.
-export function shaftHull(make:RenderMakeLate, matrices:Float32Array, time:()=>number, crossing:()=>number, reveal:()=>number, film=false) {
+export function shaftHull(make:RenderMakeLate, matrices:Float32Array, time:()=>number, crossing:()=>number, reveal:()=>number, film=false, rest:()=>number=()=>0, inked?:InkOptions|false) {
   const positions = new Float32Array(24), normals = new Float32Array(24);
   const indices = [0,1,2,0,2,3,4,6,5,4,7,6];
   for (let i=0;i<4;i++) {
@@ -250,13 +301,14 @@ export function shaftHull(make:RenderMakeLate, matrices:Float32Array, time:()=>n
     normals[3*i+2]=-1;
     normals[3*i+14]=1;
   }
-  const mesh=createMeshFromData(make.engine,"coldopen.windowMist",positions,normals,new Uint32Array(indices),new Float32Array(16));
+  const mesh=createMeshFromData(make.engine,inked && inked.rigid ? "coldopen.windowMist.ink" : "coldopen.windowMist",positions,normals,new Uint32Array(indices),new Float32Array(16));
   const material=createPbrMaterial({baseColorFactor:[1,1,1,1],metallicFactor:0,roughnessFactor:1,alphaBlend:true,directIntensity:0,environmentIntensity:0});
   const air=make.air();
-  material.plugins=[windowMistPlugin(make,time,crossing,reveal,film),air,mistOutput(air)];
+  material.plugins=[windowMistPlugin(make,time,crossing,reveal,film,rest,inked || undefined),air,mistOutput(air,!!inked)];
   mesh.material=material;
   mesh.afterBreak=true;
-  mesh.renderOrder=SEE_THROUGH_ORDER.water+1.4;
+  // The crossing's beam goes over the mist (`SEE_THROUGH_ORDER.spray-.5`, the fog and the road's banks); so do the other shafts where the Ascent hands over the mist's atlas (`over`), a little earlier (the lantern is at -.4); anywhere else they stay under it.
+  mesh.renderOrder=inked && inked.rigid ? SEE_THROUGH_ORDER.spray-.3 : inked && inked.over ? SEE_THROUGH_ORDER.spray-.45 : SEE_THROUGH_ORDER.water+1.4;
   setThinInstances(mesh,matrices,matrices.length/16);
   return {mesh,material,bytes:positions.byteLength+normals.byteLength+indices.length*4+64};
 }

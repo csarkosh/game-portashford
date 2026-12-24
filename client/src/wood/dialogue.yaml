@@ -38,7 +38,7 @@ repairFinal2:
 repairFinal3:
   speaker: Player
   text: >-
-    Power's back. Let's see if the phone works.
+    Let's see if the phone works.
 
 # Reminders while the first call keeps ringing
 
@@ -67,7 +67,7 @@ phoneHello:
 phonePower:
   speaker: Player
   text: >-
-    Looks like the power's out. I'll need to restore it.
+    I'll need to restore the power.
 
 # After the first pickup, if the player heads away from the indicated repair
 
@@ -102,23 +102,6 @@ wellLocked:
   speaker: Player
   text: >-
     I'll get in.
-
-# Memories — heard in repair order
-
-mill:
-  speaker: Player
-  text: >-
-    I’d promised I’d be there.
-
-churchyard:
-  speaker: Player
-  text: >-
-    I've missed so much.
-
-well:
-  speaker: Player
-  text: >-
-    They said they'd wait for me.
 
 # Return to the church
 
@@ -181,7 +164,7 @@ shadow1:
 shadow2:
   speaker: Shadows
   text: >-
-    Still waiting.
+    We waited.
 
 shadow3:
   speaker: Shadows
@@ -191,4 +174,44 @@ shadow3:
 shadow4:
   speaker: Shadows
   text: >-
-    Stay a little longer.
+    Don't leave.
+
+shadow5:
+  speaker: Shadows
+  text: >-
+    You said you'd be back.
+
+shadow6:
+  speaker: Shadows
+  text: >-
+    We missed you.
+
+shadow7:
+  speaker: Shadows
+  text: >-
+    You never called.
+
+shadow8:
+  speaker: Shadows
+  text: >-
+    You weren't there.
+
+shadow9:
+  speaker: Shadows
+  text: >-
+    You had time.
+
+shadow10:
+  speaker: Shadows
+  text: >-
+    Another year gone.
+
+shadow11:
+  speaker: Shadows
+  text: >-
+    You forgot us.
+
+shadow12:
+  speaker: Shadows
+  text: >-
+    Don't turn back.

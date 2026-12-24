@@ -4,6 +4,8 @@ import { at, cellCentre, copy, cumOf, D, segDist } from "./geom.js";
 import { layoutArea } from "./layout.js";
 import { HALF, buildNetwork, built } from "./paths.js";
 import { searches } from "./route.js";
+import { route } from "./walk.js";
+import type { Doors } from "./walk.js";
 import type { Network } from "./paths.js";
 import { between, dist, KIND, stream } from "./rand.js";
 import type {
@@ -27,7 +29,7 @@ const GATE_HALF = 1.5;
 const TRIES = 60;
 const PATH_TRIES = 6;
 // Past this many networks built and thrown away on drawn placements, a world goes to the fixed placement.
-const BUILD_BUDGET = 24;
+const BUILD_BUDGET = 60;
 // The three bands of a site's entrance distance from the tower: near, middle, far.
 const BAND_LO = [75, 95, 120],
   BAND_HI = [90, 115, 140];
@@ -310,25 +312,146 @@ function puzzleFor(next: () => number, theme: Theme): Puzzle {
   return { kind: "trace", runs: n, line: which };
 }
 
+// The owner's ruling: an opened shortcut gate is the short run home. From the break, the far end of the site, the way to
+// the church through the opened gate is shorter than through the entrance, by at least 10 m or a tenth of it, at every
+// site. The same `route` the walking tests measure it with.
+const SAVES = 10,
+  SAVES_SHARE = 0.1;
+function shortcutsBad(w: World): number[] {
+  const run = (from: Point, doors: Doors): number => {
+    const r = route(w, doors, from, w.tower);
+    // no way at all is no way home: -1
+    if (r.length === 0) return -1;
+    let sum = 0,
+      a = from;
+    for (const b of r) {
+      sum += dist(a, b);
+      a = b;
+    }
+    return sum;
+  };
+  const bad: number[] = [];
+  for (const area of w.areas) {
+    const from = cellCentre(area, area.layout.main[area.layout.main.length - 1] as number);
+    const shut = run(from, { gates: 3, done: 0 });
+    const open = run(from, { gates: 3, done: 1 << area.index });
+    const saved = shut - open;
+    if (shut < 0 || open < 0 || !(saved >= SAVES || saved >= SAVES_SHARE * shut) || saved <= 1e-6) bad.push(area.index);
+  }
+  return bad;
+}
+
+// A site whose opened shortcut keeps missing the bar this many builds running has a layout that cannot pay on these
+// placements (a gate beside a short way out): that site alone is drawn again, up to LAYOUT_REDRAWS times.
+const LAYOUT_PATIENCE = 3;
+const LAYOUT_REDRAWS = 12;
+// and this many builds in a row (since the last redraw) that find no network draw a site again whichever it was.
+const LAYOUT_IDLE = 8;
+const layoutSeed = (s: number, redraw: number): number => {
+  let x = s >>> 0;
+  for (let k = 0; k < redraw; k++) x = (Math.imul(x ^ 0x5bd1e995, 0x85ebca6b) + k + 1) >>> 0;
+  return x;
+};
+
 // What the last world cost to make: networks built, and searches run in them.
-export const lastWorld = { builds: 0, searches: 0, forced: false };
+// `phase` is where the world was found (drawn placements, the ladder of fixed ones, or the last resort) and `redraws`
+// how many layouts were drawn again on the way.
+export const lastWorld = { builds: 0, searches: 0, forced: false, chained: 0, phase: "drawn" as "drawn" | "ladder" | "last", redraws: 0 };
 
 // One seed's whole ladder of draws, or null when every draw of it fails. `dead` makes it fail without drawing (for tests).
 function drawWorld(s: number, tries: number, steps: number, forcedOnly: boolean, dead: boolean): World | null {
   lastWorld.forced = false;
   const barred = between(stream(s, KIND.barred), 0, 2) as 0 | 1 | 2;
-  const layouts = THEMES.map((t, i) =>
-    layoutArea(s, t, { tool: i !== barred, barred: i === barred }),
-  );
+  const redraws = [0, 0, 0];
+  const misses = [0, 0, 0];
+  let idle = 0,
+    turn = 0;
+  const layoutOf = (i: number): AreaLayout =>
+    layoutArea(layoutSeed(s, redraws[i] as number), THEMES[i] as Theme, { tool: i !== barred, barred: i === barred });
+  const layouts = THEMES.map((_, i) => layoutOf(i));
   const place = stream(s, KIND.place);
   const glade = between(stream(s, KIND.glade), 30, 38);
 
-  let frames: Frame[] = [],
-    net: Network | null = null;
+  // The world a network makes on a placement: its poles, trees and marks drawn, its radius measured.
+  const worldOf = (frames: Frame[], made: Network): World => {
+    const pz = stream(s, KIND.puzzle);
+    const worldAreas = frames.map((f, i) => {
+      const open = i !== barred;
+      const tool: ToolId | -1 = open ? ((i < barred ? i : i - 1) as ToolId) : -1;
+      return {
+        index: i as 0 | 1 | 2,
+        theme: THEMES[i] as Theme,
+        origin: f.origin,
+        ahead: f.ahead,
+        right: f.right,
+        cell: CELL,
+        layout: layouts[i] as AreaLayout,
+        barred: !open,
+        tool,
+        puzzle: puzzleFor(pz, THEMES[i] as Theme),
+      };
+    }) as [Area, Area, Area];
+    const gates: Gate[] = made.gates.map((p) => ({ at: p, half: GATE_HALF }));
+    const poles = polesFor(stream(s, KIND.poles), made, made.paths, worldAreas);
+    const trees = treesFor(stream(s, KIND.trees), made, poles);
+    const marks = marksFor(stream(s, KIND.marks), made.paths);
+
+    // the true farthest point of anything laid out: every corner of every cell (a cell is CELL across and along)
+    let far = 0;
+    for (const a of worldAreas)
+      a.layout.cells.forEach((_, k) => {
+        const c = cellCentre(a, k);
+        for (const [u, v] of [
+          [-1, -1],
+          [-1, 1],
+          [1, -1],
+          [1, 1],
+        ] as [number, number][]) {
+          const q = {
+            x: c.x + a.right.x * u * (CELL / 2) + a.ahead.x * v * (CELL / 2),
+            z: c.z + a.right.z * u * (CELL / 2) + a.ahead.z * v * (CELL / 2),
+          };
+          far = Math.max(far, dist(q, tower));
+        }
+      });
+    for (const p of made.paths) for (const q of p.line) far = Math.max(far, dist(q, tower) + HALF);
+    for (const j of made.junctions) far = Math.max(far, dist(j.at, tower) + j.r);
+    const radius = far + 10;
+
+    return {
+      gen: WORLD_GEN,
+      seed: s,
+      radius,
+      glade,
+      half: HALF,
+      tower: { x: 0, z: 0 },
+      wall: churchGround,
+      gates: gates as [Gate, Gate, Gate],
+      start: copy(made.start),
+      areas: worldAreas,
+      barred,
+      paths: made.paths,
+      junctions: made.junctions,
+      marks,
+      poles,
+      trees,
+    };
+  };
+
+  let world: World | null = null;
   const tryNetwork = (fr: Frame[], bearings: number[], salt: number, count: number, forced: boolean, relaxed = false): void => {
-    const geo = fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
+    const geoOf = (): Area[] => fr.map((f, i) => areaOf(f, layouts[i] as AreaLayout, i));
+    let geo = geoOf();
     if (dead || !areasFit(geo, glade)) return;
-    for (let q = 0; q < count && !net; q++) {
+    const redraw = (i: number): boolean => {
+      if ((redraws[i] as number) >= LAYOUT_REDRAWS) return false;
+      misses[i] = 0;
+      redraws[i] = (redraws[i] as number) + 1;
+      layouts[i] = layoutOf(i);
+      idle = 0;
+      return true;
+    };
+    for (let q = 0; q < count && !world; q++) {
       const made = buildNetwork(
         geo,
         bearings,
@@ -339,14 +462,28 @@ function drawWorld(s: number, tries: number, steps: number, forcedOnly: boolean,
         salt >= 100,
         relaxed,
       );
+      let again = false;
       if (made) {
-        net = made;
-        frames = fr;
+        const w = worldOf(fr, made);
+        const bad = shortcutsBad(w);
+        if (bad.length === 0) {
+          world = w;
+          lastWorld.phase = salt < 100 ? "drawn" : salt < 200 ? "ladder" : "last";
+        }
+        else for (const i of bad) if (++(misses[i] as number) >= LAYOUT_PATIENCE && redraw(i)) again = true;
+      }
+      // builds that find no network at all, whatever the placement, point at a layout the corridors cannot be drawn round:
+      // after LAYOUT_IDLE of them a site is drawn again, each in turn, passing over a site that has used up its redraws
+      if (!made && ++idle >= LAYOUT_IDLE)
+        for (let k = 0; k < 3 && !again; k++) if (redraw(turn++ % 3)) again = true;
+      if (again) {
+        geo = geoOf();
+        if (!areasFit(geo, glade)) return;
       }
     }
   };
   // Past the redraws, the areas a third of a turn apart at fixed distances, turned a sixteenth at a time.
-  for (let t = 0; t < tries + steps && !net; t++) {
+  for (let t = 0; t < tries + steps && !world; t++) {
     if (t < tries && built.count >= BUILD_BUDGET) t = tries;
     const fallback = t >= tries;
     let bearings: number[], distances: number[];
@@ -370,7 +507,7 @@ function drawWorld(s: number, tries: number, steps: number, forcedOnly: boolean,
       false,
     );
   }
-  if (!net) {
+  if (!world) {
     // Last resort, valid for every layout. No cell lies toward the church past the entrance row (v >= 0), and a
     // layout has at most 9 cells joined from the entrance, so a cell centre lies within 8.5 cells (51 m) of the
     // origin. At 85, 105 and 130 m, a third of a turn or more apart, the areas clear each other (the nearest
@@ -379,78 +516,15 @@ function drawWorld(s: number, tries: number, steps: number, forcedOnly: boolean,
     const bearings = [0, 4, 8];
     const fr = bearings.map((b, i) => frameOf(b, FIXED_DISTANCES[i] as number));
     if (!forcedOnly) tryNetwork(fr, bearings, 200, 30, false);
-    lastWorld.forced = !net;
-    if (!net) tryNetwork(fr, bearings, 400, 60, true);
+    lastWorld.forced = !world;
+    if (!world) tryNetwork(fr, bearings, 400, 120, true);
     // and when even that finds nothing, a forced draw that needs neither four loops nor the required links
-    if (!net) tryNetwork(fr, bearings, 500, 60, true, true);
+    if (!world) tryNetwork(fr, bearings, 500, 60, true, true);
   }
+  lastWorld.redraws = redraws.reduce((a, b) => a + b, 0);
   lastWorld.builds = built.count;
   lastWorld.searches = searches.count;
-  const made = net as Network | null;
-  if (!made) return null;
-
-  const pz = stream(s, KIND.puzzle);
-  const worldAreas = frames.map((f, i) => {
-    const open = i !== barred;
-    const tool: ToolId | -1 = open ? ((i < barred ? i : i - 1) as ToolId) : -1;
-    return {
-      index: i as 0 | 1 | 2,
-      theme: THEMES[i] as Theme,
-      origin: f.origin,
-      ahead: f.ahead,
-      right: f.right,
-      cell: CELL,
-      layout: layouts[i] as AreaLayout,
-      barred: !open,
-      tool,
-      puzzle: puzzleFor(pz, THEMES[i] as Theme),
-    };
-  }) as [Area, Area, Area];
-  const gates: Gate[] = made.gates.map((p) => ({ at: p, half: GATE_HALF }));
-  const poles = polesFor(stream(s, KIND.poles), made, made.paths, worldAreas);
-  const trees = treesFor(stream(s, KIND.trees), made, poles);
-  const marks = marksFor(stream(s, KIND.marks), made.paths);
-
-  // the true farthest point of anything laid out: every corner of every cell (a cell is CELL across and along)
-  let far = 0;
-  for (const a of worldAreas)
-    a.layout.cells.forEach((_, k) => {
-      const c = cellCentre(a, k);
-      for (const [u, v] of [
-        [-1, -1],
-        [-1, 1],
-        [1, -1],
-        [1, 1],
-      ] as [number, number][]) {
-        const q = {
-          x: c.x + a.right.x * u * (CELL / 2) + a.ahead.x * v * (CELL / 2),
-          z: c.z + a.right.z * u * (CELL / 2) + a.ahead.z * v * (CELL / 2),
-        };
-        far = Math.max(far, dist(q, tower));
-      }
-    });
-  for (const p of made.paths) for (const q of p.line) far = Math.max(far, dist(q, tower) + HALF);
-  for (const j of made.junctions) far = Math.max(far, dist(j.at, tower) + j.r);
-  const radius = far + 10;
-
-  return {
-    gen: WORLD_GEN,
-    seed: s,
-    radius,
-    glade,
-    half: HALF,
-    tower: { x: 0, z: 0 },
-    wall: churchGround,
-    gates: gates as [Gate, Gate, Gate],
-    start: copy(made.start),
-    areas: worldAreas,
-    barred,
-    paths: made.paths,
-    junctions: made.junctions,
-    marks,
-    poles,
-    trees,
-  };
+  return world;
 }
 
 // How many more seeds of the chain a world may be taken from when every draw of the asked seed fails.
@@ -469,6 +543,7 @@ export function makeWorldWith(seed: number, tries: number, steps = 8, forcedOnly
     if (w) {
       // the world of the chain's seed, handed out under the seed that was asked for
       w.seed = asked;
+      lastWorld.chained = link;
       return w;
     }
     s = nextSeed(s);

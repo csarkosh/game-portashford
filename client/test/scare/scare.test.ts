@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPlayClock } from "../../src/game/scare/clock.js";
 import { SCARE_GRACE_MS, createScare, splitsHere } from "../../src/game/scare/scare.js";
-import { makeScore, type ScareLook } from "../../src/game/scare/score.js";
+import { makeScore, type ScareLook, type ScareState } from "../../src/game/scare/score.js";
 import { FakeEl, fakeDoc, fakeWin } from "./fakeDom.js";
 
 /** The scare as a scene holds it: its clock, its frames, its layers and its player, and every way out. */
@@ -752,6 +752,28 @@ describe("a scare's layers on the page", () => {
       expect((torn.style.filter ?? "none") !== "none", `${split}`).toBe(split);
       scare.dispose();
     }
+  });
+});
+
+describe("a live state's split", () => {
+  it("is dropped where the picture cannot be split, so the picture is read for a tear alone", () => {
+    const run = (split: boolean, state: ScareState) => {
+      const time = handTime();
+      const { doc, body } = fakeDoc();
+      const { win } = fakeWin();
+      const game = new FakeEl("canvas");
+      body.append(game);
+      const frames = { count: 0, decoded: 0, width: 0, height: 0, failed: false, step: () => undefined, image: () => null, dispose: () => undefined };
+      let feeds = 0;
+      const scare = createScare({ url: "u", doc: doc as never, win: win as never, score: () => SCORE, calm: () => true, game: game as never, now: time.now, later: time.later, frames: frames as never, split,
+        makeFeed: () => { feeds++; return null; } });
+      scare.live(state);
+      scare.dispose();
+      return feeds;
+    };
+    expect(run(true, { edge: 0.4, split: 0.005 })).toBe(1);
+    expect(run(false, { edge: 0.4, split: 0.005 })).toBe(0);
+    expect(run(false, { edge: 0.4, tear: true })).toBe(1);
   });
 });
 

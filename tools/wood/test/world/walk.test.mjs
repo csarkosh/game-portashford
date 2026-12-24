@@ -415,7 +415,8 @@ it("the shortcut is a way home", () => {
       if (lo < ls - 1e-6) shorter++;
       total++;
       // The way out by the shortcut: to the shortcut's gate, along its path, and on from where it joins the main
-      // (the graph's nodes may add up to a metre to it, at the gateway and at the joins).
+      // (the route over the graph snaps to nodes at the gateway and at each join, which adds a little to it: the most it added over these 303
+      // sites is 1.06 m, at seed 90 area 0; the allowance is that and 0.44 m more).
       const sc = w.paths.find((p) => p.kind === "shortcut" && p.site === ai);
       if (!sc) return;
       const gate = w.junctions[sc.from].at,
@@ -424,13 +425,62 @@ it("the shortcut is a way home", () => {
         length(from, route(w, { gates: 3, done: 1 << ai }, from, gate)) +
         sc.length +
         length(fork, route(w, { gates: 3, done: 1 << ai }, fork, w.tower));
-      expect(lo, `seed ${seed} area ${ai} by the shortcut`).toBeLessThanOrEqual(by + 1);
+      expect(lo, `seed ${seed} area ${ai} by the shortcut`).toBeLessThanOrEqual(by + 1.5);
       if (by < ls - 1) expect(lo, `seed ${seed} area ${ai} shorter by the shortcut`).toBeLessThan(ls - 1e-6);
     });
   }
   expect(total).toBe(303);
-  expect(shorter).toBeGreaterThan(total / 5);
+  expect(shorter, "sites where the opened shortcut is the shorter way home").toBe(total);
 }, 120000);
+
+// The owner's ruling of 2026-12-19, asked what a site's shortcut gate is for: "Always the fast way home." Once a site's
+// shortcut is open, the run back to the church from the site's far cell is shorter through it than through the
+// entrance, at every site of every world, and shorter by a margin a player feels.
+it("an opened shortcut is always the shorter way home", () => {
+  const length = (from, r) => {
+    let sum = 0,
+      a = from;
+    for (const b of r) {
+      sum += dist(a, b);
+      a = b;
+    }
+    return sum;
+  };
+  const savings = [];
+  const worlds = [...seeds(100).map((s) => [`seed ${s}`, worldOf(s)]), ...seeds(100).map((s) => [`fixed placement of seed ${s}`, fixedOf(s)])];
+  for (const [name, w] of worlds)
+    w.areas.forEach((area, ai) => {
+      const from = cellCentre(area, area.layout.main[area.layout.main.length - 1]);
+      const shut = route(w, { gates: 3, done: 0 }, from, w.tower);
+      const open = route(w, { gates: 3, done: 1 << ai }, from, w.tower);
+      // no way at all is no saving: both routes must exist
+      expect(shut.length, `${name} site ${ai} shut route`).toBeGreaterThan(0);
+      expect(open.length, `${name} site ${ai} open route`).toBeGreaterThan(0);
+      const ls = length(from, shut);
+      const lo = length(from, open);
+      savings.push({ name, ai, metres: ls - lo, share: (ls - lo) / ls });
+    });
+  expect(savings.length).toBe(606);
+  for (const s of savings) expect(s.metres, `${s.name} site ${s.ai} saves`).toBeGreaterThan(1e-6);
+  const ms = savings.map((s) => s.metres).sort((a, b) => a - b),
+    ps = savings.map((s) => s.share).sort((a, b) => a - b);
+  console.log(
+    "saving by the shortcut: min",
+    ms[0].toFixed(1),
+    "m, 10th percentile",
+    ms[Math.floor(ms.length / 10)].toFixed(1),
+    "m, median",
+    ms[Math.floor(ms.length / 2)].toFixed(1),
+    "m; shares",
+    (100 * ps[0]).toFixed(1),
+    "%",
+    (100 * ps[Math.floor(ps.length / 10)]).toFixed(1),
+    "%",
+    (100 * ps[Math.floor(ps.length / 2)]).toFixed(1),
+    "%",
+  );
+  for (const s of savings) expect(s.metres >= 10 || s.share >= 0.1, `${s.name} site ${s.ai} saves ${s.metres.toFixed(1)} m`).toBe(true);
+}, 240000);
 
 it("routes end where asked", () => {
   for (const seed of seeds(50)) {
@@ -786,6 +836,9 @@ it("every free point has a way", () => {
   expect(routes).toBeGreaterThan(15300);
 }, 900000);
 
+// Seeds 18 and 19 pin points found in worlds that this generator still draws the same way there. Seed 23's point was found in
+// a world of generation 1; in generation 2 that point lies in the thicket, so its case now runs from the nearest free
+// ground (a different point in a different world) and no longer pins the old regression itself.
 it("the points that once found no way find one", () => {
   const cases = [
     [18, { x: -37.43, z: 13.12 }],
@@ -807,12 +860,103 @@ it("the points that once found no way find one", () => {
       p = { x: p0.x + dx, z: p0.z + dz };
       if (isFree(w, p)) break;
     }
+    // the points are of the world as it was drawn when they were found: where the thicket now stands over one, the
+    // nearest free ground within 6 m stands in (the same open ground beside the same sort of wall)
+    if (!isFree(w, p)) {
+      let best = Infinity;
+      for (let dx = -6; dx <= 6; dx += 0.25)
+        for (let dz = -6; dz <= 6; dz += 0.25) {
+          const q = { x: p0.x + dx, z: p0.z + dz };
+          if (isFree(w, q) && Math.hypot(dx, dz) < best) {
+            best = Math.hypot(dx, dz);
+            p = q;
+          }
+        }
+    }
     expect(isFree(w, p), `seed ${seed} start`).toBe(true);
     const r = route(w, OPEN, p, w.tower);
     expect(r.length, `seed ${seed}`).toBeGreaterThan(0);
     expect(follow(w, OPEN, p, r), `seed ${seed}`).toBe("");
   }
 }, 120000);
+
+// What a player meets: a body pushed against a wall by the controls and held by `constrain` must always have a way home,
+// whatever kind of wall it was pushed at (a cell's wall, a gate's post, the thicket beside a path), and from whichever
+// side. A way exists with every door open, and with the doors shut unless the body is inside the barred site (the whole of it is sealed in).
+// measured over these seeds: 53700 pushed bodies, 5148 left where they were; the floor is 40000
+const MIN_PUSHED = 40000;
+it("a body held by constrain always has a route home", () => {
+  let pushed = 0,
+    unmoved = 0;
+  const fails = [];
+  const aim = (w, doors, prev, raw, tag) => {
+    if (!isFree(w, prev, doors)) return;
+    const q = constrain(w, doors, raw, prev, R);
+    // a body `constrain` moved was pushed out of a wall; one it left where it was had room already
+    if (q.x === raw.x && q.z === raw.z) unmoved++;
+    else pushed++;
+    const c = cellAt(w, q);
+    // with the barred site's locks shut, everything inside it is sealed in
+    const sealedIn = doors.gates === 0 && c !== null && w.areas[c.area].barred;
+    if (sealedIn) return;
+    if (route(w, doors, q, w.tower).length === 0) fails.push(`${tag} held at ${q.x.toFixed(3)},${q.z.toFixed(3)} doors ${doors.gates}/${doors.done}`);
+  };
+  for (let seed = 0; seed <= 20; seed++) {
+    const w = worldOf(seed);
+    for (const doors of [OPEN, SHUT, { gates: 3, done: 0 }]) {
+      // the walls of every cell, from inside and from outside, along their length and at their corners
+      for (const area of w.areas)
+        area.layout.cells.forEach((cell, ci) => {
+          for (let s = 0; s < 4; s++) {
+            if (cell.edges[s] === "open") continue;
+            const m = mid(area, ci, s),
+              d = dirOf(area, s),
+              t = { x: -d.z, z: d.x };
+            for (const along of [-2.9, -1.6, -1.4, 0, 1.4, 1.6, 2.9])
+              for (const side of [-1, 1]) {
+                const prev = { x: m.x + t.x * along + d.x * side * 1.2, z: m.z + t.z * along + d.z * side * 1.2 };
+                const raw = { x: m.x + t.x * along - d.x * side * 0.6, z: m.z + t.z * along - d.z * side * 0.6 };
+                aim(w, doors, prev, raw, `seed ${seed} area ${area.index} cell ${ci} edge ${s} (${cell.edges[s]}) at ${along}`);
+              }
+          }
+        });
+      // the church's gates
+      for (const g of w.gates) {
+        const r = Math.hypot(g.at.x - w.tower.x, g.at.z - w.tower.z),
+          ux = (g.at.x - w.tower.x) / r,
+          uz = (g.at.z - w.tower.z) / r;
+        for (const along of [-2.5, -1.6, -1.4, 0, 1.4, 1.6, 2.5])
+          for (const side of [-1, 1])
+            aim(
+              w,
+              doors,
+              { x: g.at.x - uz * along + ux * side * 1.2, z: g.at.z + ux * along + uz * side * 1.2 },
+              { x: g.at.x - uz * along - ux * side * 0.6, z: g.at.z + ux * along - uz * side * 0.6 },
+              `seed ${seed} gate at ${g.at.x.toFixed(1)},${g.at.z.toFixed(1)} at ${along}`,
+            );
+      }
+      // the thicket beside every path, pushed at from the path
+      for (const p of w.paths)
+        for (let i = 1; i < p.line.length - 1; i += 3) {
+          const a = p.line[i - 1],
+            b = p.line[i + 1],
+            l = Math.hypot(b.x - a.x, b.z - a.z) || 1,
+            nx = -(b.z - a.z) / l,
+            nz = (b.x - a.x) / l;
+          for (const side of [-1, 1])
+            aim(
+              w,
+              doors,
+              { x: p.line[i].x, z: p.line[i].z },
+              { x: p.line[i].x + nx * side * (w.half + 1.5), z: p.line[i].z + nz * side * (w.half + 1.5) },
+              `seed ${seed} path ${p.id} (${p.kind}) at ${i}`,
+            );
+        }
+    }
+  }
+  expect(pushed, `pushed ${pushed}, left unmoved ${unmoved}`).toBeGreaterThan(MIN_PUSHED);
+  expect(fails.slice(0, 8), `${fails.length} of ${pushed + unmoved} held bodies have no way home`).toEqual([]);
+}, 600000); // about 20 s when the Mac is quiet; the room is for a loaded one
 
 // ---- the thicket is solid, and the paths are the way ----
 
@@ -1340,12 +1484,38 @@ function replanWalk(w, doors, from, end, steps) {
 }
 
 it("a walker leaves a church gate post", { timeout: 60000 }, () => {
-  // Seed 19: a body 0.2 m inside the wall by church gate 0, with the doors as a played run had them, is asked for a
-  // way to the far site's gate. Whichever way it is asked, it ends up on its way: 200 steps carry it past 5 m.
+  // Seed 19: a body standing just inside the church wall, 0.2 m along it from gate 2's centre, with the doors as a
+  // played run had them, is asked for a way to a far site's entrance. Without the pull-taut step of `route` it is sent
+  // out through the gate to a node and straight back in, and a walker that asks again at every step flips between the
+  // two and stays on the wall: so with it, 200 steps carry it past 5 m. The points are built from the world's own gate
+  // 2 (the case was first found at gate 0 of this seed's world as it was before the shortcut rule changed, and is the
+  // mirror image of it here), and the test first checks they sit where the case needs them.
   const w = worldOf(19);
   const doors = { gates: 0, done: 1 };
-  const from = { x: -11.001, z: 4.783 };
-  const end = { x: 38.957, z: 94.051 };
+  const g = w.gates[2].at,
+    t = w.tower;
+  const rd = Math.hypot(g.x - t.x, g.z - t.z),
+    rx = (g.x - t.x) / rd,
+    rz = (g.z - t.z) / rd;
+  // the gate's own frame: along the radius out of the church, and along the wall
+  const at = (radial, along) => ({ x: g.x + rx * radial - rz * along, z: g.z + rz * radial + rx * along });
+  const from = at(-0.006, 0.209),
+    first = at(0.233, 0.513);
+  // the far site's entrance: 1.2 m outside the entrance point of the site farthest from the gate, on the line to the tower
+  const far = w.areas.reduce((best, a) => (dist(a.origin, g) > dist(best.origin, g) ? a : best));
+  const fd = dist(far.origin, t);
+  const end = { x: far.origin.x + ((t.x - far.origin.x) / fd) * 1.2, z: far.origin.z + ((t.z - far.origin.z) / fd) * 1.2 };
+  // the preconditions of the case
+  expect(w.wall, "the church wall is where the case was found").toBe(12);
+  expect(rd, "gate 2 stands on the wall").toBeCloseTo(w.wall, 6);
+  expect(inChurch(w, from), "from is inside the church").toBe(true);
+  expect(w.wall - dist(from, t), "from is on the wall's inner face, within 0.02 m").toBeLessThan(0.02);
+  expect(dist(from, g), "from is 0.2 m from gate 2's centre").toBeCloseTo(0.209, 2);
+  expect(isFree(w, from, doors), "from is ground a body may stand on").toBe(true);
+  expect(inChurch(w, first), "first is outside the church").toBe(false);
+  expect(dist(first, t) - w.wall, "first is 0.24 m outside the wall").toBeCloseTo(0.244, 2);
+  expect(dist(first, g), "first is 0.56 m from gate 2's centre").toBeCloseTo(0.563, 2);
+  expect(dist(far.origin, g), "the end is at a site far from the gate (over 100 m)").toBeGreaterThan(100);
   const walked = replanWalk(w, doors, from, end, 200);
   expect(walked.bad).toBe("");
   expect(dist(walked.at, from)).toBeGreaterThan(5);
@@ -1353,9 +1523,10 @@ it("a walker leaves a church gate post", { timeout: 60000 }, () => {
   const r = route(w, doors, from, end);
   expect(r.length).toBeGreaterThan(0);
   expect(walkAlong(w, doors, from, r).bad).toBe("");
-  // the case as first found: doors shut, 0.24 m outside the wall by gate 0, to the gate 1 side
-  const first = { x: -11.106, z: 5.155 },
-    goal = { x: 9.192, z: 9.192 };
+  // the case as first found: doors shut, 0.24 m outside the wall by gate 2, to the gate 1 side (13 m out on gate 1's radius)
+  const g1 = w.gates[1].at,
+    d1 = dist(g1, t),
+    goal = { x: t.x + ((g1.x - t.x) / d1) * 13, z: t.z + ((g1.z - t.z) / d1) * 13 };
   const r1 = route(w, SHUT, first, goal);
   expect(r1.length).toBeGreaterThan(0);
   expect(walkAlong(w, SHUT, first, r1).bad).toBe("");
@@ -1438,7 +1609,9 @@ function wallStarts(w) {
       nx = -(b.z - a.z) / l,
       nz = (b.x - a.x) / l,
       e = (w.half - 0.3) * (k % 2 === 0 ? 1 : -1);
-    out.push({ x: longest.line[i].x + nx * e, z: longest.line[i].z + nz * e });
+    // 0.4 m back along the line: a path piece ends at an entrance heading straight in, and a start beside its end would
+    // lie exactly on the entrance's wall line, which is no place to start (the router finds no way from a point on a wall)
+    out.push({ x: longest.line[i].x + nx * e - ((b.x - a.x) / l) * 0.4, z: longest.line[i].z + nz * e - ((b.z - a.z) / l) * 0.4 });
   }
   return out;
 }
@@ -1452,6 +1625,11 @@ it("a walker can start beside any wall", { timeout: 1800000 }, () => {
     for (const doors of [SHUT, OPEN]) {
       // the barred site's entrance is a locked gateway: with the doors shut its first room is sealed, and no route is right
       const sealed = (to) => doors.gates === 0 && w.areas.some((a) => a.barred && to === ends[2 + a.index]);
+      // a start inside the barred site's first room, with the doors shut, is sealed in
+      const sealedIn = (p) => {
+        const c = cellAt(w, p);
+        return doors.gates === 0 && c !== null && c.cell === 0 && w.areas[c.area].barred;
+      };
       for (const raw of wallStarts(w)) {
         const from = constrain(w, doors, raw, raw, R);
         if (!isFree(w, from, doors)) continue;
@@ -1460,7 +1638,7 @@ it("a walker can start beside any wall", { timeout: 1800000 }, () => {
           const r = route(w, doors, from, to);
           const tag = `seed ${seed} doors ${doors.gates}/${doors.done} from ${from.x.toFixed(3)},${from.z.toFixed(3)} to ${to.x.toFixed(2)},${to.z.toFixed(2)}`;
           if (r.length === 0) {
-            if (!sealed(to)) fails.push(`${tag}: no route`);
+            if (!sealed(to) && !sealedIn(from)) fails.push(`${tag}: no route`);
             continue;
           }
           const walked = walkAlong(w, doors, from, r);

@@ -1,5 +1,6 @@
 import type { Point, Solid } from "../region.js";
 import { cellCentre } from "./place.js";
+import { plinths } from "./church.js";
 import { GATE_HALF } from "./geom.js";
 import { dist } from "./rand.js";
 import { groundAt, groundDepth, groundPull, groundReach, makeGround } from "./ground.js";
@@ -395,6 +396,23 @@ function pointClear(
   return m;
 }
 
+// The two posts at the ends of a church gate's opening: where the circle of the wall meets the circle of radius
+// `half` about the gate's point. The walk keeps a body off each by its radius; the drawing's pillars stand beside them.
+export function gateEndPoints(world: World, g: World["gates"][number]): [Point, Point] {
+  const W = world.wall,
+    D = dist(g.at, world.tower);
+  const ax = (g.at.x - world.tower.x) / D,
+    az = (g.at.z - world.tower.z) / D;
+  const a = (W * W - g.half * g.half + D * D) / (2 * D);
+  const h = Math.sqrt(Math.max(0, W * W - a * a));
+  const mx = world.tower.x + ax * a,
+    mz = world.tower.z + az * a;
+  return [
+    { x: mx - az * h, z: mz + ax * h },
+    { x: mx + az * h, z: mz - ax * h },
+  ];
+}
+
 function build(world: World): Cache {
   const segs: Seg[] = [];
   const gateways: Gateway[] = [];
@@ -428,28 +446,22 @@ function build(world: World): Cache {
   };
 
   const gaps: Gap[] = world.gates.map((g) => {
-    const W = world.wall,
-      D = dist(g.at, world.tower);
-    const ax = (g.at.x - world.tower.x) / D,
-      az = (g.at.z - world.tower.z) / D;
-    const a = (W * W - g.half * g.half + D * D) / (2 * D);
-    const h = Math.sqrt(Math.max(0, W * W - a * a));
-    const mx = world.tower.x + ax * a,
-      mz = world.tower.z + az * a;
+    const [e1, e2] = gateEndPoints(world, g);
     return {
       x: g.at.x,
       z: g.at.z,
       half: g.half,
-      e1x: mx - az * h,
-      e1z: mz + ax * h,
-      e2x: mx + az * h,
-      e2z: mz - ax * h,
+      e1x: e1.x,
+      e1z: e1.z,
+      e2x: e2.x,
+      e2z: e2.z,
     };
   });
   const solids: Solid[] = [];
   for (const run of world.poles)
     for (const p of run) solids.push({ x: p.x, z: p.z, r: POLE_R });
   for (const t of world.trees) solids.push(t);
+  for (const s of plinths(world)) solids.push(s);
 
   const org = -(world.radius + 10);
   const gn = Math.floor((2 * (world.radius + 10)) / GRID) + 1;
@@ -839,6 +851,11 @@ function graphOf(world: World, c: Cache): Graph {
   }
   c.graph = graph;
   return graph;
+}
+
+// The wall pieces of the areas' cells as the walk holds them (read only): a test reads the rules' own segments through this.
+export function wallSegments(world: World): readonly Readonly<Seg>[] {
+  return cacheOf(world).segs;
 }
 
 function cacheOf(world: World): Cache {

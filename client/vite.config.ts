@@ -10,6 +10,7 @@ import { ascentAssets } from "./ascentAssets.mjs";
 import { renderBlockingEntry } from "./renderBlocking.mjs";
 import { TOWN_LAYERS } from "./src/game/town/townLayers.js";
 import { mineLayers } from "./src/downbelow/layers.js";
+import { woodLayers } from "./src/game/redhunt/layers.js";
 import { ShardSequencer } from "./test/setup/shards.js";
 
 /**
@@ -32,12 +33,17 @@ const loadSet = JSON.parse(
 
 const downBelow = process.env.PORTASHTON_BASE === "/downbelow/";
 const ascent = process.env.PORTASHTON_BASE === "/ascentfromdarkness/";
-const standalone = downBelow || ascent;
+const redHunt = process.env.PORTASHTON_BASE === "/redhunt/";
+const standalone = downBelow || ascent || redHunt;
 // Smaller surface files are inlined by Vite and are already counted in the JS chunks.
-const episodeSurfaces = (ascent ? TOWN_LAYERS : mineLayers).flatMap(({ color, data }) =>
+// The Red Hunt draws its floor and stones from the town's textures (mud, gravel in a site's cells, rock and the wear overlays).
+const episodeSurfaces = (redHunt ? woodLayers : (ascent ? TOWN_LAYERS : mineLayers)).flatMap(({ color, data }) =>
   [color, data].map(file => "assets/textures/" + file))
   .filter(file => statSync(new URL(file, import.meta.url)).size >= 4096);
-const episodeLoad = { low: episodeSurfaces, medium: episodeSurfaces, high: episodeSurfaces };
+// The Ascent also loads the two people its memories are drawn from (`ascent/memoryParts.ts`), which its loading screen waits for.
+const episodeModels = ascent ? ["assets/models/person.f-parka.glb", "assets/models/person.m-workjacket.glb"] : [];
+const episodeFiles = [...episodeSurfaces, ...episodeModels];
+const episodeLoad = { low: episodeFiles, medium: episodeFiles, high: episodeFiles };
 const preset = enginePreset({ loadManifest: { loadSet: standalone ? episodeLoad : loadSet } });
 // Preloading the complete code catalogue defeats the mine's on-demand imports.
 if (standalone && preset.plugins) {
@@ -58,10 +64,10 @@ export default defineConfig(({ mode }) => mergeConfig(
         order: "pre" as const,
         handler: (html: string) => (ascent && process.env.VITE_ASCENT_PREVIEW === "1"
           ? html.replace(/<script defer src="\/libs\/visits\/visits.min.js"[^>]*><\/script>/, "")
-          : html).replace("/src/main.ts", ascent ? "/src/ascent/main.ts" : "/src/downbelow/main.ts")
+          : html).replace("/src/main.ts", redHunt ? "/src/redhunt/main.ts" : ascent ? "/src/ascent/main.ts" : "/src/downbelow/main.ts")
           .replace("width=device-width, initial-scale=1", "width=device-width, initial-scale=1, viewport-fit=cover")
-          .replace("There’s something haunting Port Ashford", ascent ? "The Ascent from Darkness" : "There's something down below")
-          .replace("A detective, a stretch of the Washington coast, and reports nobody believed.", ascent ? "Three lights lead through a town of watching eyes. Find your way home." : "Follow the rails into an abandoned mine. Find your way back to the light."),
+          .replace("There’s something haunting Port Ashford", redHunt ? "The Red Hunt" : ascent ? "The Ascent from Darkness" : "There's something down below")
+          .replace("A detective, a stretch of the Washington coast, and reports nobody believed.", redHunt ? "A night in a wood, a church on the hill, and something hunting. Find your way to the tower." : ascent ? "Three lights lead through a town of watching eyes. Find your way home." : "Follow the rails into an abandoned mine. Find your way back to the light."),
       },
     }] : [])],
     worker: { plugins: () => [coastalWorld()] },

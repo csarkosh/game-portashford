@@ -725,3 +725,123 @@ describe("the scare's player: a loop under a gate", () => {
     expect(player.tornAhead).toBe(false);
   });
 });
+
+describe("the scare's player: a live state", () => {
+  /** A loop of one frame, under the `seen` gate, and a build with one red frame that a live state does not hide. */
+  const SCORED = makeScore({
+    sections: [
+      { name: "near", anchor: "visit", loop: true, gate: "seen", cues: [{ at: 0, states: [{ snow: 0.1 }] }] },
+      { name: "build", anchor: "lull", cues: [{ at: 2, states: [R] }] },
+      { name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] },
+    ],
+    calm: [{ name: "finish", anchor: "sting", cues: [{ at: 0, states: [{ black: true }], held: true }] }],
+  });
+  function liveSetUp(calm = false) {
+    const c = frameClock();
+    const shown: (ScareLook | "clear")[] = [];
+    const player = createScarePlayer({
+      score: () => SCORED,
+      calm: () => calm,
+      clock: c.clock,
+      layers: { show: (l: ScareLook) => void shown.push(l), clear: () => void shown.push("clear") },
+    });
+    return { c, shown, player };
+  }
+
+  it("shows a live state over the picture", () => {
+    for (const calm of [false, true]) {
+      const s = liveSetUp(calm);
+      s.player.live({ edge: 0.3, snow: 0.1 });
+      s.c.add(1);
+      s.player.frame();
+      const look = s.shown.at(-1) as ScareLook;
+      expect([look.edge, look.snow]).toEqual([0.3, 0.1]);
+      // Not a section's: nothing of the score has begun, nor is any said to be on screen or gated.
+      expect([s.player.begun, s.player.section, s.player.at, s.player.gated]).toEqual([false, null, null, false]);
+      // A live state's calm is the scene's to choose: an edge alone is shown as it is.
+      s.player.live({ edge: 0.7 });
+      s.c.add(1);
+      s.player.frame();
+      expect((s.shown.at(-1) as ScareLook).edge).toBe(0.7);
+    }
+  });
+
+  it("gives the score back when the live state is cleared", () => {
+    const s = liveSetUp();
+    s.player.gate("seen", true);
+    s.player.anchor("visit");
+    expect((s.shown.at(-1) as ScareLook).snow).toBe(0.1);
+    s.player.live({ edge: 0.5 });
+    s.c.add(1);
+    s.player.frame();
+    expect((s.shown.at(-1) as ScareLook).edge).toBe(0.5);
+    s.player.live(null);
+    s.c.add(1);
+    s.player.frame();
+    expect((s.shown.at(-1) as ScareLook).snow).toBe(0.1);
+    // With nothing under it, clearing it clears the layers.
+    const bare = liveSetUp();
+    bare.player.live({ edge: 0.5 });
+    bare.player.frame();
+    bare.player.live(null);
+    bare.player.frame();
+    expect(bare.shown.at(-1)).toBe("clear");
+    // Never set, nothing is ever told.
+    const never = liveSetUp();
+    never.player.live(null);
+    never.player.frame();
+    expect(never.shown).toEqual([]);
+  });
+
+  it("shows a live state while a gated section is open, and not the section", () => {
+    const s = liveSetUp();
+    s.player.gate("seen", true);
+    s.player.anchor("visit");
+    s.player.live({ edge: 0.4 });
+    s.c.add(1);
+    s.player.frame();
+    const look = s.shown.at(-1) as ScareLook;
+    expect([look.edge, look.snow]).toEqual([0.4, 0]);
+    expect([s.player.section, s.player.gated]).toEqual([null, false]);
+    // A section that is not gated is still the score's: the build's red frame over it.
+    s.player.anchor("lull");
+    s.c.add(2);
+    s.player.frame();
+    expect((s.shown.at(-1) as ScareLook).tint).toBe("#ff0000");
+    expect(s.player.section).toBe("build");
+  });
+
+  it("builds one look for an equal live state told again in the same frame, and a new one when the values or the frame change", () => {
+    const s = liveSetUp();
+    s.c.add(1);
+    s.player.live({ edge: 0.3, snow: 0.1 });
+    s.player.frame();
+    const first = s.shown.at(-1);
+    s.player.live({ edge: 0.3, snow: 0.1 });
+    s.player.frame();
+    s.player.live({ snow: 0.1, edge: 0.30001 });
+    s.player.frame();
+    expect(s.shown).toEqual([first]);
+    s.player.live({ edge: 0.31, snow: 0.1 });
+    s.player.frame();
+    expect(s.shown.length).toBe(2);
+    s.c.add(1);
+    s.player.live({ edge: 0.31, snow: 0.1 });
+    s.player.frame();
+    expect(s.shown.length).toBe(3);
+    expect(s.shown[2]).not.toBe(s.shown[1]);
+  });
+
+  it("reads the game's picture for a live state that tears or splits, and for none other", () => {
+    const s = liveSetUp();
+    expect(s.player.tornAhead).toBe(false);
+    s.player.live({ edge: 0.4, snow: 0.1 });
+    expect(s.player.tornAhead).toBe(false);
+    s.player.live({ edge: 0.4, split: 0.005 });
+    expect(s.player.tornAhead).toBe(true);
+    s.player.live({ tear: true });
+    expect(s.player.tornAhead).toBe(true);
+    s.player.live(null);
+    expect(s.player.tornAhead).toBe(false);
+  });
+});

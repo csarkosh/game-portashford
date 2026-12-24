@@ -46,6 +46,9 @@
  * - `air(on?)`: the scene's fog and the red windows' light in the air (`../sceneAir.ts`), to time what they cost the GPU within one
  *   session (`?gpuTime`'s post chain, with them and without): `air(false)` clears them from the renderer as Play has it, `air(true)` sets
  *   them again from the next frame, and either, or `air()`, gives whether they are on. Null where the scene sets none.
+ * - `walk()`: the live `WalkHome` itself (`walkHome.ts`), not a copy, for a measuring tool to read and to put in a known state (its `rows`,
+ *   `path`, `stalk`, `gaze` and `burst`, as the walk holds them); null where the scene has none (before the walk is made). It changes nothing
+ *   by being asked for.
  * - `audio()`: everything the page sends to its output, as a `MediaStream` for a recording made in the page (`coldPageAudio.ts`'s
  *   `stream`: the session's bus after its master, and the title card's music): made on the first call, the same stream after, kept for the
  *   page's life; null before the bus is unlocked.
@@ -58,6 +61,7 @@ import type { ColdLookName } from "./coldOpenCommand.js";
 import type { HomeLightRead, HomeLightValues } from "./coldLight.js";
 import type { Placed } from "./director.js";
 import type { SceneDirector } from "./coldSide.js";
+import type { WalkHome } from "./walkHome.js";
 import type { VisitsPhase, VisitsState } from "./visits.js";
 
 /** The global's name, the one place it is written. */
@@ -113,6 +117,7 @@ export type ColdDebug = {
   light(values?: Partial<HomeLightValues>): HomeLightRead | null;
   mix(values?: Partial<ColdMix>): ColdMix | null;
   audio(): MediaStream | null;
+  walk(): WalkHome | null;
   scare(score?: unknown): ScareScore | { refused: string[] };
   picture(on?: boolean): MediaStream | null;
   sounds(on?: boolean): ColdSoundEntry[] | null;
@@ -152,6 +157,8 @@ export type ColdDebugSource = {
   light?(values?: Partial<HomeLightValues>): HomeLightRead;
   /** The scene's mix, read or set (`coldSound.ts`'s `coldMix`); absent where the bus does not wear the scene's sound. */
   mix?(values?: Partial<ColdMix>): ColdMix;
+  /** The live walk, or null where the scene has none (absent: none). */
+  walk?(): WalkHome | null;
   /** The page's sound as a stream, or null before there is one; absent where there is none to be had. */
   audio?(): MediaStream | null;
   /** The scare's readout, and its picture asked for or stopped; absent where the scene has no scare. */
@@ -209,6 +216,9 @@ export function coldDebug(source: ColdDebugSource): ColdDebug {
     mix(values) {
       if (source.mix === undefined) return null;
       return { ...source.mix(values) };
+    },
+    walk() {
+      return source.walk?.() ?? null;
     },
     audio() {
       return source.audio?.() ?? null;

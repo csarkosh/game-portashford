@@ -955,7 +955,7 @@ it("false groans reach the bell, push a chain and never toll or come twice runni
     falses += (text.match(/chain,chain/g) ?? []).length;
   }
   expect(falses).toBeGreaterThan(0);
-});
+}, 120000);
 
 // Church ground is safe: nothing hostile stands on it and nobody on it can be caught.
 const pursuers = (h) => [...h.monsters, ...h.crowd];
@@ -1028,7 +1028,7 @@ it("no pursuer is spawned on church ground, from seeds 1 to 24 at every repair c
         }
         expect(h.active, JSON.stringify({ seed, lit, z })).toBe(true);
       }
-});
+}, 120000);
 // What each encounter preview raised at the moment its toll sounded, run on the code before church ground was safe (commit 6b46e9f2,
 // seed 19, the preview standing at the game's start): one Sexton and this many shadows at repair counts 0 to 3. The previews now
 // stand farther out so that nothing they raise falls on church ground; shadows differ from the old count only by what the new

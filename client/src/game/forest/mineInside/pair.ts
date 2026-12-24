@@ -1,13 +1,14 @@
 import { HUNT_POSTS } from "../../../sim/forest/hunt.js";
 import type { Transport } from "@csarkosh/engine/net/transport";
+import { activeWorking } from "../../../sim/inside/mineRooms.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { RACE, GRAB, REVEAL, TURN, RIDE } from "./race.js";
-import { SNEAK } from "./stealth.js";
+import { GUARDS, SNEAK } from "./stealth.js";
 
 // Unordered poses are superseded at 20 Hz. A fresh snapshot also goes over
 // the ordered channel at each irreversible transition. Only the host writes
 // the director, machinery and lift. Camera accessibility stays local.
-const guard = ["room","cleared","post","nextPost","alarm","caught","fade","departing","warning","shift","turn","recoil","seen","resting","age","cycle"] as const;
+const guard = ["room","cleared","post","nextPost","alarm","caught","fade","departing","warning","shift","turn","recoil","seen","resting","age","cycle","tell"] as const;
 const lift = ["phase","time","elapsed","pulse","distance","dawn","escape","beat","light","yaw","pitch","zoom","roll","x","y","z","camera","dark","rise","stage","monster","mx","my","mz","ms","md","step","retry","done","changed","rang","vented","braked","steam","carrierGuest","waiting","fall","gateDrop"] as const;
 const HEAD = 9, EXTRA = 9;
 type Progress = { opened: number; finds: number; action: number; progress: number; lift: Float64Array; at: Float64Array };
@@ -63,11 +64,16 @@ export class MinePair {
       || a[5]! < 0 || a[5]! > 1.2 || !valid(a[6]!, 2)) return;
     if (!this.host) {
       const g = HEAD + EXTRA, r = g + guard.length;
+      // In a hall the shared layout determines the exact number of
+      // intermediate stops. A departing watcher may still hold its last ID.
+      const work = activeWorking.maze?.descent;
+      const count = a[g] === -1 ? work?.posts.length : work?.vaults[GUARDS[a[g]!]!]?.hunt?.links.length;
+      const last = (count ?? HUNT_POSTS) - 1;
       if (!valid(a[HEAD]!, 3) || !valid(a[HEAD+1]!, 15) || !valid(a[HEAD+2]!, 3)
         || !valid(a[HEAD+3]!, 1e7, this.revision) || !valid(a[HEAD+4]!, 3)
         || a[HEAD+5]! < 0 || a.subarray(HEAD+6, g).some(n => n < 0 || n > 1)
-        || !valid(a[g]!, 1, -1) || !valid(a[g+1]!, 3) || !valid(a[g+2]!, HUNT_POSTS-1)
-        || !valid(a[g+3]!, HUNT_POSTS-1) || !valid(a[r]!, 6) || a[r+11]! < .1 || a[r+11]! > 2) return;
+        || !valid(a[g]!, 1, -1) || !valid(a[g+1]!, 3) || !valid(a[g+2]!, last)
+        || !valid(a[g+3]!, last) || !valid(a[r]!, 6) || a[r+11]! < .1 || a[r+11]! > 2) return;
       this.snapshot = a;
     }
     const p = this.other;

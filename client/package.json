@@ -4,11 +4,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build --configLoader runner",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@csarkosh/engine": "https://github.com/csarkosh/lib-webgpu-engine/releases/download/v0.2.74/csarkosh-engine-0.2.74.tgz",
+    "@csarkosh/engine": "https://github.com/csarkosh/lib-webgpu-engine/releases/download/v0.2.75/csarkosh-engine-0.2.75.tgz",
     "three": "^0.180.0",
     "yaml": "^2.9.1"
   },

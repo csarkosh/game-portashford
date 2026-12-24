@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { layoutArea, shapeKey } from "../../../../client/src/wood/world/layout.ts";
+import { fixed, layoutArea, shapeKey } from "../../../../client/src/wood/world/layout.ts";
 
 const THEMES = ["mill", "well", "lodge"];
 const SEEDS = [];
@@ -83,16 +83,17 @@ function check(l, opts, label) {
       }
     expect(comp.includes(l.tool), say("record and tool on different branches")).toBe(false);
   }
-  // the shortcut is on the break or on a cell joined to it, and prefers side 2
+  // the shortcut is on the break or on a cell joined to it, always faces the church (side 2), and stands at least two
+  // cells along the front from the entrance cell (a gate beside the entrance gains nothing over the entrance)
   {
     const bi = main[main.length - 1];
     const sci = l.shortcut.cell;
     const b = cells[bi];
     const joined = sci === bi || ["open", "locked"].some((e) => [0, 1, 2, 3].some((t) => b.edges[t] === e && find(cells, b.u + DU[t], b.v + DV[t]) === sci));
     expect(joined, say("shortcut on or beside break")).toBe(true);
-    if (find(cells, b.u, b.v - 1) < 0) {
-      expect(l.shortcut, say("shortcut side 2")).toEqual({ cell: bi, side: 2 });
-    }
+    expect(l.shortcut.side, say("shortcut faces the church")).toBe(2);
+    expect(Math.abs(cells[sci].u), say("shortcut two cells along the front")).toBeGreaterThanOrEqual(2);
+    expect(find(cells, cells[sci].u, cells[sci].v - 1), say("nothing between the gate and the church")).toBe(-1);
   }
   expect(cells[l.shortcut.cell].edges[l.shortcut.side]).toBe("shortcut");
   const sc = cells[l.shortcut.cell];
@@ -109,6 +110,23 @@ it("every layout keeps the kit's rules", () => {
           n++;
         }
   expect(n).toBe(501 * 12);
+}, 120000);
+
+// the break is the end of the main path: one way in, none on
+const doorsOf = (cells, i) => cells[i].edges.filter((e) => e === "open" || e === "locked").length;
+it("the break is a dead end in every layout, the fallback included", () => {
+  for (const tool of [true, false])
+    for (const barred of [true, false]) {
+      const l = fixed(tool, barred);
+      check(l, { tool, barred }, `fixed ${tool} ${barred}`);
+      expect(doorsOf(l.cells, l.main[l.main.length - 1]), `fixed ${tool} ${barred} break`).toBe(1);
+    }
+  for (const seed of SEEDS)
+    for (const theme of THEMES)
+      for (const [tool, barred] of [[true, false], [false, true], [true, true], [false, false]]) {
+        const l = layoutArea(seed, theme, { tool, barred });
+        expect(doorsOf(l.cells, l.main[l.main.length - 1]), `${seed} ${theme} ${tool} ${barred} break`).toBe(1);
+      }
 }, 120000);
 
 it("the same seed gives the same layout", () => {

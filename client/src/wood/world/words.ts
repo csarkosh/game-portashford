@@ -21,7 +21,7 @@ export const PHONE_LABEL_LISTEN = "Listen to the phone";
 export const PHONE_LABEL_ANSWER = "Answer the phone";
 
 // What the player is trying to do.
-export const GOAL_LIFT = "Lift the dead phone";
+export const GOAL_LIFT = "Find the ringing phone";
 export const GOAL_ANSWER = "Answer the phone";
 export const goalMend = (mended: number): string =>
   "Mend the line · " + mended + " / 3";

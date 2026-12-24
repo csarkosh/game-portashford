@@ -44,8 +44,8 @@ html.downbelow {
 .downbelow .episode-title .landing {
   background: radial-gradient(ellipse at 50% 44%, #24344533, #0c1421d6 90%);
 }
-.downbelow:not(.ascent):not(.wood) .episode-title h1 {
+.downbelow:not(.ascent):not(.wood):not(.redhunt) .episode-title h1 {
   font-family: Impact, "Arial Narrow", "Arial Black", sans-serif;
   font-style: normal;
 }
-.downbelow:not(.ascent):not(.wood) .episode-title .title-lead { color: #c8d3e3; }
+.downbelow:not(.ascent):not(.wood):not(.redhunt) .episode-title .title-lead { color: #c8d3e3; }

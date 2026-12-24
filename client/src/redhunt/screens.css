@@ -1,0 +1,59 @@
+html.redhunt {
+  --menu-paper: #f0e4e2;
+  --menu-accent: #c8322e;
+  --menu-night: #0b0708;
+  --episode-ink: #e2534d;
+  --episode-action: #9c2420;
+  --episode-action-hover: #b32d29;
+  --episode-action-press: #831d1a;
+  --episode-button-text: #fff4f2;
+  --episode-secondary: #1c1213;
+}
+.redhunt .episode-title .landing {
+  background: radial-gradient(ellipse at 52% 35%, #2a121450, #0b0708df 92%);
+}
+/* Keep the bell in frame on narrow displays, including the handoff to loading. */
+.redhunt .episode-title :is(.landing-loop, .landing-bg),
+.redhunt .opening .opening-layer.title > :is(video, img) {
+  object-position: 79% center;
+}
+.redhunt .opening .opening-layer > :is(.opening-drift, .opening-still) {
+  object-position: 42% center;
+}
+.redhunt .episode-title h1 { font-family: "Times New Roman", serif; }
+.redhunt .episode-title .title-lead { color: var(--menu-paper); }
+.redhunt .episode-title .landing .episode-series { color: var(--menu-paper); }
+
+/* Carry the morning light through the shared finale and its return to the title. */
+.redhunt .db-win {
+  background:
+    radial-gradient(ellipse at 50% 42%, #fffbea 4%, #ffe8b5 36%, #c8843f 78%, #61351f 110%);
+}
+.redhunt .db-win::before { background: #fff9df; }
+.redhunt .db-win .db-title { text-shadow: 0 2px 22px #fff9de; }
+.redhunt .db-win .db-title span { color: #744521; }
+.redhunt .db-win .db-title strong { background: none; color: #482014; }
+.redhunt .db-win .db-card p { color: #623719; }
+.redhunt .rh-dust {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+.redhunt .rh-dust::before, .redhunt .rh-dust::after {
+  content: "";
+  position: absolute;
+  inset: -18%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 23% 52%, #fffdeb 1px, transparent 2px) 0 0 / 113px 147px,
+    radial-gradient(circle at 67% 28%, #fffbea 1px, transparent 3px) 0 0 / 211px 181px,
+    radial-gradient(circle at 45% 74%, #fff7d6b0, transparent 6px) 0 0 / 337px 283px;
+}
+.redhunt .rh-dust::after { opacity: 0.55; rotate: 33deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .redhunt .rh-dust::before { animation: rh-float 9s ease-out both; }
+  .redhunt .rh-dust::after { animation: rh-float 12s ease-out both; }
+  @keyframes rh-float { to { transform: translate(3%, -11%); } }
+}

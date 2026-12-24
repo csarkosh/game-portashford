@@ -148,6 +148,10 @@ export type Stage = {
   fade: number;
   card: (Placed & { alpha: number; scale: number; light: number }) | null;
   eye: { x: number; y: number; z: number };
+  /** The Ascent's pair ground's second creature, its fade and its glow, as the first's (absent or null: none). */
+  creature2?: Placed | null;
+  fade2?: number;
+  card2?: (Placed & { alpha: number; scale: number; light: number }) | null;
   /** The creature's joints as the shake has them this frame (`twitch.ts`, written by the side), else null (absent: at rest). */
   joints?: JointAngles | null;
   /** The shake's head shift, the parts shaking and the poses kept for the smear this frame (written by the side), else null (absent: none). */
@@ -187,9 +191,10 @@ const ARRIVE_MARGIN = 0.15;
 /**
  * Whether a figure standing at (`x`, `y`, `z`) shows to the eye: some point of its body in the frame and not hidden by the buildings, within
  * `range` of the eye (further, the fog takes it). `arriving`: the test for a spot it arrives at, with the frame widened and the figure
- * fattened, so one that would only just show is taken as seen.
+ * fattened, so one that would only just show is taken as seen. `margin`: the frame's widening each side (negative shrinks it), by default
+ * the arriving test's or none.
  */
-export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorView, x: number, y: number, z: number, arriving: boolean, range: number = DIRECTOR.seenRange): boolean {
+export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorView, x: number, y: number, z: number, arriving: boolean, range: number = DIRECTOR.seenRange, margin?: number): boolean {
   const e = view.eye;
   const dx = x - e.x;
   const dz = z - e.z;
@@ -198,12 +203,12 @@ export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorV
   // Across the line of sight, as the eye sees the figure's breadth.
   const ax = d > 1e-6 ? dz / d : 1;
   const az = d > 1e-6 ? -dx / d : 0;
-  const margin = arriving ? ARRIVE_MARGIN : 0;
+  const widen = margin ?? (arriving ? ARRIVE_MARGIN : 0);
   for (const [side, up] of arriving ? BODY_WIDE : BODY) {
     const qx = x + ax * side;
     const qy = y + up;
     const qz = z + az * side;
-    if (!view.inFrame(qx, qy, qz, margin)) continue;
+    if (!view.inFrame(qx, qy, qz, widen)) continue;
     if (town.blocked(e.x, e.y, e.z, qx, qy, qz)) continue;
     return true;
   }
@@ -215,7 +220,7 @@ export function figureShows(town: Pick<DirectorTown, "blocked">, view: DirectorV
  * `behind` metres past it as last placed (null for a new appearance), moved by this frame's one line of sight (`clearTo`), and sized and
  * dimmed for its distance. Its alpha is the caller's. Returns how far behind it now stands, or `behind` unchanged with nothing on the stage.
  */
-export function placeGlow(town: Pick<DirectorTown, "clearTo">, stage: Stage, behind: number | null, dt: number): number | null {
+export function placeGlow(town: Pick<DirectorTown, "clearTo">, stage: Pick<Stage, "creature" | "card" | "eye">, behind: number | null, dt: number): number | null {
   const c = stage.creature;
   const card = stage.card;
   if (c === null || card === null) return behind;

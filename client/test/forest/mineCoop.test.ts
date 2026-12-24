@@ -35,6 +35,23 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("Down Below co-op", () => {
+  it("keeps the guest in sync at an intermediate stop during the tell", () => {
+    const seed = seedFromToken("qabtrmqem"), start = townStart(seed);
+    openWorking(seed, nearestOpenMine(seed,start.x,start.z,12)!.id,437,true);
+    const a = channel(), b = channel();
+    const host = new MinePair(a.wire,true,437,"group"), guest = new MinePair(b.wire,false,437,"group");
+    const c = {opened: 2, finds: 1, action: 2, progress: 52, lift: new Float64Array(3), at: new Float64Array([10,11])};
+    SNEAK.room = 0;
+    SNEAK.post = 14;
+    SNEAK.nextPost = 1;
+    SNEAK.tell = .8;
+    host.tick(c,1,2,true);
+    resetSneak();
+    b.event(a.packets[0]!);
+    guest.tick(c,2,3,true);
+    expect(SNEAK.post).toBe(14);
+    expect(SNEAK.tell).toBe(.8);
+  });
   it("starts alone, admits a loaded partner, ignores stale and invalid data and applies a retry just once", () => {
     const a = channel(), b = channel();
     const host = new MinePair(a.wire,true,437,"group"), guest = new MinePair(b.wire,false,437,"group");

@@ -12,6 +12,7 @@
 //   --channel <name>  a Firebase Hosting preview channel, not production (a dirty tree may go); `live`, the production channel, is refused
 //   --dry-run         everything but the release (a dirty tree may go)
 //   --mode <name>     vite's build mode; `film` adds the title film's page (title.html), for a named preview channel only (--mode needs --channel, even with --dry-run)
+//                     With --redhunt, a mode enables scene links for preview: `--redhunt --channel <name> --mode preview`
 
 import { existsSync } from 'node:fs';
 import { parseDeployArgs, USAGE } from './lib/args.mjs';

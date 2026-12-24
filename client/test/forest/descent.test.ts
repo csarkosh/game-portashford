@@ -71,9 +71,22 @@ describe("solo mine case", () => {
       tick(0.1);
       expect(mineThought.line).toBe(T.rift);
       CASE.opened = 2;
+      const first = work.vaults[2]!;
+      CASE.at[0] = first.s - first.dir * 9;
+      CASE.at[1] = first.d;
       SNEAK.room = 0;
-      SNEAK.hidden = true;
+      // Nothing is said while the lights are still down on the way in.
+      SNEAK.fade = 0.3;
       tick(8);
+      expect(mineThought.line).toBeNull();
+      SNEAK.fade = 1;
+      tick(0.1);
+      expect(mineThought.line).toBe(T.sneak);
+      // What she thinks of the room waits for its far half.
+      tick(8);
+      expect(mineThought.line).toBeNull();
+      CASE.at[0] = first.s + first.dir;
+      tick(0.1);
       expect(mineThought.line).toBe(T.hide);
       SNEAK.warning = true;
       tick(0.1);
@@ -91,10 +104,17 @@ describe("solo mine case", () => {
       locate(work, CASE.at);
       tick(10);
       expect(mineThought.line).toBe(T.light);
-      CASE.at[0] = work.vaults[3]!.s + 10;
-      locate(work, CASE.at);
+      const second = work.vaults[4]!;
+      CASE.at[0] = second.s - second.dir * 9;
+      SNEAK.room = 1;
+      SNEAK.fade = 1;
+      tick(9);
+      expect(mineThought.line).toBe(T.again);
+      CASE.at[0] = second.s + second.dir;
       tick(9);
       expect(mineThought.line).toBe(T.step);
+      SNEAK.room = -1;
+      SNEAK.cleared = 3;
       CASE.at[0] = work.landings[3]!.s;
       CASE.at[1] = work.landings[3]!.d;
       locate(work, CASE.at);
@@ -421,11 +441,13 @@ describe("solo mine case", () => {
     resetRace();
     // Follow the rail at walking speed. At the pump, turn back to look
     // down the approach before continuing onto the next gallery.
-    for (const calm of [false, true]) {
+    // Walked standing, every appearance plays after its warning. Walked low, each is passed by and none plays.
+    for (const [calm, low] of [[false, false], [true, false], [false, true]] as const) {
       resetVisit(1, work);
       const director = new Encounter(744, calm),
         cues: number[] = [],
         steps: number[] = [];
+      let passes = 0, dread = 0;
       function walk(s: number, d: number, ds: number, dd: number) {
         CASE.at[0] = s;
         CASE.at[1] = d;
@@ -434,8 +456,12 @@ describe("solo mine case", () => {
         eye[2] = room.oz + s * room.tz - d * room.nz;
         eye[3] = ds * room.tx - dd * room.nx;
         eye[4] = ds * room.tz - dd * room.nz;
+        SNEAK.stance = low ? 1 : 0;
         director.tick(1 / 60, eye, mesh.lamps);
-        if (director.cue < 0 || (director.cue >= 10 && director.cue <= 12)) return;
+        dread = Math.max(dread, director.dread);
+        if (director.cue === 14 && director.lamp < 0) passes++;
+        // The warning's own cues (footsteps as it comes, a breath as it passes) come from no lamp.
+        if (director.cue < 0 || (director.cue >= 10 && director.cue <= 12) || ((director.cue === 13 || director.cue === 14) && director.lamp < 0)) return;
         const light = mesh.lamps[director.lamp]!;
         const ahead = (light.x - eye[0]!) * eye[3]! + (light.z - eye[2]!) * eye[4]!;
         if (director.cue === 9) {
@@ -452,8 +478,8 @@ describe("solo mine case", () => {
           close[0] = light.x - close[3]! * 2;
           close[2] = light.z - close[4]! * 2;
           director.tick(1 / 60, close, mesh.lamps);
-          expect(director.cue).toBe(9);
-          expect(director.near).toBe(0);
+          expect(director.cue).toBe(-1);
+          expect(director.near).toBe(-1);
           expect(SNEAK.caught).toBe(0);
           director.tick(1 / 60, close, mesh.lamps);
           expect(director.cue).toBe(-1);
@@ -472,8 +498,16 @@ describe("solo mine case", () => {
           for (let f = 0; f < 400; f++) walk(at.s, at.d, -at.dir, 0);
         }
       }
-      expect(cues).toEqual([0, 1, 2, 3, 6, 6, 4]);
-      expect(new Set(steps).size).toBe(3);
+      expect(dread).toBe(1);
+      if (low) {
+        expect(cues).toEqual([]);
+        expect(passes).toBe(5);
+      } else {
+        expect(cues).toEqual([0, 1, 2, 3, 6, 6, 4]);
+        expect(new Set(steps).size).toBe(3);
+        expect(passes).toBe(0);
+      }
+      SNEAK.stance = 0;
       expect(CASE.ended).toBe(false);
     }
     openWorking(0, 0);

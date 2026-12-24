@@ -7,7 +7,7 @@ import faces from "../../assets/video/wood.faces.png?url";
 
 // Decode once. Each portrait is isolated on a black 16:9 plate for the
 // shared screen blend. Feather the edges so adjacent faces never leak in.
-async function plates() {
+export async function plates() {
   const sheet = new Image(),
     skull = new Image();
   skull.src = beak;

@@ -53,13 +53,23 @@ class Duo {
     for (const side of ["a", "b"]) {
       const run = this[side];
       let from = this.seen.get(run) ?? 0;
-      for (; from < run.cues.length; from++) if (HUNT_CUES.includes(run.cues[from])) this.log[side].push({ cue: run.cues[from], at: this.clock });
+      for (; from < run.cues.length; from++) {
+        if (!HUNT_CUES.includes(run.cues[from])) continue;
+        // A run that woke while the chain was groaning hears that groan again (a restored bell does not keep `warned`): its own, and no new beat.
+        if (run.cues[from] === "chain" && this.regroan === run) {
+          this.regroan = null;
+          continue;
+        }
+        this.log[side].push({ cue: run.cues[from], at: this.clock });
+      }
       this.seen.set(run, from);
     }
   }
   // A caught run wakes as the rules say, still paired, and its hunt restored if one is on.
   wake(side) {
+    const groaning = this[side].bell.warned;
     const next = this[side].restart();
+    if (groaning) this.regroan = next;
     next.bell.paired = true;
     next.clock = this.clock;
     this[side] = next;

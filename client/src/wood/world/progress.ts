@@ -212,17 +212,42 @@ function spotsOf(world: World): Spots {
     const cellOpts = (cell: number): Point[] => slotsOf(area, cell);
     const wideOf = (cell: number): Point[] => wideSlots(area, cell);
     const main = L.main;
-    claim(key(area.index, "splice", 0), cellOpts(main[main.length - 1] as number), wideOf(main[main.length - 1] as number));
+    const room = main[main.length - 1]!;
+    // In the expanded buildings the working parts share a bank along the
+    // perimeter, clockwise from the wall facing the entrance. Leave the
+    // middle of each doorway, including the shortcut, clear on both sides.
+    const stations: Point[] = [];
+    if (area.cell >= 8) {
+      const centre = cellCentre(area, room), prev = cellCentre(area,main[main.length-2]!);
+      const sides = [0,1,2,3];
+      const facing = (s:number) => {
+        const d=sideDir(area,s);
+        return (centre.x-prev.x)*d.x+(centre.z-prev.z)*d.z;
+      };
+      const face = sides.sort((a,b)=>facing(b)-facing(a)).find(s=>L.cells[room]!.edges[s]==='wall') ?? 0;
+      for (const wall of [true,false]) for (let k=0;k<4;k++) {
+        const side=(face+[0,2,1,3][k]!)%4;
+        if ((L.cells[room]!.edges[side]==="wall")!==wall) continue;
+        const d=sideDir(area,side), r=sideDir(area,(side+1)%4);
+        const depth=area.cell/2-1.85;
+        for(const x of wall ? [-1.92,0,1.92] : [-2.12,2.12]){
+          const q={x:centre.x+depth*d.x+x*r.x,z:centre.z+depth*d.z+x*r.z};
+          if (isFree(world,q) && [...taken,...stations].every(p=>dist(p,q)>=APART)) stations.push(q);
+        }
+      }
+    }
+    const parts = partsOf(area.puzzle);
+    // The splice belongs beside the line that leaves the machinery.
+    claim(key(area.index, "splice", 0), [...stations.slice(parts),...cellOpts(room)], wideOf(room));
     claim(key(area.index, "record", 0), cellOpts(L.record), wideOf(L.record));
     if (area.tool >= 0 && L.tool >= 0)
       claim(key(area.index, "tool", area.tool), cellOpts(L.tool), wideOf(L.tool));
     // Work parts are spread along the main path, past the entrance first.
     const workCells = main.length > 1 ? main.slice(1).concat([main[0] as number]) : main;
-    const parts = partsOf(area.puzzle);
     for (let j = 0; j < parts; j++)
       claim(
         key(area.index, "work", j),
-        cellOpts(workCells[j % workCells.length] as number),
+        [...stations.slice(j), ...cellOpts(workCells[j % workCells.length] as number)],
         wideOf(workCells[j % workCells.length] as number),
       );
   }
@@ -346,6 +371,7 @@ export function actionAt(world: World, pr: Progress, p: Point): Action | null {
   let best: Action | null = null,
     bestD = Infinity;
   for (const a of actionsFor(world, pr)) {
+    if (!pr.read && a.kind !== "phone") continue;
     const d = dist(a.at, p);
     if (d > REACH) continue;
     if (d < bestD || (d === bestD && best !== null && a.part < best.part)) {

@@ -1,6 +1,6 @@
 import type { Descent, GuardPost, Vault } from "../../../sim/forest/descent.js";
 import { HUNT_EDGE, HUNT_POSTS, type Hunt, type Spot } from "../../../sim/forest/hunt.js";
-import { MAZE_COLS, MAZE_CELL } from "../../../sim/forest/mineMaze.js";
+import { MAZE_CELL, MAZE_ROWS } from "../../../sim/forest/mineMaze.js";
 import type { SNEAK, Partner, screened } from "./stealth.js";
 import type { Footing } from "./footing.js";
 import { WetSteps, huntDepth } from "./water.js";
@@ -30,7 +30,7 @@ export function throughRock(h: Hunt, p: Spot, s: number, d: number): boolean {
   for (let i = 1; i < steps; i++) {
     const x = Math.floor((p.s + (dx * i) / steps) / MAZE_CELL),
       z = Math.floor((p.d + (dz * i) / steps) / MAZE_CELL);
-    if (!h.rock[x + z * MAZE_COLS]) return true;
+    if (!h.rock[x + z * (h.rock.length / MAZE_ROWS)]) return true;
   }
   return false;
 }
@@ -54,6 +54,52 @@ function safe(q: Spot, pos: Float64Array) {
   return (pos[0]! - q.s) ** 2 + (pos[1]! - q.d) ** 2 > 10;
 }
 
+/** The heading of a figure that rests: turned from the way in. */
+export const BACK = 2.83;
+/** How long it stands turned toward the post it is about to go to before the lights dip and it goes (s); and while it is after something. */
+/** A patrol move up to this long (metres) costs nothing; each metre past it counts against the move by `LONG_MOVE_COST`. */
+const SHORT_MOVE = 3;
+const LONG_MOVE_COST = 1.8;
+export const TELL = 1.3;
+export const TELL_HUNTING = 0.6;
+/** How far it sees a player who stands, crouches or lies, and how wide: the square of the cosine of the half angle of its sight. One table for what it does and what is drawn. */
+export function sight(hard: boolean, stance: number): { range: number; cos2: number } {
+  return { range: stance === 2 ? (hard ? 8 : 5) : stance ? (hard ? 14 : 10) : hard ? 24 : 18, cos2: hard ? 0.36 : 0.46 };
+}
+/** How far ahead of the way in the first post is looked for (metres along the rails): near enough to be made out under its lamp, far enough to be no threat yet. */
+const FIRST_NEAR = 7;
+const FIRST_FAR = 27;
+const FIRST_BEST = 13;
+const STANDING: Body = { stance: 0, drop: 0, under: false };
+
+/**
+ * The post the figure is first seen at by a player standing at `at`: of the posts ahead with nothing between (no rock, no bin, no pillar), the one nearest `FIRST_BEST` metres on and least to the side. Where every
+ * post is behind something, the nearest one ahead, which the first steps in bring into view. -1 where the hall has none ahead.
+ */
+export function firstSeen(work: Descent, v: Vault, h: Hunt, at: Float64Array, cover: typeof screened): number {
+  let clear = -1,
+    hid = -1,
+    clearScore = Infinity,
+    hidScore = Infinity;
+  for (let i = 0; i < HUNT_POSTS; i++) {
+    const p = work.posts[h.start + i]!;
+    const ahead = (p.s - at[0]!) * v.dir,
+      aside = Math.abs(p.d - at[1]!);
+    if (ahead < FIRST_NEAR || ahead > FIRST_FAR) continue;
+    const score = Math.abs(ahead - FIRST_BEST) + aside;
+    if (!throughRock(h, p, at[0]!, at[1]!) && !cover(work, p, at, STANDING)) {
+      if (score < clearScore) {
+        clearScore = score;
+        clear = i;
+      }
+    } else if (ahead + aside < hidScore) {
+      hidScore = ahead + aside;
+      hid = i;
+    }
+  }
+  return clear >= 0 ? clear : hid;
+}
+
 export class Search {
   footing: Footing | null = null;
   failures = [0, 0];
@@ -67,14 +113,24 @@ export class Search {
   private best = 0;
   private flank = 0;
   private close = false;
-  private last = new Int16Array(HUNT_POSTS);
-  enter(g: Guard, h: Hunt) {
+  private last = new Int16Array(0);
+  /**
+   * The figure's first post is one the entering player can see: a hall that looks empty teaches nothing. It stands with its
+   * back to the way in (`BACK`, as it rests), so the first sight of it is safe to read before it turns.
+   */
+  enter(g: Guard, h: Hunt, work?: Descent, v?: Vault, at?: Float64Array, cover?: typeof screened) {
     for (const boot of this.boots) boot.reset();
     this.elapsed = this.rate = this.pursuit = this.tension = this.flank = 0;
     this.chain.fill(false);
     this.previous = -1;
+    if (this.last.length < h.links.length) this.last = new Int16Array(h.links.length);
     this.last.fill(-20);
     g.post = g.nextPost = (g.room ? 3 : 1) + (h.vent.d > h.bridge.d ? 6 : 0);
+    if (!work || !v || !at || !cover) return;
+    const seen = firstSeen(work, v, h, at, cover);
+    if (seen >= 0) g.post = g.nextPost = seen;
+    g.resting = true;
+    g.aim = g.turn = BACK;
   }
 
   private sense(
@@ -107,10 +163,10 @@ export class Search {
     if (!hidden) g.hidden = false;
     if (rr < 36) this.close = true;
     const hard = g.room === 1;
-    const range = body.stance === 2 ? (hard ? 8 : 5) : body.stance ? (hard ? 14 : 10) : hard ? 24 : 18;
+    const { range, cos2 } = sight(hard, body.stance);
     const projection = -x * v.dir * Math.cos(g.turn) + z * work.spurs[0]!.dir * Math.sin(g.turn);
     const detected =
-      !hidden && (rr < 3.6 || (rr < range * range && projection > 0 && projection * projection > rr * (hard ? 0.36 : 0.46)));
+      !hidden && (rr < 3.6 || (rr < range * range && projection > 0 && projection * projection > rr * cos2));
     if (detected) {
       const urgency = rr < 3.6 ? 3 : (body.stance === 2 ? 0.34 : body.stance ? 0.61 : 0.96) * (hard ? 1.13 : 1);
       this.rate = Math.max(this.rate, urgency);
@@ -141,7 +197,7 @@ export class Search {
       best = Infinity;
     const clue = g.interest > 0 && !g.resting;
     if (clue) {
-      for (let i = 0; i < HUNT_POSTS; i++) {
+      for (let i = 0; i < h.links.length; i++) {
         const p = work.posts[h.start + i]!;
         const r = (g.markS - p.s) ** 2 + (g.markD - p.d) ** 2;
         if (r < best) {
@@ -159,20 +215,26 @@ export class Search {
     this.last[g.post] = g.cycle;
     let choice = g.post,
       score = -Infinity;
+    const from = work.posts[h.start + g.post]!;
     for (const i of h.links[g.post]!) {
+      // Short moves are preferred while it only patrols: a long one puts it across the hall at once, with no way round it.
+      const to = work.posts[h.start + i]!;
+      const far = Math.max(0, Math.sqrt((to.s - from.s) ** 2 + (to.d - from.d) ** 2) - SHORT_MOVE) * LONG_MOVE_COST;
       const fresh = Math.min(6, g.cycle - this.last[i]!);
       const back = i === this.previous && g.cycle % 5 !== 3 ? 2 : 0;
       const varied = Math.sin((g.cycle + 1) * 7.1 + i * 5.2 + h.vent.s);
       const value = clue
-        ? -8 * h.distance[i * HUNT_POSTS + goal]! + varied - back
-        : fresh - back + varied * 2 + (g.resting && i < 12 ? 3 : 0);
+        ? -8 * h.distance[i * h.links.length + goal]! + varied - back
+        : fresh - back - far + varied * 2 + (g.resting && i < 12 ? 3 : 0);
       if (value > score) {
         choice = i;
         score = value;
       }
     }
     g.nextPost = choice;
-    g.shift = 0.92;
+    // It never just vanishes: it first turns to where it is going and holds there, so that the way it faces, the lamp that
+    // stirs at the far post and what is heard all say where it will be next. Shorter while it is after something.
+    g.tell = this.pursuit > 0 ? TELL_HUNTING : TELL;
     g.age = 0;
     g.cycle++;
   }
@@ -223,9 +285,24 @@ export class Search {
       g.seen = this.rate > 0;
       if (this.best > 0) g.resting = false;
     }
+    const telling = g.tell > 0;
+    if (telling) {
+      g.tell = Math.max(0, g.tell - dt);
+      // Seen in the act of leaving, it stays: the post it stands at is the one it searches from.
+      if (g.seen) {
+        g.tell = 0;
+        g.nextPost = g.post;
+      } else if (g.tell <= 0) {
+        g.shift = 0.92;
+        g.age = 0;
+      }
+    }
     const beat = g.age * (hard ? 1.1 : 0.83) + g.cycle * 2.17;
     const sweep = 1.68 * Math.sin(beat) + 0.39 * Math.sin(beat * 1.81);
-    const target = g.resting
+    const q = work.posts[h.start + g.nextPost]!;
+    const target = telling
+      ? Math.atan2((q.d - p.d) * work.spurs[0]!.dir, -(q.s - p.s) * v.dir)
+      : g.resting
       ? 2.83
       : g.interest > 0
         ? Math.atan2((g.markD - p.d) * work.spurs[0]!.dir, -(g.markS - p.s) * v.dir) + (g.age > 2.1 ? 0.59 * Math.sin(beat) : 0)
@@ -236,6 +313,7 @@ export class Search {
     const alarmRate = g.seen ? this.rate / (1 + grace * 0.12) : g.hidden ? -1.36 : -0.56;
     g.alarm = Math.max(0, Math.min(1, g.alarm + dt * alarmRate));
     this.tension += dt * (g.seen ? 3 : this.close ? 1.7 : 1);
+    if (telling) return;
     if (g.resting) {
       if (g.age > 5 + grace) {
         g.resting = false;

@@ -47,7 +47,6 @@ export const siteLabels = [
   ["WILLOW", "THORN"],
   ["WEST DRUM", "EAST DRUM"],
 ];
-export const keepsakes = [script.mill.text, script.churchyard.text, script.well.text];
 export const markers = stations.map((station, i) => ({
   desk: { ...station, name: ["Mill gauge", "Keeper’s ledger", "Pump log"][i]! },
   work: [-1, 1].map((s, k) => ({ ...sitePoint(i, s * 3.65, i === 1 ? 3.6 : 0.45), name: siteLabels[i]![k]! })),
@@ -115,7 +114,7 @@ export class Lines {
   }
   clue(i: number) {
     if (!this.read) return "Read Dad’s diagram at the tower.";
-    if (this.complete(i)) return keepsakes[i]!;
+    if (this.complete(i)) return "";
     if (!this.open(i, 0) && !this.open(i, 1))
       return (
         "Use the " +
@@ -288,7 +287,7 @@ export class Lines {
       }
     }
     this.checkpoint = { ...p };
-    return { cue, line: cue === "connect" ? keepsakes[i]! : this.clue(i) };
+    return { cue, line: this.clue(i) };
   }
   // Continuous walls with two service openings and a separate shortcut.
   // Resolve in yard coordinates so the collision follows every door.

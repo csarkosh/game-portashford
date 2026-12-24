@@ -7,7 +7,9 @@ import { RACE, FETCH, RETURN, RIDE, GRAB, racing } from "../game/forest/mineInsi
 import { MINE_WORDS as W } from "../game/forest/mineInside/words.js";
 import { tr } from "../i18n/tr.js";
 import { shown } from "../mini/padWords.js";
+import { createPointer } from "../mini/pointer.js";
 import { MineRoute, sneakExit } from "./route.js";
+import { STANDING } from "../game/forest/mineInside/stature.js";
 import { guidance } from "./guideSettings.js";
 import { report } from "./events.js";
 
@@ -34,17 +36,20 @@ const controls = {
 type Lesson = keyof typeof controls;
 
 export function createGuide(touch: boolean) {
-  const root = node(document.body, "aside", "db-guide");
-  root.hidden = true;
-  const task = node(root, "div", "db-task");
-  task.setAttribute("aria-live", "polite");
-  const title = node(task, "strong", ""),
-    detail = node(task, "span", "");
+  // The goal line and the pin are the shared pointer's nodes (`mini/pointer.ts`); the coach line is the mine's, set between them.
+  const pointer = createPointer();
+  const { root, task, title, detail, pin } = pointer;
   const instruction = node(root, "div", "db-coach");
   instruction.setAttribute("role", "status");
-  const pin = node(root, "div", "db-pin");
-  const diamond = node(pin, "i", ""),
-    metres = node(pin, "span", "");
+  pin.before(instruction);
+  // The watcher's own mark in a hall it guards: over its head while it is in view, an arrow at the screen's edge toward it
+  // while it is not, red and beating once it has noticed something.
+  const eye = node(root, "div", "db-watcher");
+  const eyeMark = node(eye, "i", "");
+  eye.hidden = true;
+  let watcherS = 0,
+    watcherD = 0,
+    watcherY = 0;
   const axes = restAxes();
   let maze = activeWorking.maze,
     route: MineRoute | undefined;
@@ -110,7 +115,7 @@ export function createGuide(touch: boolean) {
     disposed = true;
     CASE.trail.strength = 0;
     if (lesson && !done.has(lesson)) report("tutorial_abandoned", { lesson, touch });
-    root.remove();
+    pointer.close();
     delete document.documentElement.dataset.lesson;
     window.removeEventListener("pagehide", close);
   }
@@ -168,17 +173,22 @@ export function createGuide(touch: boolean) {
     }
     const hidden = caught || CASE.darkness > 0.2 || (CASE.final && !race) || SNEAK.interrupted;
     root.hidden = hidden || guidance.mode === "offGuide";
+    eye.hidden = true;
     if (hidden) {
       coach(undefined, 0);
       return;
     }
-    const { timber, collapse, bin } = w.opening;
-    const first = !CASE.opened && s > bin.s && d < bin.d + 6;
-    const duck = first && d > timber.d - 4 && d < timber.d + 1.1 && s > 60;
-    const crawl = first && s < collapse.s + 3.5 && s > collapse.s - 1.1;
+    const { timber, collapse, bin, dir: way } = w.opening;
+    // How far short of the car and of the fall of rock, along the way the first level runs from the mouth.
+    const first = !CASE.opened && (bin.s - s) * way > 0 && d < bin.d + 6;
+    const short = (collapse.s - s) * way;
+    const duck = first && d > timber.d - 4 && d < timber.d + 1.1 && Math.abs(s - timber.s) < 1.6;
+    const crawl = first && short < 3.5 && short > -1.1;
     const hiding = CASE.lesson === "hide" || CASE.lesson === "hidden";
     const hunt = room >= 0 && !SNEAK.departing;
-    quiet = hunt || hiding;
+    // A warning anywhere else: the mine is turning green for what is coming.
+    const omen = CASE.omen > 0.05 && !hunt && !hiding && phase !== FETCH && phase !== RETURN;
+    quiet = hunt || hiding || omen;
     const adaptive = guidance.mode === "adaptive";
     const stage = CASE.opened;
     const active = stations[stage]!;
@@ -223,6 +233,12 @@ export function createGuide(touch: boolean) {
                 ? W.underTimber
                 : crawl
                   ? W.crawlGap
+                  : omen
+                    ? first
+                      ? W.omenRule
+                      : CASE.omenLow
+                        ? W.stayLow
+                        : W.getLow
                   : first || (stage === 3 && target.s - s >= 12)
                     ? W.follow
                     : W[active];
@@ -253,8 +269,8 @@ export function createGuide(touch: boolean) {
       else if (crawl && SNEAK.stance !== PRONE) cue = "prone";
       else if (hiding) {
         if (!SNEAK.stance) cue = "hide";
-      } else if (first && SNEAK.stance === PRONE && s < collapse.s) cue = "rise";
-      else if (first && SNEAK.stance === CROUCH && d > timber.d + 1 && s > collapse.s + 3.5) cue = "stand";
+      } else if (first && SNEAK.stance === PRONE && short < 0) cue = "rise";
+      else if (first && SNEAK.stance === CROUCH && d > timber.d + 1 && short > 3.5) cue = "stand";
       else if (!done.has("move")) cue = "move";
       else if (first && d < timber.d - 4 && !done.has("sprint")) cue = "sprint";
       else if (!done.has("look") && !race) cue = "look";
@@ -265,6 +281,17 @@ export function createGuide(touch: boolean) {
     if (!adaptive) {
       pin.hidden = true;
       return;
+    }
+    if (vault?.hunt && !SNEAK.departing && SNEAK.fade >= 0.5 && SNEAK.shift <= 0) {
+      const post = w.posts[vault.hunt.start + SNEAK.post];
+      if (post) {
+        watcherS = post.s;
+        watcherD = post.d;
+        watcherY = post.y;
+        eye.hidden = false;
+        eye.classList.toggle("alarmed", SNEAK.warning);
+        eye.classList.toggle("leaving", SNEAK.tell > 0);
+      }
     }
     if (vault) {
       // Mark the destination, leaving the choice of cover to the player.
@@ -285,8 +312,8 @@ export function createGuide(touch: boolean) {
         point.s = timber.s;
         point.d = timber.d - 0.35;
         gapHeight = 0.8;
-      } else if (point && crawl && s > collapse.s) {
-        point.s = collapse.s + 0.35;
+      } else if (point && crawl && short > 0) {
+        point.s = collapse.s - 0.35 * way;
         point.d = collapse.d;
         gapHeight = 0.38;
       }
@@ -319,25 +346,32 @@ export function createGuide(touch: boolean) {
   function project(pose: CameraPose, fov: number) {
     const room = activeWorking.room,
       work = maze?.descent;
-    if (root.hidden || pin.hidden || !point || !room || !work) return;
+    if (root.hidden || !room || !work) return;
+    const width = innerWidth,
+      height = innerHeight;
+    if (!eye.hidden) {
+      const wx = room.ox + watcherS * room.tx - watcherD * room.nx,
+        wz = room.oz + watcherS * room.tz - watcherD * room.nz;
+      cameraAxes(pose.yaw, pose.pitch, pose.roll, axes);
+      const p = projectToCanvas(pose, axes, fov, 0.05, width, height, wx, room.floorY + watcherY + STANDING + 0.5, wz);
+      const right = (wx - pose.x) * axes.rx + (wz - pose.z) * axes.rz;
+      const px = p?.x ?? (right >= 0 ? width : 0),
+        py = p?.y ?? height * 0.4;
+      const u = Math.max(30, Math.min(width - 30, px)),
+        v = Math.max(height * 0.24, Math.min(height * 0.6, py));
+      const edge = u !== px || v !== py;
+      eye.style.transform = "translate3d(" + Math.round(u) + "px," + Math.round(v) + "px,0)";
+      eye.classList.toggle("edge", edge);
+      eyeMark.style.transform = "rotate(" + (edge ? Math.atan2(py - v, px - u) : Math.PI / 2) + "rad)";
+    }
+    if (pin.hidden || !point) return;
     const { s, d } = point;
     const x = room.ox + s * room.tx - d * room.nx,
       z = room.oz + s * room.tz - d * room.nz;
     const y = room.floorY + grade(work, s, d) + (quiet ? 1.35 : gapHeight || (SNEAK.stance === PRONE ? 0.48 : 1.12));
-    const width = innerWidth,
-      height = innerHeight;
-    cameraAxes(pose.yaw, pose.pitch, pose.roll, axes);
-    const p = projectToCanvas(pose, axes, fov, 0.05, width, height, x, y, z);
-    const right = (x - pose.x) * axes.rx + (z - pose.z) * axes.rz;
-    const px = p?.x ?? (right >= 0 ? width : 0),
-      py = p?.y ?? height * 0.48;
-    const u = Math.max(33, Math.min(width - 33, px)),
-      v = Math.max(height * 0.22, Math.min(height * 0.68, py));
-    const edge = u !== px || v !== py;
-    pin.style.transform = "translate3d(" + Math.round(u) + "px," + Math.round(v) + "px,0)";
-    pin.classList.toggle("edge", edge);
-    diamond.style.transform = "rotate(" + (edge ? Math.atan2(py - v, px - u) : 0) + "rad)";
-    write(metres, edge || quiet || (!point.final && assist === 0) ? "" : point.metres + " m");
+    const plain = quiet || (!point.final && assist === 0),
+      away = point.metres + " m";
+    pointer.aim(pose, fov, x, y, z, (edge) => (edge || plain ? "" : away));
   }
   return { step, project, close };
 }

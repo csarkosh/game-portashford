@@ -352,10 +352,9 @@
   text-align: center;
   border: none;
 }
+/* It takes no pointer of its own: a finger that starts on it and moves turns the view (pressLine.ts). */
 #interact {
-  pointer-events: auto;
-  cursor: pointer;
-  touch-action: none;
+  pointer-events: none;
   min-height: 44px;
 }
 #thought:not(:empty) {

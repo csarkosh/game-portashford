@@ -17,6 +17,7 @@ import * as PEOPLE from "../game/peopleWords.js";
 import { TABLES as TALK_TABLES } from "../game/town/talkWords.js";
 import { THOUGHTS, ASCENT_WORDS } from "../game/coldOpen/words.js";
 import { MINE_ENDING, MINE_SOUNDS, MINE_THOUGHTS, MINE_WORDS } from "../game/forest/mineInside/words.js";
+import { RED_CAPTIONS, RED_CLUES, RED_WORDS } from "../game/redhunt/words.js";
 import { HER_LINES } from "../game/coldOpen/herLines.js";
 import { CREATURE_LINES } from "../game/coldOpen/creatureLines.js";
 import { LOAD_WORDS, OPENING_WORDS } from "../game/opening/openingWords.js";
@@ -327,6 +328,9 @@ function wordEntries(): Entry[] {
   }
   for (const text of Object.values(LOAD_WORDS)) out.push({ text, kind: "ui", context: "Loading step or progress counter. Keep the slots." });
   for (const { caption: text } of HER_LINES) out.push({ text, kind: "subtitle", context: "A frightened young woman walking home at dusk." });
+  for (const text of RED_WORDS) out.push({ text, kind: "ui", context: "The Red Hunt: a quiet story of repairing a village's telephone line at night; prompts and goal lines. Keep the slots." });
+  for (const text of RED_CLUES) out.push({ text, kind: "subtitle", context: "The Red Hunt: what a parish record says, or what happens when the player works a mechanism; short, plain, second person. An ordinal (first, second, third, fourth), a direction (upstream) and a count must stay exact." });
+  for (const text of RED_CAPTIONS) out.push({ text, kind: "subtitle", context: "The Red Hunt: a daughter repairing a village telephone line at night to hear her mother's voice. Mum (in quotes, heard on the phone) speaks plainly and warmly; the daughter thinks aloud; the shadows whisper. Informal address between mother and child." });
   for (const { caption: text } of CREATURE_LINES) out.push({ text, kind: "subtitle", context: "The creature taunting the young woman as she walks." });
   for (const text of WORDS.DRIVE_IN_SENTENCES) out.push({ text, kind: "subtitle", context: "The detective going over the case aloud while driving into town." });
   out.push({ text: OPENING_WORDS.downloadLabel, kind: "ui", context: "A step of the loading screen: the town's files are downloading (beside a size and a percentage)." });

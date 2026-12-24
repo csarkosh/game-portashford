@@ -16,8 +16,10 @@ import { grade as floorHeight } from "../../../sim/forest/descent.js";
  * - **Its material** is the cave's (`caveMaterial.ts`, made in `townParts.ts`): the town's textured material that keeps only the torch's beam. It is made only where the town's textures are, so on a screen without them there is no mine part, and the door and
  *   `goin mine` do nothing there.
  */
+import type { EyeShadow } from "./eyeShadow.js";
+import type { MeshArrays } from "../../town/meshBuilder.js";
 import { search, SNEAK } from "./stealth.js";
-import { galleryMeshes } from "./galleries.js";
+import { galleryMeshes, galleryShown } from "./galleries.js";
 import { CASE } from "./case.js";
 import { addToScene, setMeshVisible, disposeMeshGpu, markMaterialUboDirty, removeFromScene, type EngineContext, type Mesh, type PbrMaterialProps, type SceneContext } from "@babylonjs/lite";
 import type { RenderHost } from "@csarkosh/engine/game/lite/renderGame";
@@ -35,14 +37,17 @@ import { mineInsideMesh } from "./geometry.js";
 import type { Lamp } from "./dress.js";
 import { mineAirRoute } from "./mineAirRoute.js";
 import { EYE_FLOATS, LAMP_FLOATS, nearestLamps } from "./lampLight.js";
+import { resetSoftLight, softenLamps } from "./softLight.js";
 import { createMineAir, type MineAir } from "./mineAir.js";
 import type { MineScare } from "../mineScare/mineScare.js";
 import { MINE_AIR_URLS } from "./mineAirFiles.js";
 import { CAVE_LAMPS_MOST, caveLampsOf, writeCaveLamps, type CaveLamps } from "../caveMaterial.js";
 import type { TownLayerName } from "../../town/townLayers.js";
+import { MAZE_ROWS } from "../../../sim/forest/mineMaze.js";
 
 export type MineInsideHost = {
   engine: EngineContext;
+  shadow?: EyeShadow;
   scene: SceneContext;
   material: PbrMaterialProps;
   order: number;
@@ -67,6 +72,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
   let built = 0;
   let missing = false;
   const galleries: Mesh[] = [];
+  const casters: Pick<MeshArrays, "positions" | "indices">[] = [];
   const moving:Mesh[]=[];
   let footing: Footing | null = null;
   let inclined=false;
@@ -123,6 +129,8 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
       host.uploads.dropped();
     }
     galleries.length=0;
+    casters.length=0;
+    host.shadow?.reset();
     built = 0;
     missing = false;
     lamps = [];
@@ -168,12 +176,13 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         const across = (at[0]! - room.ox) * room.tx + (at[2]! - room.oz) * room.tz;
         const plume = cave.uniforms.caveVent!;
         plume[3] = 0;
-        const vent = working.finale && across>=120 ? RACE.steam>0 ? working.finale.vent : RACE.changed && RACE.time<3 ? working.finale.cart : undefined : working.vaults[depth < working.landings[2]!.d+13 ? 2 : 4]!.hunt?.vent;
+        const last = working.finale !== undefined && across>=120 && depth>80;
+        const vent = working.finale && last ? RACE.steam>0 ? working.finale.vent : RACE.changed && RACE.time<3 ? working.finale.cart : undefined : working.vaults[depth < working.landings[2]!.d+13 ? 2 : 4]!.hunt?.vent;
         if (vent && Math.abs(depth-vent.d)<21 && Math.abs(across-vent.s)<27) {
           plume[0] = room.ox + room.tx*vent.s - room.nx*vent.d;
           plume[1] = room.floorY + floorHeight(working,vent.s,vent.d);
           plume[2] = room.oz + room.tz*vent.s - room.nz*vent.d;
-          plume[3] = across<120 ? 1 : RACE.steam>0 ? Math.min(1,RACE.steam)*1.7 : Math.min(1,3-RACE.time);
+          plume[3] = !last ? 1 : RACE.steam>0 ? Math.min(1,RACE.steam)*1.7 : Math.min(1,3-RACE.time);
         }
         for (let i = 0; i < working.floors.length; i++) {
           const ramp = working.floors[i]!;
@@ -192,8 +201,7 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
           break;
         }
         for(let i=0;i<galleries.length;i++){
-          const visible=i===4 ? depth>66 && across>52 : Math.abs(depth-working.landings[i]!.d)<41 && (across<143 || i===3);
-          setMeshVisible(galleries[i]!,visible);
+          setMeshVisible(galleries[i]!,galleryShown(working,i,across,depth));
         }
         if(glass)setMeshVisible(glass,depth<30);
         if(outsideMesh)setMeshVisible(outsideMesh,depth<30);
@@ -240,14 +248,20 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         for(let i=9;i<moving.length;i++) setMeshVisible(moving[i]!,!RACE.stage && CASE.opened===3);
       }
     }
+    let stepMs = 0;
     if (scare !== null) {
       // The scare's frame, from the camera's place and its facing in the ground's plane (the matrix's third column), and the lamps' master level it sets.
       const now = performance.now();
       const dt = lastMs === 0 ? 0 : Math.min(0.25, (now - lastMs) / 1000);
+      if (lastMs === 0) resetSoftLight();
       lastMs = now;
+      stepMs = inclined && CASE.paused ? 0 : Math.round(dt * 1000) | 0;
       const fl = Math.sqrt((eye[8] as number) * (eye[8] as number) + (eye[10] as number) * (eye[10] as number)) || 1;
       scare.frame(inclined&&CASE.paused?0:dt, at[0] as number, at[1] as number, at[2] as number, (eye[8] as number) / fl, (eye[10] as number) / fl);
       if (inclined) scare.shadow(cave.uniforms, CASE.paused ? 0 : dt);
+      if (host.shadow && SNEAK.room >= 0 && cave.uniforms.caveGaze![2]! > 0) {
+        host.shadow.update(casters[SNEAK.room]!, SNEAK.room * 256 + SNEAK.post, body, cave.uniforms.caveGrade!, cave.uniforms.caveMist![0]!);
+      }
     }
     const count = nearestLamps(lamps, at, nearest, CAVE_LAMPS_MOST, scare === null ? -1 : scare.litLamp(),taskLights);
     if(scare!==null){
@@ -297,15 +311,16 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
         }
       }
       const master = scare.levelMilli();
-      if (inclined) cave.uniforms.caveMist![3] = master / 1000;
-      if (master !== 1000) for (let i = 0; i < count; i++) nearest[i * LAMP_FLOATS + 3] = ((nearest[i * LAMP_FLOATS + 3] as number) * master) / 1000;
+      // In the descent the lights fail from the far end in, and the pool about the player keeps an ember (`softLight.ts`): the master is never laid straight on every lamp there.
+      if (inclined) cave.uniforms.caveMist![3] = softenLamps(nearest, count, at, master, stepMs) / 1000;
+      else if (master !== 1000) for (let i = 0; i < count; i++) nearest[i * LAMP_FLOATS + 3] = ((nearest[i * LAMP_FLOATS + 3] as number) * master) / 1000;
       air.quiet(CASE.ended || scare.silent() ? 0 : 1);
     }
     if (activeWorking.maze?.descent?.opening && !CASE.opened && CASE.visit && count) {
       // The nearest lights recede behind the runner, with a steady pool ahead.
       const along=CASE.at[1]!;
       const room=activeWorking.room;
-      if(room && along>3 && along<14 && CASE.at[0]!>60){
+      if(room && along>3 && along<14 && Math.abs(CASE.at[0]!-61.5)<3){
         const weight=Math.min(1,(along-3)/3,(14-along)/2);
         for(let i=0;i<count;i++){
           const slot=i*LAMP_FLOATS;
@@ -356,6 +371,12 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     inclined=!!layout.descent;
     const made = mineInsideMesh(room, layout, plan, { ...(rock === undefined ? {} : { rock }), through: lit });
     const chunks=layout.descent?galleryMeshes(made.arrays,room,layout.descent):[made.arrays];
+    // Only the last two galleries can hold a watcher. Keep their static
+    // triangles, without retaining any of the material or normal streams.
+    if (host.shadow && layout.descent) for (let i = 2; i <= 3; i++) {
+      const { positions, indices } = chunks[i]!;
+      casters.push({ positions, indices });
+    }
     for(const a of chunks){
     const m = createPackedMesh(host.engine, `mine_inside_${place}_${galleries.length}`, a);
     m.pluginVertexData = packSurface(a.surface);
@@ -428,6 +449,21 @@ export function createMineInsideParts(host: MineInsideHost): MineInsideParts {
     working: () => inclined ? {hall:activeWorking.maze?.descent?.finale?.theme,race:RACE.phase,elapsed:RACE.elapsed,beat:RACE.beat,rise:RACE.rise,stance:SNEAK.stance,drop:SNEAK.drop,watch:SNEAK.room,post:SNEAK.post,turn:SNEAK.turn,seen:SNEAK.seen,hidden:SNEAK.hidden,resting:SNEAK.resting,caught:SNEAK.caught,shift:SNEAK.shift,alert:SNEAK.alarm,cleared:SNEAK.cleared,visit:CASE.visit,progress:CASE.progress,station:CASE.station,opened:CASE.opened,spur:CASE.spur,final:CASE.final,film:CASE.film,paused:CASE.paused,
       theme:activeWorking.maze?.descent?.vaults[SNEAK.room===1?4:2]?.hunt?.theme,place:Array.from(CASE.at),gates:Array.from(CASE.lift),route:activeWorking.maze?.descent?.landings} : null,
     lamps: () => Array.from(nearest),
+    /** The mine as a map of its cells, a row a line (`=` rails, `:` a footway, `#` a room, `x` caved), and the named places a `mineMark` start may be put at. */
+    map: () => {
+      const m = activeWorking.maze;
+      if (!m) return null;
+      const rows: string[] = [];
+      for (let r = 0; r < MAZE_ROWS; r++) {
+        let line = "";
+        for (let c = 0; c < m.cols; c++) {
+          const cell = c + r * m.cols;
+          line += m.descent?.rail ? ((m.descent.rail[cell] as number) >= 0 ? "=" : " :=#x"[m.kind[cell] as number]) : " :=#x"[m.kind[cell] as number];
+        }
+        rows.push(line);
+      }
+      return { rows, vaults: m.descent?.vaults.map((v) => v.style + "@" + Math.floor(v.s / 3) + "," + Math.floor(v.d / 3)), fissures: m.descent?.fissures, dips: m.descent?.dips, falls: m.descent?.crawls?.map((b) => Math.floor(b.s / 3) + "," + Math.floor(b.d / 3)) };
+    },
     air: () => air.seen(),
     sound: () => ({ ctx: route.ctx(), out: route.out() }),
     /** The scare's state (null until it has loaded), and a run started now where a stage lies ahead. */

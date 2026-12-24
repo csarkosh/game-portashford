@@ -84,3 +84,14 @@ export function productionEnv(production, tag, channel = null) {
 export function buildArgs(mode) {
   return mode === null ? ['run', 'build'] : ['run', 'build', '-w', 'client', '--', '--mode', mode];
 }
+
+/**
+ * The arguments of `npm` for the build a deploy publishes at `base`. Production and preview both use the shared shell.
+ *
+ * @param {string} base the path the build is served under, with both slashes (`PORTASHTON_BASE`)
+ * @param {string | null} mode
+ * @returns {string[]}
+ */
+export function clientBuildArgs(base, mode) {
+  return base === '/redhunt/' && mode === null ? ['run', 'build:redhunt'] : buildArgs(mode);
+}

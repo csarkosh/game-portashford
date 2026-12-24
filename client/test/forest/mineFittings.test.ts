@@ -8,7 +8,7 @@ import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { describe, expect, it } from "vitest";
 import { minePlan, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
-import { CAVED, MAZE_CELL, MAZE_COLS, MAZE_ROWS, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { CAVED, MAZE_CELL, MAZE_ROWS, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import { MARK_CLEAR, MOUTH_REACH, carRect, chuteRect, heapRect, mineFittings, type Rect } from "../../src/sim/forest/mineFittings.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
@@ -58,7 +58,7 @@ describe("a mine's fittings", () => {
     for (const m of MINES) {
       const f = mineFittings(m.maze, m.plan.hash);
       let caved = 0;
-      for (let i = 0; i < MAZE_COLS * MAZE_ROWS; i++) if (m.maze.kind[i] === CAVED) caved++;
+      for (let i = 0; i < m.maze.cols * MAZE_ROWS; i++) if (m.maze.kind[i] === CAVED) caved++;
       expect(f.car, `${m.seed} car`).not.toBeNull();
       expect(f.chute, `${m.seed} chute`).not.toBeNull();
       expect(f.heaps.length).toBe(caved);
@@ -95,8 +95,8 @@ describe("a mine's fittings", () => {
     for (const m of MINES) {
       for (let k = 0; k < MOUTH_REACH / MAZE_CELL; k++) {
         const idx = m.maze.haulage[k] as number;
-        const c = idx % MAZE_COLS;
-        const r = Math.floor(idx / MAZE_COLS);
+        const c = idx % m.maze.cols;
+        const r = Math.floor(idx / m.maze.cols);
         for (const b of rectsOf(m)) expect(b.s1 <= c * MAZE_CELL + 1e-6 || b.s0 >= (c + 1) * MAZE_CELL - 1e-6 || b.d1 <= r * MAZE_CELL + 1e-6 || b.d0 >= (r + 1) * MAZE_CELL - 1e-6, `${m.seed} haulage cell ${k}`).toBe(true);
       }
     }

@@ -2278,6 +2278,7 @@ the same town. The code is `client/src/game/coldOpen/`.
   language and, in English, rewords the lines that speak of a click or the mouse. The Red Hunt, which is not on the shell,
   joins the engine's controller source to its own sampler in `client/src/wood/main.ts`, with R1 for the next destination and
   R2, Square or Cross for its hold.
+- **The Red Hunt's shell page** (`client/src/redhunt/`, its scene `client/src/game/redhunt/`). A page for The Red Hunt on the shell exists in the repository: it draws the generated world (a worn-earth and moss floor, firs, ferns and stones, ground mist, in the live game's night) under the same rules as the live page, and is built by the shared config (`client/vite.config.ts`) under `PORTASHTON_BASE=/redhunt/`. The live page at `/redhunt` is still the three.js one (`client/wood/`, `vite.wood.config.ts`).
 - **The mix by output device, in the standalone episodes** (`client/src/mini/output.ts`, `deviceMix.ts`, `audioSettings.ts`,
   `audition.ts`). Each episode's settings offer Audio output: Headphones (the default), Computer speakers, or Surround /
   soundbar, kept under one key for every episode on the site. There is no automatic choice, because a page cannot learn what

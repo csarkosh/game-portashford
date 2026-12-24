@@ -87,8 +87,13 @@ import { flashChoice } from "../flashing.js";
 import { PLAYER_HALF } from "@csarkosh/engine/sim/constants";
 import { footGround } from "../../sim/footGround.js";
 import { CatchPicture } from "../scare/catchPicture.js";
+import { EyeDeath, showsEyes } from "./eyeScare.js";
+import { createEyeFrames, noFootage } from "./eyeFrames.js";
+import { eyeFiles } from "./eyeClipFiles.js";
+import type { ScareState } from "../scare/score.js";
+import { gazeState } from "./gazeLook.js";
 import { CAUGHT_S } from "../forest/mineInside/stealth.js";
-import { DEATH_BLACKOUT, WalkHome } from "./walkHome.js";
+import { WalkHome } from "./walkHome.js";
 import { WalkView } from "./walkView.js";
 import { createCatch } from "./coldCatch.js";
 import { coldDebug, installColdDebug, nextLine, sceneLine, type ColdSeenLook, type ColdSoundEntry } from "./coldDebug.js";
@@ -121,6 +126,7 @@ import { modelsAhead } from "../town/modelsAhead.js";
 import type { ColdOpenHooks } from "./coldOpen.js";
 import type { DirectorView, Placed, Stage } from "./director.js";
 import { homeFor, measuringRoute } from "./home.js";
+import { setSolids } from "../solidBoxes.js";
 import { createSceneAir, OPENING_MIST } from "../sceneAir.js";
 
 type ColdSide = SessionSide<WalkWorld, WalkState, Walker, WalkRenderer, WalkHost, WalkClient>;
@@ -378,6 +384,25 @@ export function createColdOpenSide(
       duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
       game: host.canvas,
     }) ?? null;
+  /** The Ascent's eye death (the lock's): its footage decoded a frame at a time while the scene loads and waited for by it; none in the main game, or where the page cannot draw it (where the files do not ship it has no footage). */
+  const eyes = ((): EyeDeath | null => {
+    if (!hooks.journey) return null;
+    const files = eyeFiles();
+    try {
+      // Where the files do not ship the footage is none and failed: the lock shows its red and edges, and the death is the stare's.
+      return new EyeDeath(files === null ? noFootage() : createEyeFrames(files, { doc: document }), {
+        sounds: {
+          tear: (level) => sound?.coldTear(level),
+          crackle: (level) => sound?.coldCrackle(level),
+          crack: (level) => sound?.coldCrack(level),
+          impact: (_, calm) => sound?.coldImpact(calm),
+        },
+        duck: (share, holdFor) => sound?.coldDuck(share, holdFor),
+      });
+    } catch {
+      return null;
+    }
+  })();
   // The render worker is made here, with the scene, so that its module loads while the world does; asked at the queue's first job (the
   // bus unlocked) and ended with the scene.
   const runner = sceneRunner({ sound, motif: host.ambient, page, list: WALK_RENDERS });
@@ -406,6 +431,13 @@ export function createColdOpenSide(
   let gateLeft = 0;
   /** The visit whose distortion was last anchored (as its figure is stood). */
   let anchored = 0;
+  /** Whether the Ascent's looking count is shown through the scare (`gazeLook.ts`): the scare is told of it, and told it is over, only then. */
+  let liveOn = false;
+  const liveStep = (state: ScareState | null): void => {
+    if (state === null && !liveOn) return;
+    liveOn = state !== null;
+    scare?.live(state);
+  };
   /** The player and the eye as the last frame stepped the director with them, for a measuring tool. */
   let player: { x: number; y: number; z: number; yaw: number } | null = null;
   let eye = { x: 0, y: 0, z: 0 };
@@ -486,6 +518,7 @@ export function createColdOpenSide(
           home: () => homeFor(host.seed)?.porch ?? null,
           route: () => routeOf(host.seed),
           look: () => scene.look ?? "built",
+          walk: () => walk,
           ...(scene.light === undefined ? {} : { light: (values?: Partial<HomeLightValues>) => homeLight(scene.light!, values) }),
           air: (on?: boolean) => {
             if (on !== undefined && on !== airOn) {
@@ -703,7 +736,7 @@ export function createColdOpenSide(
       if (!feetHeld()) {
         if (walk) {
           if (!played()) walk.controls.cancel();
-          walk.controls.move(out,walk.final);
+          walk.controls.move(out,walk.final,!!hooks.journey && host.touchStart && (sample.buttons & MoveButton.Sprint) !== 0);
         }
         return out;
       }
@@ -751,13 +784,14 @@ export function createColdOpenSide(
         // A clip whose file failed will decode no more: for the scene's own loading it is in, since nothing more of it is coming.
         const clipSettled = clip || scare?.readout().failed === true;
         if (clipSettled && !clip) awayMark("coldScareFailed");
-        if (!loadedTold && scene.loaded !== undefined && items && clipSettled && queue.done() && forest && host.renderer.baking() === 0) {
+        if (!loadedTold && scene.loaded !== undefined && items && clipSettled && queue.done() && (eyes === null || eyes.ready) && forest && host.renderer.baking() === 0) {
           loadedTold = true;
           awayMark("coldLoaded");
           scene.loaded();
         }
       }
       // Every buffer the scene plays rendered while the scene loads, a slice a frame.
+      eyes?.load();
       if (queue.step() === null && spare && queue.done() && !caught.begun) spare = scene.spare!();
       // The next session's world, once its own queue is done and the scare's clip is in.
       askNext();
@@ -786,8 +820,8 @@ export function createColdOpenSide(
           if (director instanceof WalkHome) {
             walk = director;
             feed.surfaceAt = walk.surfaceAt;
-            viewHome = new WalkView(line => host.hud.setHeard(line), walk, host.touchStart, host.canvas,
-              () => !left && !caught.begun && played() && !feetHeld(), hooks.journey?.score());
+            viewHome = new WalkView((line, muffled) => host.hud.setHeard(line, false, muffled), walk, host.touchStart, host.canvas,
+              () => !left && !caught.begun && played() && !feetHeld(), hooks.journey?.score(), !!hooks.journey, eyes ?? undefined);
           }
         }
         readOpening();
@@ -828,11 +862,14 @@ export function createColdOpenSide(
         if (walk && viewHome) {
           hooks.journey?.frame(walk, self, playing, state.tick);
           if (walk.frozen) {
-            if (playing && dt > 0 && walk.blackout === DEATH_BLACKOUT) {
-              sound?.coldImpact(walk.calm);
+            // The lock's death (the Ascent only, its footage whole) is the eye's own scare, picture and sound from one score; every other death is shown as it was.
+            if (eyes !== null && eyes.plays && showsEyes(true, walk.killer)) {
+              if (playing) eyes.step(walk.death ? walk.blackoutFrom - walk.blackout : -1, walk.calm);
+            } else {
+              if (playing && dt > 0 && walk.blackout === walk.blackoutFrom) sound?.coldImpact(walk.calm);
+              if (scare?.clipFrames) deathPicture ??= new CatchPicture(scare.clipFrames, walk.calm);
+              deathPicture?.step(playing && walk.death ? Math.max(0, CAUGHT_S - (walk.blackoutFrom - walk.blackout)) : 0);
             }
-            if (scare?.clipFrames) deathPicture ??= new CatchPicture(scare.clipFrames, walk.calm);
-            deathPicture?.step(playing && walk.death ? Math.max(0, CAUGHT_S - (DEATH_BLACKOUT - walk.blackout)) : 0);
             if (walk.blackout < .75 && !walk.returned) {
               const at = walk.recover();
               const y = (world.ground ?? footGround(host.seed)).heightAt(at.x, at.z) + PLAYER_HALF.y;
@@ -844,7 +881,10 @@ export function createColdOpenSide(
               actor.grounded = true;
               host.input.setLook(at.yaw, at.pitch);
             }
-          } else deathPicture?.step(0);
+          } else {
+            deathPicture?.step(0);
+            eyes?.step(-1);
+          }
           if (walk.won && !inside) {
             inside = true;
             host.ambient.fadeWorld(hooks.journey ? 2.6 : .95);
@@ -856,7 +896,7 @@ export function createColdOpenSide(
             endFor(true);
             return;
           }
-          if (walk.hunt.body || walk.night?.patrolling) twitchOn = voiced = director.stage.figure ?? 1;
+          if (walk.hunt.body || walk.stalk?.body) twitchOn = voiced = director.stage.figure ?? 1;
         }
         for (const beat of beats) {
           if (beat.kind === "lull") {
@@ -891,6 +931,7 @@ export function createColdOpenSide(
             // Her scream is cut by the finale, and the distortion ends: from the catch on, the finale as it was. The gate is shut though
             // it never opened (the last out of the frame), so the picture's frames asked for from the visit's coming stop here too.
             voice.end();
+            liveStep(null);
             gateOpen = false;
             scare?.gate(SEEN_GATE, false);
             caught.begin();
@@ -913,7 +954,12 @@ export function createColdOpenSide(
             scare?.anchor(`visit${stood}`);
           }
         }
-        if (!caught.begun) gateStep(director.stage, playing ? dt : 0);
+        if (!caught.begun) {
+          // The stalker's monster has no figure on the stage to gate the distortion by: its looking count is the picture's, live.
+          if (!walk?.stalk) gateStep(director.stage, playing ? dt : 0);
+          // Cleared once the walk is frozen (dead, in the blackout) or won, and with no count.
+          liveStep(walk?.gaze && !walk.frozen && !walk.won ? gazeState(walk.gaze.level, Math.floor(playedT * 30), walk.calm, { seen: walk.gaze.seen, burst: walk.burst }) : null);
+        }
         // The shake after the beats: a visit stood in this frame has put its predecessor's shake away first.
         twitchStep(director.stage, playing ? dt : 0, self.yaw);
         // The smoke by played time, calm as the shake is (read in it).
@@ -978,6 +1024,7 @@ export function createColdOpenSide(
     dispose() {
       air.end();
       deathPicture?.dispose();
+      eyes?.dispose();
       viewHome?.dispose();
       unhook();
       loading.abort();
@@ -991,6 +1038,8 @@ export function createColdOpenSide(
         director.stage.eyeDrop = 0;
       }
       armsBack();
+      // The Ascent's cover is solid only for its own night: none left standing for a session after this one.
+      setSolids([]);
       // The catch first, so the scare's last word ends no scene; the scare before the scene's sound ends, so a duck it
       // holds is given back.
       caught.dispose();

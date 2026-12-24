@@ -27,7 +27,7 @@ import { Encounter } from "./encounter.js";
 import { DRAGS, TAKES, footfall, type FootName } from "./footfalls.js";
 import { MATERIALS, type Footing } from "../mineInside/footing.js";
 import { activeWorking } from "../../../sim/inside/mineRooms.js";
-import { chainAt } from "../mineInside/search.js";
+import { chainAt, sight } from "../mineInside/search.js";
 import { CAUGHT_S, GUARDS, PRONE, SNEAK } from "../mineInside/stealth.js";
 import { WetSteps } from "../mineInside/water.js";
 import { RACE, GRAB, IMPACT, RIDE, racing } from "../mineInside/race.js";
@@ -53,6 +53,13 @@ import type { EngineContext, PbrMaterialProps, SceneContext } from "@babylonjs/l
 /** Seconds in a mine before a first run can start, and between the end of one run and the start of the next. */
 export const ARM_SECONDS = 8;
 export const REST_SECONDS = 90;
+/** How far the air turns green in the last chase (0 to 1): less than in a hall, since the way has to be run and read. */
+const CHASE_DREAD = 0.5;
+/** How long the green takes to come and to go (s), whole: the mine's turning and the mist alike. */
+const GREEN_IN_S = 1.5, GREEN_OUT_S = 2.5;
+/** The green mist is at its thickest with the figure within `MIST_NEAR` metres and at its thinnest past `MIST_FAR`. */
+const MIST_NEAR = 4;
+const MIST_FAR = 30;
 /** Milliseconds of rendering a frame may take while the sounds are made. */
 export const WORK_MS = 3;
 
@@ -174,7 +181,7 @@ export function createMineScare(host: MineScareHost): MineScare {
     if (CASE.visit) for (let i = 1; i < TAKES + DRAGS; i++) {
       for (const mat of MATERIALS) jobs.push({ name: `boot-${mat}-${i}`, work: footfall(mat, i), done: null });
     }
-    if (CASE.visit) for (const name of ["cage", "behind", "surge"] as const) {
+    if (CASE.visit) for (const name of ["cage"] as const) {
       jobs.push({ name, work: intrusion(name, rate), done: null });
     }
   };
@@ -323,6 +330,33 @@ export function createMineScare(host: MineScareHost): MineScare {
   };
 
   const lastEye = new Float64Array([0, 0, 0, 0, 1]);
+  // The clock of the lamp that stirs where the watcher is going, and what its sounds were last told.
+  let sightClock = 0;
+  // How far the hall has turned green and black, 0 to 1 before easing.
+  let hell = 0;
+  // How much of that is a warning in the open mine, where the air glows green, and not a watched hall's own dark: 1 outside a hall.
+  let open = 1;
+  // The green mist (`caveHell.z`): how near the figure is, 0 to 1, eased; a warning with nothing yet to see raises it part way.
+  let mist = 0;
+  // How much of a warning's own mist fills the open mine (`caveHell.w`): seen from the first moment of the green, before any figure is.
+  let haze = 0;
+  const mistTo = (uniforms: Record<string, number[]>, to: number, dt: number): void => {
+    mist = to > mist ? Math.min(to, mist + dt / GREEN_IN_S) : Math.max(to, mist - dt / GREEN_OUT_S);
+    uniforms.caveHell![2] = mist;
+  };
+  /** How near a figure at `x`, `z` is to the eye: 1 within `MIST_NEAR` metres, 0 past `MIST_FAR`. */
+  const nearness = (x: number, z: number): number => {
+    const dx = x - lastEye[0]!, dz = z - lastEye[2]!;
+    return Math.max(0, Math.min(1, (MIST_FAR - Math.sqrt(dx * dx + dz * dz)) / (MIST_FAR - MIST_NEAR)));
+  };
+  let breathWait = 1.2, wasTelling = false, wasShift = 0, pace = 4, fromX = 0, fromZ = 0, toX = 0, toZ = 0;
+  /** One of the watcher's own sounds, from a place in the world, as the listener at `ex`, `ez` facing `fx`, `fz` hears it. */
+  const say = (ctx: AudioContext, bus: AudioNode, name: "draw" | "step" | "chain", level: number, speed: number, x: number, z: number, wait: number,
+    ex: number, ez: number, fx: number, fz: number): void => {
+    const dx = x - ex, dz = z - ez;
+    const metres = Math.max(1, Math.sqrt(dx * dx + dz * dz));
+    play(ctx, bus, name, level * (calm ? .5 : 1), speed, ctx.currentTime + wait, .86 * (dx * fz - dz * fx) / metres, metres, SNEAK.hidden, dx, dz);
+  };
   return {
     shadow(uniforms, dt) {
       const ring = uniforms.caveFoot!;
@@ -331,6 +365,41 @@ export function createMineScare(host: MineScareHost): MineScare {
       ring[2] = age;
       ring[3] = strength;
       const row = uniforms.caveBody!, pose = uniforms.cavePose!;
+      // What the watcher sees, as a green shaft from its eyes, and the lamp it is going to (`caveSight.wgsl`).
+      const gaze = uniforms.caveGaze!, sign = uniforms.caveSign!, next = uniforms.caveNext!;
+      gaze[2] = sign[0] = next[3] = 0;
+      // A hall with a watcher in it turns green and black as the player comes in, and back as they leave it.
+      // So does the mine anywhere as an appearance comes (`Encounter.dread`), and by half in the last chase.
+      const dread = !CASE.visit ? 0 : RACE.monster ? CHASE_DREAD : encounter.dread;
+      hell = dread > hell ? Math.min(dread, hell + dt / GREEN_IN_S) : Math.max(dread, hell - dt / GREEN_OUT_S);
+      const turned = hell * hell * (3 - 2 * hell);
+      open = SNEAK.room >= 0 ? Math.max(0, open - dt / 2) : Math.min(1, open + dt / 2);
+      uniforms.caveHell![0] = turned;
+      uniforms.caveHell![1] = turned * open;
+      const warned = CASE.visit && !RACE.monster && SNEAK.room < 0 && encounter.dread > 0;
+      haze = warned ? Math.min(1, haze + 2 * dt / GREEN_IN_S) : Math.max(0, haze - dt / GREEN_OUT_S);
+      uniforms.caveHell![3] = haze;
+      if (CASE.visit && encounter.watching && SNEAK.room >= 0 && !RACE.monster) {
+        if (encounter.lamp >= 0 && !SNEAK.caught) {
+          const see = sight(SNEAK.room === 1, SNEAK.stance);
+          gaze[0] = -encounter.watchX;
+          gaze[1] = -encounter.watchZ;
+          gaze[2] = see.range;
+          gaze[3] = see.cos2;
+          sign[0] = encounter.mill / 1000;
+          sign[1] = SNEAK.alarm;
+        }
+        const to = encounter.next < 0 ? undefined : host.lamps()[encounter.next];
+        if (to) {
+          // Two slow swells a second, never a strobe: a bulb coming up, not a flicker.
+          const swell = .5 - .5 * Math.cos(sightClock * 12.6);
+          next[0] = to.x;
+          next[1] = to.y;
+          next[2] = to.z;
+          next[3] = (calm ? .5 : 1) * (.35 + .65 * swell) * Math.min(1, sightClock * 3);
+          sightClock += dt;
+        } else sightClock = 0;
+      } else sightClock = 0;
       pose[0]=SNEAK.alarm;
       pose[1]=SNEAK.caught>0? Math.min(1,(CAUGHT_S-SNEAK.caught)*5):0;
       pose[2] = encounter.watching || RACE.monster ? 1 : 0;
@@ -339,6 +408,7 @@ export function createMineScare(host: MineScareHost): MineScare {
         row[0] = RACE.mx;
         row[1] = RACE.my + 2048;
         row[2] = RACE.mz;
+        mistTo(uniforms, .25 + .75 * nearness(RACE.mx, RACE.mz), dt);
         pose[0] = RACE.phase === GRAB ? 1 : .51;
         pose[1] = RACE.phase === GRAB ? Math.min(1, RACE.time) : 0;
       } else if(CASE.visit && encounter.lamp>=0){
@@ -348,8 +418,10 @@ export function createMineScare(host: MineScareHost): MineScare {
         row[0]=l.x+(encounter.watching?0:dx/dist);
         row[1]=encounter.floor+2048;
         row[2]=l.z+(encounter.watching?0:dz/dist);
+        mistTo(uniforms, .25 + .75 * nearness(l.x, l.z), dt);
       } else {
         row[1] = 0;
+        mistTo(uniforms, CASE.visit ? .5 * encounter.dread : 0, dt);
         smoke.clear();
         return;
       }
@@ -357,7 +429,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       // turns and grabs already have their own motion.
       const turn = uniforms.caveTurn!;
       if (!calm && !SNEAK.shift && !SNEAK.caught && RACE.phase !== GRAB && Math.abs(turn[0]!) < .045) {
-        idleTwitch(turn, uniforms.caveLampTint![3]! - 2);
+        idleTwitch(turn, uniforms.caveLampTint![3]! - 2, encounter.watching);
       }
       smoke.step(dt, figure.yaw, row[0]!, row[2]!, calm,
         uniforms.caveSource!, uniforms.caveDrift!, uniforms.caveWake!);
@@ -382,6 +454,9 @@ export function createMineScare(host: MineScareHost): MineScare {
       if(CASE.visit){
         const lamps=host.lamps();
         encounter.tick(dt,lastEye,lamps);
+        // The words of a warning come with the green as it is seen, and stop as it is over.
+        CASE.omen = Math.min(encounter.dread, hell);
+        CASE.omenLow = encounter.hiding;
         const cue = encounter.cue;
         const quietStep = cue === 7 && SNEAK.cycle !== 0 && SNEAK.resting;
         stepMineCaption(CASE.paused ? 0 : dt, quietStep ? -1 : cue);
@@ -471,6 +546,48 @@ export function createMineScare(host: MineScareHost): MineScare {
           if (CASE.visit === 1) thoughts.frame(ctx, mix?.voice ?? bus, CASE.paused);
           atmosphere(ctx, bus);
         }
+        // Where the watcher is and where it is going, heard: it breathes where it stands, sooner the more alarmed it is;
+        // when it turns to go, a breath there and a rattle at the lamp it is going to; and its steps cross between the two
+        // while the lights are down.
+        if (ctx && bus && SNEAK.room >= 0 && encounter.watching && !blocked && !RACE.monster) {
+          const here = lamps[encounter.lamp];
+          const there = lamps[encounter.next];
+          const telling = SNEAK.tell > 0;
+          if (there) {
+            toX = there.x;
+            toZ = there.z;
+          }
+          if (here) {
+            fromX = here.x;
+            fromZ = here.z;
+            breathWait -= dt;
+            if (breathWait <= 0) {
+              breathWait = 2.5 - 1.3 * SNEAK.alarm + .3 * Math.sin(age * 1.7);
+              say(ctx, bus, "draw", .15 + .12 * SNEAK.alarm, .6 + .05 * Math.sin(age * 2.3), here.x, here.z, 0, ex, ez, fx, fz);
+            }
+            if (telling && !wasTelling) {
+              say(ctx, bus, "draw", .3, .92, here.x, here.z, 0, ex, ez, fx, fz);
+              if (there) say(ctx, bus, "chain", .2, 1.36, there.x, there.z, .34, ex, ez, fx, fz);
+              breathWait = 2.2;
+            }
+          }
+          if (SNEAK.shift > 0) {
+            if (wasShift <= 0) pace = wasTelling || there ? 0 : 4;
+            // Four steps over the 0.92 s the lights are down, from where it stood to where it will stand.
+            const gone = 1 - SNEAK.shift / .92;
+            while (pace < 4 && gone >= pace * .22) {
+              const k = (pace + 1) / 5;
+              say(ctx, bus, "step", .24, .74 + .05 * (pace % 2), fromX + (toX - fromX) * k, fromZ + (toZ - fromZ) * k, 0, ex, ez, fx, fz);
+              pace++;
+            }
+          }
+          wasTelling = telling;
+          wasShift = SNEAK.shift;
+        } else {
+          wasTelling = false;
+          wasShift = 0;
+          breathWait = 1.2;
+        }
         if (CASE.action !== action) {
           action = CASE.action;
           if (ctx && bus) {
@@ -493,10 +610,11 @@ export function createMineScare(host: MineScareHost): MineScare {
               case 0: case 6: case 14:
                 play(ctx, bus, cue === 14 ? "draw" : "step", .37 * gain, .83, at, pan, metres, false, dx, dz);
                 break;
-              case 1: hit(ctx, bus, "surge", .41); break;
-              case 2: play(ctx, bus, "seep", .56 * gain, .8, at, pan, metres, false, dx, dz); break;
-              case 3: hit(ctx, bus, "behind", .46); break;
-              case 4: hit(ctx, bus, "rush", .61); break;
+              case 1: case 3: case 4: hit(ctx, bus, "rush", .61); break;
+              case 2:
+                hit(ctx, bus, "rush", .61);
+                play(ctx, bus, "seep", .56 * gain, .8, at, pan, metres, false, dx, dz);
+                break;
               case 5: hit(ctx, bus, "cage", .62); break;
               case 7:
                 if (!quietStep) {
@@ -504,7 +622,8 @@ export function createMineScare(host: MineScareHost): MineScare {
                 }
                 break;
               case 8: play(ctx, bus, "draw", .36 * gain, 1.32, at, pan, metres, SNEAK.hidden, dx, dz); break;
-              case 9: hit(ctx, bus, "caught", .58); break;
+              // The scream is a death's alone: found and let go, the player hears the rush.
+              case 9: hit(ctx, bus, encounter.near >= 0 ? "rush" : "caught", encounter.near >= 0 ? .61 : .58); break;
               case 16:
                 play(ctx,bus,"key",.41*gain,.46,at,0,1.4);
                 play(ctx,bus,"strain",.24*gain,1.48,at+.035,.19,3);
@@ -600,7 +719,7 @@ export function createMineScare(host: MineScareHost): MineScare {
       }
       return null;
     },
-    readout: () => ({ eye: Array.from(lastEye), figureAt: figure.at(), catchFrame:caught?.frame ?? -1, phase: seq.phase, figure: seq.figure(), level: (CASE.visit ? encounter.mill : seq.levelMilli()) / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
+    readout: () => ({ omen: encounter.dread, green: hell, mist, haze, near: encounter.near, eye: Array.from(lastEye), figureAt: figure.at(), catchFrame:caught?.frame ?? -1, phase: seq.phase, figure: seq.figure(), level: (CASE.visit ? encounter.mill : seq.levelMilli()) / 1000, stage: staged ? Array.from(stage) : null, ready: jobs.filter((j) => j.done !== null).length / Math.max(1, jobs.length), clip: url !== null, scare: scare?.readout() ?? null }),
     picture: (on) => scare?.picture(on) ?? null,
     leave() {
       smoke.clear();

@@ -1,6 +1,7 @@
 // The corridors of a world: winding, themed paths through the thicket, from the glade round the church to three far
 // sites, with braids, links, spurs, a shortcut at every site (the forced draws may drop one) and the road in from the
-// trailhead.
+// trailhead. A shortcut is laid last, once everything else is, and joins whatever path of the network makes the way home
+// from its gate shortest.
 // Everything is plain arithmetic on literal direction tables; two draw streams (the paths, and the thicket's density),
 // bounded retries.
 import { churchGround } from "../region.js";
@@ -650,6 +651,7 @@ export function buildNetwork(
   if (!road) return null;
 
   st.wc = costField(dense);
+
   const wantBraids = between(next, 2, 4);
   let made = 0;
   // braids: one on each main first, longest first, then a second where more are wanted. Every place a braid could leave
@@ -696,6 +698,74 @@ export function buildNetwork(
         undoTo(st, mark[0], mark[1], mark[2]);
       }
     }
+  };
+
+  // a shortcut at every site, laid last so that the search only runs on a network that has otherwise come out: it ends
+  // on whatever path makes the way home through it shortest, the site's own main or a braid or link
+  const layShortcuts = (): boolean => {
+    for (let i = 0; i < 3; i++) {
+      const m = mains[i] as Rec;
+      const J = st.scJ[i] as Point;
+      const cands: number[] = [];
+      for (let vi = 0; vi < m.line.length; vi++)
+        if (freeAt(m, m.cum[vi] as number, 15, 3.5)) cands.push(vi);
+      // the ports of the fallback searches, shortest way home first: the straight run to a port and the main from it home
+      const homeBy = (vi: number): number => dist(m.line[vi] as Point, J) + (m.cum[vi] as number);
+      cands.sort((x, y) => homeBy(x) - homeBy(y) || x - y);
+      let done = false;
+      // first one search from the gateway to the port, on any path a shortcut may join, that makes the way home shortest
+      {
+        const bans: Ban[] = [];
+        let margin = SHORT_M;
+        for (let attempt = 0; attempt < 3 && !done; attempt++) {
+          const via = shortcutVia(st, i, margin, bans);
+          if (!via) break;
+          const host = via.rec;
+          const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+          const fk = addFork(st, host, via.vi);
+          const ends = [{ at: via.line[0] as Point }, { at: via.line[via.line.length - 1] as Point }];
+          if (fits(st, via.line, ends, -1) && chainOk(host)) {
+            accept(st, "shortcut", m.theme, i, via.line, sj[i] as number, fk.j);
+            fk.sides.push(branchSide(host, via.vi, via.line.slice().reverse()));
+            done = true;
+          } else {
+            dropForkAt(host, fk);
+            undoTo(st, mark[0], mark[1], mark[2]);
+            bans.push({ site: host.id, vi: via.vi });
+            margin = WIDE_M;
+          }
+        }
+      }
+      const triedT: Point[] = [];
+      for (let pass = 0; pass < (forced ? 5 : fine ? 4 : 3) && !done; pass++) {
+        const route = shortcutPrep(st, i, [5.5, 4.2, 3.9, 3.7, 3.6][pass] as number, [3, 3, 1.5, 0.75, 0.5][pass] as number, pass < 4);
+        triedT.length = 0;
+        for (let c = 0; c < cands.length && triedT.length < 20 && !done; c++) {
+          const vi = cands[c] as number;
+          if (triedT.some((q) => dist(q, m.line[vi] as Point) < 5)) continue;
+          triedT.push(m.line[vi] as Point);
+          const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
+          const fk = addFork(st, m, vi);
+          const line = route(m.line[vi] as Point);
+          if (line) {
+            const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
+            if (fits(st, line, ends, -1) && chainOk(m)) {
+              accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j);
+              fk.sides.push(branchSide(m, vi, line.slice().reverse()));
+              done = true;
+              continue;
+            }
+          }
+          dropFork(m);
+          undoTo(st, mark[0], mark[1], mark[2]);
+        }
+      }
+      if (!done) {
+        if (!forced) return false;
+        continue;
+      }
+    }
+    return true;
   };
 
   // links between the sites: one search for each, the two close pairs first, then up to three more at other depths
@@ -749,68 +819,9 @@ export function buildNetwork(
     }
   }
 
-  // a shortcut at every site, last, so that the search only runs on a network that has otherwise come out
-  for (let i = 0; i < 3; i++) {
-    const m = mains[i] as Rec;
-    const J = st.scJ[i] as Point;
-    const cands: number[] = [];
-    for (let vi = 0; vi < m.line.length; vi++)
-      if (freeAt(m, m.cum[vi] as number, 15, 3.5)) cands.push(vi);
-    cands.sort((x, y) => dist(m.line[x] as Point, J) - dist(m.line[y] as Point, J) || x - y);
-    let done = false;
-    // first one search from the gateway to the nearest usable port on the site's own main
-    {
-      const bans: Ban[] = [];
-      let margin = LINK_M;
-      for (let attempt = 0; attempt < 3 && !done; attempt++) {
-        const via = shortcutVia(st, i, m, margin, bans);
-        if (!via) break;
-        const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-        const fk = addFork(st, m, via.vi);
-        const ends = [{ at: via.line[0] as Point }, { at: via.line[via.line.length - 1] as Point }];
-        if (fits(st, via.line, ends, -1) && chainOk(m)) {
-          accept(st, "shortcut", m.theme, i, via.line, sj[i] as number, fk.j);
-          fk.sides.push(branchSide(m, via.vi, via.line.slice().reverse()));
-          done = true;
-        } else {
-          dropFork(m);
-          undoTo(st, mark[0], mark[1], mark[2]);
-          bans.push({ site: i, vi: via.vi });
-          margin = WIDE_M;
-        }
-      }
-    }
-    const triedT: Point[] = [];
-    for (let pass = 0; pass < (forced ? 5 : fine ? 4 : 3) && !done; pass++) {
-      const route = shortcutPrep(st, i, [5.5, 4.2, 3.9, 3.7, 3.6][pass] as number, [3, 3, 1.5, 0.75, 0.5][pass] as number, pass < 4);
-      triedT.length = 0;
-      for (let c = 0; c < cands.length && triedT.length < 20 && !done; c++) {
-        const vi = cands[c] as number;
-        if (triedT.some((q) => dist(q, m.line[vi] as Point) < 5)) continue;
-        triedT.push(m.line[vi] as Point);
-        const mark = [st.recs.length, st.juncs.length, st.discs.length] as const;
-        const fk = addFork(st, m, vi);
-        const line = route(m.line[vi] as Point);
-        if (line) {
-          const ends = [{ at: line[0] as Point }, { at: line[line.length - 1] as Point }];
-          if (fits(st, line, ends, -1) && chainOk(m)) {
-            accept(st, "shortcut", m.theme, i, line, sj[i] as number, fk.j);
-            fk.sides.push(branchSide(m, vi, line.slice().reverse()));
-            done = true;
-            continue;
-          }
-        }
-        dropFork(m);
-        undoTo(st, mark[0], mark[1], mark[2]);
-      }
-    }
-    if (!done) {
-      if (!forced) return null;
-      continue;
-    }
-  }
+  if (!layShortcuts()) return null;
 
-  const net = assemble(st, mains, glade, mouths, roadMouth);
+  const net = assemble(st, glade, mouths, roadMouth);
   if (!relaxed && loopsOf(net) < 4) return null;
   return net;
 }
@@ -870,6 +881,7 @@ const FAR2 = 99 * 99; // `near` of a square no line is near
 const LINK_M = 2.5; // the margin that carries a smoothed line over open squares through `fits`
 const BRAID_OUT = 22; // a braid's port may lie this far from its fork
 const BRAID_M = 1.0; // a braid has no other path to keep from but the one it hangs from
+const SHORT_M = 0.5; // a shortcut keeps no more than this beyond the rule from the paths it must not touch
 const WIDE_M = 3.7; // and the wider one tried when it does not
 // The deepest a link is drawn is where the two mains' vertices lie 2 * REACH_CHORD m apart at most, and a link's two
 // vertices never lie more than MAX_CHORD m apart.
@@ -1322,8 +1334,9 @@ function linkStage(st: St, mains: Rec[], next: () => number, braid: () => void, 
 // A shortcut costs more to run near its own site's cells, so that it leaves the wall rather than keeping to it: the cost
 // of a metre of ground is raised by WALL_COST at the wall, falling off evenly to nothing at WALL_REACH m from the cells.
 const WALL_REACH = 14;
-const WALL_COST = 6;
+const WALL_COST = 1;
 const WALLED = new Float32Array(NSQ);
+const FLAT = new Float32Array(NSQ).fill(1);
 function awayFromWall(wc: Float32Array, area: Area): Float32Array {
   WALLED.set(wc);
   const half = area.cell * 10 + WALL_REACH;
@@ -1340,9 +1353,101 @@ function awayFromWall(wc: Float32Array, area: Area): Float32Array {
   return WALLED;
 }
 
-// The way from a site's shortcut gateway to a main path of its own: from the open squares round the gateway to the
-// first usable port on that main, or null.
-function shortcutVia(st: St, i: number, m: Rec, margin: number, bans: Ban[]): { line: Point[]; vi: number } | null {
+// The paths a shortcut may join: the mains, braids and links (not the road, the spurs or another shortcut).
+const joinable = (r: Rec): boolean => r.kind === "main" || r.kind === "braid" || r.kind === "link";
+
+// The shortest way home, in metres from the glade's edge, from every vertex of the joinable paths: over the network as it
+// stands, the paths meeting where they share a point.
+function homeDist(st: St): number[][] {
+  const ids = new Map<string, number>();
+  const adj: [number, number][][] = [];
+  const key = (p: Point): string => `${Math.round(p.x * 1000)},${Math.round(p.z * 1000)}`;
+  const nodeOf = (p: Point): number => {
+    const k = key(p);
+    let n = ids.get(k);
+    if (n === undefined) {
+      n = adj.length;
+      ids.set(k, n);
+      adj.push([]);
+    }
+    return n;
+  };
+  const at: number[][] = st.recs.map(() => []);
+  for (const r of st.recs) {
+    if (!joinable(r)) continue;
+    let prev = -1;
+    for (let k = 0; k < r.line.length; k++) {
+      const n = nodeOf(r.line[k] as Point);
+      (at[r.id] as number[]).push(n);
+      if (k > 0) {
+        const d = dist(r.line[k - 1] as Point, r.line[k] as Point);
+        (adj[prev] as [number, number][]).push([n, d]);
+        (adj[n] as [number, number][]).push([prev, d]);
+      }
+      prev = n;
+    }
+  }
+  const D = new Float64Array(adj.length).fill(Infinity);
+  // a binary heap of [distance, node]
+  const hk: number[] = [],
+    hv: number[] = [];
+  const push = (key2: number, v: number): void => {
+    let i = hk.length;
+    hk.push(key2);
+    hv.push(v);
+    while (i > 0) {
+      const q = (i - 1) >> 1;
+      if ((hk[q] as number) <= key2) break;
+      hk[i] = hk[q] as number;
+      hv[i] = hv[q] as number;
+      i = q;
+    }
+    hk[i] = key2;
+    hv[i] = v;
+  };
+  const pop = (): [number, number] => {
+    const top: [number, number] = [hk[0] as number, hv[0] as number];
+    const lk = hk.pop() as number,
+      lv = hv.pop() as number;
+    if (hk.length > 0) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= hk.length) break;
+        if (c + 1 < hk.length && (hk[c + 1] as number) < (hk[c] as number)) c++;
+        if (lk <= (hk[c] as number)) break;
+        hk[i] = hk[c] as number;
+        hv[i] = hv[c] as number;
+        i = c;
+      }
+      hk[i] = lk;
+      hv[i] = lv;
+    }
+    return top;
+  };
+  for (const r of st.recs)
+    if (r.chain) {
+      const n = (at[r.id] as number[])[0] as number;
+      D[n] = 0;
+      push(0, n);
+    }
+  while (hk.length > 0) {
+    const [d, n] = pop();
+    if (d > (D[n] as number)) continue;
+    for (const [m, w] of adj[n] as [number, number][]) {
+      if (d + w < (D[m] as number)) {
+        D[m] = d + w;
+        push(d + w, m);
+      }
+    }
+  }
+  return at.map((ns) => ns.map((n) => D[n] as number));
+}
+
+// The way from a site's shortcut gateway to a path of the network: from the open squares round the gateway to the port
+// with the shortest way home (the way's own length and the network's from the port to the glade), or null. The glade's
+// edge itself is not a port: no corridor may come within 8.3 m of the glade but a main's own mouth.
+function shortcutVia(st: St, i: number, margin: number, bans: Ban[]): { line: Point[]; vi: number; rec: Rec } | null {
   const F = syncField(st);
   const mask = openMask(F, margin, -1, -1);
   const J = st.scJ[i] as Point;
@@ -1358,20 +1463,26 @@ function shortcutVia(st: St, i: number, m: Rec, margin: number, bans: Ban[]): { 
       const d = dist({ x: sqX(k), z: sqZ(k) }, J);
       if (d <= 4.6 && mask[k]) starts.push({ k, off: d, id: 0 });
     }
-  const ports: Port[] = [];
-  for (let vi = 0; vi < m.line.length; vi += 2) {
-    const s = m.cum[vi] as number;
-    if (!freeAt(m, s, 15, 3.5) || isBanned(bans, i, vi)) continue;
-    for (const side of [-1, 1]) {
-      const sqs = portSquares(mask, m, vi, side);
-      if (sqs.length > 0) ports.push({ site: i, vi, side, f: null, s, sqs });
+  const home = homeDist(st);
+  const ports: (Port & { rec: Rec; home: number })[] = [];
+  for (const rec of st.recs) {
+    if (!joinable(rec)) continue;
+    const h = home[rec.id] as number[];
+    for (let vi = 0; vi < rec.line.length; vi += 2) {
+      const s = rec.cum[vi] as number;
+      if (!(rec.chain ? freeAt(rec, s, 15, 3.5) : freeAt(rec, s, 12, 12)) || isBanned(bans, rec.id, vi) || !isFinite(h[vi] as number)) continue;
+      for (const side of [-1, 1]) {
+        const sqs = portSquares(mask, rec, vi, side);
+        if (sqs.length > 0) ports.push({ site: rec.site, vi, side, f: null, s, sqs, rec, home: h[vi] as number });
+      }
     }
   }
   if (starts.length === 0 || ports.length === 0) return null;
-  const res = search(mask, awayFromWall(st.wc as Float32Array, st.areas[i] as Area), starts, ports.flatMap((p, id) => p.sqs.map((q) => ({ k: q.k, off: q.off, id }))), () => true);
+  // the way home is the shortcut's own length plus the network's from the port, over plain ground
+  const res = search(mask, awayFromWall(FLAT, st.areas[i] as Area), starts, ports.flatMap((p, id) => p.sqs.map((q) => ({ k: q.k, off: q.off + p.home, id }))), () => true);
   if (!res) return null;
-  const p = ports[res.to] as Port;
-  return { line: smooth([copy(J), ...cellsLine(res.cells), copy(m.line[p.vi] as Point)]), vi: p.vi };
+  const p = ports[res.to] as Port & { rec: Rec };
+  return { line: smooth([copy(J), ...cellsLine(res.cells), copy(p.rec.line[p.vi] as Point)]), vi: p.vi, rec: p.rec };
 }
 
 // Every place a braid could leave a main at vertex i1 and rejoin it at i2, 25 to 60 m further on, with no other fork
@@ -1435,7 +1546,6 @@ export function loopsOf(net: { paths: Path[]; junctions: Junction[] }): number {
 
 function assemble(
   st: St,
-  mains: Rec[],
   glade: number,
   mouths: number[],
   roadMouth: number,
@@ -1444,18 +1554,18 @@ function assemble(
   const push = (kind: PathKind, theme: PathTheme, site: number, line: Point[], from: number, to: number): void => {
     paths.push({ id: paths.length, kind, theme, site, line, from, to, length: lengthOf(line) });
   };
-  for (const m of mains) {
-    const fk = m.forks.slice().sort((a, b) => a.s - b.s);
-    let from = m.from,
+  // every path is split at the forks of the paths that others leave it at
+  for (const r of st.recs) {
+    const fk = r.forks.slice().sort((a, b) => a.s - b.s);
+    let from = r.from,
       vi0 = 0;
     for (const f of fk) {
-      push("main", m.theme, m.site, m.line.slice(vi0, f.vi + 1).map(copy), from, f.j);
+      push(r.kind, r.theme, r.site, r.line.slice(vi0, f.vi + 1).map(copy), from, f.j);
       from = f.j;
       vi0 = f.vi;
     }
-    push("main", m.theme, m.site, m.line.slice(vi0).map(copy), from, m.to);
+    push(r.kind, r.theme, r.site, r.line.slice(vi0).map(copy), from, r.to);
   }
-  for (const r of st.recs) if (!r.chain) push(r.kind, r.theme, r.site, r.line.map(copy), r.from, r.to);
   const junctions: Junction[] = st.juncs.map((j, id) => ({ id, kind: j.kind, at: copy(j.at), r: j.r }));
   const tj = junctions.find((j) => j.kind === "trailhead") as Junction;
   return {

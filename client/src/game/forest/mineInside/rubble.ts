@@ -8,7 +8,7 @@
  *
  * Laid after the rest of the dressing, in the room's frame, on the rock's own layer: the last vertices of the arrays.
  */
-import { MAZE_CELL, MAZE_COLS, MAZE_ROWS, isOpen } from "../../../sim/forest/mineMaze.js";
+import { MAZE_CELL, MAZE_ROWS, isOpen } from "../../../sim/forest/mineMaze.js";
 import { MOUTH_REACH } from "../../../sim/forest/mineFittings.js";
 import { POST_R } from "../../../sim/forest/mine.js";
 import type { Rgb, Vec3 } from "../../town/meshBuilder.js";
@@ -193,25 +193,25 @@ function lump(c: Ctx, grid: Grid, pt: (a: number, t: number, y: number) => Vec3,
 export function rubble(c: Ctx, kept: Kept, raiseAt: { i: number; j: number } | null): void {
   const m = c.maze;
   const near = min(m.haulage.length, floor(MOUTH_REACH / MAZE_CELL));
-  const mouthCells = new Uint8Array(MAZE_COLS * MAZE_ROWS);
+  const mouthCells = new Uint8Array(m.cols * MAZE_ROWS);
   for (let k = 0; k < near; k++) mouthCells[m.haulage[k] as number] = 1;
   const ends = deadEnds(m);
   const chute = c.fittings.chute;
   const ladder = ladderOf(c, raiseAt);
   const grid: Grid = new Map();
   for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let col = 0; col < MAZE_COLS; col++) {
-      if (!isOpen(m, col, r) || mouthCells[r * MAZE_COLS + col] === 1) continue;
+    for (let col = 0; col < m.cols; col++) {
+      if (!isOpen(m, col, r) || mouthCells[r * m.cols + col] === 1) continue;
       let sideNo = 0;
       for (const [ns, nd] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const sideId = (r * MAZE_COLS + col) * 4 + sideNo++;
+        const sideId = (r * m.cols + col) * 4 + sideNo++;
         if (isOpen(m, col + ns, r + nd)) continue;
         if (ends.some((e) => e.c === col && e.r === r && e.ds === ns && e.dd === nd)) continue;
         if (chute !== null && chute.c === col && chute.r === r && chute.ds === ns && chute.dd === nd) continue;
         // Along the wall, `a` from -1.5 to 1.5: where the wall ends against an opening (the next cell along is open and its wall is not, or it is in the mouth's reach) a lump keeps inside this cell, so none stands in the opening's mouth.
         const ts = -nd;
         const td = ns;
-        const endsOpen = (sg: number): boolean => isOpen(m, col + ts * sg, r + td * sg) && (!isOpen(m, col + ts * sg + ns, r + td * sg + nd) || mouthCells[(r + td * sg) * MAZE_COLS + col + ts * sg] === 1);
+        const endsOpen = (sg: number): boolean => isOpen(m, col + ts * sg, r + td * sg) && (!isOpen(m, col + ts * sg + ns, r + td * sg + nd) || mouthCells[(r + td * sg) * m.cols + col + ts * sg] === 1);
         const endLo = endsOpen(-1);
         const endHi = endsOpen(1);
         const cs0 = cs(col);
@@ -236,7 +236,7 @@ export function rubble(c: Ctx, kept: Kept, raiseAt: { i: number; j: number } | n
             let inMouth = false;
             for (const [ea, et] of [[-1, -1], [-1, 1], [1, -1], [1, 1]] as const) {
               const q = pt(a + ea * reach, t + et * reach, 0);
-              if (mouthCells[floor(q[2] / MAZE_CELL) * MAZE_COLS + floor(q[0] / MAZE_CELL)] === 1) inMouth = true;
+              if (mouthCells[floor(q[2] / MAZE_CELL) * m.cols + floor(q[0] / MAZE_CELL)] === 1) inMouth = true;
             }
             if (inMouth) continue;
             if (lump(c, grid, pt, a, t, rr, high, id)) c.footing?.rock(mid[0], mid[2], rr);

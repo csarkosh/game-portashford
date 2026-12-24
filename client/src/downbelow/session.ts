@@ -1,6 +1,6 @@
 import "../terrain.js";
 import { createGuide } from "./guide.js";
-import "./guide.css";
+import "../mini/guide.css";
 import { membership, report, shellEvents } from "./events.js";
 import { createLobby, type Lobby } from "./lobby.js";
 import { mineTrace } from "./trace.js";
