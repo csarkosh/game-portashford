@@ -1,4 +1,4 @@
-import { CHURCH_LAYERS } from "./joinery.js";
+import { CHURCH_LAYERS } from "./churchLayers.js";
 import { TOWN_LAYERS, WEAR_OVERLAY, type LayerName } from "../town/townLayers.js";
 
 // The surfaces the Red Hunt's floor and its stones draw (the stones: rock), with the town material's layer numbers kept: the trail's and the wood's mud (a site's cells keep gravel) and the wear

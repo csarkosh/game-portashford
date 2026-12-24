@@ -3,7 +3,7 @@
  * colour on iron), tinted as its shader tints them, times the tier's gain (`night.ts`, `church`). The belfry, the churchyard wall and the emergency phone are all laid with it. Pure.
  */
 import { MeshBuilder, type Rgb, type Vec3 } from "../town/meshBuilder.js";
-import { PAINT_GAIN, townLayer, type LayerName } from "../town/townLayers.js";
+import { PAINT_GAIN, townLayer } from "../town/townLayers.js";
 import type { Surface } from "../town/townSurface.js";
 import type { ChurchFrame } from "./churchFrame.js";
 import { linearOf } from "./colour.js";
@@ -12,10 +12,8 @@ import { GROUND_Y } from "./redWorld.js";
 
 // ---- what a piece is made of (the live game's rule, `masonry.ts`) ----
 
-export type Kind = "timber" | "block" | "lichen" | "roof" | "iron";
-const LAYER: Record<Kind, LayerName> = { timber: "planks_weathered", block: "stone", lichen: "stone", roof: "roof_shingle", iron: "metal_aged" };
-/** What the church's meshes are made of: the town layers the episode loads for it, from the table above (timber, stone, roof, iron), each once. */
-export const CHURCH_LAYERS: readonly LayerName[] = [...new Set(Object.values(LAYER))];
+import { LAYER, type Kind } from "./churchLayers.js";
+export { CHURCH_LAYERS, type Kind } from "./churchLayers.js";
 /** The metres a texture tile spans in the live game: wood and stone 2, roof 1.68, iron 0.83. */
 const LIVE_TILE: Record<Kind, number> = { timber: 2, block: 2, lichen: 2, roof: 1.68, iron: 0.83 };
 /** The live game's colours (`church.ts`, `masonry.ts`): all but the iron's are overwritten by the tint below, and so only name the surface. */

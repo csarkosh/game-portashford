@@ -62,8 +62,8 @@ describe("tripGrounds", () => {
     expect(seen.size).toBe(8);
   });
   it("gives every ground at least 3 spots that stand", () => {
-    const stands = (x: number, z: number): boolean => !(x > 100 && x < 110);
-    for (const g of tripGrounds(trip, 2, 9, stands)) expect(g.spots.filter((s) => stands(s.x, s.z)).length).toBeGreaterThanOrEqual(3);
+    const stands = (x: number): boolean => !(x > 100 && x < 110);
+    for (const g of tripGrounds(trip, 2, 9, stands)) expect(g.spots.filter((s) => stands(s.x)).length).toBeGreaterThanOrEqual(3);
   });
   it("uses the leg of its trip and the manner of mannerFor", () => {
     for (const g of tripGrounds(trip, 2, 5, all)) expect(g.leg).toBe(2);
@@ -147,7 +147,7 @@ describe("a real town, night005 run 0", () => {
     const night = nightFor(seed, run)!;
     const trips = tripsFor(night, (pts) => walkableWay(seed, pts).pts);
     const stands = (x: number, z: number): boolean => standsClear(seed, x, z);
-    const glass = redWindowLights(seed, COLD_WINDOWS, sceneRedFor(seed).keep, homeFor(seed).building)
+    const glass = redWindowLights(seed, COLD_WINDOWS, sceneRedFor(seed).keep, homeFor(seed)!.building)
       .map((l): Watch => ({ x: l.x, y: l.y, z: l.z, nx: l.nx, nz: l.nz, width: l.width ?? 1.6, height: l.height ?? 1.6, open: 0 }));
     const memories = trips.flatMap((t) => t.lights.map((l) => memorySpot(seed, t.route, l)));
     return { trips, stands, glass, memories };
