@@ -83,8 +83,8 @@ export function seenParts(n: number): { split: number; snow: number; edge: numbe
   return { split: r4((2 + 10 * i) / 960), snow: r4(0.6 * (0.05 + 0.25 * i)), edge: r4(0.55 * i), glitch: 0.25 + (0.75 * (k - 1)) / 6, torn: 0.15 + 0.6 * i };
 }
 
-/** A small seeded stream, 0 to 1: the distortion's bursts drawn the same every time. */
-function stream(seed: number): () => number {
+/** A small seeded stream, 0 to 1: the distortion's bursts drawn the same every time (the Ascent's looking count draws its tear from it too: `gazeLook.ts`). */
+export function stream(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

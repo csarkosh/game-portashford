@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { clearMineCaption, mineCaption, stepMineCaption } from "../../src/game/forest/mineInside/captions.js";
-import { ThoughtVoice, takes } from "../../src/game/forest/mineScare/thoughtVoice.js";
+import { ThoughtVoice, takes, unrecorded } from "../../src/game/forest/mineScare/thoughtVoice.js";
 import { mineThought, rememberLoss, resetThoughts } from "../../src/game/forest/mineInside/thoughts.js";
 import { MINE_THOUGHTS as T, MINE_SOUNDS } from "../../src/game/forest/mineInside/words.js";
 
@@ -31,13 +31,15 @@ afterEach(() => {
   resetThoughts();
 });
 
-it("uses the exact ending lines on every attempt and has one take for each thought", () => {
+it("uses the exact ending lines on every attempt and accounts for a take for each thought", () => {
   expect(T.sun).toBe("I did it");
   for (let i = 0; i < 3; i++) {
     rememberLoss();
     expect(mineThought.line).toBe("I'm sorry");
   }
-  expect(takes).toEqual(Object.values(T));
+  // Every thought is either recorded, in the order of the recording's slots, or named as waiting for its take.
+  expect([...takes, ...unrecorded].sort()).toEqual(Object.values(T).sort());
+  expect(takes).toEqual(Object.values(T).filter((line) => !unrecorded.includes(line)));
 });
 
 it("resumes the same voice take without replaying it, and stops on exit", async () => {

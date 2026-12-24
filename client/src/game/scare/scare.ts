@@ -34,7 +34,7 @@ import { createClipFrames, type ClipFrames } from "./frames.js";
 import { SCARE_SIZE, SCARE_Z, createScareLayers, type ScareSurface } from "./layers.js";
 import { createScarePicture, type ScarePicture } from "./picture.js";
 import { createScarePlayer, type ScareTrace } from "./player.js";
-import type { ResolvedScore } from "./score.js";
+import type { ResolvedScore, ScareState } from "./score.js";
 
 /**
  * Whether the picture may be split on this browser: only where its brands name Chromium (`navigator.userAgentData`), whose compositor
@@ -92,6 +92,11 @@ export type Scare = {
   anchor(anchor: string): void;
   /** The scene's gate `name` held open or shut (`player.ts`): a section under it is drawn only while it is open. */
   gate(name: string, open: boolean): void;
+  /**
+   * A state shown over the game's picture each frame, in place of any gated section's look, until another or `null` (`player.ts`'s `live`,
+   * which gives the score back); the game's picture is read for it where it tears or splits.
+   */
+  live(state: ScareState | null): void;
   /**
    * A visit comes (its turn begins): the game's picture asked for a frame each frame from now until a gate shuts, and nothing handed
    * over before now drawn for a section under a gate.
@@ -333,6 +338,15 @@ export function createScare(deps: ScareDeps): Scare {
       if (open) staleTo = feed?.delivered?.() ?? -1;
       else primed = false;
       player.gate(name, open);
+      if (player.tornAhead) startFeed();
+    },
+    live(state) {
+      if (gone) return;
+      // Where the picture cannot be split, the split is dropped before use: the picture is then read for a tear alone.
+      if (state !== null && state.split !== undefined && deps.split === false) {
+        state = { ...state, split: 0 };
+      }
+      player.live(state);
       if (player.tornAhead) startFeed();
     },
     prime() {

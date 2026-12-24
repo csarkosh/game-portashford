@@ -1,7 +1,7 @@
 import { HUNCHED, STANDING } from "./stature.js";
-import { DECK_HALF, LAKE_LEDGE, RIFT_END, RIFT_HALF, grade, type Descent, type Vault } from "../../../sim/forest/descent.js";
+import { DECK_HALF, LAKE_LEDGE, RIFT_END, RIFT_HALF, grade, type Descent, type Dip, type Vault } from "../../../sim/forest/descent.js";
 import { withRetro, type Vec3, type Rgb } from "../../town/meshBuilder.js";
-import { face, surf, obox, pole, h01, type Ctx } from "./dress.js";
+import { face, surf, obox, pole, h01, stone, type Ctx } from "./dress.js";
 
 // Maximum rather than addition keeps the old square haulage roof from
 // leaving a low ribbon down the middle of the open span.
@@ -15,11 +15,18 @@ export function vaultRoof(work: Descent, s: number, d: number, roof: number, noi
       roof = Math.max(roof, STANDING + 1.4 + noise * 0.75 - apron * 0.62);
     }
     const along = Math.abs(s-v.s);
-    const x = v.hunt?.theme==="twin" ? (along-10)/8.2 : along/(v.hunt ? 19 : 8.2),
+    const x = v.hunt?.theme==="twin" ? (along-10)/8.2 : along/(v.hunt ? 19 : v.reach ?? 8.2),
       z = (d - v.d) / 10;
     const a = (s<v.s ? -x : x) + z * (v.style === "rift" ? 0.32 : -0.18);
     const weight = 1 - a * a - z * z;
     if (weight > 0) roof = Math.max(roof, 2.7 + weight * (v.lift + 1.35 * noise + 0.45 * Math.sin(3 * s + 1.8 * d)));
+  }
+  // A raw fissure stands tall and narrow over the rails, closing down at both ends.
+  if (work.fissures) for (const f of work.fissures) {
+    const along = Math.max(0, f.s0 + 1.5 - s, s - f.s1 + 1.5) / 3,
+      across = (d - f.d) / 2.4;
+    const weight = 1 - along * along - across * across;
+    if (weight > 0) roof = Math.max(roof, 2.7 + weight * (f.lift + 1.1 * noise + 0.5 * Math.sin(2.3 * s + 1.1 * d)));
   }
   const lift = work.landings[3]!;
   if (work.finale && s>=119) roof=Math.max(roof,STANDING+1.8+noise*.8+(work.finale.theme==="cathedral"?5:0));
@@ -72,6 +79,21 @@ function flute(c: Ctx, s: number, d: number, y: number, h: number, r: number, id
     prev = ring;
   }
   face(c, prev, [0, Math.sign(h), 0], surf(c, c.rock, calcite, [1, 0, 0], [0, 0, 1], patina));
+}
+
+// Still water in a sag of the rails. One level sheet over the whole dip: the floor hides it where it stands higher,
+// so the shore falls wherever the gravel meets the level. A face a stretch, since the floor bends at each of the four.
+function sump(c: Ctx, work: Descent, p: Dip): void {
+  const at = (x: number, z: number): Vec3 => [x, p.level - grade(work, x, z), z];
+  const skin = surf(c, "metal_aged", [0.035, 0.064, 0.07], [1, 0, 0], [0, 0, 1]);
+  withRetro(1, () => {
+    for (let k = 0; k < 3; k++) {
+      // Just inside each bend, so both ends of a face read the same stretch of floor.
+      const s0 = p.s[k]! + 0.001,
+        s1 = p.s[k + 1]! - 0.001;
+      face(c, [at(s0, p.d0), at(s1, p.d0), at(s1, p.d1), at(s0, p.d1)], [0, 1, 0], skin);
+    }
+  });
 }
 
 // The opening lies on the same 75 cm lattice as the tunnel floor. Break
@@ -146,6 +168,7 @@ function fault(c: Ctx, work: Descent, v: Vault): void {
 }
 
 export function caverns(c: Ctx, work: Descent): void {
+  for (const p of work.dips ?? []) sump(c, work, p);
   for (const v of work.vaults) {
     if (v.style === "rift" || v.style === "lake") fault(c, work, v);
     const curtain = v.style === "curtain";
@@ -184,14 +207,23 @@ export function caverns(c: Ctx, work: Descent): void {
       continue;
     }
     const rows = b.height > 2 ? 4 : 3;
+    // A truck rides on two long axles, as the derailed tub does: its body starts above the wheels.
+    const base = b.truck ? 0.44 : 0;
+    if (b.truck)
+      for (const sign of [-1, 1]) {
+        const x = b.s + 0.66 * sign;
+        pole(c, [x, 0.3, b.d - b.hb + 0.1], [x, 0.3, b.d + b.hb - 0.1], 0.07, 7, "metal_aged", slate);
+        for (const side of [-1, 1]) pole(c, [x, 0.3, b.d + side * (b.hb - 0.42)], [x, 0.3, b.d + side * (b.hb - 0.26)], 0.3, 10, "rust", iron);
+        obox(c, b.s, b.d + sign * (b.hb - 0.5), 1, 0, b.ha - 0.05, 0.07, 0.3, base, "planks_weathered", [0.26, 0.17, 0.1]);
+      }
     for (let j = 0; j < rows; j++) {
-      const bottom = (b.height * j) / rows,
-        top = (b.height * (j + 1)) / rows;
+      const bottom = base + ((b.height - base) * j) / rows,
+        top = base + ((b.height - base) * (j + 1)) / rows;
       const tone = h01(c, Math.floor(b.s * 11 + b.d), j);
       const wood: Rgb = [0.32 + tone * 0.11, 0.221 + tone * 0.046, 0.123 + tone * 0.042];
       for (let k = 0; k < 3; k++) {
         const y = bottom + ((top - bottom) * k) / 3;
-        obox(c, b.s, b.d, 1, 0, b.ha - 0.027, b.hb - 0.024, y - (j + k === 0 ? 0.1 : 0), y + (top - bottom) / 3 - 0.007, "planks_weathered", wood);
+        obox(c, b.s, b.d, 1, 0, b.ha - 0.027, b.hb - 0.024, y - (j + k === 0 && !b.truck ? 0.1 : 0), y + (top - bottom) / 3 - 0.007, "planks_weathered", wood);
       }
       for (const sign of [-1, 1]) {
         obox(c, b.s, b.d + sign * (b.hb - 0.12), 1, 0, b.ha, 0.046, bottom, top, "rust", iron);
@@ -248,6 +280,37 @@ export function caverns(c: Ctx, work: Descent): void {
   }
   for (const p of work.outcrops) {
     const id = Math.floor(p.s * 23 + p.d);
+    if (p.fall) {
+      // The roof came down here, on the track: a heap of broken rock with the rails run in under it, the slabs that have
+      // not let go yet hanging over it, and what is left of the timber set that stood there.
+      // A mound of angular blocks, three courses and a cap, as wide as what stops a player there.
+      const r = p.radius * 0.86;
+      for (let j = 0; j < 7; j++) {
+        const a = 0.9 * j + h01(c, id + j, 51);
+        const out = r * (0.62 + 0.14 * h01(c, id + j, 52));
+        const half = 0.62 + 0.26 * h01(c, id + j, 53);
+        stone(c, p.s + Math.cos(a) * out, half * 0.8, p.d + Math.sin(a) * out, half, half * 0.8, half * (0.8 + 0.3 * h01(c, id + j, 58)), id + j + 520, 0.8 + 0.3 * h01(c, id + j, 59));
+        // Loose blocks that rolled clear of the heap.
+        const far = p.radius * (1.0 + 0.3 * h01(c, id + j, 54));
+        const small = 0.16 + 0.2 * h01(c, id + j, 55);
+        stone(c, p.s + Math.cos(a + 0.45) * far, small, p.d + Math.sin(a + 0.45) * far, small * 1.3, small, small, id + j + 560);
+      }
+      stone(c, p.s, 0.75, p.d, 0.95, 0.75, 0.9, id + 500);
+      for (let j = 0; j < 4; j++) {
+        const a = 1.57 * j + 0.6 + h01(c, id + j, 61);
+        const half = 0.55 + 0.2 * h01(c, id + j, 62);
+        stone(c, p.s + Math.cos(a) * r * 0.38, 1.45 + 0.25 * h01(c, id + j, 63), p.d + Math.sin(a) * r * 0.38, half, half * 0.75, half, id + j + 540, 0.85);
+      }
+      stone(c, p.s + 0.1, 2.3, p.d - 0.1, 0.7, 0.5, 0.65, id + 501, 0.9);
+      stone(c, p.s - 0.15, 2.95, p.d + 0.1, 0.42, 0.34, 0.4, id + 502, 0.9);
+      // The set: one post still standing crooked, the other down across the heap with the cap.
+      const wood: Rgb = [0.27, 0.18, 0.105];
+      const along = h01(c, id, 57) < 0.5 ? 1 : -1;
+      pole(c, [p.s - along * 0.5, -0.1, p.d - p.radius * 0.95], [p.s - along * 0.15, 2.35, p.d - p.radius * 0.62], 0.11, 7, "planks_weathered", wood);
+      pole(c, [p.s + along * 0.9, 0.5, p.d + p.radius * 1.02], [p.s - along * 0.4, 1.75, p.d + p.radius * 0.3], 0.11, 7, "planks_weathered", wood);
+      pole(c, [p.s - along * 1.2, 1.2, p.d - p.radius * 0.75], [p.s + along * 0.7, 2.05, p.d + p.radius * 0.55], 0.12, 7, "planks_weathered", wood);
+      continue;
+    }
     flute(c, p.s, p.d, -0.27, p.height ? p.height + 0.27 : c.roofAt(p.s, p.d) + 1.4, p.radius, id, !p.height);
     for (let j = 0; j < 6; j++) {
       const a = 1.05 * j;

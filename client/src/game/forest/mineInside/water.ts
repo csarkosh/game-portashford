@@ -1,5 +1,5 @@
 import type { Hunt } from "../../../sim/forest/hunt.js";
-import { grade, type Descent } from "../../../sim/forest/descent.js";
+import { dipDepth, grade, type Descent } from "../../../sim/forest/descent.js";
 
 // Normalised radius of the shoreline. Evaluate the same contour for
 // the mesh and for a boot on the ground. The outer fifth is wet gravel.
@@ -44,6 +44,11 @@ export function waterDepthAt(work: Descent, at: Float64Array, lift: Float64Array
     if(Math.abs(s-p.s)>1.6 || Math.abs(d-p.d)>1.6) continue;
     const h=puddle(s,d,p.s,p.d,POOL_SIZE,POOL_DEPTH);
     if(h>0) return h;
+  }
+  // Tested here, not through `dipDepth`: a call would box both coordinates on every frame where V8 does not fold it in.
+  if (work.dips) for (let i = 0; i < work.dips.length; i++) {
+    const p = work.dips[i]!;
+    if (s > p.s[0] && s < p.s[3] && d >= p.d0 && d <= p.d1) return dipDepth(work, s, d);
   }
   const pump = work.landings[1]!;
   const x = Math.abs(s - pump.s), z = d - pump.d;

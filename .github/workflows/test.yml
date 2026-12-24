@@ -107,7 +107,27 @@ jobs:
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run lint
 
+  # The generated-world checks can fill a runner on their own. Plan the
+  # client shards independently so both suites can start together.
   tools:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:tools -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  plan:
     permissions:
       contents: read
       actions: read
@@ -126,7 +146,6 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      - run: npm run test:tools
       - id: plan
         name: Check for a green parent and trace the client tests' inputs
         env:
@@ -137,12 +156,12 @@ jobs:
   # A single plan for all runners. Test selection precedes the existing
   # weighted sharding. An empty list means Vitest discovers the full suite.
   client:
-    needs: [lfs, tools]
+    needs: [lfs, plan]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.tools.outputs.shards) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     timeout-minutes: 45
     env:
       # Every test time limit, and vitest's defaults, times three: the engine's time-limit helper
@@ -150,7 +169,7 @@ jobs:
       # The factor is the smallest whole one that keeps a test measured on these runners well under
       # its limit; it is at most 10.
       TEST_TIME_SCALE: 3
-      PORT_REUSED_TESTS: ${{ needs.tools.outputs.reused }}
+      PORT_REUSED_TESTS: ${{ needs.plan.outputs.reused }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,7 +240,7 @@ jobs:
   # there: a red `gates` on a superseded commit is that cancellation, not a failure to chase.
   gates:
     if: always()
-    needs: [lfs, static, tools, client, build]
+    needs: [lfs, static, plan, tools, client, build]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

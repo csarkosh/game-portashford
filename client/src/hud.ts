@@ -5,7 +5,9 @@
  * buttons, and the page hides these on a touch screen). Built with DOM APIs and `textContent`: a status line may carry words that came
  * over the wire.
  */
+import { pressLine } from "./pressLine.js";
 import { flashChoice } from "./game/flashing.js";
+import { MUFFLED_CSS, MUFFLED_LABEL, buildMuffled, clearMuffled } from "./game/muffledCaption.js";
 import { RACE } from "./game/forest/mineInside/race.js";
 import { mineThought } from "./game/forest/mineInside/thoughts.js";
 import { captionTone } from "./game/captionTone.js";
@@ -65,7 +67,7 @@ const STYLE = `
 .walk-hud.sneaking .prompt { top: 75%; margin-inline: 9%; text-shadow: 0 1px 3px #000, 0 0 8px #000; }
 /* A touch driver's line at the door stays clear of the gauges (dockLayout in gauges.ts). */
 html.cape-driving .walk-hud.driving .prompt { top: auto; bottom: max(40%, calc(var(--gauge-top, 0px) + 8px)); }
-.walk-hud .prompt.pressable { pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
+.walk-hud .prompt.pressable { pointer-events: none; user-select: none; -webkit-user-select: none; padding: 10px 0; }
 /* The paper menu a seated player is handed, held up in front of the eye as an opened menu is: two pages either side of a fold, the whole tilted away a little and each page
    turned in toward the fold, over the upper part of the view with the table and the room below it; it is lifted into place as it opens. One paper per place (the bar's dark
    taproom card, the cafe's kraft paper, the restaurant's cream card). A row is marked by the arrow keys (or the pointer), and the keys are printed at its foot. The line at the
@@ -275,6 +277,8 @@ body.mine-white .mute { opacity: 0 !important; transition: opacity 0.5s; pointer
   backdrop-filter: blur(4px);
   transition: opacity 120ms ease-out, transform 80ms ease-out, background 80ms ease-out, box-shadow 300ms ease-out;
 }
+.walk-hud .horn.tap.large { width: 52px; height: 52px; }
+.walk-hud .horn.tap.large svg { width: 26px; height: 26px; }
 .walk-hud .horn.tap .key { display: none; }
 .walk-hud .horn.tap:hover { opacity: 0.35; }
 .walk-hud .horn.tap.lit, .walk-hud .horn.tap.held, .walk-hud .horn.tap.lit:hover, .walk-hud .horn.tap.held:hover { opacity: 1; box-shadow: none; }
@@ -314,7 +318,7 @@ html.cape-driving .touch .stick {
   transition: transform 200ms ease-out, opacity 180ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
 }
 /* While a touch player drives, the touch layer's lamp button is the headlights': the car's headlights over it in place of the hand torch. */
-html.cape-underground .touch .lamp { display: none !important; pointer-events: none; }
+html.cape-underground .touch .lamp, html.ascent .touch .lamp { display: none !important; pointer-events: none; }
 html.cape-driving .touch .lamp svg { display: none; }
 html.cape-driving .touch .lamp::after { content: ""; width: 22px; height: 22px; background: currentColor; -webkit-mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; mask: ${maskOf(HEADLIGHT_PATHS)} center / contain no-repeat; }
 html.cape-driving .touch .lamp { bottom: calc(208px + env(safe-area-inset-bottom, 0px)); }
@@ -352,7 +356,7 @@ html.cape-reveal .walk-hud .horn, html.cape-reveal .walk-hud .sport, html.cape-r
 html.cape-reveal .walk-hud .flash { filter: opacity(var(--cape-reveal-hint, 1)); }
 /* The car's map made ahead of the hand-over (game/driveIn/mapAhead.ts): drawn and laid out, not seen and not pressed. */
 html.cape-map-ahead .capemap, html.cape-map-ahead .capedash { visibility: hidden; pointer-events: none; }
-`;
+${MUFFLED_CSS}`;
 
 /** The parts of the HUD the drive-in's hand-over fades in, and the page's custom property each one's level is written to. */
 const REVEAL_PARTS = ["map", "gauges", "buttons", "hint"] as const;
@@ -397,8 +401,8 @@ export type WalkHud = PageHud & {
   /** Marks row `row` of the open card (its items in order, then "Not now"), as the arrow keys or the pointer move. */
   setMenuRow(row: number): void;
   /** The closed caption of a sound with no speaker to hang it on (a room's murmur through its wall), at the foot of the view; null for none. */
-  /** The caption heard; `drunk` slurs it after it is translated. */
-  setHeard(line: string | null, drunk?: boolean): void;
+  /** The caption heard; `drunk` slurs it after it is translated; `muffled` shows it as a voice that cannot be made out (`game/muffledCaption.ts`: same words and shape, smeared, a letter surfacing now and then). */
+  setHeard(line: string | null, drunk?: boolean, muffled?: boolean): void;
   /** A second voice's caption, over the first's (the cold open's creature, over her), with a look of its own; null for none. */
   setHeardThey(line: string | null): void;
   /**
@@ -686,21 +690,10 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   flash.className = "line flash";
   const prompt = document.createElement("div");
   prompt.className = "line prompt";
-  // A press of the line is the interact's: down on the pointer's going down, up on its going up or being taken.
+  // A press of the line is the interact's. The line takes no pointer of its own, so a finger that starts on it and moves
+  // turns the view as it would anywhere else: a tap or a hold of it is the press (pressLine.ts).
   let press: { down(): void; up(): void } | null = null;
-  let pressing = false;
-  const release = (): void => {
-    if (!pressing) return;
-    pressing = false;
-    press?.up();
-  };
-  prompt.addEventListener("pointerdown", (e) => {
-    if (press === null || pressing) return;
-    e.preventDefault();
-    pressing = true;
-    press.down();
-  });
-  for (const type of ["pointerup", "pointercancel", "pointerleave"]) prompt.addEventListener(type, release);
+  const { release } = pressLine(prompt, () => press);
   // The people's lines: a few captions, made as they are needed and kept, under the status and the prompt.
   const says: HTMLDivElement[] = [];
   const menu = document.createElement("div");
@@ -722,6 +715,15 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
   // The caption last set and whether it was slurred, so a caption standing for seconds is translated and slurred once.
   let heardLine: string | null = null;
   let heardDrunk = false;
+  let heardMuffled = false;
+  const setHeardText = (key: string, drunk: boolean, muffled: boolean): void => {
+    const text = tr(key);
+    if (muffled) buildMuffled(heard, text, tr(MUFFLED_LABEL), !flashChoice.calm());
+    else {
+      clearMuffled(heard);
+      heard.textContent = drunk ? slur(text, displayLanguage()) : text;
+    }
+  };
   // The opacity last written ("" before any), whether a hiding waits for the end of the frame's task, and whether that is queued (`setHeard`).
   let heardShown = "";
   let heardHide = false;
@@ -814,7 +816,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
     if (promptKey !== null) prompt.textContent = shown(promptKey);
     if (theyKey !== null) they.textContent = tr(theyKey);
     if (lastThought !== null) thought.textContent = tr(lastThought);
-    if (heardLine !== null) heard.textContent = heardDrunk ? slur(tr(heardLine), displayLanguage()) : tr(heardLine);
+    if (heardLine !== null) setHeardText(heardLine, heardDrunk, heardMuffled);
   });
   return {
     setStatus(line) {
@@ -1012,7 +1014,7 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
       }
       for (let i = lines.length; i < says.length; i++) (says[i] as HTMLDivElement).hidden = true;
     },
-    setHeard(line, drunk = false) {
+    setHeard(line, drunk = false, muffled = false) {
       // The white lingers across the move to the office, then dissolves.
       const wash = Math.round(255 * RACE.dawn);
       if (wash !== white) {
@@ -1036,12 +1038,12 @@ export function createWalkHud(container: HTMLElement, hooks: { onPause(): void }
         thought.setAttribute("aria-hidden", lastThought === null ? "true" : "false");
       }
       // The words stay while the caption fades out, and change only for another caption.
-      if (line !== null && (line !== heardLine || drunk !== heardDrunk)) {
+      if (line !== null && (line !== heardLine || drunk !== heardDrunk || muffled !== heardMuffled)) {
         root.classList.toggle("mine-sound", styleMineLine(heard, line));
         heardLine = line;
         heardDrunk = drunk;
-        const text = tr(line);
-        heard.textContent = drunk ? slur(text, displayLanguage()) : text;
+        heardMuffled = muffled;
+        setHeardText(line, drunk, muffled);
       }
       // Shown at once; hidden only once the frame's task is over. A frame may clear the caption and set it again (the room's murmur first, then a line over it: `car/side.ts`, `needs/needsSide.ts`); were the
       // clearing written, a style flush between the two would start the fade in again from nothing on every frame, and the caption would never be seen.

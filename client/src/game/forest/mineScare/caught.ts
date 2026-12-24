@@ -2,7 +2,7 @@ import captureStill from "../../../../assets/video/mine.catch.jpg?inline";
 import type { ScareSurface } from "../../scare/layers.js";
 import type { ClipFrames } from "../../scare/frames.js";
 import { CatchPicture as SharedPicture } from "../../scare/catchPicture.js";
-import { workingScore } from "./workingScore.js";
+import { RUSH, workingScore } from "./workingScore.js";
 
 export { catchLooks } from "../../scare/catchPicture.js";
 
@@ -15,6 +15,8 @@ export function minePoster(): HTMLImageElement | null {
 
 export class CatchPicture extends SharedPicture {
   constructor(frames: ClipFrames | null, calm: boolean, layer?: ScareSurface, still = minePoster()) {
-    super(frames, calm, layer, still, (calm ? workingScore().calm : workingScore().full)[5]!.looks);
+    const looks = calm ? workingScore().calm : workingScore().full;
+    // A player who is found and lives gets the rush's picture, never a cut of the death's.
+    super(frames, calm, layer, still, looks[5]!.looks, looks[RUSH]!.looks);
   }
 }

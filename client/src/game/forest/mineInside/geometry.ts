@@ -26,7 +26,7 @@ import { caverns, vaultRoof } from "./caverns.js";
 import { grade, overWater } from "../../../sim/forest/descent.js";
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { hallOpen, HALL_END } from "../../../sim/forest/finale.js";
-import { CHAMBER, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
+import { CHAMBER, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import type { InsideRoom } from "../../../sim/inside/rooms.js";
 import { MeshBuilder, hash01, type MeshArrays, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { LayerName } from "../../town/townLayers.js";
@@ -136,11 +136,11 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   const p = (s: number, y: number, d: number): Vec3 => [room.ox + room.tx * s - room.nx * d, room.floorY + y + (maze.descent ? grade(maze.descent,s,d) : 0), room.oz + room.tz * s - room.nz * d];
   const v = (s: number, y: number, d: number): Vec3 => [room.tx * s - room.nx * d, y, room.tz * s - room.nz * d];
 
-  const columns=maze.descent?.finale ? HALL_END : MAZE_COLS;
+  const columns=maze.descent?.finale ? Math.max(maze.cols, HALL_END) : maze.cols;
   const N=columns*SQ, P=N+1, rows=MAZE_ROWS*SQ;
-  const opened=(c:number,r:number)=>c>=MAZE_COLS ? hallOpen(maze.descent?.finale,c,r):isOpen(maze,c,r);
+  const opened=(c:number,r:number)=>(c<maze.cols && isOpen(maze,c,r)) || hallOpen(maze.descent?.finale,c,r);
   const openSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < rows && opened(i >> 2, j >> 2);
-  const chamberSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < rows && ((i>>2)>=MAZE_COLS ? opened(i>>2,j>>2) : (maze.kind[(j >> 2) * MAZE_COLS + (i >> 2)] as number) === CHAMBER);
+  const chamberSq = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < N && j < rows && (((i>>2)<maze.cols && (maze.kind[(j >> 2) * maze.cols + (i >> 2)] as number) === CHAMBER) || hallOpen(maze.descent?.finale,i>>2,j>>2));
 
   // The lattice points (every step of the lattice): which are used, which way the rock lies from each, the roof's height, the floor's.
   const used = new Uint8Array(P * (rows+1));
@@ -421,7 +421,7 @@ export function mineInsideMesh(room: InsideRoom, maze: MineMaze, plan: MinePlan,
   for (let r = 0; r < MAZE_ROWS; r++) {
     for (let c = 0; c < columns; c++) {
       if (!opened(c, r)) continue;
-      const cell = r * MAZE_COLS + c;
+      const cell = r * maze.cols + c;
       const i0 = c * SQ;
       const j0 = r * SQ;
       // Floor and roof, a square at a time.

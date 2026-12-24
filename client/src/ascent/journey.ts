@@ -5,6 +5,8 @@ import type { AscentPair } from "./pair.js";
 import { HomeScore } from "./homeScore.js";
 import { seaFog } from "./fog.js";
 import { companion } from "./partner.js";
+import { memories } from "./memoryParts.js";
+import { cover } from "./coverParts.js";
 
 export function journey(roster: () => Lobby | undefined, send: (name: string, fields: Fields) => void) {
   let lastClock = -1;
@@ -29,6 +31,8 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
     progress: () => p,
     end: () => ({ ended, dead, deaths, lights: light+1 }),
     seaFog,
+    memories,
+    cover,
     partner: companion(() => roster()?.pair),
     frame(w: WalkHome, player: { pos: { x: number; y: number; z: number }; yaw: number }, playing: boolean, tick: number) {
       if (!w.opened) return;
@@ -68,14 +72,14 @@ export function journey(roster: () => Lobby | undefined, send: (name: string, fi
       const saved = w.checkpoint?.index ?? -1;
       if (saved > light) {
         light = saved;
-        send("checkpoint", { tick, p, light: light+1 });
+        send("checkpoint", { tick, p, light: light+1, sneaks: w.sneaks });
       }
       if (w.death && dead !== w.frozen) {
         dead = w.frozen;
         if (dead) deaths++;
-        send(dead ? "death" : "respawn", { tick, p, cause: w.death ?? "", kind:closing?"closing_fog":encounter||w.hunt.phase, deaths, light: light+1 });
+        send(dead ? "death" : "respawn", { tick, p, cause: w.death ?? "", kind:w.killer ?? (closing?"closing_fog":encounter||w.hunt.phase), deaths, light: light+1 });
       }
-      const state = w.won ? "home" : w.final ? "door" : w.hunt.phase;
+      const state = w.won ? "home" : w.final ? "door" : w.stalk ? w.stalk.mode : w.hunt.phase;
       if (phase !== state) {
         phase = state;
         send("phase", { tick, p, phase });

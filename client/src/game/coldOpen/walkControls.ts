@@ -10,8 +10,12 @@ export class WalkControls {
   drop = 0;
   private readonly shifts = new Set<string>();
   private press: { source: string; start: number; held: boolean } | null = null;
+  // The touch stick's double tap and hold, as the engine's sampler reports it (the same gesture and release as Down Below's). `stuck` is a
+  // sprint the stick still holds from before a cancel: it must be let go once before the next one counts.
+  private stick = false;
+  private stuck = false;
 
-  get running(): boolean { return this.shifts.size > 0 && this.stance === "stand"; }
+  get running(): boolean { return (this.shifts.size > 0 || this.stick) && this.stance === "stand"; }
   get lowering(): boolean { return this.press !== null; }
 
   // A release lost to the pause menu, another tab or the browser must
@@ -19,6 +23,8 @@ export class WalkControls {
   cancel(): void {
     this.shifts.clear();
     this.press = null;
+    this.stick = false;
+    this.stuck = true;
   }
 
   run(source: string, down: boolean): void {
@@ -54,9 +60,17 @@ export class WalkControls {
     this.drop += Math.max(-3.1*dt, Math.min(3.1*dt, DROP[this.stance] - this.drop));
   }
 
-  move(out: InputCommand, final: boolean): void {
-    // The sampler also accepts a double tap on the movement stick. This
-    // scene has its own hold-to-run control, including on touch screens.
+  /** `stick`: the touch screen's double tap and hold on the movement stick is in the sample (a touch screen's sprint, as in Down Below). */
+  move(out: InputCommand, final: boolean, stick = false): void {
+    // Shift is read from the key events (`bind`), so the sampler's own sprint bit is taken off; the stick's double tap is the one thing of it kept.
+    if (!stick) this.stuck = false;
+    const held = stick && !this.stuck;
+    // A fresh sprint on the stick leaves a low stance in one action, as a fresh Shift press does.
+    if (held && !this.stick && this.quickStealth) {
+      this.press = null;
+      this.stance = "stand";
+    }
+    this.stick = held;
     out.buttons &= ~MoveButton.Sprint;
     if (this.running) out.buttons |= MoveButton.Sprint;
     if (this.stance !== "stand") out.buttons &= ~MoveButton.Jump;

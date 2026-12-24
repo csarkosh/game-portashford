@@ -197,6 +197,14 @@ describe("the cold open's measuring hook", () => {
     expect(coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null }).air()).toBeNull();
   });
 
+  it("gives the live walk by walk(): the same object the source holds, and null where the scene has none", () => {
+    const live = { path: 12 } as never;
+    const base = { director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null };
+    expect(coldDebug({ ...base, walk: () => live }).walk()).toBe(live);
+    expect(coldDebug({ ...base, walk: () => null }).walk()).toBeNull();
+    expect(coldDebug(base).walk()).toBeNull();
+  });
+
   it("is put where a tool looks for it, and taken away only by the one that put it", () => {
     const a = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });
     const b = coldDebug({ director: () => null, player: () => null, eye: () => ({ x: 0, y: 0, z: 0 }), home: () => null, route: () => null });

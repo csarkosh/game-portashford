@@ -27,12 +27,19 @@
  * - **A loop** (`loop`) plays its frames from its anchor over and over, and never says its end; a later anchor ends it as any other.
  *   **A section under a gate** (`gate`) is shown only while the scene holds its gate open (`gate`), its frames counted on whether or not:
  *   where it is shut, what is under it is shown, or nothing.
- * - **Per frame** it does a handful of arithmetic and allocates nothing: the looks are the score's table, and the layers are told only
- *   when the look or its image changes, the sound only as a frame with one comes.
+ * - **A live state** (`live`) is a state the scene hands the player each frame, in no score: shown on the player's next `frame()` in the
+ *   place of any gated section's look, or of none (a section that is not gated, the build and the finish, still wins where it has a
+ *   look). It is the scene's own, so it is shown as it is whatever the variant (the scene gives the calm one its calm state), and it
+ *   needs no section to have begun: it does not begin the score, read its variant or say a section is on screen. `null` gives the score
+ *   back. A game that never calls it is unchanged.
+ * - **Per frame** it does a handful of arithmetic and allocates nothing but for a live state: the looks are the score's table, and the
+ *   layers are told only when the look or its image changes, the sound only as a frame with one comes. A live state builds a new look
+ *   only when its values (to four places) or the score frame (a thirtieth of a second) have changed since it was last told; told the
+ *   same again in the same frame, it keeps the look it has, and the layers are not written.
  *
  * Pure but for the layers and the sound it is handed.
  */
-import { SCARE_FPS, type ResolvedScore, type ScareLook, type ScarePart } from "./score.js";
+import { SCARE_FPS, lookOf, type ResolvedScore, type ScareLook, type ScarePart, type ScareState } from "./score.js";
 
 /** The clip's frames as the player reads them: how many (0 until known), and each, or null until it is ready. */
 export type ScareImages = { readonly count: number; image(i: number): CanvasImageSource | null };
@@ -106,6 +113,12 @@ export type ScarePlayer = {
   /** Whether it plays the calm variant: read as its first section starts; null before. */
   readonly calm: boolean | null;
   /**
+   * A state shown over the game's picture, in place of any gated section's look, from the next `frame()` until it is told another or
+   * `null` (which gives the score back). Resolved here, once, as a score's frame is: a torn or split one reads the game's picture
+   * (`tornAhead`).
+   */
+  live(state: ScareState | null): void;
+  /**
    * Whether a torn or split frame may still come: a section with one whose anchor has come or is told ahead, not over and not past its
    * end, and under a gate only while it is open and `GATE_GRACE` after it shuts. False before the first section.
    */
@@ -136,7 +149,31 @@ function weight(look: ScareLook | null): number {
   return look.clip >= 0 ? 1 : 0;
 }
 
+/** The grain a live state's frame is drawn with: a new one each time it is told, apart from every score's frames (which are below this). */
+const LIVE_SEED = 3_000_017;
+
+const LIVE_NUMBERS = ["clip", "opacity", "bright", "scale", "dx", "dy", "static", "pattern", "turn", "duck", "split", "snow", "edge"] as const;
+const LIVE_FLAGS = ["mirror", "tear", "black", "solid", "dark"] as const;
+const r4 = (x: number | undefined): number => (x === undefined ? NaN : Math.round(x * 10_000));
+
+/** Whether two live states are the same to four places. One that carries a sound or a gain is never taken for the same: those are looked up by name. */
+function sameState(a: ScareState, b: ScareState): boolean {
+  if (a.sound !== undefined || b.sound !== undefined || a.gain !== undefined || b.gain !== undefined || a.tint !== b.tint) return false;
+  for (const k of LIVE_NUMBERS) {
+    const x = r4(a[k]), y = r4(b[k]);
+    if (x !== y && !(x !== x && y !== y)) return false;
+  }
+  for (const k of LIVE_FLAGS) if ((a[k] === true) !== (b[k] === true)) return false;
+  return true;
+}
+
 export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
+  /** The live state as a look (none: null), and how many have been told. */
+  let liveLook: ScareLook | null = null;
+  let liveSeq = 0;
+  /** The state the live look was last built from, and the score frame it was built on. */
+  let liveState: ScareState | null = null;
+  let liveFrame = -1;
   let parts: readonly ScarePart[] | null = null;
   let anchorAt = new Float64Array(0);
   let came = new Uint8Array(0);
@@ -324,7 +361,17 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
    */
   const frame = (exact = false): void => {
     const ps = parts;
-    if (ps === null) return;
+    if (ps === null) {
+      // No section has begun: only a live state can be on screen.
+      if (liveLook !== shownLook) {
+        shownLook = liveLook;
+        shownImage = null;
+        shownSec = -1;
+        if (liveLook === null) deps.layers.clear();
+        else deps.layers.show(liveLook, null);
+      }
+      return;
+    }
     const t = deps.clock();
     let ends = -1;
     for (let i = ps.length - 1; i >= 0; i--) {
@@ -402,6 +449,11 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
       owedLook = wLook;
       owedSec = wSec;
       owedAt = wAt;
+    }
+    // A live state in the place of none or of a gated section's look.
+    if (liveLook !== null && (look === null || sec < 0 || (ps[sec] as ScarePart).gate !== null)) {
+      look = liveLook;
+      sec = -1;
     }
     const image = look === null ? null : imageOf(look);
     // The section shown said before the layers draw it, so what they read can ask whether it is under a gate (`gated`).
@@ -533,10 +585,23 @@ export function createScarePlayer(deps: ScarePlayerDeps): ScarePlayer {
     get calm() {
       return calm;
     },
+    live(state) {
+      if (state === null) {
+        liveLook = null;
+        liveState = null;
+        return;
+      }
+      const frame = Math.floor(deps.clock() * SCARE_FPS + EDGE);
+      if (liveLook !== null && liveState !== null && frame === liveFrame && sameState(liveState, state)) return;
+      liveState = state;
+      liveFrame = frame;
+      liveLook = lookOf(state, LIVE_SEED + liveSeq++);
+    },
     trace(fn) {
       traceFn = fn;
     },
     get tornAhead() {
+      if (liveLook !== null && (liveLook.bands !== null || liveLook.split > 0)) return true;
       if (parts === null) return false;
       const t = deps.clock();
       for (let i = 0; i < parts.length; i++) {

@@ -18,6 +18,9 @@ const LINES: readonly (readonly Note[])[] = [
    [4.3,3,.78],[3.9,1,.53],[21.8,0,.65],[9,-5,.76],[15,0,.56]],
 ];
 
+/** The whole score's level over what the parts were balanced at: about 3 dB up, so that it is heard under the mine's own sounds. */
+export const MUSIC_LEVEL = 1.4;
+
 export class MineMusic {
   private buses: GainNode[] = [];
   private main: GainNode | null = null;
@@ -57,7 +60,7 @@ export class MineMusic {
     // Carry the harmony across the first two blackouts. Reserve silence
     // for the final lunge, a catch or the end of the empty return ride.
     const cut = (quiet && !ending) || SNEAK.caught > 0 || CASE.paused || (ending && CASE.film > (CASE.visit === 2 ? 7 : 14.3));
-    const level = cut ? 0 : (calm ? .72 : 1) * (quiet ? .38 : 1);
+    const level = cut ? 0 : MUSIC_LEVEL * (calm ? .72 : 1) * (quiet ? .38 : 1);
     if (this.volume !== level) {
       this.volume = level;
       this.main.gain.setTargetAtTime(level, time, cut ? .066 : quiet ? .19 : .49);

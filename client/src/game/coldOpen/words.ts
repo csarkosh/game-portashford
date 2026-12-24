@@ -21,7 +21,8 @@ export const THOUGHTS = [
   "Of course we did. We love you. You're always welcome here.",
   "That fog… I couldn't breathe.",
   "Maybe they'll welcome me.",
-  "I can hear them."
+  "I can hear them.",
+  "We love you. You're always welcome here."
 ] as const;
 
 export const ASCENT_WORDS = [
@@ -36,13 +37,30 @@ export const ASCENT_WORDS = [
   "The fog is closing in. Run!",
   "Quiet path on the left",
   "Quiet path on the right",
-  "Wait for it to turn its back",
+  "Look away!",
+  "The creature has seen you. Get out of its sight.",
+  "Don't look at it",
+  "The creature can see you. Get behind cover",
+  "Hidden from the creature",
+  "You slipped past it",
+  "The creature moves when you look away. Glance. Don't stare",
+  "Two creatures. Each moves when you look away",
+  "Walk past the creature. Don't look. Don't run",
+  "It sees you. Get behind something or run",
+  "Stay hidden until it looks away",
+  "It lost you",
+  "It is searching. Stay low and stay out of its sight.",
   "They hear your steps. Crouch.",
   "Crouch under the light",
   "Go prone under the light",
   "Clear · Stand up",
   "Pass between the eyes",
   "Watch the sweep",
+  "Follow the red down the street. Don't catch it up",
+  "It follows movement. Wait at the road's edge and pass when it swings away",
+  "Walk the dark lane",
+  "Step off the road as it passes",
+  "Cross where the beams part",
   "Wait for the eye to turn away",
   "Dodge left or wait for darkness",
   "Dodge right or wait for darkness",
@@ -67,5 +85,6 @@ export const ASCENT_WORDS = [
   "The town could not load.",
   "Journey",
   "Together now. Reach the door to bring both of you home.",
-  "Invite a friend. Share the lights and find your way home together."
+  "Invite a friend. Share the lights and find your way home together.",
+  "A muffled voice"
 ] as const;

@@ -186,6 +186,8 @@ export type ColdSoundApi = {
   coldTear(level: number): void;
   /** A repeatable monster strike with no title transition. */
   coldImpact(calm: boolean): void;
+  /** The capture's crack once, at `level` (0 to 1) of its level in a capture, through the finish's shaper: a cut of the eye's death's finish. Nothing where it is not rendered. */
+  coldCrack(level: number): void;
   /**
    * The scene's whole bus held at `share` (1: whole; never deeper than the mix's duck), eased over its edge, and given back on the audio
    * clock `holdFor` seconds on (a hole's own frames: never held past them, though no screen frame comes); nothing after the sting.
@@ -1314,6 +1316,11 @@ export const coldSound: SoundGame<ColdSoundApi> = () => {
         scheduleRoar(now,now);
         if (hitBuf) oneShot(hitBuf,dbGain(mix.hit-6),g.finishIn,now);
         if (!calm && crackBuf) oneShot(crackBuf,dbGain(mix.crack-3),g.finishIn,now);
+      },
+      coldCrack(level) {
+        if (!g || !host || ended || crackBuf === null) return;
+        // The capture's crack at its impact level, scaled: through the finish's shaper, the walk left live for the retry.
+        oneShot(crackBuf, dbGain(mix.crack - 3) * Math.max(0, Math.min(1, level)), g.finishIn, host.ctx.currentTime);
       },
       coldTear(level) {
         if (g === null || host === null || ended || tearBuf === null) return;

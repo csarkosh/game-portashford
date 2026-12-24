@@ -6,7 +6,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { minePlan, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
-import { MAZE_CELL, MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { MAZE_CELL, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import { MOUTH_REACH } from "../../src/sim/forest/mineFittings.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
 import { mineRoomOf, minePlaceOf } from "../../src/sim/inside/mineRooms.js";
@@ -109,18 +109,18 @@ describe("the mine's rubble", () => {
         const col = Math.floor(p.s / MAZE_CELL);
         const r = Math.floor(p.d / MAZE_CELL);
         expect(p.d, `mine ${k}: nothing out in the sleeve`).toBeGreaterThan(0);
-        expect(mouth.has(r * MAZE_COLS + col), `mine ${k}: rubble in the mouth's reach at ${p.s.toFixed(2)}, ${p.d.toFixed(2)}`).toBe(false);
+        expect(mouth.has(r * m.maze.cols + col), `mine ${k}: rubble in the mouth's reach at ${p.s.toFixed(2)}, ${p.d.toFixed(2)}`).toBe(false);
         if (!isOpen(m.maze, col, r)) continue;
         SIDES.forEach(([ns, nd], q) => {
           if (isOpen(m.maze, col + ns, r + nd)) return;
           const t = depthIn(col, r, ns, nd, p);
-          if (t >= 0 && t <= BANK_REACH) banked.add((r * MAZE_COLS + col) * 4 + q);
+          if (t >= 0 && t <= BANK_REACH) banked.add((r * m.maze.cols + col) * 4 + q);
         });
       }
       let sides = 0;
       for (let r = 0; r < MAZE_ROWS; r++) {
-        for (let col = 0; col < MAZE_COLS; col++) {
-          if (!isOpen(m.maze, col, r) || mouth.has(r * MAZE_COLS + col)) continue;
+        for (let col = 0; col < m.maze.cols; col++) {
+          if (!isOpen(m.maze, col, r) || mouth.has(r * m.maze.cols + col)) continue;
           for (const [ns, nd] of SIDES) if (!isOpen(m.maze, col + ns, r + nd)) sides++;
         }
       }
@@ -141,7 +141,7 @@ describe("the mine's rubble", () => {
     for (const p of rubbleOf(m, b)) {
       const col = Math.floor(p.s / MAZE_CELL);
       const r = Math.floor(p.d / MAZE_CELL);
-      const key = r * MAZE_COLS + col;
+      const key = r * m.maze.cols + col;
       byCell.set(key, `${byCell.get(key) ?? ""}${Math.round((p.s - col * MAZE_CELL) * 1000)},${Math.round(p.y * 1000)},${Math.round((p.d - r * MAZE_CELL) * 1000)};`);
     }
     const banks = [...byCell.values()];

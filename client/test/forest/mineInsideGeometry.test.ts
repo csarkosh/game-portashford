@@ -10,7 +10,7 @@ import "../../src/terrain.js";
 import { describe, expect, it } from "vitest";
 import { minePlan, type MinePlan } from "../../src/sim/forest/mine.js";
 import { MINE_SITE_OK, mineSite } from "../../src/sim/forest/mineSite.js";
-import { MAZE_CELL, MAZE_COLS, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
+import { MAZE_CELL, MAZE_ROWS, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze.js";
 import { MINE_BOX } from "../../src/sim/inside/designs/mine.js";
 import type { InsideRoom } from "../../src/sim/inside/rooms.js";
 import { mineRoomOf, minePlaceOf } from "../../src/sim/inside/mineRooms.js";
@@ -100,7 +100,7 @@ describe("the mine's inside", () => {
       }
       let cells = 0;
       for (let r = 0; r < MAZE_ROWS; r++) {
-        for (let c = 0; c < MAZE_COLS; c++) {
+        for (let c = 0; c < maze.cols; c++) {
           if (!isOpen(maze, c, r)) continue;
           cells++;
           const ps = c * MAZE_CELL + MAZE_CELL / 2;

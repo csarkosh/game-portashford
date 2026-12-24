@@ -37,7 +37,10 @@ const standalone = downBelow || ascent;
 const episodeSurfaces = (ascent ? TOWN_LAYERS : mineLayers).flatMap(({ color, data }) =>
   [color, data].map(file => "assets/textures/" + file))
   .filter(file => statSync(new URL(file, import.meta.url)).size >= 4096);
-const episodeLoad = { low: episodeSurfaces, medium: episodeSurfaces, high: episodeSurfaces };
+// The Ascent also loads the two people its memories are drawn from (`ascent/memoryParts.ts`), which its loading screen waits for.
+const episodeModels = ascent ? ["assets/models/person.f-parka.glb", "assets/models/person.m-workjacket.glb"] : [];
+const episodeFiles = [...episodeSurfaces, ...episodeModels];
+const episodeLoad = { low: episodeFiles, medium: episodeFiles, high: episodeFiles };
 const preset = enginePreset({ loadManifest: { loadSet: standalone ? episodeLoad : loadSet } });
 // Preloading the complete code catalogue defeats the mine's on-demand imports.
 if (standalone && preset.plugins) {

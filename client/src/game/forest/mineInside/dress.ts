@@ -13,21 +13,22 @@
 import type { Footing } from "./footing.js";
 import type { MinePlan } from "../../../sim/forest/mine.js";
 import { CAP_R, GAUGE, POST_R, TIE_L, TIE_PITCH, BATTER } from "../../../sim/forest/mine.js";
-import { overWater } from "../../../sim/forest/descent.js";
-import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_COLS, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
+import { inFissure, overWater } from "../../../sim/forest/descent.js";
+import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_CELL, MAZE_ROWS, MOUTH_COL, isOpen, type MineMaze } from "../../../sim/forest/mineMaze.js";
 import { CHUTE_FAR, CHUTE_HALF, CHUTE_NEAR, type FittingCar, type FittingChute, type FittingHeap, type MineFittings } from "../../../sim/forest/mineFittings.js";
 import { MeshBuilder, hash01, type Rgb, type Vec3 } from "../../town/meshBuilder.js";
 import type { Fx } from "../../town/townSurface.js";
 import { meanOf } from "../../town/materials.js";
+import { relics } from "./relics.js";
 import { glassSheet } from "../../town/roomGlass.js";
 import type { LayerName } from "../../town/townLayers.js";
 import type { Surface } from "../../town/townSurface.js";
 
 /** One dead lamp's bulb: where it hangs in the world and which run of the arrays' vertices is its glass. */
-export type Lamp = { readonly x: number; readonly y: number; readonly z: number; readonly first: number; readonly count: number };
+export type Lamp = { readonly x: number; readonly y: number; readonly z: number; readonly first: number; readonly count: number; readonly intermediate?: boolean };
 
 /** A run of vertices that draws one of the solid fittings (`sim/forest/mineFittings.ts`): the car, the fall's body (not its toe or its loose stones) or the chute's trough; `i` is the heap's number. */
-export type DrawnFitting = { readonly kind: "car" | "heap" | "chute"; readonly i: number; readonly first: number; readonly count: number };
+export type DrawnFitting = { readonly kind: "car" | "heap" | "chute"; readonly i: number; readonly first: number; readonly count: number; readonly intermediate?: boolean };
 
 /** What the dressing is laid in. */
 export type Ctx = {
@@ -169,7 +170,7 @@ export function obox(c: Ctx, cs: number, cd: number, as: number, ad: number, hu:
 }
 
 /** An angular stone: a box of eight corners each jittered, six faces. `(s, d)` its centre on the floor, `y` its centre's height, half sizes `hs`, `hy`, `hd`. */
-function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number, hd: number, id: number, tone = 1): void {
+export function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number, hd: number, id: number, tone = 1): void {
   // Its corners are jittered by up to 1.2 of its half height: its centre is lifted so that none is under the floor.
   if (yIn <= hy) c.footing?.rock(s, d, hs);
   const y = max(yIn, hy * 1.2);
@@ -198,16 +199,16 @@ function stone(c: Ctx, s: number, yIn: number, d: number, hs: number, hy: number
 /** The cell's centre in metres. */
 export const cs = (c: number): number => c * MAZE_CELL + PASSAGE_HALF;
 
-const cellOf = (idx: number): { c: number; r: number } => ({ c: idx % MAZE_COLS, r: floor(idx / MAZE_COLS) });
+export const cellOf = (cols: number, idx: number): { c: number; r: number } => ({ c: idx % cols, r: floor(idx / cols) });
 
 /** Whether a cell is open and not part of the haulage's track (a place for a puddle, a stone, a box). */
-const kindAt = (m: MineMaze, c: number, r: number): number => (c < 0 || r < 0 || c >= MAZE_COLS || r >= MAZE_ROWS ? 0 : (m.kind[r * MAZE_COLS + c] as number));
+export const kindAt = (m: MineMaze, c: number, r: number): number => (c < 0 || r < 0 || c >= m.cols || r >= MAZE_ROWS ? 0 : (m.kind[r * m.cols + c] as number));
 
 /** Where the lamps hang: every second cell of the haulage after the first, as cell centres, for the roof's rust and the cable. */
 export function lampSites(maze: MineMaze): { s: number; d: number }[] {
   const out: { s: number; d: number }[] = [];
   for (let k = 1; k < maze.haulage.length; k += 2) {
-    const { c, r } = cellOf(maze.haulage[k] as number);
+    const { c, r } = cellOf(maze.cols, maze.haulage[k] as number);
     out.push({ s: cs(c), d: cs(r) });
   }
   return out;
@@ -290,9 +291,9 @@ function sets(c: Ctx): Foot[] {
   let next = 1 + floor(2 * h01(c, 1, 70));
   for (let k = 1; k < hl.length - 1; k++) {
     if (k < next) continue;
-    const a = cellOf(hl[k - 1] as number);
-    const b = cellOf(hl[k] as number);
-    const e = cellOf(hl[k + 1] as number);
+    const a = cellOf(m.cols, hl[k - 1] as number);
+    const b = cellOf(m.cols, hl[k] as number);
+    const e = cellOf(m.cols, hl[k + 1] as number);
     if (kindAt(m, b.c, b.r) !== HAULAGE) continue;
     // Keep the final sightline clear from the lift to the upper ramp.
     const cage = m.descent?.landings[3];
@@ -301,12 +302,12 @@ function sets(c: Ctx): Foot[] {
     const alongD = b.c === a.c && b.c === e.c;
     if (!alongS && !alongD) continue;
     const sideOpen = alongS ? isOpen(m, b.c, b.r - 1) || isOpen(m, b.c, b.r + 1) : isOpen(m, b.c - 1, b.r) || isOpen(m, b.c + 1, b.r);
-    if (sideOpen) continue;
+    if (sideOpen || (m.descent && inFissure(m.descent, cs(b.c), cs(b.r)))) continue;
     timberSet(c, cs(b.c), cs(b.r), alongS, 1000 + k, feet);
     next = k + 2 + floor(2 * h01(c, k, 71));
   }
   for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let col = 0; col < MAZE_COLS; col++) {
+    for (let col = 0; col < m.cols; col++) {
       if (kindAt(m, col, r) !== DRIFT) continue;
       const w = isOpen(m, col - 1, r);
       const e = isOpen(m, col + 1, r);
@@ -332,7 +333,7 @@ function track(c: Ctx): void {
   const n = hl.length;
   if (n < 2) return;
   const pts = hl.map((i) => {
-    const q = cellOf(i);
+    const q = cellOf(c.maze.cols, i);
     return { s: cs(q.c), d: cs(q.r) };
   });
   const legs: Leg[] = [];
@@ -375,7 +376,12 @@ function track(c: Ctx): void {
       let start = s;
       if (c.maze.descent && us !== 0) {
         const incline = c.maze.descent.floors.find(f => f.kind==="ramp" && dStart >= f.d0 && dStart < f.d1);
-        if (incline) for (const x of us>0?[incline.s0,incline.s1]:[incline.s1,incline.s0]) {
+        // A flooded dip bends the grade at four more places: the rails sink into it with the floor.
+        const bends = [incline?.s0 ?? 0, incline?.s1 ?? 0];
+        for (const dip of c.maze.descent.dips ?? [])
+          if (dStart > dip.d0 && dStart < dip.d1) for (const x of dip.s) if ((x - sStart) * (x - sEnd) < 0) bends.push(x);
+        bends.sort((a, b) => (a - b) * us);
+        if (incline) for (const x of bends) {
           const next:Vec3=[x,railY,s[2]];
           pole(c,start,next,0.032,5,"metal_aged",iron(li*2+sg));
           start=next;
@@ -468,11 +474,11 @@ function cable(c: Ctx): void {
   if (hl.length < 2) return;
   const nodes: Vec3[] = [];
   for (let k = 0; k < hl.length; k++) {
-    const q = cellOf(hl[k] as number);
+    const q = cellOf(c.maze.cols, hl[k] as number);
     const s = cs(q.c);
     const d = cs(q.r);
     if (k > 0) {
-      const p = cellOf(hl[k - 1] as number);
+      const p = cellOf(c.maze.cols, hl[k - 1] as number);
       // The lattice point between the two cells: the roof is known exactly there.
       const ms = (cs(p.c) + s) / 2;
       const md = (cs(p.r) + d) / 2;
@@ -483,7 +489,7 @@ function cable(c: Ctx): void {
   const sheath: Rgb = [0.1, 0.09, 0.085];
   for (let k = 1; k < nodes.length; k++) pole(c, nodes[k - 1] as Vec3, nodes[k] as Vec3, 0.013, 5, "rust", sheath);
   for (let k = 1; k < hl.length; k += 2) {
-    const q = cellOf(hl[k] as number);
+    const q = cellOf(c.maze.cols, hl[k] as number);
     const cage = c.maze.descent?.landings[3];
     // Keep three actual lamp sockets at 18, 12 and 6 m from the cage
     // for both parities of the rail run. The figure stands 1 m past them.
@@ -533,7 +539,7 @@ function lamp(c: Ctx, s: number, y: number, d: number, id: number): void {
 export function deadEnds(m: MineMaze): { c: number; r: number; ds: number; dd: number }[] {
   const out: { c: number; r: number; ds: number; dd: number }[] = [];
   for (let r = 0; r < MAZE_ROWS; r++) {
-    for (let col = 0; col < MAZE_COLS; col++) {
+    for (let col = 0; col < m.cols; col++) {
       if (!isOpen(m, col, r) || (col === MOUTH_COL && r === 0)) continue;
       let n = 0;
       let ds = 0;
@@ -779,12 +785,12 @@ function raise(c: Ctx, sq: { i: number; j: number }, corner: (i: number, j: numb
 function puddles(c: Ctx): Pool[] {
   const pools: Pool[] = [];
   const m = c.maze;
-  const track = new Uint8Array(MAZE_COLS * MAZE_ROWS);
+  const track = new Uint8Array(m.cols * MAZE_ROWS);
   for (const i of m.haulage) track[i] = 1;
   let count = 0;
   for (let r = 0; r < MAZE_ROWS && count < 9; r++) {
-    for (let col = 0; col < MAZE_COLS && count < 9; col++) {
-      const i = r * MAZE_COLS + col;
+    for (let col = 0; col < m.cols && count < 9; col++) {
+      const i = r * m.cols + col;
       if (!isOpen(m, col, r) || track[i] === 1 || (col === MOUTH_COL && r < 2)) continue;
       if (m.descent && overWater(m.descent, cs(col),cs(r)))continue;
       if (h01(c, i, 140) > 0.09) continue;
@@ -811,12 +817,12 @@ function puddles(c: Ctx): Pool[] {
 /** A few small stones on the floor of drifts and chambers, off the track. */
 function litter(c: Ctx): void {
   const m = c.maze;
-  const track = new Uint8Array(MAZE_COLS * MAZE_ROWS);
+  const track = new Uint8Array(m.cols * MAZE_ROWS);
   for (const i of m.haulage) track[i] = 1;
   let count = 0;
   for (let r = 0; r < MAZE_ROWS && count < 14; r++) {
-    for (let col = 0; col < MAZE_COLS && count < 14; col++) {
-      const i = r * MAZE_COLS + col;
+    for (let col = 0; col < m.cols && count < 14; col++) {
+      const i = r * m.cols + col;
       if (!isOpen(m, col, r) || track[i] === 1) continue;
       if (m.descent && overWater(m.descent, cs(col),cs(r)))continue;
       if (h01(c, i, 150) > 0.1) continue;
@@ -879,8 +885,14 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
       hang(lift.s - 6, lift.d + side * 4.3, 4.3);
       hang(lift.s - 18, lift.d + side * 4.7, 5.1);
     }
-    // The director switches only between these real overhead lamps.
-    for (const p of m.descent.posts) hang(p.s, p.d, 7.55);
+    // Stops between lamps have a pool only while occupied or telegraphed.
+    for (const p of m.descent.posts) {
+      if (!p.intermediate) hang(p.s, p.d, 7.55);
+      else {
+        const w = c.p(p.s, 7.55, p.d);
+        c.lamps.push({ x: w[0], y: w[1], z: w[2], first: 0, count: 0, intermediate: true });
+      }
+    }
   }
   c.fittings.heaps.forEach((f, n) => heap(c, f, n));
   const ends = deadEnds(m);
@@ -899,5 +911,6 @@ export function dress(c: Ctx, raiseAt: { i: number; j: number } | null, corner: 
   if (raiseAt !== null) raise(c, raiseAt, corner);
   const pools = puddles(c);
   litter(c);
+  relics(c);
   return { posts, pools };
 }

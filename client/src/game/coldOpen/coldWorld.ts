@@ -184,6 +184,30 @@ export function sceneRedFor(seed: number): SceneRed {
   return made;
 }
 
+/** How near a trip's route a lit window is kept red for the Ascent's night (metres). */
+export const NIGHT_KEEP_REACH = 30;
+
+/**
+ * For the Ascent's night: which windows of the town stay red. Every window `sceneRedFor(seed).keep` keeps (its circle's on-steps), and every window within
+ * `NIGHT_KEEP_REACH` of a point of any trip's route (points at most 4 m apart). `w` is a window's place and its code (`LitOpening`'s `x`, `z`, `code`); the caller
+ * has already asked that it is lit (`redInScene`), as `redWindowLights` does. The main game's `sceneRedFor` is untouched.
+ */
+export function nightKeep(seed: number, trips: readonly { readonly route: readonly { readonly x: number; readonly z: number }[] }[]): (w: { readonly x: number; readonly z: number; readonly code: number }) => boolean {
+  const keep = sceneRedFor(seed).keep;
+  const cell = (v: number): number => Math.floor(v / NIGHT_KEEP_REACH);
+  const grid = new Map<string, { x: number; z: number }[]>();
+  for (const t of trips) for (const p of t.route) {
+    const k = `${cell(p.x)},${cell(p.z)}`, list = grid.get(k);
+    if (list) list.push(p); else grid.set(k, [p]);
+  }
+  const near = (x: number, z: number): boolean => {
+    for (let i = cell(x) - 1; i <= cell(x) + 1; i++) for (let j = cell(z) - 1; j <= cell(z) + 1; j++)
+      for (const p of grid.get(`${i},${j}`) ?? []) if (Math.hypot(p.x - x, p.z - z) <= NIGHT_KEEP_REACH) return true;
+    return false;
+  };
+  return (w) => onStepOf(w.code) < keptSteps(Math.hypot(w.x - keep.x, w.z - keep.z), keep.radius, keep.litSteps) || near(w.x, w.z);
+}
+
 function sceneRedOf(seed: number): SceneRed {
   // Her stop is where she wakes, the dock's start; "inland" is the town's side of it.
   const dock = dockFor(seed);

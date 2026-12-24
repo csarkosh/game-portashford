@@ -12,6 +12,7 @@ import { activeWorking, nearestOpenMine, openWorking } from "../../../sim/inside
 import { insidePut } from "../../../sim/inside/rules.js";
 import { roomOf, type InsideRoom } from "../../../sim/inside/rooms.js";
 import type { Descent } from "../../../sim/forest/descent.js";
+import { MAZE_CELL, MAZE_COLS, MAZE_ROWS } from "../../../sim/forest/mineMaze.js";
 import { CLOCK_ASK } from "../../dayClock.js";
 import { bindCrouch, CROUCH, GUARDS, PRONE, resetSneak, RETRY, SNEAK, stepGuard, stepPosture } from "./stealth.js";
 import { faceYaw } from "../../doors.js";
@@ -24,6 +25,9 @@ export const CASE = {
   opened: 0,
   trail: { s:0, d:0, strength:0 },
   lesson: "approach" as "approach" | "hide" | "hidden" | "past",
+  /** How far the mine has turned green for what is coming (0 to 1), and whether the player is low enough under a warning to be passed by: the encounter's, for the guide and the thoughts. */
+  omen: 0,
+  omenLow: false,
   finds: 0,
   progress: 0,
   space: 0,
@@ -54,6 +58,8 @@ export function resetVisit(visit: number, work: Descent): void {
   CASE.opened = 0;
   CASE.trail.strength=0;
   CASE.lesson = "approach";
+  CASE.omen = 0;
+  CASE.omenLow = false;
   CASE.progress = CASE.space = CASE.water = CASE.depth = CASE.film = 0;
   CASE.station = -1;
   CASE.spur = -1;
@@ -82,12 +88,43 @@ export function locate(work: Descent, at: Float64Array): void {
     CASE.space = Math.max(CASE.space, amount);
     if (v.style === "lake" || v.style === "rift") CASE.water = Math.max(CASE.water, amount);
   }
-  if(work.finale && s>=116) {
+  // The last hall's side of the lowest level: a wide mine's upper levels run as far along.
+  if(work.finale && s>=116 && d>80) {
     CASE.space=Math.min(1,(s-116)*.12);
     CASE.water=CASE.space*(work.finale.theme==="flood"?.8:.2);
   }
   const flooded = work.spurs[3]!;
   CASE.water = Math.max(CASE.water, 1 - ((s - flooded.s) ** 2 + (d - flooded.d) ** 2) / 32);
+  const rail = work.rail;
+  // The rail table holds one entry for each cell of the maze, so its length over the rows is the maze's columns.
+  const cols = rail ? rail.length / MAZE_ROWS : 0;
+  if (rail && s >= 0 && s < cols * MAZE_CELL && d >= 0 && d < MAZE_ROWS * MAZE_CELL) {
+    // The standalone's rails wander. Read the way along them from the cell underfoot,
+    // and the metres within it toward the next cell of the track.
+    const c = Math.floor(s / MAZE_CELL),
+      r = Math.floor(d / MAZE_CELL);
+    const cell = c + r * cols;
+    const n = rail[cell]!;
+    if (n >= 0) {
+      const x = s - (c + 0.5) * MAZE_CELL,
+        z = d - (r + 0.5) * MAZE_CELL;
+      const along =
+        c + 1 < cols && rail[cell + 1] === n + 1
+          ? x
+          : c > 0 && rail[cell - 1] === n + 1
+            ? -x
+            : rail[cell + cols] === n + 1
+              ? z
+              : rail[cell - cols] === n + 1
+                ? -z
+                : c > 0 && rail[cell - 1] === n - 1
+                  ? x
+                  : c + 1 < cols && rail[cell + 1] === n - 1
+                    ? -x
+                    : z;
+      CASE.progress = Math.max(CASE.progress, n * MAZE_CELL + along);
+    }
+  }
   let startD = 1.5,
     startIndex = 0,
     startS = 61.5;
@@ -99,9 +136,10 @@ export function locate(work: Descent, at: Float64Array): void {
       else if (Math.abs(s - q.s) < 4.1 && Math.abs(d - q.d) < 4.1) CASE.station = -2;
     } else if (Math.abs(s - q.s - q.dir * 2.7) < 3.4 && Math.abs(d - q.d) < 3.8) CASE.station = i;
     if (Math.abs(s - spur.s) < 4.5 && Math.abs(d - spur.d) < 4.5) CASE.spur = i;
-    if (Math.abs(s - startS) < 1.8 && d >= startD && d < q.d)
+    if (!rail && Math.abs(s - startS) < 1.8 && d >= startD && d < q.d)
       CASE.progress = Math.max(CASE.progress, startIndex * 3 + d - startD);
-    if (Math.abs(d - q.d) < 2.7 && (s - startS) * q.dir >= -1.5 && (s - q.s) * q.dir <= 1.5)
+    // Past the last column the final hall's track runs straight on to the lift.
+    if ((rail ? i === 3 && s >= MAZE_COLS * MAZE_CELL : true) && Math.abs(d - q.d) < 2.7 && (s - startS) * q.dir >= -1.5 && (s - q.s) * q.dir <= 1.5)
       CASE.progress = Math.max(CASE.progress, q.index * 3 - Math.abs(s - q.s));
     startD = q.d;
     startS = q.s;
@@ -194,6 +232,18 @@ export function createCase(setLook: (yaw: number, pitch: number) => void, flash:
       animateWorks(work, 4);
       insidePut(world, p, room.id, "pumpApproach");
       setLook(faceYaw(room, "right"), .3);
+      informed = true;
+    } else if (params.get("mineCase") === "mark") {
+      // A measuring tool's start at any named place of the mine, with the gates above it open.
+      CASE.opened = Math.max(0, Math.min(3, Number(params.get("mineOpened") ?? 0) | 0));
+      SNEAK.cleared = CASE.opened > 2 ? 1 : 0;
+      animateWorks(work, 4);
+      insidePut(world, p, room.id, params.get("mineMark") ?? "landing0");
+      const face = params.get("mineFace");
+      // `mineTurn` and `minePitch` (radians) turn the look from that face, for a frame of something off to a side.
+      if (face === "left" || face === "right" || face === "back" || face === "front") setLook(faceYaw(room, face) + Number(params.get("mineTurn") ?? 0), Number(params.get("minePitch") ?? 0));
+      // The tool may turn the look again afterwards, for frames all round a place.
+      (globalThis as { __mineLook?: unknown }).__mineLook = setLook;
       informed = true;
     } else if (params.get("mineCase") === "sneak" || params.get("mineCase") === "deep") {
       const deep = params.get("mineCase") === "deep";

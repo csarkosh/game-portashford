@@ -258,11 +258,11 @@ const ROAD_FIRST_FRAMES = 600;
 
 /**
  * The town's parts, with what a film or the cold open may ask of them: its windows' light, the look its glows' gain reads (play's by default), no people (`people: false`: none outside or in the rooms, and no walkers),
- * no arm loaded before it is wanted (`armsAhead: false`), a scripted camera's way for the streamed parts to hold from their making (`held`: the cold open's sweep, read once the town's seed is known, so what it passes is built under the loading cover and waited for; let go when `heldWhile`, asked each frame, turns false after it has been true, and when the part is let go), the town it builds kept for the next session of the page to have instead of building it again (`keep`: the cold open's; `keptTown.ts`), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
+ * no arm loaded before it is wanted (`armsAhead: false`), a scripted camera's way for the streamed parts to hold from their making (`held`: the cold open's sweep, read once the town's seed is known, so what it passes is built under the loading cover and waited for; let go when `heldWhile`, asked each frame, turns false after it has been true, and when the part is let go), the town it builds kept for the next session of the page to have instead of building it again (`keep`: the cold open's; `keptTown.ts`), the street's light written from the frame's shot, for a world drawn with no wildlife, whose `look` never comes (`noWildlife`: the Ascent's; any other world writes it from the look alone), what of its light a scene keeps where it is seen from (`sceneKeep`, read once the town's seed is known), and a house washed whole in a light of its own (`wash`: read each frame at the eye on the world's seed, with the lens the frame is drawn through, none where it answers null); `townParts` (play)
  * asks nothing. `StartAway` is the drive in's.
  */
 export const townPartsWith = (
-  opts: { paneLight?: import("@babylonjs/lite").MaterialPlugin; roadLight?: import("@babylonjs/lite").MaterialPlugin; staticVehicles?: boolean; street?: () => StreetLights | undefined; windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean; keep?: boolean } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null; held?: (seed: number) => readonly HeldPlace[] | null; heldWhile?: () => boolean } & StartAway,
+  opts: { paneLight?: import("@babylonjs/lite").MaterialPlugin; roadLight?: import("@babylonjs/lite").MaterialPlugin; staticVehicles?: boolean; street?: () => StreetLights | undefined; windowLight?: WindowLight; look?: Partial<GameLook>; people?: boolean; armsAhead?: boolean; keep?: boolean; noWildlife?: boolean; solids?: (draw: import("./railParts.js").RailDraw) => void } & { wash?: (seed: number, x: number, y: number, z: number, fov: number) => HomeWash | null; sceneKeep?: (seed: number) => SceneKeep | null; held?: (seed: number) => readonly HeldPlace[] | null; heldWhile?: () => boolean } & StartAway,
 ): RenderGame<RenderState<RenderPlayer>, RenderPlayer, NoPartsApi> => (host: RenderHost) => {
   const look = opts.look ?? PORTASHTON_LOOK;
   // Told once the town, the road and the car stand, where the session starts on the road (`from`).
@@ -682,6 +682,11 @@ export const townPartsWith = (
     }
   };
   let ready: TownReady | null = null;
+  // The street's red light (the windows, the crossing's pool, the lanterns' rings) is written once a frame, from the wildlife's `look`. A world drawn with no wildlife (the Ascent's, `noWildlife`) never calls `look`: its frame's `shot` writes it, unless a look came first.
+  let streetLooked = false;
+  const writeStreetNow = (): void => {
+    if (ready !== null && writeStreet(ready, opts.street?.())) for (const m of textured) markMaterialUboDirty(m);
+  };
   // Every lamp the town has (once the town's plan is known), the nearest lit ones to the eye as the materials were last written, and where the eye and the hour then were.
   let lamps: readonly Lamp[] = [];
   const lampList = emptyLampList();
@@ -742,9 +747,8 @@ export const townPartsWith = (
             }
           }
         }
-        if (ready !== null && writeStreet(ready, opts.street?.())) {
-          for (const m of textured) markMaterialUboDirty(m);
-        }
+        streetLooked = true;
+        writeStreetNow();
         // A house washed in light (the cold open's home), at the eye's distance: the materials told only when it moves.
         if (ready !== null && opts.wash !== undefined && host.forest !== null && writeWash(ready, opts.wash(host.forest.seed, x, y, z, fov))) for (const m of textured) markMaterialUboDirty(m);
       },
@@ -873,6 +877,8 @@ export const townPartsWith = (
       const materials = { flat: material(true, wearsTextures), solid: material(false, wearsTextures) };
       worldSeed = forest.seed;
       const railDraw = { engine, scene, materials, textured: wearsTextures, orders: { flat: orders.of(materials.flat) ?? DRAW_ORDER.scenery, solid: orders.of(materials.solid) ?? DRAW_ORDER.scenery } };
+      // What a wrapping part may draw in the town's own material and order (the Ascent's cover): handed once, as the railroad's materials are.
+      opts.solids?.(railDraw);
       rail = createRailStream(host, railDraw, worldSeed);
       // The highway's cells share the railroad's flat material (the town's own, with the depth lead of the flat ground) and its draw order.
       highway = createHighwayStream(host, railDraw, worldSeed, low);
@@ -1213,6 +1219,8 @@ export const townPartsWith = (
     },
 
     shot(seconds, pose, local, state, localId, alpha) {
+      if (opts.noWildlife === true && !streetLooked) writeStreetNow();
+      streetLooked = false;
       const past = lastSeconds < 0 ? 0 : seconds - lastSeconds;
       lastSeconds = seconds;
       const ride = (local as { ride?: Ride }).ride;

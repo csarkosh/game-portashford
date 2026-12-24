@@ -48,7 +48,10 @@ export function launch(first: ReturnType<typeof loading>, run: Lobby | undefined
     const storm=((run?.layout ?? 0)%7)/6;
     return { ...COLD_LOOK.weather, rain:.31+.34*storm, mist:.025+.09*(1-storm), cloudCover:.76+.22*storm };
   };
-  const look={ ...COLD_LOOK, weather:weather() };
+  // No glow (`LookGlow`): the cold open's halation, a blur 32 quarter-frame texels wide of everything over its threshold, took the lit mist round
+  // each lantern and laid it over the memories standing in that light (a black figure came out as light as the mist beside it). The light's gold
+  // is the rest filter's (`walkView.ts`), drawn over the picture and not over the figures alone.
+  const look={ ...COLD_LOOK, glow:undefined, weather:weather() };
   const cold = coldOpenGame({
     started() { hold.begin(); trip.reset(); },
     stopped: hold.drop, party: () => false, catchBegun() {},

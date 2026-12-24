@@ -32,6 +32,8 @@ export const SNEAK = {
   cycle: 0,
   age: 0,
   shift: 0,
+  /** Seconds left of the pause before it moves, in which it has turned to face the post it is going to (`nextPost`): the tell. */
+  tell: 0,
   pressure: 0,
   turn: 0,
   aim: 0,
@@ -64,7 +66,7 @@ export function resetSneak(work?: Descent): void {
   SNEAK.lowTimber = false;
   if(work?.opening) for(const b of [work.opening.timber,work.opening.collapse]) b.y1=b.y0+3;
   SNEAK.interrupted = SNEAK.seen = SNEAK.hidden = SNEAK.resting = false;
-  SNEAK.aim = SNEAK.hold = SNEAK.recoil = SNEAK.turn = SNEAK.shift = SNEAK.age = SNEAK.interest = SNEAK.cycle = SNEAK.pressure = SNEAK.post = SNEAK.nextPost = 0;
+  SNEAK.aim = SNEAK.hold = SNEAK.recoil = SNEAK.turn = SNEAK.shift = SNEAK.tell = SNEAK.age = SNEAK.interest = SNEAK.cycle = SNEAK.pressure = SNEAK.post = SNEAK.nextPost = 0;
   SNEAK.drop = SNEAK.alarm = SNEAK.caught = SNEAK.fade = SNEAK.cleared = SNEAK.stance = 0;
   if (work) for (const b of work.beams) b.y1 = b.y0 + 3;
 }
@@ -216,7 +218,7 @@ function enterWatch(i: number, at: Float64Array): void {
   const g = SNEAK;
   g.room = i;
   g.post = g.nextPost = i === 0 ? 0 : 2;
-  g.cycle = g.age = g.pressure = g.interest = g.shift = g.alarm = g.fade = g.caught = g.aim = g.hold = g.recoil = g.turn = 0;
+  g.cycle = g.age = g.pressure = g.interest = g.shift = g.tell = g.alarm = g.fade = g.caught = g.aim = g.hold = g.recoil = g.turn = 0;
   g.departing = g.warning = g.hidden = g.seen = g.resting = false;
   g.lastS = at[0]!;
   g.lastD = at[1]!;
@@ -235,7 +237,7 @@ function turnGuard(g:typeof SNEAK,p:GuardPost,target:number,dt:number) {
   // Accumulate the intent continuously, then swivel in short, irregular
   // arrests. The silhouette and the sight test use the same held angle.
   const delta = target - g.aim;
-  const limit = dt * (g.interest > 0 ? 2.6 : 1.32);
+  const limit = dt * (g.interest > 0 || g.tell > 0 ? 2.6 : 1.32);
   g.aim += Math.max(-limit, Math.min(limit, Math.atan2(Math.sin(delta), Math.cos(delta))));
   g.hold -= dt;
   if (g.calm) {
@@ -352,7 +354,8 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
       if (v.hunt ? inHall(v,at) || (other && inHall(v,other.at)) : (a >= -11 && a < 5.8 && Math.abs(d - v.d) < 11) ||
           (other && b >= -11 && b < 5.8 && Math.abs(other.at[1]! - v.d) < 11)) {
         enterWatch(i, at);
-        if (v.hunt) search.enter(g,v.hunt);
+        // Whoever stepped in first is the one it is shown to.
+        if (v.hunt) search.enter(g, v.hunt, work, v, other && !inHall(v, at) ? other.at : at, screened);
         break;
       }
     }
@@ -378,7 +381,7 @@ export function stepGuard(work: Descent, opened: number, at: Float64Array, dt: n
   if (passed || ((a < start || Math.abs(d-v.d) > 11) && (!other || b < start || Math.abs(other.at[1]!-v.d) > 11))) {
     if (passed) g.cleared |= 1 << g.room;
     g.departing = true;
-    g.fade = g.alarm = g.shift = 0;
+    g.fade = g.alarm = g.shift = g.tell = 0;
     g.warning = false;
     return null;
   }

@@ -31,7 +31,9 @@ export const CUES = [
   [80.5744, 5.4645],
   [86.2589, 4.782],
   [91.2609, 3.3812],
-  [94.8621, 2.971]
+  [94.8621, 2.971],
+  // The dinner memory's line: the last two sentences of cue 19, from the middle of the pause after "Of course we did."
+  [82.2744, 3.2]
 ] as const;
 
 // A single felt key calls up a sixth. A lower voice starts answering it
@@ -39,6 +41,24 @@ export const CUES = [
 const call = [64,73,71,64,66,73,71,68];
 const answer = [57,61,59,56,54,61,59,57];
 const intervals = [1.35,2.6,6.8,2.1,7.5,1.9,3.2,8.6];
+
+/** How loud the tense sounds are: all of them in the Ascent's dark, none in its light, by how far the light has put the dread away (`lights.rest`). */
+export function tenseGain(w: { lamp: number; night?: unknown; lights: { rest?: number } }): number {
+  return w.night ? 1 - (w.lights.rest ?? 0) : 1;
+}
+
+/** A memory's line as it is heard this frame: its cue, where it stands across the ears (-1 left to 1 right), how far it is (m), and how far in front (1) or behind (-1). */
+export type Far = { readonly cue: number; readonly pan: number; readonly gap: number; readonly front: number };
+
+/** How loud her own thoughts are played (the gain on the recording). */
+export const HER_GAIN = .79;
+/**
+ * How loud a memory's line is at `gap` metres: a little under her own voice near, falling off gently, so that after its low-pass it is never
+ * more than about 8 dB under hers where a player stands or has walked on to (a phone speaker has nothing under about 300 Hz to carry it).
+ */
+export const farGain = (gap: number): number => .78 / (1 + .025 * Math.max(0, gap));
+/** Where its low-pass is set (Hz), always inside the voice band: dull near (about 1.5 kHz), duller far off and behind her, never under 900. */
+export const farCutoff = (gap: number, front: number): number => Math.max(900, 1600 / (1 + .02 * Math.max(0, gap)) * (front < 0 ? .8 : 1));
 
 export class HomeMusic {
   private bus?: GainNode;
@@ -61,7 +81,16 @@ export class HomeMusic {
   private pulse = 0;
   private latched = false;
   private lamp = -1;
+  private tense = 1;
   private load = new AbortController();
+  // A memory's line: the same recording through a low-pass, a level by its distance and a place across the ears, with more of the room on it.
+  private muffle?: BiquadFilterNode;
+  private away?: GainNode;
+  private where?: StereoPannerNode;
+  private echo: AudioBufferSourceNode | null = null;
+  private echoCue = -1;
+  private echoOffset = 0;
+  private echoStart = 0;
 
   constructor(private readonly score?: import("../../ascent/homeScore.js").HomeScore) {
     if (recording) void fetch(recording, { signal: this.load.signal })
@@ -93,7 +122,47 @@ export class HomeMusic {
     returnGain.gain.value = .22;
     this.room.connect(returnGain).connect(this.room);
     returnGain.connect(this.bus);
+    this.muffle = ctx.createBiquadFilter();
+    this.muffle.type = "lowpass";
+    this.muffle.Q.value = .5;
+    this.away = ctx.createGain();
+    this.where = ctx.createStereoPanner();
+    const send = ctx.createGain();
+    send.gain.value = .8;
+    this.muffle.connect(this.away).connect(this.where).connect(this.bus);
+    this.where.connect(send).connect(this.room);
     this.decode();
+  }
+
+  private cutEcho(): void {
+    if (!this.echo) return;
+    this.echoOffset += this.echo.context.currentTime - this.echoStart;
+    this.echo.stop();
+    this.echo.disconnect();
+    this.echo = null;
+  }
+
+  // A memory's line, from where it stands: started (or taken up again after a pause, from where it was cut) and placed anew every frame.
+  private hear(far: Far | null): void {
+    const cue = far?.cue ?? -1;
+    if (cue !== this.echoCue) {
+      this.cutEcho();
+      this.echoCue = cue;
+      this.echoOffset = 0;
+    }
+    if (!far || !this.voice || !this.bus || !this.muffle || !this.away || !this.where) return;
+    const ctx = this.bus.context, now = ctx.currentTime, first = !this.echo && this.echoOffset === 0;
+    const set = (param: AudioParam, value: number) => { if (first) param.setValueAtTime(value, now); else param.setTargetAtTime(value, now, .06); };
+    set(this.muffle.frequency, farCutoff(far.gap, far.front));
+    set(this.away.gain, farGain(far.gap));
+    set(this.where.pan, Math.max(-1, Math.min(1, far.pan)));
+    const [start, duration] = CUES[cue]!;
+    if (this.echo || this.echoOffset >= duration) return;
+    const line = this.echo = ctx.createBufferSource();
+    line.buffer = this.voice;
+    line.connect(this.muffle);
+    this.echoStart = now;
+    line.start(now, start + this.echoOffset, duration - this.echoOffset);
   }
 
   private note(midi: number, duration: number, level: number, pan: number, attack = .025, soft = false): void {
@@ -126,7 +195,30 @@ export class HomeMusic {
   // The warnings share the score's room tail, with a gentler attack
   // and 4 dB less level than the original cues.
   private warning(midi: number, duration: number, level: number, pan: number, attack: number): void {
-    this.note(midi, duration, level * .63, pan, Math.max(.025, attack));
+    if (this.tense > 0) this.note(midi, duration, level * .63 * this.tense, pan, Math.max(.025, attack));
+  }
+
+  /** "You slipped past it": a soft two-note phrase that resolves upward (not a tense sound), kept in a lantern's light too. Unheard on a silent machine: only its calls are tested. */
+  slipped(): void {
+    if (this.gone) return;
+    this.note(64, 2.4, .05, -.2, .09, true);
+    setTimeout(() => { if (!this.gone) this.note(71, 3.2, .045, .2, .12, true); }, 380);
+  }
+
+  /** One thump of the red light's heartbeat (a lub or a dub), `level` 0..1: low, soft and short, taken by the lantern's light with the rest of the dread. */
+  heart(level: number, dub: boolean): void {
+    if (!this.bus || this.tense <= 0 || this.gone) return;
+    const ctx = this.bus.context, now = ctx.currentTime, tone = ctx.createOscillator(), gain = ctx.createGain();
+    const peak = (.05 + .1 * level) * (dub ? .65 : 1) * this.tense;
+    tone.frequency.setValueAtTime(dub ? 74 : 62, now);
+    tone.frequency.exponentialRampToValueAtTime(34, now + .16);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(peak, now + .012);
+    gain.gain.exponentialRampToValueAtTime(.00001, now + .2);
+    tone.connect(gain).connect(this.bus);
+    tone.start(now);
+    tone.stop(now + .22);
+    tone.onended = () => { tone.disconnect(); gain.disconnect(); };
   }
 
   private cut(): void {
@@ -148,7 +240,7 @@ export class HomeMusic {
     const line = this.line = ctx.createBufferSource();
     line.buffer = this.voice;
     const gain = ctx.createGain();
-    gain.gain.value = .79;
+    gain.gain.value = HER_GAIN;
     line.connect(gain);
     gain.connect(this.bus);
     this.start = ctx.currentTime;
@@ -156,7 +248,7 @@ export class HomeMusic {
     line.start(this.start, start + this.offset, duration - this.offset);
   }
 
-  frame(master: AudioNode | null, walk: WalkHome, dt: number, id: number, inside: number): void {
+  frame(master: AudioNode | null, walk: WalkHome, dt: number, id: number, inside: number, far: Far | null = null): void {
     if (!master || this.gone) return;
     if (!this.bus) this.connect(master);
     const active = dt > 0;
@@ -164,8 +256,9 @@ export class HomeMusic {
       this.enabled = active;
       this.bus!.gain.setTargetAtTime(active ? 1 : 0, master.context.currentTime, .025);
     }
-    if (!active) { this.cut(); this.score?.pause(); return; }
+    if (!active) { this.cut(); this.cutEcho(); this.score?.pause(); return; }
     this.say(walk.frozen ? -1 : id);
+    this.hear(walk.frozen || walk.won ? null : far);
     if (walk.frozen) return;
     if (walk.won) {
       if (this.score?.play(inside)) return;
@@ -197,6 +290,8 @@ export class HomeMusic {
       return;
     }
 
+    // Every warning below is a tense sound: the Ascent's light takes them all, with the dread.
+    this.tense = tenseGain(walk);
     const cue=walk.night?.closing?"fog":walk.encounter;
     if(cue!==this.warningKind) {
       this.warningKind=cue;
@@ -205,7 +300,7 @@ export class HomeMusic {
         this.warning(54,2.9,.029,.72,.53);
       } else if(cue==="fog") this.warning(30,3.1,.072,0,.42);
     }
-    const outage=(walk.night?.dark ?? 0)>.15;
+    const outage=Math.max(walk.night?.dark ?? 0,walk.night?.flick ?? 0)>.15;
     if(outage && !this.brownout) this.warning(28,3,.049,-.3,.4);
     this.brownout=outage;
     const sweep = !!walk.cross?.warning && walk.cross.ahead > 0 && walk.cross.ahead < 16;
@@ -218,10 +313,11 @@ export class HomeMusic {
       this.warning(34,.49,.14*walk.fog,0,.025);
     }
     const h = walk.hunt;
-    const watching = walk.red || h.noise > 2.7;
+    // The old pursuer is quiet in the Ascent: nothing there hears running, so the red alert is not for it.
+    const watching = walk.red || (!walk.stalk && h.noise > 2.7);
     if (watching && !this.alert) this.warning(85,1.9,.027,.28,.16);
     this.alert = watching;
-    const body=h.body ?? walk.night?.patrolling;
+    const body=h.body;
     if (body) {
       this.foot -= dt;
       if (this.foot <= 0) {
@@ -254,6 +350,10 @@ export class HomeMusic {
     this.gone = true;
     this.load.abort();
     this.cut();
+    this.cutEcho();
+    this.muffle?.disconnect();
+    this.away?.disconnect();
+    this.where?.disconnect();
     this.room?.disconnect();
     this.bus?.disconnect();
   }

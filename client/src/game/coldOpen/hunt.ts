@@ -12,6 +12,8 @@ export class Hunt {
   alarm = 0;
   age = 0;
   encounters = 0;
+  /** While true `step` never calls `appear`: the Ascent's monster stands in the road in its place. */
+  quiet = false;
   private trail: Point[] = [];
   private target = -1;
   private unseen = 0;
@@ -86,7 +88,7 @@ export class Hunt {
     this.exposure = Math.max(0, Math.min(1, this.exposure + (red ? dt / .56 : -dt * 1.6)));
     this.alarm = Math.max(0, this.alarm - dt * .42);
     const heard = this.noise >= 3.6 || this.exposure >= 1;
-    if (!this.body && (final || (heard && !this.cooldown))) this.appear(at);
+    if (!this.body && !this.quiet && (final || (heard && !this.cooldown))) this.appear(at);
     if (!this.body) return;
     this.age += dt;
     const gap = distance(at, this.body);

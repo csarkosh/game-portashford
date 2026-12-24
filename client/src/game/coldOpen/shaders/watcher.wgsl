@@ -81,5 +81,5 @@ let wWisp=dot(sin(wFold+0.43*sin(wFold.yzx*3.2)),vec3<f32>(0.08,0.09,0.075));
 let wLimb=smoothstep(0.12,0.88,wFacing+wWisp*(1.0-wFacing));
 let wBack=smoothstep(-0.57,0.54,dot(wn,wAxis)+wWisp);
 let wVeil=mix(wLimb*wLimb*wBack,smoothstep(0.02,0.38,wFacing),wIrisMask);
-let wOpacity=material.watchMood.z*smoothstep(0.0,0.38,watchPower)*wVeil;
+let wOpacity=material.watchMood.z*smoothstep(0.0,0.38,watchPower)*wVeil*(1.0-material.watchAim.w);
 alpha=wOpacity;

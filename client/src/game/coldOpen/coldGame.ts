@@ -109,9 +109,12 @@ export function coldOpenGame(hooks: ColdOpenHooks, page: ColdPageAudio | null = 
   /** Home's wash's knob for the measuring hook, which the town's part draws it from: one for the game's life, as the stage is. */
   const light = homeLightKnob(TITLE_LOOK);
   const street = () => walk?.lights;
-  const town = townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep:!hooks.journey, staticVehicles:!!hooks.journey, street, heldWhile: () => stage.wayHeld !== false });
+  /** The town's solid material and order, handed by its part as it is made, for the Ascent's cover to be drawn in. */
+  const solids: { draw?: import("../town/railParts.js").RailDraw } = {};
+  const town = townPartsWith({ ...coldTown(light, () => flashChoice.calm()), keep:!hooks.journey, staticVehicles:!!hooks.journey, street, heldWhile: () => stage.wayHeld !== false, noWildlife:!!hooks.journey, solids:(draw) => { solids.draw = draw; } });
   const render = walkRenderer(creaturePartsWith(town, stage, {
-    rain:look.weather.rain, street, ...(hooks.journey ? { partner: hooks.journey.partner, seaFog: hooks.journey.seaFog } : {}),
+    rain:look.weather.rain, street, ...(hooks.journey ? { partner: hooks.journey.partner, seaFog: hooks.journey.seaFog, memories: hooks.journey.memories, cover: hooks.journey.cover } : {}),
+    solids: () => solids.draw, pieces: () => walk?.cover,
     fogRoute: () => walk?.opened && !walk.won && !walk.frozen ? walk.route : undefined,
   }));
   return {

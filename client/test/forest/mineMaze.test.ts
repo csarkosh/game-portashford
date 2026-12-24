@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_COLS, MAZE_ROWS, MOUTH_COL, ROCK, dropMazes, fallbackMaze, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze";
+import { CAVED, CHAMBER, DRIFT, HAULAGE, MAZE_ROWS, MOUTH_COL, ROCK, dropMazes, fallbackMaze, isOpen, mineMaze, type MineMaze } from "../../src/sim/forest/mineMaze";
 
 const SEED = 7;
 const HASHES: number[] = [];
@@ -16,7 +16,7 @@ for (let n = 1; n <= 1000; n++) for (const seed of [7, 99, 20261121]) LARGE.push
 const small = HASHES.map((h) => mineMaze(SEED, h));
 const large = LARGE.map((x) => mineMaze(x.seed, x.hash));
 const mazes: MineMaze[] = [...small, ...large];
-const idx = (c: number, r: number): number => r * MAZE_COLS + c;
+const idx = (m: MineMaze, c: number, r: number): number => r * m.cols + c;
 const NB = [
   [1, 0],
   [-1, 0],
@@ -37,17 +37,17 @@ describe("mineMaze", () => {
 
   it("every open cell is reached from the mouth", () => {
     for (const m of mazes) {
-      expect(m.depth[idx(MOUTH_COL, 0)]).toBe(0);
+      expect(m.depth[idx(m, MOUTH_COL, 0)]).toBe(0);
       for (let r = 0; r < MAZE_ROWS; r++) {
-        for (let c = 0; c < MAZE_COLS; c++) {
-          const d = m.depth[idx(c, r)]!;
+        for (let c = 0; c < m.cols; c++) {
+          const d = m.depth[idx(m, c, r)]!;
           if (!isOpen(m, c, r)) {
             expect(d).toBe(-1);
             continue;
           }
           expect(d).toBeGreaterThanOrEqual(0);
           if (r === 0 && c === MOUTH_COL) continue;
-          expect(NB.some(([dc, dr]) => isOpen(m, c + dc!, r + dr!) && m.depth[idx(c + dc!, r + dr!)] === d - 1)).toBe(true);
+          expect(NB.some(([dc, dr]) => isOpen(m, c + dc!, r + dr!) && m.depth[idx(m, c + dc!, r + dr!)] === d - 1)).toBe(true);
         }
       }
     }
@@ -75,7 +75,7 @@ describe("mineMaze", () => {
         expect(Math.min(w, h)).toBeGreaterThanOrEqual(2);
         expect(Math.min(w, h)).toBeLessThanOrEqual(3);
         expect(Math.max(w, h)).toBeLessThanOrEqual(4);
-        for (let rr = ch.r0; rr <= ch.r1; rr++) for (let cc = ch.c0; cc <= ch.c1; cc++) expect(m.kind[idx(cc, rr)]).toBe(CHAMBER);
+        for (let rr = ch.r0; rr <= ch.r1; rr++) for (let cc = ch.c0; cc <= ch.c1; cc++) expect(m.kind[idx(m, cc, rr)]).toBe(CHAMBER);
       }
     }
   });
@@ -89,7 +89,7 @@ describe("mineMaze", () => {
         if (i === 0) continue;
         const a = m.haulage[i - 1]!;
         const b = m.haulage[i]!;
-        const dist = Math.abs((a % MAZE_COLS) - (b % MAZE_COLS)) + Math.abs(Math.floor(a / MAZE_COLS) - Math.floor(b / MAZE_COLS));
+        const dist = Math.abs((a % m.cols) - (b % m.cols)) + Math.abs(Math.floor(a / m.cols) - Math.floor(b / m.cols));
         expect(dist).toBe(1);
       }
     }
@@ -98,16 +98,16 @@ describe("mineMaze", () => {
   it("stays two cells inside the edge but at the mouth, and holds no open block outside chambers", () => {
     for (const m of mazes) {
       for (let r = 0; r < MAZE_ROWS; r++) {
-        for (let c = 0; c < MAZE_COLS; c++) {
-          if (m.kind[idx(c, r)] === ROCK) continue;
+        for (let c = 0; c < m.cols; c++) {
+          if (m.kind[idx(m, c, r)] === ROCK) continue;
           if (!(c === MOUTH_COL && r < 2)) {
-            expect(c >= 2 && r >= 2 && c < MAZE_COLS - 2 && r < MAZE_ROWS - 2).toBe(true);
+            expect(c >= 2 && r >= 2 && c < m.cols - 2 && r < MAZE_ROWS - 2).toBe(true);
           }
         }
       }
       for (let r = 0; r + 1 < MAZE_ROWS; r++) {
-        for (let c = 0; c + 1 < MAZE_COLS; c++) {
-          const ks = [m.kind[idx(c, r)]!, m.kind[idx(c + 1, r)]!, m.kind[idx(c, r + 1)]!, m.kind[idx(c + 1, r + 1)]!];
+        for (let c = 0; c + 1 < m.cols; c++) {
+          const ks = [m.kind[idx(m, c, r)]!, m.kind[idx(m, c + 1, r)]!, m.kind[idx(m, c, r + 1)]!, m.kind[idx(m, c + 1, r + 1)]!];
           if (ks.every((k) => k === DRIFT || k === HAULAGE || k === CHAMBER)) {
             expect(ks.some((k) => k === CHAMBER)).toBe(true);
             // An open block is inside a chamber: every one of its cells is one.
@@ -148,10 +148,10 @@ describe("mineMaze", () => {
     for (const m of mazes) {
       let n = 0;
       for (let r = 0; r < MAZE_ROWS; r++) {
-        for (let c = 0; c < MAZE_COLS; c++) {
-          if (m.kind[idx(c, r)] !== CAVED) continue;
+        for (let c = 0; c < m.cols; c++) {
+          if (m.kind[idx(m, c, r)] !== CAVED) continue;
           n++;
-          expect(m.depth[idx(c, r)]).toBe(-1);
+          expect(m.depth[idx(m, c, r)]).toBe(-1);
           expect(NB.filter(([dc, dr]) => isOpen(m, c + dc!, r + dr!)).length).toBe(1);
         }
       }

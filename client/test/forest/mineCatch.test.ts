@@ -30,8 +30,10 @@ describe("mine capture", () => {
     const shown: ScareLook[] = [];
     const layer = { show: (look: ScareLook) => shown.push(look), clear() {}, size() {} } as unknown as ScareSurface;
     const shot = new CatchPicture(null, false, layer);
-    for (let i = 0; i <= 30; i++) shot.step(0, -1, i / 60);
-    expect(shown).toHaveLength(15);
+    for (let i = 0; i <= 36; i++) shot.step(0, -1, i / 60);
+    expect(shown).toHaveLength(16);
+    // The one who lives sees through it; a death's picture is over dark grain.
+    expect(shown.every((v) => !v.solid && v.static === 0)).toBe(true);
     expect(shot.frame).toBe(-1);
     shot.step(CAUGHT_S);
     expect(shot.frame).toBe(0);

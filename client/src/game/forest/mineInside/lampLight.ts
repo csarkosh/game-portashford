@@ -53,7 +53,7 @@ export const EYE_FLOATS = 4;
  * Writes the `most` (at most 6) lit lamps nearest the eye (and the dead lamp `extra`, burning, where it is given) into `out` as x, y, z, level (the level at the eye's time, by the lamp's place in `lamps`), nearest first, and returns how many were written. The eye is an array (x, y, z, seconds) and
  * not four numbers, for the reason `failingCent` gives.
  */
-export function nearestLamps(lamps: readonly { readonly x: number; readonly y: number; readonly z: number }[], eye: Float64Array, out: Float32Array, most: number, extra = -1, tasks = 0): number {
+export function nearestLamps(lamps: readonly { readonly x: number; readonly y: number; readonly z: number; readonly intermediate?: boolean }[], eye: Float64Array, out: Float32Array, most: number, extra = -1, tasks = 0): number {
   const x = eye[0] as number;
   const y = eye[1] as number;
   const z = eye[2] as number;
@@ -75,7 +75,8 @@ export function nearestLamps(lamps: readonly { readonly x: number; readonly y: n
       i = extra;
     }
     if (i===extra)tookExtra=true;
-    const l = lamps[i] as { readonly x: number; readonly y: number; readonly z: number };
+    const l = lamps[i]!;
+    if (i !== extra && l.intermediate) continue;
     const dx = l.x - x;
     const dy = l.y - y;
     const dz = l.z - z;

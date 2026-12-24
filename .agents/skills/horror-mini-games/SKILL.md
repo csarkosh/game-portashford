@@ -54,9 +54,30 @@ Violating the letter of these is violating their spirit.
 5. **Blocked means stop and ask.** If the shell cannot do what the premise needs, say what is missing and offer two
    routes: extend the shared piece (in `client/src/mini/` or the engine), or change the premise. Do not route around
    it. A second renderer or a page of the episode's own is never one of the routes.
+6. **Every death is shown by the Alan Wake 2 overlay scare. Every killer, every episode.** (The owner's ruling,
+   2026-12-19, after a third episode got it wrong: "The death screen from the eye needs to be the Alan Wake 2 jump scare
+   style that all 3 mini games follow.") A new way to die gets the same scare as the old ones, built with the
+   repository's `scare-scene` skill on the shared player and layers (`client/src/game/scare/`), and it has all of
+   these or it is not done:
+   - **Photographic media, made for this killer.** A real-looking, close, wet, detailed thing, hard-lit grey on true
+     black, as `client/assets/video/coldopen.catch.mp4`, `mine.frames.jpg` and `wood.faces.png` are. Open those three
+     before designing one. Never a drawing, an SVG, a canvas painting, a vector shape, a coloured illustration, a
+     gameplay mesh pushed at the camera or a shader effect standing in for the figure. If the media does not exist
+     yet, getting it made is the first step: ask the owner (it costs money on his account, and he picks the still).
+   - **Laid over the live game**, screened, with the game's picture going on under the build-up: never a full-screen
+     picture of its own that replaces the game before the finish.
+   - **The measured grammar** of `scare-scene` section 2: single frames cutting in, warnings, then a finish of short
+     runs and black gaps with hard jumps of crop, scale and exposure, patterned white static behind the dark figure,
+     picture breakup, and a cut to black. Nothing eases in.
+   - **The shared sound**: the silence before the hit and the capture instruments of `client/src/game/coldOpen/sound/`,
+     driven from the same score as the picture.
+   - **A calm version** for reduced flashing, and the automatic return to the last checkpoint after it.
+   Check it against the other episodes' captures side by side, in stills taken through the scare, before showing it.
 
 | The thought | What is true |
 | --- | --- |
+| "This killer is different (an eye, a light, a fall), so its death can be its own drawn screen" | Rule 6. The Ascent's eye was first shipped to the owner as drawn vector eyeballs and sent back the same day. The killer changes the media, never the style. |
+| "I cannot make photoreal media, so I will draw it in the game's ink style" | The ink style is for the world. A capture is photographic footage over the world. Ask for the media to be made. |
 | "A separate preview so the episode runs without loading the town" | Down Below already runs without the town: `downbelow/renderer.ts` builds its scene on `noParts`, and `main.ts` imports the session on demand. Do that. |
 | "Only for a quick look. I will move it into the shell later" | The preview becomes the game. The Red Hunt was never moved. |
 | "Assembling pause, settings and input by hand is faster than the shell's types" | The two `session.ts` files are 108 and 129 lines. The Red Hunt's hand assembly is 743, and it dropped languages, the tier probe and shell analytics on the way. |

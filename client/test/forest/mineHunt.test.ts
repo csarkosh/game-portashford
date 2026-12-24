@@ -5,7 +5,8 @@ import { HUNT_POSTS } from "../../src/sim/forest/hunt.js";
 import { mineDesign } from "../../src/sim/inside/designs/mine.js";
 import { fitsDesign } from "../../src/sim/inside/designWalk.js";
 import { GUARDS, resetSneak, stepGuard, SNEAK, PRONE, stepPosture, RETRY } from "../../src/game/forest/mineInside/stealth.js";
-import { reach, throughRock, inSteam } from "../../src/game/forest/mineInside/search.js";
+import { BACK, firstSeen, reach, throughRock, inSteam } from "../../src/game/forest/mineInside/search.js";
+import { screened } from "../../src/game/forest/mineInside/stealth.js";
 import { manyMines } from "./mines.js";
 
 afterEach(() => resetSneak());
@@ -28,7 +29,15 @@ it("keeps both banks and both crossings open across 2,048 generated halls", () =
       };
       check(v.s - v.dir * 19, v.d);
       if (h.distance.includes(100)) throw Error("disconnected");
-      for (const p of w.posts.slice(h.start, h.start + HUNT_POSTS)) check(p.s, p.d);
+      if (h.links.length <= HUNT_POSTS) throw Error("no intermediate stops");
+      for (const [index, exits] of h.links.entries()) {
+        const p = w.posts[h.start + index]!;
+        check(p.s, p.d);
+        for (const next of exits) {
+          const q = w.posts[h.start + next]!;
+          if (Math.hypot(q.s - p.s, q.d - p.d) > 4.5) throw Error("long jump " + [seed, i, index, next]);
+        }
+      }
       for (const route of h.routes) {
         let length = 0;
         for (let j = 1; j < route.length; j++) {
@@ -55,6 +64,38 @@ it("keeps both banks and both crossings open across 2,048 generated halls", () =
   expect(shapes.size).toBeGreaterThan(1500);
   expect(themes.size).toBe(4);
 }, 30000);
+
+it("first shows the figure under a lamp the entering player can see, with its back turned", () => {
+  const plan = manyMines()[0]!.plan;
+  let clear = 0,
+    halls = 0;
+  for (let seed = 0; seed < 256; seed++) {
+    const w = descentMaze(seed, plan.hash, seed * 729, true).descent!;
+    for (const i of GUARDS) {
+      const v = w.vaults[i]!,
+        h = v.hunt!;
+      for (const aside of [-1, 0, 1]) {
+        const door = at(v.s - v.dir * 19.5, v.d + aside);
+        const first = firstSeen(w, v, h, door, screened);
+        if (first < 0) throw Error("no first post " + [seed, i]);
+        const p = w.posts[h.start + first]!;
+        // Never on top of whoever steps in, and never behind them.
+        if ((p.s - door[0]!) * v.dir < 7) throw Error("too near " + [seed, i, first]);
+        halls++;
+        if (!throughRock(h, p, door[0]!, door[1]!) && !screened(w, p, door, { drop: 0 })) clear++;
+      }
+    }
+  }
+  expect(clear / halls).toBeGreaterThan(0.95);
+  const w = descentMaze(7, plan.hash, 24, true).descent!,
+    v = w.vaults[2]!;
+  const door = at(v.s - v.dir * 19.4, v.d);
+  stepGuard(w, 2, door, 0.1);
+  expect(SNEAK.room).toBe(0);
+  expect(SNEAK.post).toBe(firstSeen(w, v, v.hunt!, door, screened));
+  expect(SNEAK.resting).toBe(true);
+  expect(SNEAK.turn).toBe(BACK);
+});
 
 it("shares the layout and needs both active players across the exit", () => {
   const w = descentMaze(1, 5, 17, true).descent!,
@@ -148,4 +189,56 @@ it("rewards stealth over sprinting and makes the second hall harder on the same 
     expect(result[r + 2]!).toBeGreaterThan(result[r]!);
   }
   expect(result[2]!).toBeGreaterThan(result[5]!);
+});
+
+it("turns to face the post it is going to, and holds there, before the lights dip and it goes", () => {
+  const plan = manyMines()[0]!.plan;
+  let moves = 0;
+  for (const layout of [24, 300, 9001]) {
+    const w = descentMaze(7, plan.hash, layout, true).descent!,
+      v = w.vaults[2]!,
+      h = v.hunt!;
+    resetSneak(w);
+    // A player lying still at the way in, where nothing of them is seen or heard.
+    SNEAK.stance = PRONE;
+    const door = at(v.s - v.dir * 17, v.d);
+    let told = 0,
+      from = -1,
+      to = -1,
+      faced = false;
+    for (let tick = 0; tick < 900; tick++) {
+      const post = SNEAK.post,
+        inside = SNEAK.room >= 0,
+        shifting = SNEAK.shift > 0;
+      stepGuard(w, 2, door, 0.1);
+      if (SNEAK.tell > 0) {
+        if (told === 0) {
+          from = SNEAK.post;
+          to = SNEAK.nextPost;
+          faced = false;
+        }
+        told += 0.1;
+        // It has not moved, and the lights have not dipped, while it tells.
+        expect(SNEAK.post).toBe(from);
+        expect(SNEAK.shift).toBe(0);
+        const p = w.posts[h.start + from]!,
+          q = w.posts[h.start + to]!;
+        // The way it faces, as its sight reads it: along the hall and across it.
+        const along = -Math.cos(SNEAK.turn) * v.dir,
+          across = Math.sin(SNEAK.turn) * w.spurs[0]!.dir;
+        const len = Math.hypot(q.s - p.s, q.d - p.d);
+        if (len > 0 && (along * (q.s - p.s) + across * (q.d - p.d)) / len > 0.9) faced = true;
+      } else if (told > 0) {
+        // The tell ended: it had faced where it was going, for long enough to be read, and now the lights dip.
+        expect(told).toBeGreaterThan(0.5);
+        expect(faced, "faced its next post " + [layout, from, to]).toBe(true);
+        expect(SNEAK.shift).toBeGreaterThan(0);
+        told = 0;
+        moves++;
+      }
+      // A post only ever changes while the lights are down.
+      if (SNEAK.post !== post && inside && SNEAK.room >= 0) expect(shifting, "moved with the lights up " + [layout, tick]).toBe(true);
+    }
+  }
+  expect(moves).toBeGreaterThan(12);
 });

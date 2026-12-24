@@ -517,6 +517,15 @@ function walkable(seed: number, route: Route, wallEnd: boolean): { route: Route;
   return { route: finishRoute(pts, names, route.profile, route.offStreet, route.straight), clear };
 }
 
+/** `walkable` for a bare polyline of x, z pairs (the Ascent's night legs): the points taken round what stands on them, and whether every leg came out clear. */
+export function walkableWay(seed: number, pts: readonly number[]): { pts: number[]; clear: boolean } {
+  if (pts.length < 4) return { pts: [...pts], clear: true };
+  const names: string[] = [];
+  for (let i = 2; i < pts.length; i += 2) names.push("");
+  const made = walkable(seed, finishRoute([...pts], names, "foot", false, false), false);
+  return { pts: made.route.pts, clear: made.clear };
+}
+
 /** The middle of the street straight out of a building's front from `from` (along the front's normal), or null where none of the walk's streets lies that way within `FRONT_REACH`. */
 function streetInFront(g: Graph, from: { x: number; z: number }, nx: number, nz: number): { x: number; z: number } | null {
   for (let k = FRONT_STEP; k <= FRONT_REACH; k += FRONT_STEP) {
