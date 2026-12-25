@@ -140,3 +140,16 @@ it("the dawn pushes the sky at most ten times a second, at least five, ends on t
   }
   expect(wraps).toBe(1);
 });
+
+it("keeps the last warning audible at the phone while a partner is still outside", () => {
+  const run = new Run({ seed: 7 });
+  const phone = actionsFor(run.world, run.progress).find(a => a.kind === "phone").at;
+  const idle = { forward: 0, strafe: 0, use: false, sprint: false, yaw: 0 };
+  run.bell.paired = true;
+  run.partner = { ...run.player };
+  run.progress = { ...run.progress, read: true, stages: [0, 1, 2].map(i => end(run.world, i)), last: 2 };
+  run.adopt({ step: 1, script: true, real: true, phase: "warn", seconds: 2 });
+  run.tick(idle, DT, phone);
+  expect(run.cues).toContain("chain");
+  expect(run.home).toBe(false);
+});

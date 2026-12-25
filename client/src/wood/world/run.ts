@@ -283,7 +283,11 @@ export class Run {
     this.act(this.pulling ? {...input, use:false} : input, dt);
     if (this.phase !== "walk") return;
     const repairs = this.repairs;
-    if (!this.home && repairs === 3 && this.safe) {
+    // A player waiting by the phone must still hear the returning partner's
+    // warning, toll and clearing. Let the shared bell finish before sunrise.
+    const partnerSafe = this.partner ? inChurch(this.world, this.partner) : null;
+    const ready = partnerSafe === null || (partnerSafe && this.bell.snapshot().phase === "quiet");
+    if (!this.home && repairs === 3 && this.safe && ready) {
       const near = actionAt(this.world, this.progress, this.player);
       if (near?.kind === "phone" && near.part === 2) {
         this.home = true;
@@ -306,7 +310,7 @@ export class Run {
         repairs,
         read: this.progress.read,
         safe: this.safe,
-        partnerSafe: this.partner ? inChurch(this.world, this.partner) : null,
+        partnerSafe,
       },
       () => this.begin(),
     );

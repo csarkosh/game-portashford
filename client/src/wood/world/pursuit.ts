@@ -24,7 +24,7 @@ export type Shadow = Point & { pace: number; area: number; solid?: boolean };
 // inward component out of the step, leaving the player's tangential movement.
 export function crowdStep(world: World, doors: Doors, pos: Point, input: StepInput, dt: number,
   hand?: { at: Point; exposure: number } | null, crowd: readonly Shadow[] = []): Point {
-  const pieces = Math.max(1, Math.ceil(dt * SPRINT_SPEED / 0.14)), delta = dt / pieces;
+  const pieces = Math.max(1, -Math.floor(-dt * SPRINT_SPEED / 0.14)), delta = dt / pieces;
   let p = pos;
   const clearance = 0.82 - 0.19 * gripOf(hand?.exposure ?? 0);
   for (let k = 0; k < pieces; k++) {
@@ -258,6 +258,25 @@ type Meta = { born: number; origin: Point; dwell: number; wild: boolean };
 
 // The unit direction `d` turned clockwise by the angle whose cosine and sine are given (the live game's bearings).
 const turned = (d: Point, cos: number, sin: number): Point => ({ x: d.x * cos + d.z * sin, z: d.z * cos - d.x * sin });
+
+function distanceSquared(a: Point, b: Point): number {
+  const x = a.x - b.x, z = a.z - b.z;
+  return x * x + z * z;
+}
+
+// Start at the nearest table bearing and rotate through at most 1/32 turn.
+// The short sine and cosine series keep continuous headings without relying
+// on platform-specific trig functions or changing the seeded draw order.
+function direction(radians: number): Point {
+  if (!Number.isFinite(radians)) return D(0);
+  const step = 0.39269908169872414;
+  const index = Math.round(radians / step);
+  const a = radians - index * step;
+  const q = a * a;
+  const sin = a * (1 - q / 6 * (1 - q / 20 * (1 - q / 42 * (1 - q / 72))));
+  const cos = 1 - q / 2 * (1 - q / 12 * (1 - q / 30 * (1 - q / 56 * (1 - q / 90))));
+  return turned(D(index), cos, sin);
+}
 // The live wings, as [cosine, sine, range]: bearings 1.45, -1.64, 2.92 and -0.58 off the way the player goes.
 const WINGS: readonly (readonly [number, number, number])[] = [
   [0.1205027694, 0.992712991, 10],
@@ -380,8 +399,7 @@ export class Pursuit {
     this.blockSide=this.bankSide;
     this.recycle=0;
     this.frontRanks=0;
-    this.travelDir.x=Math.sin(heading);
-    this.travelDir.z=Math.cos(heading);
+    Object.assign(this.travelDir, direction(heading));
     this.dir = dirOfAngle(heading);
     this.last = { x: player.x, z: player.z };
     this.sealed =
@@ -424,7 +442,7 @@ export class Pursuit {
       const dx = player.x - this.last.x,
         dz = player.z - this.last.z;
       if (dx * dx + dz * dz > 1e-4) {
-        const travel = Math.hypot(dx,dz);
+        const travel = Math.sqrt(dx * dx + dz * dz);
         moving = travel > 2.3*dt && travel <= 7*dt;
         this.travelDir.x=dx/travel;
         this.travelDir.z=dz/travel;
@@ -493,11 +511,11 @@ export class Pursuit {
       const length=dist(prev,dest);
       if(length<0.01)continue;
       const dx=(dest.x-prev.x)/length,dz=(dest.z-prev.z)/length;
-      const n=Math.ceil(length/0.85);
+      const n=-Math.floor(-length / 0.85);
       for(let i=0;i<n;i++) {
         const along=length*i/n;
         const p={x:prev.x+along*dx,z:prev.z+along*dz};
-        const offset=(0.58+this.pressure*0.03)*Math.sin((travelled+along)*0.24+this.world.seed);
+        const offset=(0.58+this.pressure*0.03)*direction((travelled + along) * 0.24 + this.world.seed).x;
         const q={x:p.x+dz*offset,z:p.z-dx*offset};
         const before=this.escape.at(-1)??prev;
         this.escape.push(onGround(this.world,q,0.85) && !blocked(this.world,doors,p,q) && !blocked(this.world,doors,before,q) && dist(before,q)<1.9 ? q : p);
@@ -771,7 +789,7 @@ export class Pursuit {
   private closestSample(at:Point):number {
     let best=Infinity, k=0;
     for(let i=0;i<this.escape.length;i++){
-      const q=this.escape[i]!,d=(q.x-at.x)**2+(q.z-at.z)**2;
+      const q=this.escape[i]!,d=distanceSquared(q, at);
       if(d<best){best=d;k=i}
     }
     return k;
@@ -933,10 +951,10 @@ export class Pursuit {
       if (this.inGap({x:wx,z:wz},this.reserve) && d>2.1) {
         let best=Infinity, nearest=-1;
         for(let i=0;i<this.escape.length;i++){
-          const q=this.escape[i]!, r=(q.x-s.x)**2+(q.z-s.z)**2;
+          const q=this.escape[i]!, r=distanceSquared(q, s);
           if(r<best){best=r;nearest=i}
         }
-        if(best>=this.reserve**2 || nearest<0)continue;
+        if(best>=this.reserve * this.reserve || nearest<0)continue;
         const q=this.escape[nearest]!;
         const left=this.escape[nearest-1]??q,right=this.escape[nearest+1]??q;
         const length=dist(left,right)||1;
@@ -1011,12 +1029,12 @@ export class Pursuit {
   private reinforce(player:Point,doors:Doors):void {
     this.nextFill=this.since+1;
     const missing=this.crowdTarget-this.crowd.length;
-    const bearing=Math.atan2(this.travelDir.x,this.travelDir.z);
     for(let i=0;i<missing*5 && this.crowd.length<this.crowdTarget;i++){
       const needFront=this.frontRanks<Math.floor(this.crowdTarget*frontShare(this.repairs));
-      const angle=bearing+Math.PI*(needFront ? (this.rng()-0.5)*0.49 : 0.25+this.rng()*1.5);
+      const offset = direction(3.141592653589793 * (needFront ? (this.rng()-0.5)*0.49 : 0.25+this.rng()*1.5));
+      const facing = turned(this.travelDir, offset.z, offset.x);
       const range=9+this.rng()*44;
-      this.rise({x:player.x+range*Math.sin(angle),z:player.z+range*Math.cos(angle)},0.41,player,doors);
+      this.rise({x:player.x+range*facing.x,z:player.z+range*facing.z},0.41,player,doors);
     }
     if(this.monsters.length>=this.sextonTarget)return;
     // Spread the pursuit along open trails, with the closest slots first.
@@ -1122,7 +1140,7 @@ export class Pursuit {
     if(radius>w.glade+8)return;
     for(const along of [15.5,17,13,10,7]){
       for(const offset of [6.6,8.5,10.5,12])for(const sign of [side,-side]){
-        if(along>=offset && Math.hypot(along,offset)<16)continue;
+        if(along>=offset && along * along + offset * offset < 256)continue;
         const at={x:player.x+f.x*along+f.z*offset*sign,z:player.z+f.z*along-f.x*offset*sign};
         if(dist(at,w.tower)<w.wall+3 || this.inGap(at,6.4) || this.monsters.some(m=>dist(m,at)<SEXTON_APART))continue;
         if(!this.free(at,0.65,doors) || blocked(w,doors,player,at) || !this.reaches(doors,at,w.tower))continue;
