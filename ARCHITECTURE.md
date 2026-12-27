@@ -3174,7 +3174,8 @@ library this package does not carry, so the places are a table. `?preview` shows
 ## Hosting
 
 The client is a static Vite build under the base `/portashford/` (`PORTASHTON_BASE`), published to its path on the shared
-Firebase Hosting site `games.csarko.sh`, which Day Hike's repository owns. The deploy (`tools/deploy/client.mjs`) uses the
+Firebase Hosting site `games.csarko.sh`, whose root csarko.sh's repository owns (`fronts/` there) and whose `_infra/` and
+domain Day Hike's owns. The deploy (`tools/deploy/client.mjs`) uses the
 engine's shared-site tool, which merges this game's files and rules (`tools/deploy/site.rules.json`: a rewrite of every
 address under `/portashford/` to its page, and an immutable cache header on `/portashford/assets/`, where Vite puts the
 hashed files) into the live site without touching another game's. `tools/deploy/verify.mjs` checks the result from

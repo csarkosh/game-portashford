@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, locationOf, modulePreloads, mp4Named, pageTitle,
+  checkedBase, contentTypeFits, entryScript, findBuildTags, isBuildTag, isImmutable, isNoCache, modulePreloads, mp4Named, pageTitle,
   parseVerifyArgs, referencedUrls, FILM_TITLE, FILM_TITLES, FILM_PAGES, isFilmPage, loadListAddress, loadFileSample, loadFileProblems,
 } from '../lib/verifyChecks.mjs';
 
@@ -106,12 +106,6 @@ describe('the headers', () => {
     expect(isNoCache('no-store')).toBe(true);
     expect(isNoCache('public, max-age=3600')).toBe(false);
     expect(isNoCache(null)).toBe(false);
-  });
-  it('reads a redirect target as an absolute address', () => {
-    const headers = new Headers({ location: 'https://csarko.sh/games' });
-    expect(locationOf(headers, 'https://games.csarko.sh/')).toBe('https://csarko.sh/games');
-    expect(locationOf(new Headers({ location: '/games' }), 'https://games.csarko.sh/')).toBe('https://games.csarko.sh/games');
-    expect(locationOf(new Headers(), 'https://games.csarko.sh/')).toBe(null);
   });
 });
 

@@ -147,10 +147,12 @@ page is development only and is not in the build. `http://localhost:5174/town.ht
 ## Hosting
 
 The game is served from the shared site `games.csarko.sh` (Firebase Hosting site `fps-csarko`, Google Cloud project
-`fps-csarko`), at `/portashford/`. The site, the domain and its root belong to Day Hike's repository, whose `_infra/`
-owns them. This repository owns only `/portashford/` and its rules (`tools/deploy/site.rules.json`), and deploys them with
-the engine's `tools/site/deploy.mjs` (in engine release v0.2.3 or later), which merges this game's files and rules into
-the live site and refuses to release if any other game's file would change: neither game's deploy touches the other's.
+`fps-csarko`), at `/portashford/`. csarko.sh's repository owns the site's root (`fronts/` there), and Day Hike's owns the
+site's `_infra/` and domain. This repository owns only its own paths, such as `/portashford/` and its rules
+(`tools/deploy/site.rules.json`), and deploys them with the engine's `tools/site/deploy.mjs` (in engine release v0.2.3 or
+later), which merges this game's files and rules into the live site and refuses to release if any other game's file would
+change: neither game's deploy touches the other's. **Merge `origin/main` before deploying from an older branch: an older
+verify still demands the old forward** from `games.csarko.sh/` to `csarko.sh/games`.
 There is no `_infra/` here, and there will not be until the game has a resource of its own.
 
 The server is not deployed. A client built without a signaling address is played alone: the public page offers

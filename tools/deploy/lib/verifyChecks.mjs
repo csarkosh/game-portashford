@@ -1,11 +1,9 @@
 // The parts of `npm run deploy:verify` that are decisions about text and headers, as pure
 // functions, so a test holds each without a network. `verify.mjs` fetches and prints.
 
-/** Day Hike's page and the shared site's root, which a deploy of this game must leave as they are. */
+/** Day Hike's page on the shared site, which a deploy of this game must leave as it is. */
 export const DAYHIKE_PAGE = 'https://games.csarko.sh/dayhike/';
 export const DAYHIKE_TITLE = 'Day Hike';
-export const SITE_ROOT = 'https://games.csarko.sh/';
-export const GAMES_INDEX = 'https://csarko.sh/games';
 
 /** The title this game's page carries. */
 export const TITLE = 'There’s something haunting Port Ashford';
@@ -179,12 +177,6 @@ export function findBuildTags(source) {
 /** Whether a tag is a commit's short sha, with `-dirty` where its tree was. */
 export function isBuildTag(tag) {
   return /^[0-9a-f]{7,40}(?:-dirty)?$/.test(tag);
-}
-
-/** What a `Location` header says, or null: a redirect's target as an absolute address. */
-export function locationOf(headers, from) {
-  const value = headers.get('location');
-  return value === null ? null : new URL(value, from).href;
 }
 
 /** The address the page's `engine-load-manifest` block names for its load list, or null where the block is missing or malformed. */

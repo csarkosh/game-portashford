@@ -14,8 +14,8 @@ import { baseOf } from './lib/buildEnv.mjs';
 import { production } from './lib/preconditions.mjs';
 import { reach } from './lib/reach.mjs';
 import {
-  checkedBase, contentTypeFits, DAYHIKE_PAGE, DAYHIKE_TITLE, entryScript, findBuildTags, GAMES_INDEX, FILM_PAGES, isBuildTag, isFilmPage, isImmutable,
-  isNoCache, loadFileProblems, loadFileSample, loadListAddress, locationOf, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, SITE_ROOT, TITLE, VERIFY_USAGE,
+  checkedBase, contentTypeFits, DAYHIKE_PAGE, DAYHIKE_TITLE, entryScript, findBuildTags, FILM_PAGES, isBuildTag, isFilmPage, isImmutable,
+  isNoCache, loadFileProblems, loadFileSample, loadListAddress, mp4Named, modulePreloads, pageTitle, parseVerifyArgs, referencedUrls, TITLE, VERIFY_USAGE,
 } from './lib/verifyChecks.mjs';
 
 const redhunt = process.argv[2] === "--redhunt";
@@ -152,13 +152,11 @@ async function verify() {
   const worker = await reach(workerUrl);
   check(worker.status === 200 && /javascript/i.test(type(worker) ?? '') && isNoCache(worker.headers.get('cache-control')), `${workerUrl} answers 200 as JavaScript, not cached without asking`, `status ${worker.status}, ${type(worker)}, cache-control ${worker.headers.get('cache-control')}`);
 
-  // 6. Day Hike is untouched: its page still answers as itself, and the shared site's root still
-  // redirects to the list of games.
+  // 6. Day Hike is untouched: its page still answers as itself. The site's root is not checked:
+  // csarko.sh's repository owns it.
   const dayhike = await reach(DAYHIKE_PAGE);
   const dayhikeHtml = dayhike.status === 200 ? await dayhike.text() : '';
   check(dayhike.status === 200 && isHtml(dayhike) && pageTitle(dayhikeHtml) === DAYHIKE_TITLE, `${DAYHIKE_PAGE} still answers as ${DAYHIKE_TITLE}`, `status ${dayhike.status}, title ${JSON.stringify(pageTitle(dayhikeHtml))}`);
-  const root = await reach(SITE_ROOT, { redirect: 'manual' });
-  check(root.status === 301 && locationOf(root.headers, SITE_ROOT) === GAMES_INDEX, `${SITE_ROOT} still redirects (301) to ${GAMES_INDEX}`, `status ${root.status}, location ${root.headers.get('location')}`);
 }
 
 try {

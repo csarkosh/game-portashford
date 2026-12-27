@@ -21,9 +21,12 @@ mistake and production.**
 
 ## The shared site
 
-`games.csarko.sh` is one Firebase Hosting site that holds more than one game. Day Hike's repository owns the site, the
-domain and its root (its `_infra/`, and the 301 from `games.csarko.sh/` to `csarko.sh/games`); this repository owns only
-`/portashford/` and its rules, `tools/deploy/site.rules.json`.
+`games.csarko.sh` is one Firebase Hosting site that holds more than one game. csarko.sh's repository owns the site's
+root (`fronts/` there); Day Hike's repository owns the site's `_infra/` and domain; this repository owns only its own
+paths, such as `/portashford/` and its rules, `tools/deploy/site.rules.json`.
+
+**Merge `origin/main` before deploying from an older branch: an older verify still demands the old forward** from
+`games.csarko.sh/` to `csarko.sh/games`, and ends in a failed check although all is well.
 
 A Firebase Hosting release is the whole site at once, so a naive deploy of one game would replace the other's. The
 deploy therefore never runs `firebase deploy` itself. It runs the engine's shared-site tool,
@@ -69,8 +72,7 @@ a real bundle from a real host. `deploy:verify` prints a line a check and exits 
 HTML with the title `There’s something haunting Port Ashford`; every file it names under `/portashford/` answers 200 with a fitting content type (the
 entry script is JavaScript, not the page again); a hashed file under `assets/` is immutable and the page itself `no-cache`;
 `/portashford/settings` answers the same page; the bundle names the build; and **Day Hike is untouched** (`/dayhike/`
-answers 200 as `Day Hike`, and the site's root still 301s to `https://csarko.sh/games`). `-- --sha <tag>` demands the
-exact build.
+answers 200 as `Day Hike`). `-- --sha <tag>` demands the exact build.
 
 ## What the scripts need
 
