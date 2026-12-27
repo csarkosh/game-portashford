@@ -90,6 +90,7 @@ const WORD_CONTEXT: Record<string, string> = {
   WAITING_FOR_HOST: "Shown in Play's place to a player who joined someone else's game.",
   SETTINGS: "Title page button: opens Settings.",
   CREDITS: "Title page button: opens the credits.",
+  GAMES: "Title page link with a back arrow before it: leaves this game for the page that lists all the games. One short word.",
   GET_IN: "Shown at a car's door; clicking gets the player into the car.",
   GET_OUT: "Shown while seated; clicking gets the player out of the car.",
   NO_ROOM_TO_GET_OUT: "Shown when the car is parked too close to something to open the door.",

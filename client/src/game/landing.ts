@@ -71,12 +71,16 @@ export const LANDING_STYLE = `
   .landing .panel.home::before { content: ""; flex: 1 1 0; }
   .landing .panel.home::after { content: ""; flex: 3 1 0; }
   /* The controls stand 4rem under the title: 2rem of their own, the panel's 0.75rem gap and Play's 1.25rem. */
+  /* The warning's width, which the party box under it takes on a narrow window. A short, wide window (a phone held sideways) has
+     only what is left of the corner beside the buttons. */
+  body { --warning-width: min(17rem, calc(100vw - 1.5rem)); }
+  @media (max-height: 560px) and (min-width: 560px) { body { --warning-width: min(17rem, calc(50vw - 5.5rem)); } }
   /* The warning, small in the bottom left corner of the title panel, off the film's skyline and streets: the sign in the margin beside
      its words, an amber line down the left edge. It stands before Play in the page, for the keyboard and a screen reader. The panel is a
      faint shade that thins to nothing at its right, so it sits in the film, and the letters carry a shadow so they read over any frame. */
   .landing .flashing {
     position: absolute; left: 0.75rem; bottom: 0.75rem;
-    box-sizing: border-box; width: fit-content; max-width: min(17rem, calc(100% - 1.5rem));
+    box-sizing: border-box; width: fit-content; max-width: var(--warning-width);
     padding: 0.35rem 1.1rem 0.3rem 0.5rem; display: flex; gap: 0.45rem; align-items: flex-start;
     background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0)); border-left: 2px solid ${WARNING_LINE};
     color: rgba(237, 228, 204, 0.82); font-size: 0.68rem; line-height: 1.3; text-align: left;
@@ -88,8 +92,6 @@ export const LANDING_STYLE = `
   .landing .flashing label { display: flex; gap: 0.4rem; align-items: center; min-height: 1.5rem; cursor: pointer; }
   .landing .flashing input { flex: none; width: 0.8rem; height: 0.8rem; margin: 0; color-scheme: dark; accent-color: ${WARNING_AMBER}; opacity: 0.75; cursor: pointer; }
   .landing .flashing input:focus-visible { outline: 2px solid #fff; outline-offset: 3px; opacity: 1; }
-  /* A short, wide window (a phone held sideways): the corner is only what is left beside the buttons. */
-  @media (max-height: 560px) and (min-width: 560px) { .landing .flashing { max-width: min(17rem, calc(50% - 5.5rem)); } }
   /* The party box (the engine's roster, on the page's body, where the build has a server) over the title page: small, and soft as the
      warning is, in the opposite corner: no frame, a faint shade that thins to nothing leftwards, a cream line down its right edge. These
      rules are the title page's stylesheet, so the game's own looks of it (map/partyLook.ts) are not touched. */
@@ -119,7 +121,9 @@ export const LANDING_STYLE = `
   body .roster .bar, body .roster .stalled { margin-bottom: 0.2rem; }
   /* A narrow window: the two stand in one column at the left, the warning above the party box, their lines one under the other. */
   @media (max-width: 599px) {
-    .landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }
+    .landing .flashing { width: var(--warning-width); bottom: calc(var(--roster-height, 0px) + 0.75rem + 10px); }
+    /* The page's own box alone: an episode's box stands in a frame of its own width. */
+    body > .roster { box-sizing: border-box; width: var(--warning-width); min-width: 0; max-width: none; }
     body .roster {
       left: 0.75rem; right: auto; padding: 0.35rem 1.1rem 0.35rem 0.5rem; border-right: none; border-left: 2px solid rgba(237, 228, 204, 0.35);
       background: linear-gradient(90deg, rgba(12, 15, 17, 0.38), rgba(12, 15, 17, 0.26) 65%, rgba(12, 15, 17, 0));
@@ -281,6 +285,37 @@ export const LANDING_STYLE = `
     .landing button { width: 100%; max-width: 20rem; margin-top: 0.75rem; }
     .landing button.secondary { width: auto; }
   }
+  /* A title with its corners (titleCorners.ts): Games at the top left, the sound button under it down to 112 px, the account's circle at
+     the top right. Narrower than 760 px the name reaches under the sound button, so there it starts below it. */
+  @media (max-width: 759px) and (min-height: 481px) {
+    .landing:has(> .games-link) .panel.home::before { min-height: calc(5.5rem + env(safe-area-inset-top, 0px)); }
+  }
+  /* A short phone: the panel itself begins under the sound button, so that what scrolls is cut there, and ends over the party box. The
+     warning takes its place in the flow at the foot of it, and the controls close up. */
+  @media (max-width: 599px) and (min-height: 481px) and (max-height: 729px) {
+    .landing:has(> .games-link) .panel.home {
+      top: calc(112px + env(safe-area-inset-top, 0px)); bottom: calc(var(--roster-height, 0px) + 0.75rem + 10px);
+      padding: 0.25rem 0.5rem 0; gap: 0.4rem;
+    }
+    .landing:has(> .games-link) .panel.home::before { min-height: 0; }
+    .landing:has(> .games-link) .panel.home .flashing { position: static; flex: none; order: 1; align-self: flex-start; margin-left: 0.25rem; }
+    .landing:has(> .games-link) .home .controls { margin-top: 0.25rem; gap: 0.4rem; }
+    .landing:has(> .games-link) .home .controls > button { margin-top: 0; }
+  }
+  /* A low window (a phone held sideways): the name is as small as lets it stand between the corners and leaves the buttons their room. */
+  @media (max-height: 480px) {
+    .landing:has(> .games-link) .panel.home { gap: 0.5rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
+    .landing:has(> .games-link) h1 .title-lead { font-size: min(2rem, 3vw, 7vh); }
+    /* 244 px: the wider corner and a little air, on both sides. The name is about 8.4 times its size wide. */
+    .landing:has(> .games-link) h1 .title-name { font-size: min(6rem, 14vh, calc((100vw - 244px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 8.4)); }
+    .landing:has(> .games-link) .home .controls { margin-top: 0.25rem; gap: 0.35rem; }
+    .landing:has(> .games-link) .home .controls > button { margin-top: 0; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  }
+  /* A low window too narrow for the party box to stand beside Settings and Credits: they end over it. (Narrower than 481 px every
+     panel's foot already leaves it room.) */
+  @media (min-width: 481px) and (max-width: 599px) and (max-height: 480px) {
+    .landing:has(> .games-link) .panel:is(.settings, .credits) { bottom: calc(var(--roster-height, 0px) + 0.75rem); }
+  }
 `;
 
 /**
@@ -295,6 +330,9 @@ export const OPENING_STYLE = `
     position: fixed; inset: 0; z-index: 40; overflow: hidden; background: #000;
   }
   .opening .opening-layer { position: absolute; inset: 0; opacity: 0; }
+  /* The page's party box is under the loading screen, unseen: nor does the keyboard reach it there. The class goes as the dissolve
+     begins, so the box comes back into view with the game. */
+  body.opening-up > .roster { visibility: hidden; }
   /* The loading screen's two buttons, in Material Design's motion: each comes in decelerating (300 ms) and goes accelerating (200 ms).
      Back stands at the top left, above the page's mute, which moves down for it (chrome.ts). */
   .opening-back {
@@ -369,6 +407,7 @@ import { openerOf, renderSettings, type Opener } from "@csarkosh/engine/game/set
 import type { TierChoice } from "@csarkosh/engine/game/tierChoice";
 import { creditsEntries } from "./credits.js";
 import { landingPanelFocus, type LandingPanel, type LandingView } from "./landingModel.js";
+import { sayGames, titleCorners } from "./titleCorners.js";
 import { TITLE_LEAD, TITLE_NAME } from "./words.js";
 
 export type { LandingPanel } from "./landingModel.js";
@@ -496,7 +535,9 @@ export function renderLanding(
   if (beforeApply >= 0) settings.replaceChildren(...(inSettings.slice(0, beforeApply) as Element[]), replayRow, ...(inSettings.slice(beforeApply) as Element[]));
   else settings.append(replayRow);
 
-  root.append(home, settings, credits);
+  // The corners are made once and come last, after every button in the keyboard's order.
+  const corners = titleCorners("portashford");
+  root.append(home, settings, credits, corners.games, corners.account);
   // How the Settings button was last pressed, taken once by the panel's opening: the panel is
   // reached otherwise too (the browser's Forward), and with no press to go by it opens as for a
   // pointer.
@@ -593,6 +634,7 @@ export function renderLanding(
     parts.push(settingsButton);
     if (creditsButton.textContent !== v.credits.label) creditsButton.textContent = v.credits.label;
     parts.push(creditsButton);
+    sayGames(corners.games);
 
     // The page's nodes are moved only when what it shows changes: a node taken out and put back mid-press loses the press too.
     const now = Array.from(dynamic.children as ArrayLike<Node>);
