@@ -1813,6 +1813,16 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   the Settings and Credits panels. Settings and Credits are the engine's screens (`renderSettings`, `renderCredits`).
 - The panels have addresses, `/settings` and `/credits`, which the shell routes: `showPanel` slides the page to the panel,
   so the browser's Back closes it.
+- Three pieces stand in the corners of the home panel (`titleCorners.ts`): **Games** at the top left, a link to `/`, the
+  page that lists all the games; under it the page's sound button, which stands 68 px down while the home panel shows and
+  glides back to its own corner for Settings, Credits and play; and at the top right the box of the account's circle.
+  The circle is drawn by the account site's own script (`https://accounts.csarko.sh/v1/account.js`), loaded as the title
+  is made: nothing waits for it, and where it does not come the box stays empty and takes no press. Games and the circle
+  leave with the home panel's buttons. A page left by Games and brought back whole by the browser's Back reloads, since its
+  party's connection ended when it was left.
+- A small window keeps everything clear of the corners (`landing.ts`): on a short phone the home panel begins under the
+  sound button and ends over the party box, the warning in its flow; on a low window the name is sized to stand between
+  the corners.
 - In the title panel's bottom left corner, and before Play in the page, stands on every visit the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
   for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
   the choice; anything that flashes asks its `calm` first.
@@ -1821,7 +1831,7 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   The picture is scaled by what the window's shape needs at each angle, so no corner is ever empty. It is a transform
   animation, the compositor's own; the readout does not turn; under reduced motion nothing does.
 - Where the build has a server, the engine's party box stands in the opposite corner, restyled by the title page's own
-  stylesheet to the warning's softness; on a narrow window the two stand in one left-aligned column, the
+  stylesheet to the warning's softness; on a narrow window the two stand in one left-aligned column of one width, the
   warning above.
 - `credits.ts` merges the repository's `CREDITS.md` (no entry yet) with the engine's `ENGINE_CREDITS`, in the order of the
   ids, then the engine's display pass.

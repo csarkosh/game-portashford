@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { asHtml, installStandInDom, type StandInElement } from "@csarkosh/engine/testing/standInDom";
 import { renderLanding } from "../../src/game/landing.js";
 import { landingModel } from "../../src/game/landingModel.js";
-import { LOADING, NEW_GAME, RESUME, REPLAY_OPENING, REPLAY_OPENING_QUEUED } from "../../src/game/words.js";
+import { GAMES, LOADING, NEW_GAME, RESUME, REPLAY_OPENING, REPLAY_OPENING_QUEUED } from "../../src/game/words.js";
 
 /**
  * The title page's buttons across a repaint. The shell repaints the page while it stands (the GPU's signals coming in, about 2 s into a
@@ -111,6 +111,28 @@ describe("Resume and New Game across a repaint", () => {
     expect(button("resume")).toBe(resume);
     expect([resume?.textContent, resume?.disabled]).toEqual([LOADING, true]);
     expect(play()).toBeUndefined();
+  });
+});
+
+describe("the title page's corners", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const corner = (container: StandInElement, name: string): StandInElement[] => container.descendants().filter((el) => el.classList.contains(name));
+
+  it("come after Play in the page's order, children of the page's own element, one of each and the same across repaints", () => {
+    const { container, handle, play } = landing();
+    handle.setView(landingModel({ save: "resume" }));
+    const [games] = corner(container, "games-link");
+    const [account] = corner(container, "acct-slot");
+    handle.setView(landingModel({}));
+    expect(corner(container, "games-link")).toEqual([games]);
+    expect(corner(container, "acct-slot")).toEqual([account]);
+    expect([games!.parent?.className, account!.parent?.className]).toEqual(["landing", "landing"]);
+    expect(games!.textContent).toBe(GAMES);
+    // The page's order is the keyboard's and a controller's: Play is reached before either corner.
+    const order = container.descendants();
+    expect(order.indexOf(play()!)).toBeLessThan(order.indexOf(games!));
+    expect(order.indexOf(play()!)).toBeLessThan(order.indexOf(account!));
   });
 });
 

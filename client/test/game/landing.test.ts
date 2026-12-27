@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { LANDING_STYLE, TITLE_CREAM, TITLE_RED } from "../../src/game/landing.js";
+import { LANDING_STYLE, OPENING_STYLE, TITLE_CREAM, TITLE_RED } from "../../src/game/landing.js";
 import { TITLE, TITLE_LEAD, TITLE_NAME } from "../../src/game/words.js";
 
 const SOURCE = readFileSync(fileURLToPath(new URL("../../src/game/landing.ts", import.meta.url)), "utf8")
@@ -73,6 +73,36 @@ describe("the title page's controls under the title", () => {
     expect(LANDING_STYLE).not.toContain(".developing");
     // Settings and Credits are both secondary: the same margin, and nothing of Settings' own.
     expect(LANDING_STYLE).not.toContain("button.secondary.settings");
+  });
+});
+
+describe("the title page on a small window", () => {
+  /** The rules of the media block that begins `@media <query> {`. */
+  const block = (query: string): string => {
+    const at = LANDING_STYLE.indexOf(`@media ${query} {`);
+    return at < 0 ? "" : LANDING_STYLE.slice(at, LANDING_STYLE.indexOf("\n  }\n", at));
+  };
+
+  it("begins the home panel of a short phone under the sound button and ends it over the party box, the warning in its flow", () => {
+    const short = block("(max-width: 599px) and (min-height: 481px) and (max-height: 729px)");
+    expect(short).toContain("top: calc(112px + env(safe-area-inset-top, 0px)); bottom: calc(var(--roster-height, 0px) + 0.75rem + 10px);");
+    expect(short).toContain(".panel.home .flashing { position: static;");
+  });
+
+  it("starts the name under the sound button wherever it reaches that far left", () => {
+    expect(block("(max-width: 759px) and (min-height: 481px)")).toContain(".panel.home::before { min-height: calc(5.5rem + env(safe-area-inset-top, 0px)); }");
+  });
+
+  it("ends Settings and Credits over the party box on a low window with no room beside them", () => {
+    expect(block("(min-width: 481px) and (max-width: 599px) and (max-height: 480px)")).toContain(".landing:has(> .games-link) .panel:is(.settings, .credits) { bottom: calc(var(--roster-height, 0px) + 0.75rem); }");
+  });
+
+  it("leaves the party box out of sight and out of the keyboard's reach under the loading screen", () => {
+    expect(OPENING_STYLE).toContain("body.opening-up > .roster { visibility: hidden; }");
+  });
+
+  it("sizes the name of a low window to stand between the corners", () => {
+    expect(block("(max-height: 480px)")).toContain("calc((100vw - 244px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 8.4)");
   });
 });
 

@@ -90,9 +90,13 @@ describe("the party box on the title page", () => {
     expect(box).toContain("border: none;");
     expect(box).toContain("backdrop-filter: none");
     const narrow = LANDING_STYLE.slice(LANDING_STYLE.indexOf("@media (max-width: 599px) {"));
-    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain(".landing .flashing { bottom: calc(var(--roster-height, 0px) + 1rem); }");
-    // Stacked, both begin at the same left edge.
-    expect(narrow.slice(0, narrow.indexOf("\n  }\n"))).toContain("left: 0.75rem; right: auto;");
+    const stacked = narrow.slice(0, narrow.indexOf("\n  }\n"));
+    // The box stands 0.75rem up, and the warning 10 px over it.
+    expect(stacked).toContain(".landing .flashing { width: var(--warning-width); bottom: calc(var(--roster-height, 0px) + 0.75rem + 10px); }");
+    // Stacked, both begin at the same left edge and are as wide as each other.
+    expect(stacked).toContain("left: 0.75rem; right: auto;");
+    expect(stacked).toContain("box-sizing: border-box; width: var(--warning-width); min-width: 0; max-width: none;");
+    expect(LANDING_STYLE).toContain("body { --warning-width: min(17rem, calc(100vw - 1.5rem)); }");
   });
 
   it("has Invite as words alone, underlined, over the engine's own button", () => {

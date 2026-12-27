@@ -30,6 +30,8 @@ export const FLASHING_DEVICE = "Reduced motion is on, so it plays without flashi
 
 export const SETTINGS = "Settings";
 export const CREDITS = "Credits";
+/** A title screen's link, after a back arrow, to the page that lists all the games. */
+export const GAMES = "Games";
 
 /** The line at a car's door: to take a seat, to leave it, and when leaving changes nothing. */
 export const GET_IN = "Click to get in";
