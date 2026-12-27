@@ -40,19 +40,23 @@ describe("the way back to all the games", () => {
     expect(games.children[0]).toBe(chevron);
   });
 
-  it("starts the title afresh when the browser's Back brings the page back whole after Games", () => {
+  it("starts a title afresh however it was left, when the page is brought back whole", () => {
     const { doc } = page();
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
     const show = (persisted: boolean): void => doc.window.fire({ type: "pageshow", persisted } as never);
-    const { games } = titleCorners("portashford", noScript);
-    doc.body.append(games as never);
-    // Brought back whole with Games not pressed (another way out and back): the page is left as it is.
-    show(true);
-    expect(reload).not.toHaveBeenCalled();
-    games.click();
+    const root = doc.createElement("div");
+    root.className = "landing";
+    doc.body.append(root);
+    // Two titles made, one listener: Games is not pressed, as for the browser's own Back.
+    titleCorners("portashford", noScript);
+    titleCorners("portashford", noScript);
     show(false);
     expect(reload).not.toHaveBeenCalled();
+    show(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    // The title gone, in play: the game is not thrown away.
+    root.remove();
     show(true);
     expect(reload).toHaveBeenCalledTimes(1);
   });
@@ -116,9 +120,11 @@ describe("the sheet the corners need", () => {
   });
 
   it("takes the link and the box away on Settings and Credits, after a fade, and moves nothing under reduced motion", () => {
-    expect(TITLE_CORNERS_STYLE).toContain(".landing:is(.show-settings, .show-credits) > :is(.games-link, .acct-slot)");
-    expect(TITLE_CORNERS_STYLE).toContain("visibility: hidden");
-    expect(TITLE_CORNERS_STYLE).toContain("@media (prefers-reduced-motion: reduce)");
+    const leaving = TITLE_CORNERS_STYLE.slice(TITLE_CORNERS_STYLE.indexOf(".landing:is(.show-settings, .show-credits) > :is(.games-link, .acct-slot) {"));
+    expect(leaving.slice(0, leaving.indexOf("}"))).toContain("opacity: 0; visibility: hidden;");
+    expect(leaving.slice(0, leaving.indexOf("}"))).toContain("transition: opacity 150ms cubic-bezier(0.3, 0, 0.8, 0.15), visibility 0s linear 150ms;");
+    const still = TITLE_CORNERS_STYLE.slice(TITLE_CORNERS_STYLE.indexOf("@media (prefers-reduced-motion: reduce) {"));
+    expect(still).toContain(".landing > :is(.games-link, .acct-slot), .landing:is(.show-settings, .show-credits) > :is(.games-link, .acct-slot) { transition: none; }");
   });
 
   // The button's way between its two places crosses the link's.
