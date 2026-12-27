@@ -253,3 +253,47 @@ describe("the Settings panel's row that plays the opening again", () => {
     expect(keys.indexOf("replay")).toBeLessThan(keys.indexOf("apply"));
   });
 });
+
+describe("the column of the warning and the party box", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says how tall each is and where the name ends, again whenever they change, until the title leaves", () => {
+    const watched: unknown[] = [];
+    let changed = (): void => undefined;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(run: () => void) {
+          changed = run;
+        }
+        observe = (el: unknown): void => void watched.push(el);
+        disconnect = disconnect;
+      },
+    );
+    const doc = installStandInDom();
+    const said = new Map<string, string>();
+    Object.assign(doc, { documentElement: { style: { setProperty: (name: string, value: string) => said.set(name, value) } } });
+    const party = doc.createElement("aside");
+    party.className = "roster";
+    const container = doc.createElement("div");
+    doc.body.append(party, container);
+    const handlers = { onCreate: vi.fn(), onResume: vi.fn(), onReplay: vi.fn(), onSettings: vi.fn(), onChooseTier: vi.fn(), onChooseMode: vi.fn(), onCredits: vi.fn(), onBack: vi.fn(), onCalmFlashing: vi.fn() };
+    const handle = renderLanding(asHtml(container), landingModel({}), handlers, "home");
+    const warning = container.descendants().find((el) => el.classList.contains("flashing"))!;
+    const home = container.descendants().find((el) => el.classList.contains("home"))!;
+    const title = container.descendants().find((el) => el.tagName === "H1")!;
+    expect(watched).toEqual([home, title, warning, party]);
+    Object.assign(title, { offsetTop: 39, offsetHeight: 86 });
+    Object.assign(warning, { offsetHeight: 95 });
+    Object.assign(party, { offsetHeight: 87 });
+    changed();
+    expect(Object.fromEntries(said)).toEqual({ "--title-foot": "125px", "--warning-height": "95px", "--roster-height": "87px" });
+    Object.assign(party, { offsetHeight: 140 });
+    changed();
+    expect(said.get("--roster-height")).toBe("140px");
+    expect(disconnect).not.toHaveBeenCalled();
+    handle.dispose();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+});

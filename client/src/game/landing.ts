@@ -185,6 +185,8 @@ export const LANDING_STYLE = `
     font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
     font-weight: 900; font-style: italic; line-height: 0.88; color: ${TITLE_RED};
     text-align: center; text-transform: uppercase;
+    /* The stretched letters' boxes reach past the heading: a press there is meant for the button under it. */
+    pointer-events: none;
   }
   .landing h1 .title-lead {
     font-size: clamp(1.1rem, 3vw, 2rem); letter-spacing: -0.03em; white-space: nowrap;
@@ -302,6 +304,16 @@ export const LANDING_STYLE = `
     .landing:has(> .games-link) .home .controls { margin-top: 0.25rem; gap: 0.4rem; }
     .landing:has(> .games-link) .home .controls > button { margin-top: 0; }
   }
+  /* A short window a little wider than a phone: the name still spans it, so the panel begins under the sound button here too, and closes
+     up so that it need not scroll. */
+  @media (min-width: 600px) and (max-width: 759px) and (min-height: 481px) and (max-height: 560px) {
+    .landing:has(> .games-link) .panel.home { top: calc(112px + env(safe-area-inset-top, 0px)); padding: 0.25rem 0 0.5rem; gap: 0.4rem; }
+    .landing:has(> .games-link) .panel.home::before { min-height: 0; }
+    .landing:has(> .games-link) .home .controls { margin-top: 0.25rem; gap: 0.4rem; }
+    .landing:has(> .games-link) .home .controls > button { margin-top: 0; }
+    /* The controls stand higher for it, beside the party box: the box keeps to its side of them. */
+    body:has(.landing > .games-link) > .roster { box-sizing: border-box; min-width: 0; max-width: var(--warning-width); }
+  }
   /* A low window (a phone held sideways): the name is as small as lets it stand between the corners and leaves the buttons their room. */
   @media (max-height: 480px) {
     .landing:has(> .games-link) .panel.home { gap: 0.5rem; padding-top: 0.5rem; padding-bottom: 0.5rem; }
@@ -310,6 +322,23 @@ export const LANDING_STYLE = `
     .landing:has(> .games-link) h1 .title-name { font-size: min(6rem, 14vh, calc((100vw - 244px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) / 8.4)); }
     .landing:has(> .games-link) .home .controls { margin-top: 0.25rem; gap: 0.35rem; }
     .landing:has(> .games-link) .home .controls > button { margin-top: 0; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+  }
+  /* A low, narrow window has the warning and the party box in one column under the sound button (its foot 112 px down) and the name,
+     which reaches over the column: the box takes what the warning leaves there and scrolls, so that neither climbs into them as the party
+     grows. watchColumn (below) says how tall the warning is and where the name ends. */
+  @media (max-width: 599px) and (max-height: 480px) {
+    body:has(.landing > .games-link) > .roster {
+      max-height: calc(100% - max(112px + env(safe-area-inset-top, 0px), var(--title-foot, 0px)) - var(--warning-height, 8rem) - 10px - 0.75rem - 4px);
+      overflow-y: auto;
+    }
+  }
+  /* A wider low window has the box alone in the right corner, under the account's circle and the name: grown, it scrolls there too, and
+     keeps to what is left of the corner beside the buttons. */
+  @media (min-width: 600px) and (max-height: 480px) {
+    body:has(.landing > .games-link) > .roster {
+      box-sizing: border-box; min-width: 0; max-width: min(17rem, calc(50vw - 7rem)); overflow-y: auto;
+      max-height: calc(100% - max(58px + env(safe-area-inset-top, 0px), var(--title-foot, 0px)) - 0.75rem - 4px);
+    }
   }
   /* A low window too narrow for the party box to stand beside Settings and Credits: they end over it. (Narrower than 481 px every
      panel's foot already leaves it room.) */
@@ -439,6 +468,26 @@ import { sayGames, titleCorners } from "./titleCorners.js";
 import { TITLE_LEAD, TITLE_NAME } from "./words.js";
 
 export type { LandingPanel } from "./landingModel.js";
+
+/**
+ * For the column of a low, narrow window (the sheet's rules): the warning's height and the name's foot, which bound the party box, and the
+ * box's height as it is now, which the warning stands on. The engine measures the box only as it paints it, and a turned phone or a new
+ * bound paints nothing. Says all three until the returned call.
+ */
+function watchColumn(panel: HTMLElement, title: HTMLElement, warning: HTMLElement): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  // The engine's party box: on the page before any title is, and only where the build has a server.
+  const party = document.body.querySelector<HTMLElement>("aside.roster");
+  const say = (name: string, px: number): void => document.documentElement.style.setProperty(name, `${px}px`);
+  const watch = new ResizeObserver(() => {
+    say("--title-foot", title.offsetTop + title.offsetHeight);
+    say("--warning-height", warning.offsetHeight);
+    if (party !== null) say("--roster-height", party.offsetHeight);
+  });
+  // The panel is the window's size, so the name's place is read again when only that changes.
+  for (const el of [panel, title, warning, party]) if (el !== null) watch.observe(el, { box: "border-box" });
+  return () => watch.disconnect();
+}
 
 export type LandingHandle = {
   setView(view: LandingView): void;
@@ -677,6 +726,7 @@ export function renderLanding(
 
   paint(view);
   container.append(style, root);
+  const unwatch = watchColumn(home, title, warning);
 
   return {
     setView: paint,
@@ -684,6 +734,7 @@ export function renderLanding(
       showPanel(next);
     },
     dispose() {
+      unwatch();
       root.remove();
       style.remove();
     },

@@ -1818,11 +1818,12 @@ or loop and no downloads, join box or update banner, since there is no desktop a
   glides back to its own corner for Settings, Credits and play; and at the top right the box of the account's circle.
   The circle is drawn by the account site's own script (`https://accounts.csarko.sh/v1/account.js`), loaded as the title
   is made: nothing waits for it, and where it does not come the box stays empty and takes no press. Games and the circle
-  leave with the home panel's buttons. A page left by Games and brought back whole by the browser's Back reloads, since its
-  party's connection ended when it was left.
+  leave with the home panel's buttons. A title brought back whole by the browser's Back or Forward reloads, however it was
+  left, since its party's connection ended when it was left; a game in play is not reloaded.
 - A small window keeps everything clear of the corners (`landing.ts`): on a short phone the home panel begins under the
   sound button and ends over the party box, the warning in its flow; on a low window the name is sized to stand between
-  the corners.
+  the corners, and the party box is bounded and scrolls, under the warning and the name where they share a column and under
+  the account's circle where it stands alone (`watchColumn` says how tall the warning is and where the name ends).
 - In the title panel's bottom left corner, and before Play in the page, stands on every visit the warning of flashing images and sudden sounds, small, an amber triangle beside its words in a faint panel that thins into the film, with an amber line down its left, with a checkbox
   for the calm version (or, where the device asks for reduced motion, a line saying it already has it). `flashing.ts` keeps
   the choice; anything that flashes asks its `calm` first.

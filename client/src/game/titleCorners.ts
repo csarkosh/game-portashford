@@ -55,7 +55,7 @@ export const TITLE_CORNERS_STYLE = `
   }
 `;
 
-/** The pages that have the sheet. */
+/** The pages that have the sheet, and listen for their own return. */
 const sheeted = new WeakSet<Document>();
 
 function installSheet(): void {
@@ -66,14 +66,15 @@ function installSheet(): void {
   style.textContent = TITLE_CORNERS_STYLE;
   // The stand-in document of the tests has no head.
   (document.head ?? document.body).append(style);
+  window.addEventListener("pageshow", startAfresh);
 }
 
 /**
- * The browser's Back from the games page can bring this page back whole from memory, as it was left, but the party's
- * connection ended when it was left: so such a page starts afresh.
+ * The browser's Back or Forward can bring a page back whole from memory, as it was left (by Games, by Back itself, by the address
+ * bar), but the party's connection ended when it was left: so a title that comes back so starts afresh. A game in play is left as it is.
  */
 function startAfresh(event: PageTransitionEvent): void {
-  if (event.persisted) location.reload();
+  if (event.persisted && document.body.querySelector("div.landing") !== null) location.reload();
 }
 
 /** From the account site itself, so that the circle is always the one that site draws. */
@@ -95,7 +96,6 @@ export function titleCorners(title: AccountTitle, load: () => Promise<AccountScr
   word.className = "word";
   games.append(chevron, word);
   sayGames(games);
-  games.addEventListener("click", () => window.addEventListener("pageshow", startAfresh));
 
   const account = document.createElement("div");
   account.className = "acct-slot";
