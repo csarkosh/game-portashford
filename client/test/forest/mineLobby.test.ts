@@ -62,25 +62,8 @@ describe("Down Below title lobby", () => {
     expect(hostLaunch).toHaveBeenCalledExactlyOnceWith("Pine","R".repeat(24));
     expect(guestLaunch).toHaveBeenCalledExactlyOnceWith("R".repeat(24),"Pine");
   });
-  it.each([true, false])("coordinates one game change (initiated by host: %s)", fromHost => {
+  it("keeps the party from the title through a game and back, for a second game", () => {
     const a = transport(), b = transport();
-    a.wire.sendEvent = b.deliver;
-    b.wire.sendEvent = a.deliver;
-    const play = vi.fn(), hostMoved = vi.fn(), guestMoved = vi.fn();
-    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), play, hostMoved);
-    const guest = readyRoom(b.wire, false, "River", vi.fn(), play, guestMoved);
-    // The guest cannot issue a command on behalf of the host.
-    b.wire.sendEvent(new TextEncoder().encode("move:1").buffer);
-    expect(hostMoved).not.toHaveBeenCalled();
-    (fromHost ? host : guest).move(-1);
-    guest.move(1);
-    host.start();
-    expect(hostMoved).toHaveBeenCalledExactlyOnceWith(-1);
-    expect(guestMoved).toHaveBeenCalledExactlyOnceWith(-1);
-    expect(play).not.toHaveBeenCalled();
-  });
-  it("keeps both channels across slides, delayed arrival and a second game", () => {
-    const a = transport(), b = transport(), hostMove = vi.fn(), guestMove = vi.fn();
     const hostPlay = vi.fn(), guestPlay = vi.fn(), order: string[] = [];
     a.wire.sendEvent = data => {
       const msg = new TextDecoder().decode(data);
@@ -88,29 +71,44 @@ describe("Down Below title lobby", () => {
       b.deliver(data);
     };
     b.wire.sendEvent = a.deliver;
-    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), hostPlay, hostMove, () => order.push("layout"));
-    const guest = readyRoom(b.wire, false, "River", vi.fn(), guestPlay, guestMove);
-    guest.move(1);
-    guest.mounted();
-    host.mounted();
-    host.move(-1);
+    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), hostPlay, () => order.push("layout"));
+    const guest = readyRoom(b.wire, false, "River", vi.fn(), guestPlay);
+    host.start();
+    // The host is back on the title first: its Start waits for the other to arrive.
     host.mounted();
     host.start();
-    expect(hostPlay).not.toHaveBeenCalled();
+    expect(hostPlay).toHaveBeenCalledTimes(1);
     guest.mounted();
-    expect(hostPlay).toHaveBeenCalledExactlyOnceWith("Hazel", "River");
-    expect(guestPlay).toHaveBeenCalledExactlyOnceWith("River", "Hazel");
+    expect(hostPlay).toHaveBeenCalledTimes(2);
+    expect(guestPlay).toHaveBeenCalledTimes(2);
     guest.mounted();
     host.mounted();
     guest.rename("Brook");
-    guest.move(1);
-    host.mounted();
-    guest.mounted();
     host.start();
     expect(hostPlay).toHaveBeenLastCalledWith("Hazel", "Brook");
-    expect(guestPlay).toHaveBeenCalledTimes(2);
-    expect(order).toEqual(["layout", "start", "layout", "start"]);
-    expect(hostMove.mock.calls).toEqual([[1], [-1], [1]]);
-    expect(guestMove.mock.calls).toEqual(hostMove.mock.calls);
+    expect(guestPlay).toHaveBeenLastCalledWith("Brook", "Hazel");
+    expect(guestPlay).toHaveBeenCalledTimes(3);
+    expect(order).toEqual(["layout", "start", "layout", "start", "layout", "start"]);
+  });
+
+  it("ends the party when a partner on an older version moves to another game", () => {
+    const a = transport(), b = transport();
+    a.wire.sendEvent = b.deliver;
+    b.wire.sendEvent = a.deliver;
+    const hostPlay = vi.fn(), guestPlay = vi.fn(), hostLeft = vi.fn(), guestLeft = vi.fn();
+    const host = readyRoom(a.wire, true, "Hazel", vi.fn(), hostPlay, undefined, hostLeft);
+    readyRoom(b.wire, false, "River", vi.fn(), guestPlay, undefined, guestLeft);
+    // The older version's words: a host's order to move on, and a guest's request for one.
+    const hear = (side: typeof a, text: string) => side.deliver(new TextEncoder().encode(text).buffer);
+    hear(b, "move:1");
+    hear(b, "move:-1");
+    hear(b, "start");
+    expect(guestLeft).toHaveBeenCalledOnce();
+    expect(guestPlay).not.toHaveBeenCalled();
+    hear(a, "request:1");
+    expect(hostLeft).not.toHaveBeenCalled();
+    host.start();
+    expect(hostPlay).toHaveBeenCalledExactlyOnceWith("Hazel", "River");
+    expect(guestPlay).not.toHaveBeenCalled();
   });
 });

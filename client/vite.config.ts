@@ -7,7 +7,6 @@ import { enginePreset } from "@csarkosh/engine/vite/preset";
 import { timeLimit } from "@csarkosh/engine/vite/timeLimit";
 import { coastalWorld } from "./coastalWorld.mjs";
 import { ascentAssets } from "./ascentAssets.mjs";
-import { renderBlockingEntry } from "./renderBlocking.mjs";
 import { TOWN_LAYERS } from "./src/game/town/townLayers.js";
 import { mineLayers } from "./src/downbelow/layers.js";
 import { woodLayers } from "./src/game/redhunt/layers.js";
@@ -58,7 +57,7 @@ export default defineConfig(({ mode }) => mergeConfig(
     // (`tools/deploy/lib/buildClient.mjs`) and the engine's router reads the result back from
     // import.meta.env.BASE_URL, so no route code spells the prefix. Development serves at the root,
     // so the dev URL is http://localhost:5174/.
-    plugins: [coastalWorld(), ...(ascent ? [ascentAssets()] : []), ...(standalone ? [renderBlockingEntry(), {
+    plugins: [coastalWorld(), ...(ascent ? [ascentAssets()] : []), ...(standalone ? [{
       name: "standalone-entry",
       transformIndexHtml: {
         order: "pre" as const,

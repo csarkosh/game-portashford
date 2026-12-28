@@ -16,17 +16,17 @@ more.
 - [ ] Loading shows Port Ashford's three progress bars (download, shader compiling, world building) in Port Ashford's
       units, and no other bar.
 - [ ] Title, loading, settings and pause match Port Ashford's layout and inputs, and every move between them is smooth.
-      No unstyled page flashes when arriving from the carousel.
+      No unstyled page flashes when arriving from the games page.
 - [ ] Every shared piece is where it is in the other episodes ([the places](shell-wiring.md#one-layout-in-every-episode)):
       the party box bottom right, "Buy me tokens" top right, Back and mute top left, the loading lines bottom left,
       "Click to start" in the middle, sprint and posture bottom left. The episode's own styles set no place or size.
-- [ ] Carousel chevrons (and swipe on a phone) move between episodes with the slide transition; the party stays
-      connected across the move.
+- [ ] No arrows or swipe to another episode: the games page is the one way between games, and a party ends when either
+      player leaves for it.
 - [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
 - [ ] Audio output offers Headphones, Computer speakers and Surround / soundbar, with no "Auto", and Test audio plays.
       The episode's sound is mixed for the choice: its whole mix by the profile, placed sounds binaural on headphones.
 - [ ] With a controller alone, from the title: New Game, Settings and every dropdown in it (✕ opens its list, the D-pad
-      walks it), Credits, the carousel, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
+      walks it), Credits, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
 - [ ] "Buy me tokens" at the top right, leading to the episode's own donations page: a door at

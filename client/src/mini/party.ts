@@ -1,4 +1,3 @@
-import type { Direction } from "./carousel.js";
 import { acceptAsHost, connectAsClient } from "@csarkosh/engine/net/peer";
 import { createSignalingClient } from "@csarkosh/engine/net/signaling";
 import { signalingUrl } from "@csarkosh/engine/net/signalingUrl";
@@ -16,8 +15,10 @@ export interface Peer {
   closed: boolean;
   close(): void;
 }
+// The episodes that share this party. An invitation is good for the episode whose title made it.
+const EPISODES = ["redhunt", "downbelow", "ascentfromdarkness"] as const;
 export type LobbyEvents<P extends Peer> = {
-  navigate(dir: Direction, destination?: string): void;
+  redirect(destination: typeof EPISODES[number]): void;
   opened(): void;
   prepared(text: string): void;
   member(name: string): void;
@@ -34,9 +35,6 @@ export function connect<P extends Peer>(
   Pair: new (wire: Transport, host: boolean, layout: number, lobby: string) => P,
   protocol: string, url: string | undefined, invitation: string, self: string, ui: LobbyEvents<P>, hostLayout?: number) {
   const tab = partyTab();
-  // Even an invite made after switching games must be owned by the tab,
-  // not by the short-lived game that displayed the Invite button.
-  tab.open ??= openConnection;
   const screen: Screen = {
     ...ui, protocol: protocol + "/persistent-1", layout: hostLayout ?? crypto.getRandomValues(new Uint32Array(1))[0]!,
     play(wire, host, layout, lobby, local, other) {
@@ -49,7 +47,7 @@ export function connect<P extends Peer>(
     tab.connection.attach(screen);
     return tab.connection;
   }
-  return tab.connection = tab.open(url, invitation, self, screen);
+  return tab.connection = openConnection(url, invitation, self, screen);
 }
 
 const id = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -62,7 +60,7 @@ export function openConnection(url: string | undefined, invitation: string, self
   let lobby = createLobbyId(), screen: Screen | undefined = initial;
   let selected = "", busy = false, stopped = false, playing = false;
   let other = "", advertised = false, layout = initial.layout;
-  let protocol = initial.protocol;
+  const { protocol } = initial;
   let wire: Transport | undefined;
   let ready: ReturnType<typeof readyRoom> | undefined;
   const started = performance.now();
@@ -78,7 +76,6 @@ export function openConnection(url: string | undefined, invitation: string, self
     get share() { return advertised && !other ? invite() : ""; },
     attach(next: Screen) {
       screen = next;
-      protocol = next.protocol;
       if (host) layout = next.layout;
       if (other) next.member(other);
       else if (advertised) next.prepared(invite());
@@ -89,7 +86,6 @@ export function openConnection(url: string | undefined, invitation: string, self
       playing = false;
       game?.close();
     },
-    move(dir: Direction) { ready?.move(dir); },
     rename(name: string) { self = name; ready?.rename(name); },
     start() { playing = true; ready?.start(); },
     dispose() {
@@ -156,7 +152,7 @@ export function openConnection(url: string | undefined, invitation: string, self
     transport.onEvent(data => {
       const bytes = new Uint8Array(data);
       if (bytes[0] === 0) return receiveEvent?.(data.slice(1));
-      // The host selects a fresh layout in the destination game's domain.
+      // The host selects a fresh layout for each game.
       // Deliver it before Start on the same ordered data channel.
       if (bytes[0] === 1 && bytes.length === 5 && !host) {
         layout = new DataView(data).getUint32(1);
@@ -179,12 +175,12 @@ export function openConnection(url: string | undefined, invitation: string, self
     }, (local, remote) => {
       game = gameChannel(transport);
       screen?.play(game, host, layout, lobby, local, remote);
-    }, dir => screen?.navigate(dir), () => {
+    }, () => {
       const packet = new DataView(new ArrayBuffer(5));
       packet.setUint8(0, 1);
       packet.setUint32(1, layout);
       transport.sendEvent(packet.buffer);
-    });
+    }, () => fail("partner_left"));
     if (playing) ready.start();
   }
 
@@ -207,8 +203,8 @@ export function openConnection(url: string | undefined, invitation: string, self
         busy = true;
         void acceptAsHost(signal, from, msg.sdp, lost).then(begin, lost);
       } else if (!host && msg.full) {
-        if (typeof msg.redirect === "string" && ["redhunt","downbelow","ascentfromdarkness"].includes(msg.redirect)
-          && msg.redirect !== protocol.split("/")[0]) screen?.navigate(1, msg.redirect);
+        const elsewhere = EPISODES.find(episode => episode === msg.redirect);
+        if (elsewhere && elsewhere !== protocol.split("/")[0]) screen?.redirect(elsewhere);
         else fail("full");
       } else if (!host && msg.accept === protocol && msg.lobby && id.test(msg.lobby)) {
         busy = true;

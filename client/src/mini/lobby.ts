@@ -1,5 +1,4 @@
 import { partyTab } from "./partyTab.js";
-import { arrival, carousel } from "./carousel.js";
 import { createRoster } from "@csarkosh/engine/game/roster";
 import { attemptPending, type RosterAttempt, type RosterView } from "@csarkosh/engine/game/rosterModel";
 import { loadName, saveName } from "@csarkosh/engine/game/playerName";
@@ -74,7 +73,6 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
   return function createLobby(title?: {
     root: HTMLElement; start: HTMLButtonElement; invitation: string; play(run: Lobby<P>): void;
   }): Lobby<P> {
-    const incoming = title && !title.invitation ? arrival() : undefined;
     const live = title && !title.invitation ? partyTab().connection : undefined;
     const fixed = player.key === "downbelow.playerName" && (import.meta.env.DEV || import.meta.env.VITE_MINE_CASE === "1") && new URLSearchParams(location.search).get("mineLayout");
     let launched = !title, playing = !title;
@@ -108,7 +106,6 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         if (disposed) return;
         disposed = true;
         unwatch();
-        switcher?.dispose();
         size?.disconnect();
         loadingCue?.disconnect();
         document.documentElement.style.removeProperty("--party-height");
@@ -135,8 +132,9 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     }
     const detail = document.createElement("div");
     detail.className = "db-detail";
-    let self = live?.self || incoming?.name || loadName(player), other = "", target = "", share = "";
-    let active = false, generation = 0, disposed = false;
+    let self = live?.self || loadName(player), other = "", target = "", share = "";
+    // `leaving`: the page is on its way to the episode the invitation is for.
+    let active = false, generation = 0, disposed = false, leaving = false;
     let link: Connection | undefined, timer: number | undefined;
     let attempt: RosterAttempt | null = null;
     // The box's height, for what must clear it: the title's buttons (`--roster-height` on the title)
@@ -146,10 +144,6 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       title?.root.style.setProperty("--roster-height", height);
       document.documentElement.style.setProperty("--party-height", height);
     }) : undefined;
-    const switcher = title && carousel(title.root, incoming?.direction, dir => {
-      if (other) link?.move(dir);
-      else if (!active || (share && link)) switcher?.slide(dir,self);
-    });
     const roster = board({
       onInvite: () => begin(""),
       onRetry: () => begin(target),
@@ -171,10 +165,10 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     loadingCue?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     if (document.body.classList.contains(LOADING_CLASS)) run.update(false);
     if (title) title.start.onclick = () => {
-      if (launched || switcher?.moving || (active && (target || !link))) return;
+      if (launched || leaving || (active && (target || !link))) return;
       link?.start();
-      // A slower partner may still be mounting the new game. Wait for the
-      // ordered Start exchange instead of starting the host in solo mode.
+      // A slower partner may still be on the way back from the last game. Wait for
+      // the ordered Start exchange instead of starting the host in solo mode.
       if (!launched && !other) launch();
     };
 
@@ -182,7 +176,6 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
       if (!title || launched) return;
       launched = true;
       playing = false;
-      switcher?.dispose();
       document.body.append(box);
       paint();
       title.play(run);
@@ -253,7 +246,7 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         else if (after) roster.setPendingProgress(after.progress);
       },100);
       const failed = () => {
-        if (epoch !== generation || switcher?.moving) return;
+        if (epoch !== generation || leaving) return;
         if (run.pair) {
           run.pair.close();
           delete run.pair;
@@ -268,8 +261,10 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
         if (epoch !== generation) return;
         if (existing && partyTab().connection !== existing) return failed();
         link = connect(key,self,{
-          navigate(dir, destination) {
-            if (epoch === generation && !launched) switcher?.slide(dir, self, destination, destination ? key : undefined);
+          redirect(destination) {
+            if (epoch !== generation || launched) return;
+            leaving = true;
+            location.replace("/" + destination + "/#join=" + key);
           },
           opened() { if (attempt && epoch === generation) attempt.connectedAtMs = performance.now()-since; },
           prepared(text) {

@@ -41,7 +41,7 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 
 | The player sees | Call this | Where | Worked example |
 | --- | --- | --- | --- |
-| Title screen: series line, logo, film, New Game, flashing warning, carousel, donation link, Settings, Credits | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, victory?)` → `title(...)` | `client/src/mini/screens.ts` over `titleLayout.ts`, `carousel.ts`, `credits.ts` | `client/src/ascent/screens.ts` |
+| Title screen: series line, logo, film, New Game, flashing warning, donation link, Settings, Credits | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, victory?)` → `title(...)` | `client/src/mini/screens.ts` over `titleLayout.ts`, `credits.ts` | `client/src/ascent/screens.ts` |
 | Loading film with the three progress bars, and the hand-off into play | the same call → `loading(...)`; the session returns `screen.opening` from `openingFor()` | `client/src/mini/loading.ts` | `ascent/session.ts` |
 | The episode's colours and title lettering | Set `--menu-paper`, `--menu-accent`, `--menu-night`, `--episode-ink`, `--episode-action`, `--episode-action-hover`, `--episode-action-press`, `--episode-button-text`, `--episode-secondary` on `html.<slug>` | the episode's own `screens.css` | `client/src/ascent/screens.css` |
 | Pause menu, settings panel, graphics tiers, mute | `startShell(...)`; extras through `setSettingsExtra` in `main.ts`; `layoutPauseSettings` for the pause layout | `@csarkosh/engine/shell`, `client/src/game/pause.ts` | `client/src/downbelow/main.ts` |
@@ -53,7 +53,7 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 | Reduced flashing | `flashChoice` | `client/src/game/flashing.ts` | `game/coldOpen/coldGame.ts` |
 | Capture scare over the live picture | `createScare` and a score; read the `scare-scene` skill first | `client/src/game/scare/` | `game/coldOpen/coldScare.ts` (`makeColdScare`), `game/forest/mineScare/` |
 | Death returns to the last checkpoint with no screen | The scene resets its own state and keeps earned progress | scene code | `game/coldOpen/walkHome.ts` (`checkpoint`), `game/forest/mineInside/race.ts` |
-| Two players by invite link: lobby, names, ready room, party kept across episodes | `lobbyFor<Pair>({ key, prefix }, () => import("./party.js"), words, layout)`; `connect(Pair, "<slug>/<n>", signalingUrl, ...)` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts`, `partyTab.ts` | `client/src/ascent/lobby.ts`, `party.ts`; the episode writes only its `pair.ts` and `partner.ts`. The party box is one element with one look on the title and through loading (`db-framed`, `titleLayout.ts`); an episode's colour tokens must reach it on the body, so set them on `html.<slug>` |
+| Two players by invite link: lobby, names, ready room, party kept from play back to the title | `lobbyFor<Pair>({ key, prefix }, () => import("./party.js"), words, layout)`; `connect(Pair, "<slug>/<n>", signalingUrl, ...)` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts`, `partyTab.ts` | `client/src/ascent/lobby.ts`, `party.ts`; the episode writes only its `pair.ts` and `partner.ts`. The party box is one element with one look on the title and through loading (`db-framed`, `titleLayout.ts`); an episode's colour tokens must reach it on the body, so set them on `html.<slug>` |
 | Analytics | `report(name, fields)`, `titleEvents(landing)`, `shellEvents(page.telemetry)`, `membership(pair)`; a progress trace for checkpoints, deaths and the win | `client/src/mini/events.ts` | `client/src/ascent/journey.ts`, `client/src/downbelow/trace.ts` |
 | Credits: the owner first, then only the works this episode ships | export `creditsEntries()` from the episode's `credits.ts`; it is rendered by `renderEpisodeCredits` | `client/src/mini/credits.ts`, `client/src/game/credits.ts` | `client/src/ascent/credits.ts` |
 | Sound on phones, and mute across the whole mix | wrap the game's bus in `gameAudio(...)`; `claimTouch` on the canvas | `client/src/mini/mobile.ts` | both sessions |
@@ -145,16 +145,14 @@ familiar to the player").
 | Sprint and posture | The bottom left on a desktop; on touch, the posture control just above the movement stick. |
 
 - Where a piece stands is set once, in the shared code (`client/src/mini/titleLayout.ts`, `screens.css`,
-  `carousel.css`, `client/src/game/landing.ts`, the engine). An episode's stylesheet (`ascent/screens.css`,
+  `client/src/game/landing.ts`, the engine). An episode's stylesheet (`ascent/screens.css`,
   `wood/wood.css`) sets colours and pictures only.
 - A rule keyed on a state of the screen (`body.opening-up` while loading, `.db-hud` in play) changes a piece's look,
   never its place. The party box sat at the top right through every episode's loading because one such rule moved it;
   `client/test/mini/partyCorner.test.ts` now fails on any rule that does.
-- Switching games on the title (the carousel's arrows or a swipe) slides the two titles flush side by side, with
-  the mute button, "Buy me tokens", the flashing warning, the party box and the arrows held where they are
-  (`client/src/mini/titleSlide.ts`, a cross-document view transition; the entry script is render-blocking,
-  `client/renderBlocking.mjs`). This holds only because those pieces stand in the same place on every title: a piece
-  that moved would jump at the end of the slide. A new fixed piece is added to `FIXED` there.
+- There is one way from one game to another: the games page (`/` on the same host). A title has no arrows or swipe to
+  another episode, and a party ends when either player leaves for that page: they invite each other again in the next
+  game. An invitation opened on another episode's title is sent on to its own episode (`client/src/mini/party.ts`).
 - Coming back to the title (Back on the loading screen, Exit on the pause menu) is a fade, never a cut: the title
   fades up over the loading screen, which is ended once it is up, and Exit first takes play down to black
   (`client/src/mini/handBack.ts`; the episode passes `title(..., back)` the function that ends what was under it).
@@ -224,9 +222,8 @@ the new episode beside it.
   page's title and description, which are `.replace(...)` strings there) and `episodeSurfaces`, the files the loader
   counts: the texture layers this episode draws (`TOWN_LAYERS` for Ascent, `mineLayers` for Down Below).
   `client/ascentAssets.mjs` is Ascent's own and is not needed by an episode that ships no town.
-- `client/src/mini/carousel.ts`: the `games` list.
 - `client/src/mini/events.ts`: the analytics title chosen from `BASE_URL`.
-- `client/src/mini/party.ts`: the list of episodes a party may be redirected to.
+- `client/src/mini/party.ts`: `EPISODES`, those an invitation may be sent on to.
 - `client/src/i18n/load.ts`: the language's storage key. `client/src/i18n/catalog.ts` and every table in
   `client/src/i18n/tables/`: each new string (`client/test/i18n/tables.test.ts` fails until every table has it). The
   tables are machine translations made from the English line and its context, as `client/src/i18n/README.md` says; fill
@@ -240,7 +237,7 @@ the new episode beside it.
 - Tests go in `client/test/<scene>/` with the rest of the client suite (see `client/test/forest/mine*.test.ts`), not
   under `tools/`.
 
-If this list is being edited for a fourth episode, offer the owner one registry that the carousel, analytics, the build
+If this list is being edited for a fourth episode, offer the owner one registry that the party, analytics, the build
 and the deploy all read, before adding a fourth copy of each line.
 
 ## What The Red Hunt does differently, and must not be copied

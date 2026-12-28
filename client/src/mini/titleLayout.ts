@@ -154,6 +154,24 @@ const EPISODE_TITLE_STYLE = `
     .episode-title .landing > .tokens { right: max(1rem, env(safe-area-inset-right)); font-size: .85rem; }
     .db-lobby.db-framed { width: min(16rem, calc(100vw - 1.5rem)); }
   }
+  /* In play the party box has no Leave button. On touch it is given a top edge only: screens.css's bottom
+     holds too, and the box, aligned to its end, stands in the bottom right corner. */
+  html.downbelow body > .db-hud .db-detail { display: none; }
+  @media (pointer: coarse) {
+    html.downbelow body > .db-lobby.db-hud { top: max(4rem,env(safe-area-inset-top)); }
+  }
+  /* On short phones let the controls and warning scroll above the party. */
+  @media (max-width: 599px) and (max-height: 730px) {
+    .episode-title:has(> .db-lobby) .landing .panel.home {
+      bottom: calc(var(--title-bottom) + var(--party-clearance));
+      padding-bottom: .5rem;
+      gap: .4rem;
+    }
+    .episode-title .landing .panel.home .episode-heading { order: -2; }
+    .episode-title .landing .panel.home .controls { order: -1; gap: .35rem; margin-top: .35rem; }
+    .episode-title .landing .panel.home .controls > button:first-child { margin-top: .15rem; }
+    .episode-title .landing .panel.home .flashing { position: static; flex-shrink: 0; }
+  }
   @media (max-height: 600px) and (max-width: 599px) {
     .episode-title .landing .panel.home { padding-bottom: calc(1rem + var(--party-clearance)); }
     .episode-title .landing .panel.home .flashing { position: static; margin-top: .8rem; }

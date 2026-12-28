@@ -1,4 +1,3 @@
-import type { Direction } from "./carousel.js";
 import { sanitiseName } from "@csarkosh/engine/net/lobby";
 import { isValidLobbyId } from "@csarkosh/engine/game/router";
 import type { Transport } from "@csarkosh/engine/net/transport";
@@ -22,23 +21,13 @@ export function invitationOf(value: string): string | null {
 // hello therefore gets one reply, even if we already know the other name.
 export function readyRoom(wire: Transport, host: boolean, initial: string,
   member: (name: string) => void, launch: (self: string, other: string) => void,
-  navigate?: (dir: Direction) => void, beforeStart?: () => void) {
+  beforeStart?: () => void, partnerLeft?: () => void) {
   let self = sanitiseName(initial), other = "", started = false, requested = false;
   const send = (value: string) => wire.sendEvent(new TextEncoder().encode(value).buffer);
   let localReady = true, remoteReady = true;
-  let queued: Direction | undefined;
-  function move(dir: Direction) {
-    if (!navigate || !wire.open || started || !localReady || !other) return;
-    if (!remoteReady) { if (!requested) queued = dir; return; }
-    if (!host) return send("request:" + dir);
-    localReady = remoteReady = false;
-    send("move:" + dir);
-    navigate(dir);
-  }
   function start() {
     if (started || !localReady || !remoteReady || !other || !wire.open) return;
     started = true;
-    queued = undefined;
     localReady = remoteReady = false;
     if (host) {
       beforeStart?.();
@@ -46,32 +35,22 @@ export function readyRoom(wire: Transport, host: boolean, initial: string,
     }
     launch(self, other);
   }
-  function resume() {
-    if (!localReady || !remoteReady) return;
-    if (host && requested) start();
-    else if (queued) {
-      const dir = queued;
-      queued = undefined;
-      move(dir);
-    }
-  }
   wire.onEvent(data => {
     if (data.byteLength > 128) return;
     const message = new TextDecoder().decode(data);
-    // Ordered with move/start. An arrival can precede our own document
-    // being ready, including when one player returns from gameplay first.
+    // Ordered with start. An arrival can precede our own title being
+    // ready, including when one player returns from gameplay first.
     if (message === "arrived") {
       remoteReady = true;
-      return resume();
+      if (requested) start();
+      return;
     }
     if (started || !localReady) return;
     if (message === "start" && !host) return start();
-    if (other && navigate) {
-      if (host && (message === "request:1" || message === "request:-1")) return move(message === "request:1" ? 1 : -1);
-      if (!host && (message === "move:1" || message === "move:-1")) {
-        localReady = remoteReady = false;
-        return navigate(message === "move:1" ? 1 : -1);
-      }
+    // A host on an older version moves both to another game. This page does not follow, so the party is over.
+    if (!host && other && (message === "move:1" || message === "move:-1")) {
+      localReady = remoteReady = false;
+      return partnerLeft?.();
     }
     if (!message.startsWith("hello") && !message.startsWith("name:")) return;
     if (message.startsWith("hello")) send("name:" + self);
@@ -84,14 +63,12 @@ export function readyRoom(wire: Transport, host: boolean, initial: string,
   });
   send("hello" + self);
   return {
-    move,
     mounted() {
       if (localReady) return;
       started = requested = false;
       localReady = true;
       send("arrived");
       send("name:" + self);
-      resume();
     },
     start: () => { if (host && localReady) { requested = true; start(); } },
     rename(name: string) {

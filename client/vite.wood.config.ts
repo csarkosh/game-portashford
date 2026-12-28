@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import { renameSync, rmdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { engineLoadManifest, engineServiceWorker } from "@csarkosh/engine/vite/preset";
-import { renderBlockingEntry } from "./renderBlocking.mjs";
 
 const engineAssets = [
   "models/tree.conifer_a.glb", "models/understory.fern.glb",
@@ -23,7 +22,6 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     engineLoadManifest({ loadSet: { low: load, medium: load, high: load }, workerOff: true }),
-    renderBlockingEntry(),
     ...(production ? [
       engineServiceWorker(undefined, { workerOff: true }),
       {

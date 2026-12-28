@@ -7,7 +7,6 @@ const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf
 const SHEETS = [
   "../../src/mini/titleLayout.ts",
   "../../src/mini/screens.css",
-  "../../src/mini/carousel.css",
   "../../src/ascent/screens.css",
   "../../src/wood/wood.css",
 ];
@@ -34,6 +33,12 @@ it("pins the title's box to the bottom right, and keeps it there over the loadin
   // The loading screen (`.opening`, game/landing.ts) is at 40.
   expect(Number(/z-index: (\d+)/.exec(loading)![1])).toBeGreaterThan(40);
   expect(read("../../src/game/landing.ts")).toMatch(/\.opening \{\s*position: fixed; inset: 0; z-index: 40;/);
+});
+
+it("leaves the play box's bottom edge to screens.css on touch, so it stays in the bottom corner", () => {
+  const touch = rules(read("../../src/mini/titleLayout.ts")).find(([selector]) => selector === "html.downbelow body > .db-lobby.db-hud")![1];
+  // The title's sheet comes after screens.css, so a `bottom` here would win and send the partner's name to the top.
+  expect(touch).not.toMatch(/(^|[;\s])bottom\s*:/);
 });
 
 it("lifts the loading screen's progress lines above the box where they would run under it", () => {

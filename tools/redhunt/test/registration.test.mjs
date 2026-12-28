@@ -25,8 +25,8 @@ it("the lobby keeps the live game's player name key", () => {
   expect(text("client/src/redhunt/lobby.ts")).toContain("redhunt.playerName");
 });
 
-it("carousel, events and party already list redhunt", () => {
-  for (const file of ["carousel.ts", "events.ts", "party.ts"]) expect(text("client/src/mini/" + file)).toContain("redhunt");
+it("events and party already list redhunt", () => {
+  for (const file of ["events.ts", "party.ts"]) expect(text("client/src/mini/" + file)).toContain("redhunt");
 });
 
 it("deploy still builds /redhunt/ with build:redhunt", async () => {
