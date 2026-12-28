@@ -1816,8 +1816,9 @@ or loop and no downloads, join box or update banner, since there is no desktop a
 - Three pieces stand in the corners of the home panel (`titleCorners.ts`): **Games** at the top left, a link to `/`, the
   page that lists all the games; under it the page's sound button, which stands 68 px down while the home panel shows and
   glides back to its own corner for Settings, Credits and play; and at the top right the box of the account's circle.
-  The circle is drawn by the account site's own script (`https://accounts.csarko.sh/v1/account.js`), loaded as the title
-  is made: nothing waits for it, and where it does not come the box stays empty and takes no press. Games and the circle
+  The circle is drawn by the account site's own script (`https://accounts.csarko.sh/v1/account.js`), asked for once the
+  page has loaded, since Safari and Firefox would hold the page's load event back for it and the title's film starts at that
+  event: nothing waits for it, and where it does not come the box stays empty and takes no press. Games and the circle
   leave with the home panel's buttons. A title brought back whole by the browser's Back or Forward reloads, however it was
   left, since its party's connection ended when it was left; a game in play is not reloaded.
 - A small window keeps everything clear of the corners (`landing.ts`): on a short phone the home panel begins under the

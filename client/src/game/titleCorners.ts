@@ -77,6 +77,13 @@ function startAfresh(event: PageTransitionEvent): void {
   if (event.persisted && document.body.querySelector("div.landing") !== null) location.reload();
 }
 
+/**
+ * The page's load event, or at once where it has passed. Safari and Firefox hold that event back for a script asked for before it, and
+ * the title's film, the loading film and the world made ahead of New Game all start at it.
+ */
+const pageLoaded = (): Promise<unknown> =>
+  document.readyState === "complete" ? Promise.resolve() : new Promise((loaded) => window.addEventListener("load", loaded, { once: true }));
+
 /** From the account site itself, so that the circle is always the one that site draws. */
 const accountScript = (): Promise<AccountScript> => import(/* @vite-ignore */ ACCOUNT_SCRIPT) as Promise<AccountScript>;
 
@@ -100,7 +107,8 @@ export function titleCorners(title: AccountTitle, load: () => Promise<AccountScr
   const account = document.createElement("div");
   account.className = "acct-slot";
   // Nothing waits for the script. Where it does not come, or fails, the box stays empty and the title is as complete.
-  void load()
+  void pageLoaded()
+    .then(load)
     .then((script) => script?.mark(title, account))
     .catch(() => undefined);
 
