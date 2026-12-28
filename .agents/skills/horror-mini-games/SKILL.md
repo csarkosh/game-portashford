@@ -122,7 +122,7 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 
 | The player sees | Call | Where it lives |
 | --- | --- | --- |
-| Title, loading film and bars, "Thanks for playing" | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits)` → `{ title, loading, finale }` | `client/src/mini/screens.ts` |
+| Title, loading film and bars, "Thanks for playing" | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, "<slug>")` → `{ title, loading, finale }` | `client/src/mini/screens.ts` |
 | Pause, settings, graphics tiers, keys, mouse, touch, a controller in play, mute | `startShell({ identity, game, protocol, side, ... })` | the episode's `session.ts`; `@csarkosh/engine/shell` |
 | A controller on the title, settings and pause | `startPadMenu()` in `main.ts`, before the title is shown | `@csarkosh/engine/game/padMenu` |
 | Key hints that follow the device in use | `bindKey(el, key)` for a key cap, `shown(english)` for a line that names a key | `@csarkosh/engine/game/inputDevice`, `client/src/mini/padWords.ts` |
@@ -132,7 +132,8 @@ For a focused change to an existing episode (a voice line, a shader, one encount
 | Languages | `useLanguage`, `setWords(tr)`, `renderLanguageChoice`, `tr()` on every string | `client/src/i18n/` |
 | Capture scare | `createScare`, and the repo's `scare-scene` skill | `client/src/game/scare/` |
 | Two players by invite link | `lobbyFor`, `connect`, `readyRoom` | `client/src/mini/lobby.ts`, `party.ts`, `readyRoom.ts` |
-| The party box in the bottom right corner on the title and through loading | nothing: `lobbyFor` places it, and no episode style moves it | `client/src/mini/lobby.ts`, `titleLayout.ts` |
+| The title's Games link, account circle and tokens line | nothing: `screens(...)` adds them; pass the episode's slug, which the account circle is told | `client/src/game/titleCorners.ts`, `client/src/mini/titleLayout.ts` |
+| The party box on the title and through loading: bottom right, or under the warning at the left where the screen is narrower than 600px | nothing: `lobbyFor` places it, and no episode style moves it | `client/src/mini/lobby.ts`, `titleLayout.ts` |
 | Analytics | `report`, `titleEvents`, `shellEvents`, `membership` | `client/src/mini/events.ts` |
 | Audio output setting, and sound mixed for the device chosen | `enableOutput`, `renderAudioSettings`; `createMix`, or `createStage` and `ears` | `client/src/mini/output.ts`, `audioSettings.ts`, `deviceMix.ts` |
 

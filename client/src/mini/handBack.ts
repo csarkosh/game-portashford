@@ -24,7 +24,8 @@ const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 export function fadeTitleIn(root: HTMLElement, done: () => void = () => undefined) {
   // The title's own entrance (`episode-title-in`, titleLayout.ts) is this fade's to make.
   root.style.animation = "none";
-  // The mute button glides back up from under the loading screen's Back (`game/chrome.ts`) as the title comes up.
+  // The mute button stays where it is: 68px down under the loading screen's Back (`game/chrome.ts`), and the same under
+  // the title's Games link (`game/titleCorners.ts`).
   document.body.classList.remove(LOADING_CLASS);
   if (reduced()) {
     done();

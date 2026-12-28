@@ -6,7 +6,9 @@ import { expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 it("links each episode's title to its own door", () => {
-  expect(read("../../src/ascent/screens.ts")).toContain('"/ascentfromdarkness",() => import("./credits.js")');
-  expect(read("../../src/downbelow/screens.ts")).toContain('"/downbelow",() => import("./credits.js")');
+  // The door, and after the credits the title's own id at the account site.
+  expect(read("../../src/ascent/screens.ts")).toContain('"/ascentfromdarkness",() => import("./credits.js"),"ascentfromdarkness"');
+  expect(read("../../src/downbelow/screens.ts")).toContain('"/downbelow",() => import("./credits.js"),"downbelow"');
+  expect(read("../../src/redhunt/screens.ts")).toContain('"/redhunt",() => import("./credits.js"),"redhunt"');
   expect(read("../../src/wood/main.ts")).toContain('titleLayout.append(donationLink("/redhunt"));');
 });

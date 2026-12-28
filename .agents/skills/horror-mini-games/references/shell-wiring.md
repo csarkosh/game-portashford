@@ -41,7 +41,7 @@ client/src/game/<scene>/       the scene itself: the place, the rule, the creatu
 
 | The player sees | Call this | Where | Worked example |
 | --- | --- | --- | --- |
-| Title screen: series line, logo, film, New Game, flashing warning, donation link, Settings, Credits | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, victory?)` → `title(...)` | `client/src/mini/screens.ts` over `titleLayout.ts`, `credits.ts` | `client/src/ascent/screens.ts` |
+| Title screen: series line, logo, film, New Game, flashing warning, donation link, Settings, Credits, the Games link and account circle | `screens(identity, createLobby, words, logo, media, donationsPath, loadCredits, "<slug>", victory?)` → `title(...)` | `client/src/mini/screens.ts` over `titleLayout.ts`, `credits.ts`, `client/src/game/titleCorners.ts` | `client/src/ascent/screens.ts` |
 | Loading film with the three progress bars, and the hand-off into play | the same call → `loading(...)`; the session returns `screen.opening` from `openingFor()` | `client/src/mini/loading.ts` | `ascent/session.ts` |
 | The episode's colours and title lettering | Set `--menu-paper`, `--menu-accent`, `--menu-night`, `--episode-ink`, `--episode-action`, `--episode-action-hover`, `--episode-action-press`, `--episode-button-text`, `--episode-secondary` on `html.<slug>` | the episode's own `screens.css` | `client/src/ascent/screens.css` |
 | Pause menu, settings panel, graphics tiers, mute | `startShell(...)`; extras through `setSettingsExtra` in `main.ts`; `layoutPauseSettings` for the pause layout | `@csarkosh/engine/shell`, `client/src/game/pause.ts` | `client/src/downbelow/main.ts` |
@@ -136,16 +136,18 @@ familiar to the player").
 
 | Piece | Where, in every episode |
 | --- | --- |
-| The party box (invite, names) | The bottom right corner, on the title, the loading screen and its "Click to start": one size (16rem wide at most, a third of the height at most) and one look on all three. In play it becomes the shell's roster. |
-| "Buy me tokens" | The top right of the title. |
+| The party box (invite, names) | The bottom right corner, on the title, the loading screen and its "Click to start", with one look on all three (16rem wide at most, a third of the height at most; on a title narrower than 600px and 730px tall or more, never held under 17.25rem, so that an invite link and Leave party show). On a screen narrower than 600px it stands at the left under the warning, with the warning's width and left line; once it has grown, the warning scrolls in the panel above it rather than the box shrinking. In play it becomes the shell's roster. |
+| The Games link | The top left of the title. |
+| The account circle | The top right of the title. It is drawn by the account script, which nothing waits for. |
+| "Buy me tokens" | A small line at the bottom middle of the title. On a screen narrower than 720px the warning and the party box stand above it. |
 | Back, on the loading screen | The top left. |
-| The mute button | The top left, under Back while the loading screen is up. |
+| The mute button | The top left: under the Games link on the title, at the top in Settings, Credits and play, and under Back while the loading screen is up. |
 | The loading screen's progress lines | The bottom left. On a screen narrower than 720px they stand above the party box, by its height (`--party-height`, written by `lobby.ts`). |
 | "Click to start" | The middle of the screen. |
 | Sprint and posture | The bottom left on a desktop; on touch, the posture control just above the movement stick. |
 
 - Where a piece stands is set once, in the shared code (`client/src/mini/titleLayout.ts`, `screens.css`,
-  `client/src/game/landing.ts`, the engine). An episode's stylesheet (`ascent/screens.css`,
+  `client/src/game/landing.ts`, `client/src/game/titleCorners.ts`, the engine). An episode's stylesheet (`ascent/screens.css`,
   `wood/wood.css`) sets colours and pictures only.
 - A rule keyed on a state of the screen (`body.opening-up` while loading, `.db-hud` in play) changes a piece's look,
   never its place. The party box sat at the top right through every episode's loading because one such rule moved it;

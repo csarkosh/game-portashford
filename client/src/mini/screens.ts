@@ -10,6 +10,7 @@ import { flashChoice } from "../game/flashing.js";
 import type { Peer } from "./party.js";
 import { FLASHING_CALM, FLASHING_DEVICE, FLASHING_HEAD, EPISODE_FLASHING_LINE, CREDITS, NEW_GAME, SETTINGS } from "../game/words.js";
 import { onLanguageChange, tr } from "../i18n/tr.js";
+import { sayGames, titleCorners, type AccountTitle } from "../game/titleCorners.js";
 
 export function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") {
   const node = document.createElement(tag);
@@ -33,6 +34,7 @@ export function screens<P extends Peer>(
   media: () => { title: { still: string; clip?: string }; load: { still: string; clip?: string }; rate?: number },
   donations: string,
   loadCredits: () => Promise<{ creditsEntries(): import("./credits.js").EpisodeCredit[] }>,
+  account: AccountTitle,
   victory?: (root: HTMLElement) => void,
 ) {
   setGameIdentity(identity);
@@ -124,7 +126,9 @@ export function screens<P extends Peer>(
     const calmKey = calm.disabled ? FLASHING_DEVICE : FLASHING_CALM;
     const calmText = document.createTextNode(tr(calmKey));
     label.append(calm, calmText);
+    const corners = titleCorners(account);
     const unwatch = onLanguageChange(() => {
+      sayGames(corners.games);
       start.textContent = tr(NEW_GAME);
       settings.textContent = tr(SETTINGS);
       credits.textContent = tr(CREDITS);
@@ -141,7 +145,8 @@ export function screens<P extends Peer>(
     const titleBlock = element("header", "episode-heading");
     titleBlock.append(element("p", "episode-series", "Port Ashford"), heading);
     panel.append(titleBlock, warning, choices);
-    landing.append(panel, settingsPanel, creditsPanel, donationLink(donations));
+    // The small pieces come after every button of the panels, so that New Game is the first a controller or Tab reaches.
+    landing.append(panel, settingsPanel, creditsPanel, donationLink(donations), corners.games, corners.account);
     root.append(landing);
     root.onkeydown = event => {
       if (event.key === "Escape" && panel.inert) close();

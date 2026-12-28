@@ -18,8 +18,10 @@ more.
 - [ ] Title, loading, settings and pause match Port Ashford's layout and inputs, and every move between them is smooth.
       No unstyled page flashes when arriving from the games page.
 - [ ] Every shared piece is where it is in the other episodes ([the places](shell-wiring.md#one-layout-in-every-episode)):
-      the party box bottom right, "Buy me tokens" top right, Back and mute top left, the loading lines bottom left,
+      the Games link and the account circle in the top corners of the title, "Buy me tokens" bottom middle, the party
+      box bottom right (under the warning on a narrow phone), Back and mute top left, the loading lines bottom left,
       "Click to start" in the middle, sprint and posture bottom left. The episode's own styles set no place or size.
+- [ ] Nothing on the title lies on anything else, down to 320 by 568, with a full party, an invite link and an error.
 - [ ] No arrows or swipe to another episode: the games page is the one way between games, and a party ends when either
       player leaves for it.
 - [ ] Settings: graphics, language, sound, audio output, reduced flashing. The language changes live and keeps progress.
@@ -29,7 +31,7 @@ more.
       walks it), Credits, "Click to start", pause, resume and Exit. No step needs a mouse or a key.
 - [ ] Credits: the owner first, his name linked to his portfolio; then only the works this episode ships, in the shared
       format.
-- [ ] "Buy me tokens" at the top right, leading to the episode's own donations page: a door at
+- [ ] "Buy me tokens" at the bottom middle of the title, leading to the episode's own donations page: a door at
       `donate.csarko.sh/<slug>`, added in the csarko.sh repository (`admin/api/src/donate/doors.mjs`, then its
       admin service's donate step makes the payment links and `donate/deploy.sh` ships the page). The address answers
       200 before the episode is released; a link to a door that does not exist is a 404.
@@ -61,8 +63,8 @@ more.
 - [ ] Ambient music for the calm state and for the threat, blending into each other as the state changes.
 - [ ] Footsteps for every surface the player can walk on.
 - [ ] Two players by one invite link, with the party's UI on the title, the loading screen and in play. On the title,
-      the loading screen and its "Click to start", the party box is in the bottom right corner with one size and look;
-      on a narrow phone the loading lines stand above it, not under it.
+      the loading screen and its "Click to start", the party box keeps one place and look: the bottom right corner, or
+      under the warning at the left on a narrow phone. The loading lines stand above it there, not under it.
 
 ## Ending
 

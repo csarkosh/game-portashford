@@ -137,8 +137,9 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     let active = false, generation = 0, disposed = false, leaving = false;
     let link: Connection | undefined, timer: number | undefined;
     let attempt: RosterAttempt | null = null;
-    // The box's height, for what must clear it: the title's buttons (`--roster-height` on the title)
-    // and, on a narrow loading screen, the progress lines (`--party-height` on the page).
+    // The box's height, for what must clear it: the title's warning and buttons (`--roster-height` on the
+    // title, over the engine's own on the page, which is its rows without the box's frame) and, on a narrow
+    // loading screen, the progress lines (`--party-height` on the page).
     const size = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
       const height = box.getBoundingClientRect().height + "px";
       title?.root.style.setProperty("--roster-height", height);
@@ -156,7 +157,9 @@ export function lobbyFor<P extends Peer>(player: { key: string; prefix: string }
     });
     box.append(roster.root,detail,error,status);
     (title?.root ?? document.body).append(box);
-    size?.observe(box);
+    title?.root.classList.add("with-lobby");
+    // The frame's padding is part of what must be cleared, so a change of it alone is heard too.
+    size?.observe(box, { box: "border-box" });
     // A game started without the title (a direct link) is loading before its session asks for the box: the loading
     // screen's class going on is the cue to show it as the title would.
     const loadingCue = typeof MutationObserver !== "undefined" ? new MutationObserver(() => {

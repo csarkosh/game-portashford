@@ -15,7 +15,7 @@ function logo() {
 
 export const { title, loading, finale } = screens(identity, createLobby, {
   failed:"The town could not load.", thanks:"Thanks for playing",
-},logo,media,"/ascentfromdarkness",() => import("./credits.js"),root => {
+},logo,media,"/ascentfromdarkness",() => import("./credits.js"),"ascentfromdarkness",root => {
   root.prepend(element("div","as-dust"));
 });
 

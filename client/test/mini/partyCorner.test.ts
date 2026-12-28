@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
-// The party box is in the bottom right corner on every episode's title and loading screen: one place, one
-// look, so it is where the player saw it last. These read the stylesheets as text, as the browser would.
+// The party box is in one place, with one look, on every episode's title and loading screen, so it is where the player
+// saw it last: the bottom right corner, and on a narrow window the bottom left, under the warning (titleLayout.test.ts).
+// These read the stylesheets as text, as the browser would.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const SHEETS = [
   "../../src/mini/titleLayout.ts",
@@ -13,7 +14,7 @@ const SHEETS = [
 /** Every innermost rule of a sheet, as [selector, body]. */
 const rules = (sheet: string) => [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), m[2]!] as const);
 
-it("has no rule that moves the party box out of the bottom right corner while a game loads", () => {
+it("has no rule that moves the party box out of its corner while a game loads", () => {
   for (const path of SHEETS) {
     for (const [selector, body] of rules(read(path))) {
       if (!selector.includes("db-lobby") || !selector.includes("opening-up")) continue;

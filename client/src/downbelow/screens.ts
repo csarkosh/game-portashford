@@ -17,4 +17,4 @@ function media() {
     rate: 0.5,
   };
 }
-export const { title, loading, finale } = screens(identity,createLobby,W,logo,media,"/downbelow",() => import("./credits.js"));
+export const { title, loading, finale } = screens(identity,createLobby,W,logo,media,"/downbelow",() => import("./credits.js"),"downbelow");

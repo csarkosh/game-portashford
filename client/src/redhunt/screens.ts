@@ -16,7 +16,7 @@ function logo() {
 
 export const { title, loading, finale } = screens(identity, createLobby, {
   failed:RED_FAILED, thanks:"Thanks for playing",
-},logo,media,"/redhunt",() => import("./credits.js"), root => {
+},logo,media,"/redhunt",() => import("./credits.js"),"redhunt", root => {
   root.prepend(element("div", "rh-dust"));
 });
 
