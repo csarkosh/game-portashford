@@ -33,7 +33,7 @@ const { channel, dryRun, mode } = args;
 requireCommand('npm', 'Install Node 22 or later.');
 const prod = production();
 if (redhunt || ascent || below) {
-  prod.site_url = redhunt ? 'https://game.csarko.sh/redhunt' : new URL(ascent ? '/ascentfromdarkness' : '/downbelow', prod.site_url).href;
+  prod.site_url = new URL(redhunt ? '/redhunt' : ascent ? '/ascentfromdarkness' : '/downbelow', prod.site_url).href;
   delete prod.signaling_url;
 }
 requireGcloudProject(prod.gcp_project_id);
