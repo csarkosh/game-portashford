@@ -74,6 +74,21 @@ describe("the account's circle", () => {
     expect(mark).toHaveBeenCalledExactlyOnceWith("redhunt", account);
   });
 
+  // Safari and Firefox hold the page's load event back for a script asked for before it, and the title's film starts at that event.
+  it("asks for the account's script only once the page has loaded", async () => {
+    const { doc } = page();
+    doc.readyState = "loading";
+    const mark = vi.fn<AccountScript["mark"]>();
+    const load = vi.fn(async () => ({ mark }));
+    titleCorners("portashford", load);
+    await settled();
+    expect(load).not.toHaveBeenCalled();
+    doc.window.fire({ type: "load" } as never);
+    await settled();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(mark).toHaveBeenCalledTimes(1);
+  });
+
   it("does not wait for the script: the box is there, empty, at once", () => {
     page();
     const { account } = titleCorners("ascentfromdarkness", () => new Promise<null>(() => undefined));
